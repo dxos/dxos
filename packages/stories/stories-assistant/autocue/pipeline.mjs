@@ -219,7 +219,7 @@ export const steps = [
         PIPELINE,
         { timeout: 30_000 },
       );
-      await caption(demo, 'Live: nothing left to process');
+      await caption(demo, 'Live: every message processed');
       await page.waitForTimeout(BEAT * 2);
     },
   },

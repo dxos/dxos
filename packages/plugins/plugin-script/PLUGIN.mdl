@@ -919,10 +919,10 @@ test QA-9: Build and deploy a pipeline in Composer
     - name: Open the pipeline
       do: Open the new routine in the navtree.
       expect: it reads tested, with a chain of cards under the routine's settings, one per stage with its
-        counts, and 6 items to process on the source card
+        counts, and 0/6 processed on the source card, which is titled Inbox
     - name: Deploy the pipeline
       do: Click Deploy in its toolbar.
-      expect: it reads live, with no items to process; Follow-ups still holds 3 tasks
+      expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
       expect: the pipeline runs again, and Follow-ups holds 4 tasks
@@ -1268,6 +1268,14 @@ decision D-37: A pipeline is a Routine whose `pipeline` field is true, not any r
   affects: [F-10.1, createPipeline, testPipeline, deployPipeline]
   why: The user pointed out that routines with scripts exist that are not pipelines, and that a pipeline need not be a script, so the action cannot say which a routine is.
   rejected: [inferring a pipeline from a Script action — it shows pipeline UI on every scripted routine and none on a pipeline with another action]
+```
+
+```mdl
+decision D-38: QA-9 reads progress as processed out of total on the source card (0/6 after the test, 6/6 once live), following plugin-routine [D-6].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-9]
 ```
 
 ---

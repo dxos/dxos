@@ -304,7 +304,7 @@ export const steps = [
       }
       await caption(demo, 'Each stage: what went in, what came out');
       await page.waitForTimeout(BEAT * 2);
-      await caption(demo, 'Six items wait: a test does not move the pipeline along');
+      await caption(demo, '0/6 processed: a test does not move the pipeline along');
       await page.waitForTimeout(BEAT * 3);
     },
   },
@@ -318,7 +318,7 @@ export const steps = [
       await demo.click({ selector: DEPLOY, label: 'Deploy' });
       await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });
-      await caption(demo, 'Live: nothing left to process');
+      await caption(demo, 'Live: 6/6 processed');
       await page.waitForTimeout(BEAT * 2);
     },
   },
