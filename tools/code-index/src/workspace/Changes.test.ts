@@ -106,13 +106,19 @@ describe('Changes', () => {
     // Moved here unchanged from api.ts, and a file renamed unchanged: neither is a change to review.
     await writeFile(join(src, 'other.ts'), 'export const moved = (value: string): string => value.trim();\n');
     await git(root, 'mv', 'packages/lib/src/same.ts', 'packages/lib/src/same2.ts');
+    // A package the branch adds is not in the index, which is built from the working tree checked out below.
+    await mkdir(join(root, 'packages', 'fresh', 'src'), { recursive: true });
+    await writeFile(join(root, 'packages', 'fresh', 'package.json'), JSON.stringify({ name: '@fixture/fresh' }));
+    await writeFile(join(root, 'packages', 'fresh', 'src', 'index.ts'), 'export const hello = 1;\n');
     await git(root, 'add', '-A');
     await git(root, 'commit', '--quiet', '-m', 'feature');
+    await git(root, 'checkout', '--quiet', 'main');
 
     // Packages come from the index; the comparison itself is read from git.
     await EffectEx.runPromise(
       Effect.scoped(Effect.provide(Indexer.run({ root, workers: 1, reasoners: [] }), Store.layer(dir))),
     );
+    await git(root, 'checkout', '--quiet', 'feature');
   }, 120_000);
 
   afterAll(async () => {
@@ -134,12 +140,17 @@ describe('Changes', () => {
 
   const feature: Protocol.Comparison = { _tag: 'Refs', base: 'main', head: 'feature' };
 
-  test('a branch lists only the package and files it changed, moves and renames left out', async ({ expect }) => {
+  test('a branch lists the packages and files it changed, new packages included, moves and renames left out', async ({
+    expect,
+  }) => {
     const [repo] = await children(feature, Protocol.TREE_ROOT);
     expect(repo.detail).toBe('feature vs main');
     const packages = await children(feature, repo.id);
-    expect(packages.map((node) => [node.label, node.kind, node.change])).toEqual([['@fixture/lib', 'package', 'api']]);
-    const files = await children(feature, packages[0].id);
+    expect(packages.map((node) => [node.label, node.kind, node.change])).toEqual([
+      ['@fixture/fresh', 'package', 'api'],
+      ['@fixture/lib', 'package', 'api'],
+    ]);
+    const files = await children(feature, packages[1].id);
     expect(files.map((node) => [node.label, node.status, node.change])).toEqual([['src/api.ts', 'modified', 'api']]);
   });
 

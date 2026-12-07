@@ -88,6 +88,25 @@ export type Result = {
 
 const CODE = /\.[cm]?[jt]sx?$/;
 
+/** The packages whose `package.json` a comparison adds or changes, named as at the head. */
+export const changedPackages = (files: readonly FileChange[]): { readonly name: string; readonly path: string }[] =>
+  files.flatMap((file) => {
+    const dir =
+      file.path === 'package.json' ? '' : file.path.endsWith('/package.json') ? file.path.slice(0, -13) : undefined;
+    const name = dir ? packageName(file.after ?? file.before) : undefined;
+    return dir && name ? [{ name, path: dir }] : [];
+  });
+
+const packageName = (json: string | undefined): string | undefined => {
+  try {
+    const value: unknown = JSON.parse(json ?? '');
+    const name = typeof value === 'object' && value !== null ? Reflect.get(value, 'name') : undefined;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** Files larger than this are listed as changed but not parsed: generated code, not something to read by declaration. */
 const MAX_PARSED = 512 * 1024;
 
@@ -651,13 +670,22 @@ export const make = (store: Store.Api, root: string) =>
         return yield* result;
       });
 
-    /** The package each changed file belongs to, by the longest package path that contains it. */
-    const packageOf = Effect.gen(function* () {
-      const packages = (yield* store.select(PACKAGES))
-        .map((row) => ({ name: row.name, path: row.path }))
-        .toSorted((left, right) => right.path.length - left.path.length);
-      return (path: string) => packages.find((pkg) => path.startsWith(`${pkg.path}/`));
-    }).pipe(Effect.orElseSucceed(() => () => undefined));
+    /**
+     * The package each changed file belongs to, by the longest package path that contains it.
+     * The index holds only the working tree, so a package the comparison adds is read from its own `package.json`.
+     */
+    const packageOf = (result: Result) =>
+      Effect.gen(function* () {
+        const indexed = yield* store.select(PACKAGES).pipe(Effect.orElseSucceed(() => []));
+        const byPath = new Map(indexed.map((row) => [row.path, row.name]));
+        for (const pkg of changedPackages(result.files)) {
+          byPath.set(pkg.path, pkg.name);
+        }
+        const packages = [...byPath.entries()]
+          .map(([path, name]) => ({ name, path }))
+          .toSorted((left, right) => right.path.length - left.path.length);
+        return (path: string) => packages.find((pkg) => path.startsWith(`${pkg.path}/`));
+      });
 
     const entityNode = (file: string, entity: Entity, owner?: string): Protocol.TreeNode =>
       new Protocol.TreeNode({
@@ -683,7 +711,7 @@ export const make = (store: Store.Api, root: string) =>
     ): Effect.Effect<Protocol.TreeChildren[], CompareError> =>
       Effect.gen(function* () {
         const result = yield* compare(comparison);
-        const ownerOf = yield* packageOf;
+        const ownerOf = yield* packageOf(result);
         const groups = new Map<string, { readonly name: string; readonly files: FileChange[] }>();
         for (const file of result.files) {
           const pkg = ownerOf(file.path);
@@ -756,7 +784,7 @@ export const make = (store: Store.Api, root: string) =>
             return undefined;
           }
           const after = (file.after ?? '').split('\n');
-          const ownerOf = yield* packageOf;
+          const ownerOf = yield* packageOf(result);
           return new Protocol.TreeSource({
             id,
             title: path.split('/').at(-1) ?? path,
@@ -777,7 +805,7 @@ export const make = (store: Store.Api, root: string) =>
           if (!file || !entity) {
             return undefined;
           }
-          const ownerOf = yield* packageOf;
+          const ownerOf = yield* packageOf(result);
           return new Protocol.TreeSource({
             id,
             title: owner ? `${owner.name}.${entity.name}` : entity.name,

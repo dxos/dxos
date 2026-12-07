@@ -35,6 +35,7 @@ import { translations } from '@dxos/react-ui/translations';
 
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
+import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
@@ -689,10 +690,11 @@ type ExplorerProps = {
 const Explorer = ({ onActivate }: ExplorerProps) => {
   const registry = useContext(RegistryContext);
   // The changes view is a different tree, not a filter over this one: its own model, loader and open state.
-  const [comparing, setComparing] = useState(false);
-  const [comparison, setComparison] = useState<Protocol.Comparison>({ _tag: 'Worktree' });
+  const [comparing, setComparing] = useState(() => compareFromUrl() !== undefined);
+  const [comparison, setComparison] = useState<Protocol.Comparison>(() => compareFromUrl() ?? { _tag: 'Worktree' });
   const compare = comparing ? comparison : undefined;
   const compareKey = JSON.stringify(compare);
+  useEffect(() => compareToUrl(compare), [compareKey]);
   const model = useMemo(() => createModel(compare), [compareKey]);
   // A finished pass moves the revision; branches read before it reload, so the tree never shows a stale index.
   useEffect(() => {

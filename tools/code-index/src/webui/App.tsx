@@ -10,6 +10,7 @@ import * as IndexState from '../workspace/IndexState.ts';
 import type * as Protocol from '../workspace/Protocol.ts';
 import { Canvas } from './Canvas.tsx';
 import { api } from './client.ts';
+import { compareFromUrl } from './compareParam.ts';
 import { ExplorerIsland } from './react/Explorer.tsx';
 import { mount } from './react/Island.ts';
 import { type Tab, TabBarIsland } from './react/TabBar.tsx';
@@ -86,6 +87,10 @@ const TAB_KEY = 'code-index:tab';
 
 /** The tab last shown in this browser; storage can be absent (a private window), which means the agent tab. */
 const storedTab = (): Tab => {
+  // A link to a comparison is a link to the tree.
+  if (compareFromUrl()) {
+    return 'tree';
+  }
   try {
     return localStorage.getItem(TAB_KEY) === 'tree' ? 'tree' : 'agent';
   } catch {
