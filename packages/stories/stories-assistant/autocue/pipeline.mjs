@@ -142,6 +142,8 @@ export const steps = [
     done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 6,
     narration: 'Support mail arrives in the inbox: six messages from four senders. There is no pipeline yet.',
     run: async ({ demo, page }) => {
+      // The story's boot is not the demo: the take starts here.
+      await demo.cut();
       await demo.title({ value: 'Pipelines', subtitle: 'Ask, test, change, deploy', hold: 3_000 });
       await caption(demo, 'Support mail arrives');
       await sendMessages(demo, page, 6, BEAT / 3);
