@@ -43,6 +43,9 @@ const SCRIPT_TAB = '[data-testid="routine.tab.script"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const PLANK = '[data-testid="deck.plank"]';
+const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
+/** One per task in an open task list. */
+const TASK_ROW = `${PLANK} [data-testid="taskList.item.status"]`;
 const COMPANION = '[data-testid="deck.companion"]';
 const PROMPT_INPUT = `${COMPANION} [data-testid="assistant.prompt"] .cm-content`;
 /** A navtree entry by its exact label. */
@@ -167,9 +170,14 @@ const dismissIfVisible = async (page, selector) => {
 };
 
 /** Opens the Follow-ups list: the Work collection opens as a plank of cards, and the list is its one card. */
-const openFollowUps = async (demo, page) => {
+/** Opens the Follow-ups list and waits until it shows `count` tasks, so the take shows the list and not the collection. */
+const openFollowUps = async (demo, page, count) => {
   await openTreeItem(demo, page, ['Collections'], 'Work');
   await demo.click({ selector: `${PLANK} :text-is("${SPACE}") >> nth=0`, label: SPACE });
+  await page
+    .locator(TASK_ROW)
+    .nth(count - 1)
+    .waitFor({ timeout: 30_000 });
   await page.waitForTimeout(BEAT);
 };
 
@@ -245,6 +253,7 @@ export const steps = [
       await demo.title({ value: 'Routines', subtitle: 'Ask, inspect, enable', hold: 3_600 });
       await caption(demo, 'An Inbox of six emails; three ask a question');
       await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
+      await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(BEAT * 2);
     },
   },
@@ -301,7 +310,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, 'Three tasks, one for each question');
       await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
-      await openFollowUps(demo, page);
+      await openFollowUps(demo, page, TASKS);
       await waitForTasks(page, TASKS);
       await page.waitForTimeout(BEAT * 2);
     },
@@ -428,7 +437,7 @@ export const steps = [
     narration: 'The Follow-ups list holds four tasks: three from the test, and one for Carol’s new question.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Four follow-ups: the routine filed Carol’s question', 'middle');
-      await openFollowUps(demo, page);
+      await openFollowUps(demo, page, TASKS + 1);
       await waitForTasks(page, TASKS + 1);
       await page.waitForTimeout(BEAT * 4);
     },

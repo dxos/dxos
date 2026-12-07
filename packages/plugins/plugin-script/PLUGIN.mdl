@@ -940,7 +940,7 @@ test QA-9: Ask for a routine over the Inbox in Composer
       expect: the script the agent wrote, in the script editor
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
-      expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
+      expect: the switch is on and the source card reads 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
       expect: the routine runs again, and Follow-ups holds 4 tasks
@@ -1343,6 +1343,24 @@ decision D-44: ScriptArticle in the Section role leaves out its header and Scrip
   affects: [ScriptArticle]
   why: The user did not want two toolbars in the routine's Script tab, and of the options (the Section role, a data flag through the surface, the script's actions merged into the routine's toolbar) chose the Section role, the one that needs no new wiring.
   rejected: [a `toolbar` flag in the surface data — new props wiring for one caller; merging the script's actions into the routine's toolbar — plugin-script would have to expose its toolbar's actions]
+```
+
+```mdl
+decision D-45: A script shown in the Section role has no Run: its Execute companion invokes the script's deployed function only, and Logs lists that function's executions, so a script not yet deployed runs from its own article's toolbar. Refines [D-44].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptArticle]
+  why: D-44 said the companions still run an embedded script, but Execute offers an invoke only when the script has a deployed function.
+```
+
+```mdl
+decision D-46: QA-9's Enable step expects the switch on and 6/6 processed on the source card, which the Pipeline tab shows; the live state is in Overview's Pipeline section, not this tab. Refines [D-43].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The step switches on Enable from the Pipeline tab, where "reads live" has nothing on screen to check.
 ```
 
 ---
