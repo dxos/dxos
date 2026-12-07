@@ -19,6 +19,21 @@ export type RunEvent = {
   processName?: string;
 };
 
+/** One pipeline stage of a script run: the items that reached it and the items it passed on. */
+export type RunStage = {
+  readonly id: string;
+  readonly kind: string;
+  readonly in: number;
+  readonly out: number;
+};
+
+/** What a script run printed and what its pipeline stages did. */
+export type RunResult = {
+  readonly output: string;
+  readonly error?: string;
+  readonly stages?: readonly RunStage[];
+};
+
 export type RoutineRun = {
   /** The run's id: the pid of its first invocation, shared by its `Operation.runAgain()` continuations. */
   pid: string;
@@ -29,6 +44,8 @@ export type RoutineRun = {
   events: RunEvent[];
   /** Ref to the conversation (chat feed) created for this run, if any. */
   conversation?: Ref.Ref<Obj.Unknown>;
+  /** What the run's script printed and its stages did; absent for a run whose action is not a script. */
+  result?: RunResult;
 };
 
 /**
@@ -154,7 +171,18 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    runs.push({ pid, startedAt, duration, status, events, conversation });
+    // The last script result: a run that ran again reports once per invocation, and the latest stands for the run.
+    const result = allEvents.findLast((evt) => Trace.isOfType(Trace.ScriptResult, evt))?.data;
+
+    runs.push({
+      pid,
+      startedAt,
+      duration,
+      status,
+      events,
+      conversation,
+      ...(result ? { result } : {}),
+    });
   }
 
   // Newest first.

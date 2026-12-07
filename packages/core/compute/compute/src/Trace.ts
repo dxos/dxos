@@ -529,6 +529,36 @@ export const OperationEnd = EventType('operation.end', {
   isEphemeral: false,
 });
 
+/** Characters of a script's output kept in the trace; a run's full output goes only to its caller. */
+export const SCRIPT_OUTPUT_LIMIT = 4_000;
+
+/**
+ * What a script run printed and what its pipeline stages did. Persisted, unlike {@link OperationOutput}, so a
+ * run a trigger fired with no one watching can be read afterwards.
+ */
+export const ScriptResult = EventType('script.result', {
+  schema: Schema.Struct({
+    /** Operation key. */
+    key: Schema.String,
+    /** What the script printed and returned, cut to {@link SCRIPT_OUTPUT_LIMIT} characters. */
+    output: Schema.String,
+    /** Error message if the script failed. */
+    error: Schema.optional(Schema.String),
+    /** The stages of the pipelines the script ran, in order. */
+    stages: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          kind: Schema.String,
+          in: Schema.Number,
+          out: Schema.Number,
+        }),
+      ),
+    ),
+  }),
+  isEphemeral: false,
+});
+
 /**
  * Operation input. Emitted as an ephemeral event alongside {@link OperationStart}
  * so subscribers (such as the undo/redo history tracker) can observe the raw

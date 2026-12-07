@@ -428,6 +428,11 @@ export default Operation.make({
 
         const first = yield* run(FILE_FOLLOW_UPS);
         expect(first.error).toBeUndefined();
+        expect(first.stages).toEqual([
+          { id: 'asks-a-question', kind: 'filter', in: 2, out: 1 },
+          { id: 'title', kind: 'map', in: 1, out: 1 },
+          { id: 'not-filed', kind: 'filter', in: 1, out: 1 },
+        ]);
         expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
           'Reply to ada@example.com: Can you resend the invoice?',
         ]);
@@ -437,6 +442,11 @@ export default Operation.make({
         const second = yield* run(FILE_FOLLOW_UPS);
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
+        expect(second.stages?.map((stage) => [stage.in, stage.out])).toEqual([
+          [3, 2],
+          [2, 2],
+          [2, 1],
+        ]);
         expect(followUps.tasks).toHaveLength(2);
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),

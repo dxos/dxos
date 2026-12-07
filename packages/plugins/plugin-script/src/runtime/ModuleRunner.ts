@@ -24,6 +24,7 @@ import {
   parseDxnImportSpecifier,
 } from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
+import { Stage } from '@dxos/pipeline';
 
 /** Loads one module a script may import, by its specifier. */
 export type ModuleLoader = () => Promise<unknown>;
@@ -117,8 +118,12 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     const context = Context.merge(options.context, runtime.context);
     const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
+    // Counts the stages of any `@dxos/pipeline` the script runs, so its result says what each stage did.
+    const stages = Stage.collector();
+
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provideService(Stage.Observer, stages.observer),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -134,14 +139,18 @@ export const make = (options: Options): Operation.ScriptRunner => ({
       if (exit.value !== undefined) {
         lines.push(formatValue(exit.value));
       }
-      return { output: lines.join('\n') };
+      return { output: lines.join('\n'), ...stageMetrics(stages.metrics()) };
     }
 
     // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
     const error = errorMessage(exit.cause);
-    return { output: [...lines, `Error: ${error}`].join('\n'), error };
+    return { output: [...lines, `Error: ${error}`].join('\n'), error, ...stageMetrics(stages.metrics()) };
   }),
 });
+
+/** The result's `stages`, left out for a script that ran no pipeline. */
+const stageMetrics = (stages: readonly Stage.Metric[]): Pick<Operation.ScriptResult, 'stages'> =>
+  stages.length > 0 ? { stages } : {};
 
 /** Why the script itself could not run: it did not compile, imported something unavailable, or exported no handler. */
 export class ModuleError extends BaseError.extend('ModuleError', 'Script module could not run') {}

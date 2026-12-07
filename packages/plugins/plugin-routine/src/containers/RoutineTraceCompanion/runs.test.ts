@@ -199,6 +199,41 @@ describe('groupIntoRuns', () => {
     });
   });
 
+  test("a script run carries its result: what it printed and each stage's counts", ({ expect }) => {
+    const result = {
+      key: 'test',
+      output: 'filed 1 follow-ups',
+      stages: [{ id: 'asks-a-question', kind: 'filter', in: 3, out: 1 }],
+    };
+    // The script runs as a child process of the routine's run, as it does when a manual run invokes it.
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      makeMessage({
+        pid: 'script',
+        parentPid: 'root',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.ScriptResult.key,
+        eventData: result,
+        timestamp: 1500,
+      }),
+      makeMessage({
+        pid: 'root',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'success',
+        timestamp: 2000,
+      }),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.status).toBe('success');
+    expect(run.result).toEqual(result);
+  });
+
+  test('a run of an action that is not a script has no result', ({ expect }) => {
+    const [run] = groupIntoRuns([makeMessage({ pid: 'p1', triggerEntityId: TRIGGER_ID })], new Set([TRIGGER_ID]));
+    expect(run.result).toBeUndefined();
+  });
+
   test('deep parent chain (>20 levels) resolves to root run', ({ expect }) => {
     const depth = 25;
     const messages: Trace.Message[] = [];
@@ -234,19 +269,23 @@ function makeMessage(opts: {
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
+  /** The event's whole payload, for an event that is not an operation's start or end. */
+  eventData?: unknown;
   timestamp?: number;
 }): Trace.Message {
   const event = {
     type: opts.eventType ?? Trace.OperationStart.key,
     timestamp: opts.timestamp ?? Date.now(),
-    data: opts.eventOutcome
-      ? {
-          key: 'test',
-          outcome: opts.eventOutcome,
-          ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
-          ...(opts.eventError && { error: opts.eventError }),
-        }
-      : { key: 'test' },
+    data: opts.eventData
+      ? opts.eventData
+      : opts.eventOutcome
+        ? {
+            key: 'test',
+            outcome: opts.eventOutcome,
+            ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
+            ...(opts.eventError && { error: opts.eventError }),
+          }
+        : { key: 'test' },
   } as Trace.Event;
   return Obj.make(Trace.Message, {
     meta: {

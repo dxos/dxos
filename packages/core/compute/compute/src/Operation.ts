@@ -806,6 +806,15 @@ export type ScriptRequest = {
   readonly skillTokens?: readonly string[];
 };
 
+/** One pipeline stage of a run: the items that reached it and the items it passed on. */
+export const ScriptStage = Schema$.Struct({
+  id: Schema$.String,
+  kind: Schema$.String,
+  in: Schema$.Number,
+  out: Schema$.Number,
+});
+export type ScriptStage = Schema$.Schema.Type<typeof ScriptStage>;
+
 /**
  * What a run produced: what the script printed, why it failed when it did, and the calls it made.
  *
@@ -816,6 +825,8 @@ export const ScriptResult = Schema$.Struct({
   /** Present exactly when the script itself failed; `output` then holds what it printed first. */
   error: Schema$.optional(Schema$.String),
   stats: Schema$.optional(ScriptStats),
+  /** The stages of the pipelines the script ran, in order; absent when its backend does not observe them. */
+  stages: Schema$.optional(Schema$.Array(ScriptStage)),
 });
 export type ScriptResult = Schema$.Schema.Type<typeof ScriptResult>;
 

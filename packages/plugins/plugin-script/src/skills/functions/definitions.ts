@@ -5,6 +5,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
 import { Database, DXN, Hypergraph, Obj, Ref } from '@dxos/echo';
@@ -241,6 +242,72 @@ export const AutomateScript = Operation.make({
   }),
   output: Schema.Struct({
     routine: Schema.String.annotate({ description: 'URI of the routine that was created.' }),
+  }),
+  services: [Database.Service],
+});
+
+const PipelineRef = Ref.Ref(Routine.Routine).annotate({
+  description: 'The pipeline: the Routine object CreatePipeline returned.',
+});
+
+export const CreatePipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.createPipeline'),
+    name: 'Create pipeline',
+    description:
+      'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
+      'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
+      'Write its script with WriteScript, check it with TestPipeline, and leave deploying it to the user unless they ask.',
+    icon: 'ph--flow-arrow--regular',
+  },
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'Name of the pipeline, a few words.' }),
+    source: Ref.Ref(Obj.Unknown).annotate({
+      description: 'The feed the pipeline reads, or an object that has one (a Mailbox, whose feed holds its messages).',
+    }),
+    description: Schema.optional(Schema.String).annotate({
+      description: 'What the pipeline does, in a sentence the user would recognise as their request.',
+    }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({ description: 'URI of the pipeline (a Routine). Pass it to TestPipeline.' }),
+    script: Schema.String.annotate({ description: "URI of the pipeline's Script. Pass it to WriteScript." }),
+  }),
+  services: [Database.Service],
+});
+
+export const TestPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.testPipeline'),
+    name: 'Test pipeline',
+    description:
+      "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
+      'Returns what the script printed and, for each stage of its @dxos/pipeline, how many items reached it and how many it passed on. ' +
+      'Read the stage counts: a stage that passes nothing on, or everything, is usually a mistake. When it fails, fix the source with WriteScript and test again.',
+    icon: 'ph--flask--regular',
+  },
+  input: Schema.Struct({ routine: PipelineRef }),
+  output: Operation.ScriptResult,
+  services: [Database.Service],
+});
+
+export const DeployPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.deployPipeline'),
+    name: 'Deploy pipeline',
+    description:
+      'Deploys a pipeline, so its script runs by itself on every new item in its feed; or pauses a deployed one. ' +
+      'Deploy only a pipeline whose last test passed, and only when the user asks.',
+    icon: 'ph--rocket-launch--regular',
+  },
+  input: Schema.Struct({
+    routine: PipelineRef,
+    enabled: Schema.optional(Schema.Boolean).annotate({
+      description: 'False pauses the pipeline. Defaults to true.',
+    }),
+  }),
+  output: Schema.Struct({
+    deployed: Schema.Boolean.annotate({ description: 'Whether the pipeline now runs on new items.' }),
   }),
   services: [Database.Service],
 });

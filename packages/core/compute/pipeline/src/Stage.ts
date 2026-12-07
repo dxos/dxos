@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 
@@ -32,6 +33,90 @@ export const DEFAULT_BUFFER_SIZE = 16;
 export type Stage<In, Out, E = never, R = never> = <E0 = never, R0 = never>(
   self: Stream.Stream<In, E0, R0>,
 ) => Stream.Stream<Out, E0 | E, R0 | R>;
+
+/** How a stage transforms its stream; names the constructor that built it. */
+export type Kind = 'map' | 'window' | 'batch' | 'filter';
+
+/** One stage's traffic over a run: the items that reached it and the items it passed on. */
+export type Metric = {
+  readonly id: string;
+  readonly kind: Kind;
+  readonly in: number;
+  readonly out: number;
+};
+
+/** Counts one stage's traffic for an {@link Observer}. */
+export type Counter = {
+  readonly in: () => void;
+  readonly out: () => void;
+};
+
+/**
+ * Sees every stage of the pipelines built while it is provided. A host that runs someone else's pipeline
+ * (a script runner) provides one to report what each stage did, with no change to the pipeline's code.
+ */
+export type Observer = {
+  /** Called once per stage as its stream starts; answers the counter that stage reports to. */
+  readonly stage: (id: string, kind: Kind) => Counter;
+};
+
+/** The observer of the stages built in this context; absent by default, so a stage costs nothing extra. */
+export const Observer: Context.Reference<Observer | undefined> = Context.Reference<Observer | undefined>(
+  '@dxos/pipeline/Stage/Observer',
+  { defaultValue: () => undefined },
+);
+
+/**
+ * An {@link Observer} that keeps each stage's counts, in pipeline order. A stream starts from its sink, so a
+ * pipeline's stages register last to first, all of them before its first item moves; a stage that registers
+ * after traffic therefore opens the next pipeline.
+ */
+export const collector = (): { readonly observer: Observer; readonly metrics: () => readonly Metric[] } => {
+  type Counts = { id: string; kind: Kind; in: number; out: number };
+  const pipelines: Counts[][] = [];
+  return {
+    observer: {
+      stage: (id, kind) => {
+        const stage: Counts = { id, kind, in: 0, out: 0 };
+        const current = pipelines.at(-1);
+        if (current === undefined || current.some((other) => other.in > 0)) {
+          pipelines.push([stage]);
+        } else {
+          current.unshift(stage);
+        }
+        return {
+          in: () => {
+            stage.in++;
+          },
+          out: () => {
+            stage.out++;
+          },
+        };
+      },
+    },
+    metrics: () => pipelines.flat().map((stage) => ({ ...stage })),
+  };
+};
+
+// Counts are taken only when an observer is provided; without one the transform is applied as is.
+const observed = <In, Out, E0, R0, E1, R1>(
+  id: string,
+  kind: Kind,
+  self: Stream.Stream<In, E0, R0>,
+  transform: (self: Stream.Stream<In, E0, R0>) => Stream.Stream<Out, E1, R1>,
+): Stream.Stream<Out, E1, R1> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const observer = yield* Observer;
+      if (observer === undefined) {
+        return transform(self);
+      }
+      const counter = observer.stage(id, kind);
+      return transform(self.pipe(Stream.tap(() => Effect.sync(counter.in)))).pipe(
+        Stream.tap(() => Effect.sync(counter.out)),
+      );
+    }),
+  );
 
 /** Options shared by buffering stage constructors. */
 type BufferOptions = {
@@ -81,14 +166,16 @@ export const map =
     options: MapOptions = {},
   ): Stage<In, Exclude<Out, undefined>, E, R> =>
   <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    self.pipe(
-      withBuffer(options),
-      // The overflow buffer sits *before* `mapEffect`: while a run is in flight it absorbs new
-      // input, so `sliding` coalesces to the latest queued item (latest-wins) and `dropping` sheds
-      // new arrivals. A buffer after `mapEffect` would bound outputs, not in-flight input, leaving
-      // overflow inert.
-      Stream.mapEffect((item) => fn(item).pipe(Effect.withSpan(id)), { concurrency: options.concurrency ?? 1 }),
-      Stream.filter((item): item is Exclude<Out, undefined> => item !== undefined),
+    observed(id, 'map', self, (self) =>
+      self.pipe(
+        withBuffer(options),
+        // The overflow buffer sits *before* `mapEffect`: while a run is in flight it absorbs new
+        // input, so `sliding` coalesces to the latest queued item (latest-wins) and `dropping` sheds
+        // new arrivals. A buffer after `mapEffect` would bound outputs, not in-flight input, leaving
+        // overflow inert.
+        Stream.mapEffect((item) => fn(item).pipe(Effect.withSpan(id)), { concurrency: options.concurrency ?? 1 }),
+        Stream.filter((item): item is Exclude<Out, undefined> => item !== undefined),
+      ),
     );
 
 /**
@@ -113,17 +200,19 @@ export const window = <In, Out, E, R>(
   }
 
   return <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    self.pipe(
-      Stream.mapAccum(
-        () => [] as readonly In[],
-        (buffer, item) => {
-          const next = [...buffer, item].slice(-size);
-          return [next, [next]];
-        },
+    observed(id, 'window', self, (self) =>
+      self.pipe(
+        Stream.mapAccum(
+          () => [] as readonly In[],
+          (buffer, item) => {
+            const next = [...buffer, item].slice(-size);
+            return [next, [next]];
+          },
+        ),
+        Stream.mapEffect((buffer) => fn(buffer).pipe(Effect.withSpan(id)), { concurrency: 1 }),
+        withBuffer(options),
+        Stream.filter((item): item is Exclude<Out, undefined> => item !== undefined),
       ),
-      Stream.mapEffect((buffer) => fn(buffer).pipe(Effect.withSpan(id)), { concurrency: 1 }),
-      withBuffer(options),
-      Stream.filter((item): item is Exclude<Out, undefined> => item !== undefined),
     );
 };
 
@@ -161,18 +250,20 @@ export const batch = <In, Out, E, R>(
   type Pending = { readonly items: readonly In[]; readonly weight: number };
   const empty: Pending = { items: [], weight: 0 };
   return <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    self.pipe(
-      Stream.mapAccum(
-        () => empty,
-        (pending, item): readonly [Pending, ReadonlyArray<readonly In[]>] => {
-          const next = { items: [...pending.items, item], weight: pending.weight + weight(item) };
-          return next.weight >= size ? [empty, [next.items]] : [next, []];
-        },
-        { onHalt: (pending) => (pending.items.length > 0 ? [pending.items] : []) },
+    observed(id, 'batch', self, (self) =>
+      self.pipe(
+        Stream.mapAccum(
+          () => empty,
+          (pending, item): readonly [Pending, ReadonlyArray<readonly In[]>] => {
+            const next = { items: [...pending.items, item], weight: pending.weight + weight(item) };
+            return next.weight >= size ? [empty, [next.items]] : [next, []];
+          },
+          { onHalt: (pending) => (pending.items.length > 0 ? [pending.items] : []) },
+        ),
+        Stream.mapEffect((items) => fn(items).pipe(Effect.withSpan(id)), { concurrency }),
+        Stream.flattenIterable,
+        withBuffer(options),
       ),
-      Stream.mapEffect((items) => fn(items).pipe(Effect.withSpan(id)), { concurrency }),
-      Stream.flattenIterable,
-      withBuffer(options),
     );
 };
 
@@ -180,7 +271,7 @@ export const batch = <In, Out, E, R>(
 export const filter =
   <In>(id: string, pred: (item: In) => boolean): Stage<In, In> =>
   <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    self.pipe(Stream.filter(pred));
+    observed(id, 'filter', self, (self) => self.pipe(Stream.filter(pred)));
 
 /**
  * A pass-through stage that reports live progress to the {@link Progress} registry: it registers the
