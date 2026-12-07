@@ -560,11 +560,6 @@ export type StorybookOptions = {
    * (e.g. procedural 3D generation) exceed under CI load.
    */
   timeout?: number;
-  /**
-   * Run story files one at a time. Story files share one headless page's main thread, so stories that
-   * drive long timed scripts starve each other when files run in parallel.
-   */
-  fileParallelism?: boolean;
 };
 
 export type NodeOptions = {
@@ -659,7 +654,6 @@ const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
       // module graph across story files and avoid cumulative WebAssembly memory exhaustion.
       ...(options?.isolate !== undefined ? { isolate: options.isolate } : {}),
       ...(options?.timeout !== undefined ? { testTimeout: options.timeout } : {}),
-      ...(options?.fileParallelism !== undefined ? { fileParallelism: options.fileParallelism } : {}),
       browser: {
         enabled: true,
         headless: true,

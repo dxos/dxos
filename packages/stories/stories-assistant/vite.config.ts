@@ -17,11 +17,7 @@ const config = defineConfig({
   // test inside the checklist wait whenever the drain ran long, which reads as an unexplained
   // timeout rather than as the bound it actually is.
   // One module graph for every story file: re-instantiating the WASM crypto per file exhausts chromium's Wasm memory.
-  // One file at a time: the scripted stories' timed turns starve each other on the page's shared main thread.
-  test: {
-    node: { environment: 'jsdom' },
-    storybook: { timeout: 330_000, isolate: false, fileParallelism: false },
-  },
+  test: { node: { environment: 'jsdom' }, storybook: { timeout: 330_000, isolate: false } },
 });
 
 /**

@@ -8,10 +8,10 @@ tags:
   - storybook
 tasks:
   test-storybook:
-    # The scripted multi-session play tests (Delegation, SupportAgent) each run 90-180s, and the files run one at
-    # a time (vite.config.ts), so the suite takes ~15 minutes, past the 600s preset.
+    # The scripted multi-session play tests (Delegation, SupportAgent) each run 90-180s; together they pass
+    # locally in ~5 minutes but exceed the 600s preset under CI contention, which kills the task mid-run.
     options:
-      timeout: 1800
+      timeout: 1200
   # Agent.stories drives the REAL Claude Agent SDK through the sidecar middleware, so it carries the
   # repo's `manual` tag and is skipped by `test-storybook` until this variable opts in.
   test-storybook-live:
