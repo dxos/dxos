@@ -7,8 +7,8 @@
  * counts each sender's email into the sheet. The agent builds it as a pipeline, a routine whose script runs the
  * mailbox's feed through named stages, and tests it on the mail already there, which fills the sheet. The routine's
  * Overview tab ends with its Pipeline section, and Details switches to the Pipeline tab: the stages, source to sink, with
- * what each took in and gave out. The Script tab holds the script the agent wrote. Enable switches it on, and new mail
- * updates the sheet with no one clicking anything.
+ * what each took in and gave out. The Script tab holds the script the agent wrote. Enable switches it on, and with the
+ * sheet open, new mail updates it with no one clicking anything.
  *
  * @title Pipelines: count the inbox into a sheet
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-4
@@ -161,13 +161,7 @@ const pipelineName = (page) =>
     }
   }, SPACE);
 
-/** A number the Pipeline section or tab carries as an attribute: `runs` or `pending`. */
-const pipelineCount = (page, name) =>
-  page.evaluate(
-    ({ selector, name }) => Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN),
-    { selector: COUNTS, name },
-  );
-
+/** Waits until a count the Pipeline section or tab carries as an attribute, `runs` or `pending`, passes `test`. */
 const waitForPipeline = (page, name, test, timeout = 60_000) =>
   page.waitForFunction(
     ({ selector, name, test }) => {
@@ -305,6 +299,52 @@ const waitForAgent = (page) =>
     { companion: COMPANION, busy: BUSY.source },
     { timeout: AGENT_TIMEOUT, polling: 1_000 },
   );
+
+/**
+ * Waits until no sidebar row carries the assistant's star: animated while the agent works, amber once it has finished
+ * and its reply is unread. The open chat marks its reply read, so the demo stays on it until then.
+ */
+const waitForRead = (page) =>
+  page.waitForFunction(
+    (selector) => !document.querySelector(selector),
+    '[data-testid="deck.sidebar"] [data-scope="attention-glyph"][data-mark="star"]',
+    { timeout: 60_000, polling: 500 },
+  );
+
+/**
+ * Scrolls the open script to its first stage and centres it. The editor renders only the lines in view, so it scrolls
+ * down until that line exists.
+ */
+const scrollToStages = async (page) => {
+  const line = page.locator(`${PLANK} .cm-line`, { hasText: 'Stage.' }).first();
+  for (let step = 0; step < 20 && (await line.count()) === 0; step++) {
+    await page
+      .locator(`${PLANK} .cm-scroller`)
+      .first()
+      .evaluate((scroller) => scroller.scrollBy({ top: scroller.clientHeight / 2, behavior: 'smooth' }));
+    await page.waitForTimeout(400);
+  }
+  await line.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+};
+
+/** Opens the Email counts sheet from Collections and waits for its grid. */
+const openSheet = async (demo, page) => {
+  await openTreeItem(demo, page, ['Collections'], SHEET);
+  const shown = await page
+    .locator(GRID)
+    .first()
+    .waitFor({ timeout: 5_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!shown) {
+    // When the sheet is already in the plank's trail (the agent opened it, then the routine), the tree click leaves
+    // the later object showing; the sheet's crumb goes back to it.
+    await demo.click({ selector: `${PLANK} [data-scope="breadcrumb"] button:text-is("${SHEET}")`, label: SHEET });
+    await page.locator(GRID).first().waitFor({ timeout: 30_000 });
+  }
+};
 
 const dismissIfVisible = async (page, selector) => {
   const locator = page.locator(selector).first();
@@ -447,6 +487,7 @@ export const steps = [
       }
       await waitForSheet(page, FIRST_COUNTS, AGENT_TIMEOUT);
       await waitForAgent(page);
+      await waitForRead(page);
       await demo.speed({ factor: 1 });
       await caption(demo, 'Built and tested; Enable is left to you');
       await page.waitForTimeout(BEAT * 2);
@@ -458,21 +499,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, 'The test filled the sheet: one row per sender');
       await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
-      await openTreeItem(demo, page, ['Collections'], SHEET);
-      const shown = await page
-        .locator(GRID)
-        .first()
-        .waitFor({ timeout: 5_000 })
-        .then(
-          () => true,
-          () => false,
-        );
-      if (!shown) {
-        // When the agent opened the sheet and then the routine, the plank's trail holds both and the tree click leaves
-        // the routine showing; the sheet's crumb goes back to it.
-        await demo.click({ selector: `${PLANK} [data-scope="breadcrumb"] button:text-is("${SHEET}")`, label: SHEET });
-        await page.locator(GRID).first().waitFor({ timeout: 30_000 });
-      }
+      await openSheet(demo, page);
       await waitForGrid(page, FIRST_COUNTS);
       await page.waitForTimeout(BEAT * 3);
     },
@@ -521,10 +548,7 @@ export const steps = [
       await demo.click({ selector: SCRIPT_TAB, label: 'Script' });
       await page.locator(`${PLANK} .cm-content`).first().waitFor({ timeout: 30_000 });
       // The bottom caption would cover the stages, which sit past the editor's middle.
-      await page
-        .locator(`${PLANK} .cm-line`, { hasText: 'Stage.' })
-        .first()
-        .evaluate((line) => line.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      await scrollToStages(page);
       await caption(demo, 'The script the agent wrote: its stages', { position: 'bottom', hold: 4_000 });
       await page.waitForTimeout(BEAT * 3);
     },
@@ -546,31 +570,26 @@ export const steps = [
     },
   },
   {
-    name: 'New mail runs the pipeline',
-    narration:
-      'Dara follows up and Jonas writes for the first time. The pipeline runs on each with no one clicking anything.',
+    name: 'Open the sheet',
+    narration: 'With the pipeline live, the sheet is open to watch the next mail arrive.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'New mail arrives: Dara follows up, Jonas writes', { position: 'bottom' });
-      const before = await pipelineCount(page, 'runs');
-      await deliver(page, DARA);
-      await page.waitForTimeout(BEAT);
-      await deliver(page, JONAS);
-      await waitForPipeline(page, 'runs', { above: before }, 120_000);
-      await waitForPipeline(page, 'pending', { equals: 0 }, 120_000);
-      await waitForSheet(page, SECOND_COUNTS, 120_000);
-      await caption(demo, 'The pipeline ran on the new mail', { position: 'bottom', hold: 3_500 });
-      await page.waitForTimeout(BEAT * 3);
+      await caption(demo, 'Watch the sheet');
+      await openSheet(demo, page);
+      await waitForGrid(page, FIRST_COUNTS);
+      await page.waitForTimeout(BEAT * 2);
     },
   },
   {
-    name: 'The sheet follows',
-    narration: 'The Email counts sheet shows Dara at 2 and a new row for Jonas.',
+    name: 'New mail updates the sheet',
+    narration:
+      'Dara follows up and Jonas writes for the first time. The pipeline runs on each with no one clicking anything, and the sheet shows Dara at 2 and a new row for Jonas.',
     run: async ({ demo, page }) => {
-      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
-      await openTreeItem(demo, page, ['Collections'], SHEET);
-      await page.locator(GRID).first().waitFor({ timeout: 30_000 });
-      await waitForGrid(page, SECOND_COUNTS);
-      await caption(demo, 'The sheet follows: Dara 2, and a row for Jonas', { hold: 4_000 });
+      await caption(demo, 'New mail arrives: Dara follows up, Jonas writes');
+      await deliver(page, DARA);
+      await page.waitForTimeout(BEAT);
+      await deliver(page, JONAS);
+      await waitForGrid(page, SECOND_COUNTS, 120_000);
+      await caption(demo, 'The pipeline ran: Dara 2, and a row for Jonas', { hold: 4_000 });
       await page.waitForTimeout(BEAT * 4);
     },
   },

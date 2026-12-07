@@ -769,7 +769,8 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
     - name: The agent builds a pipeline and tests it
       do: Wait for the agent to finish.
       expect: the agent enables the Pipeline skill, creates a pipeline, writes its script with named stages and
-        tests it; it says Enable in the routine's toolbar switches it on, and does not enable it
+        tests it; it says Enable in the routine's toolbar switches it on, and does not enable it. The chat stays
+        open until the Sales row in the sidebar shows no assistant star, so the reply has been read
     - name: See the counts
       do: Open the Email counts sheet.
       expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
@@ -786,12 +787,12 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: it reads live, with nothing left to process
-    - name: New mail arrives
-      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
-      expect: the routine runs again, with nothing left to process
-    - name: The sheet follows
+    - name: Open the sheet
       do: Open the Email counts sheet.
-      expect: Dara 2 and a row for Jonas with 1; Wes still 1
+      expect: the counts from the test
+    - name: New mail updates the sheet
+      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
+      expect: with no one clicking anything, the sheet shows Dara 2 and a row for Jonas with 1; Wes still 1
   note: What the agent writes is model-behavioural; the checks read the sheet and the pipeline, not the source, and
     accept a row keyed by the sender's name as well as its address.
 ```
@@ -1478,6 +1479,14 @@ decision D-54: QA-4 walks the routine's tabs as QA-9 does: Details switches to t
   for: user:wittjosiah
   affects: [QA-4]
   why: org.dxos.plugin.automation#D-11 and #D-12 moved the pipeline from a companion into tabs on the routine's article and made Enable a switch, and the user asked for the demo again on top of it. The Script tab is in because it shows what the agent wrote, the part of a pipeline the companion never showed.
+```
+
+```mdl
+decision D-55: In QA-4 the sheet is open when the new mail arrives, so the update shows as it happens, and the chat stays open after the agent finishes until the Sales row in the sidebar shows no assistant star. Revises [D-50].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4]
+  why: The user wanted to watch the sheet change rather than open it after the fact, and did not want the demo to leave the chat while the mailbox's row still marked the assistant's reply as pending. The star stays amber while a finished reply is unread, and the open chat marks it read.
 ```
 
 ---
