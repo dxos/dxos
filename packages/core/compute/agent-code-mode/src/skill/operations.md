@@ -39,6 +39,10 @@ if (exit._tag === 'Failure') {
 
 Most of what an operation does to a single object is a line of `Obj` / `Database` code. Prefer that.
 
+The exception is creating an object whose type lists `skills` (Query types shows them): create it with that skill's
+operation. A project made with `Obj.make` has no task set, outline or instructions; the project skill's
+`projects-create` makes all of them.
+
 ## Services no operation exposes
 
 A service the workspace provides but no operation wraps is resolved by its key through the process's
