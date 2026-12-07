@@ -118,6 +118,10 @@ const ask = async (demo, page, prompt) => {
  */
 const sendMessages = async (demo, page, total, beat = BEAT) => {
   for (let before = await page.locator(MESSAGES).count(); before < total; before++) {
+    // The button is disabled while the last message is still being delivered.
+    await page.waitForFunction((selector) => document.querySelector(selector)?.disabled === false, STEP, {
+      timeout: 30_000,
+    });
     await demo.click({ selector: STEP, label: 'Send next message' });
     await page.waitForFunction(
       ({ selector, before }) => document.querySelectorAll(selector).length > before,
