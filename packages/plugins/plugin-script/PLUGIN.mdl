@@ -899,11 +899,12 @@ test QA-8: Build, change and deploy a pipeline in the support story
 ```
 
 ```mdl
-test QA-9: Build and deploy a pipeline in Composer
+test QA-9: Ask for a routine over the Inbox in Composer
   desc: |
-    QA-8's flow in the app, over the Follow-ups sample space: the companion chat builds a pipeline that
-    files a task for each email in the Inbox that asks a question, the user opens it, deploys it, a new
-    email runs it, and Reset runs it from the beginning.
+    QA-8's flow in the app, over the Follow-ups sample space: from the Inbox's companion chat the user asks for
+    a routine, without saying pipeline, that files a task for each email that asks a question. The agent builds
+    a pipeline and tests it, the tasks are in the list, the user opens the routine, sees its stages, enables it,
+    a new email runs it, and Reset runs it from the beginning.
   actors: human
   covers: [F-10]
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
@@ -912,32 +913,35 @@ test QA-9: Build and deploy a pipeline in Composer
     - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: an Inbox of 6 messages,
       3 of which ask a question, and a Follow-ups task list with no tasks
   steps:
+    - name: Open the Inbox
+      do: Open Inbox under Mailboxes.
+      expect: the Inbox's 6 messages
+    - name: Ask the assistant for a routine
+      do: Open the Inbox's companion chat, type "Make a routine that files a task in my Follow-ups list for each
+        email here that asks a question." and send it.
+      expect: the prompt in the chat
+    - name: The agent builds the routine and tests it
+      do: Wait for the agent to finish.
+      expect: the agent says it built and tested the routine and that Enable in its toolbar switches it on
     - name: Open the Follow-ups list
       do: Open Follow-ups in the Work collection.
-      expect: a task list with no tasks
-    - name: Ask the assistant for a pipeline
-      do: Open the companion chat, type "Build a pipeline over my Inbox that files a task in the Follow-ups
-        list for each email that asks a question." and send it.
-      expect: the prompt in the chat
-    - name: The agent builds the pipeline and tests it
-      do: Wait for the agent to finish.
-      expect: Follow-ups holds 3 tasks
-    - name: Open the pipeline
+      expect: 3 tasks, one for each email that asks a question
+    - name: Open the routine
       do: Open the new routine in the navtree.
       expect: its settings end with a Pipeline section that reads tested, 0/6 processed, from Inbox
     - name: Open its stages
       do: Click Details in the Pipeline section.
       expect: the pipeline companion opens with a chain of cards flowing down, one per stage with its counts,
         and 0/6 processed on the source card, which is titled Inbox
-    - name: Enable the pipeline
+    - name: Enable the routine
       do: Click Enable in its toolbar.
       expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
-      expect: the pipeline runs again, and Follow-ups holds 4 tasks
-    - name: Reset the pipeline to the beginning
+      expect: the routine runs again, and Follow-ups holds 4 tasks
+    - name: Reset the routine to the beginning
       do: Click Reset in its toolbar.
-      expect: the pipeline runs over the whole Inbox again and has no items to process
+      expect: the routine runs over the whole Inbox again and has no items to process
     - name: The list follows
       do: Open Follow-ups.
       expect: 4 tasks, none filed twice
@@ -1309,6 +1313,14 @@ decision D-41: QA-9 switches the pipeline on with Enable, the toolbar's label fo
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-9]
+```
+
+```mdl
+decision D-42: QA-9 starts from the Inbox's companion chat and asks for a routine without naming a pipeline, then opens the Follow-ups list before the routine. The agent still leaves enabling to the user, and the new email stays as the proof that an enabled routine runs by itself. The Pipeline skill takes a request for a routine that works through a feed's items as a request for a pipeline, and its guidance says Enable where it said Deploy.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-9]
+  why: The user wanted the demo to start where the mail is and to ask in the user's own words, a routine, not the system's. They chose to keep the Tested state and Enable in the toolbar over the agent enabling it from the chat, and asked that the new email stay in.
 ```
 
 ---

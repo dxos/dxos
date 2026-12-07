@@ -3,14 +3,14 @@
 //
 
 /**
- * Ask the assistant for a pipeline, in Composer. The agent creates a routine backed by a script, writes the script and
- * tests it against the Inbox: the Follow-ups list gets a task for each email that asks a question. The pipeline's own
+ * Ask for a routine from the Inbox, in Composer. The Inbox's assistant builds a pipeline, a routine backed by a script,
+ * and tests it against the mail: the Follow-ups list gets a task for each email that asks a question. The routine's
  * page ends its settings with a Pipeline section: its state, how many items it has processed, its runs and its
  * outputs. Details opens the last run in a companion as a chain of cards flowing down, source to sink, with what each
  * stage took in and passed on. Enable switches it on, a new email runs it with no one clicking anything, and Reset
  * runs it over the Inbox from the beginning.
  *
- * @title Pipelines in Composer: ask, inspect, enable
+ * @title Routines in Composer: ask, inspect, enable
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
  *   (EDGE preview, which serves the assistant's model).
@@ -21,8 +21,7 @@ const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-9';
 const SPACE = 'Follow-ups';
 const TEMPLATE = 'org.dxos.plugin-debug.template.follow-ups';
 const PLUGINS = ['org.dxos.plugin.debug', 'org.dxos.plugin.script', 'org.dxos.plugin.inbox', 'org.dxos.plugin.tasks'];
-const PROMPT =
-  'Build a pipeline over my Inbox that files a task in the Follow-ups list for each email that asks a question.';
+const PROMPT = 'Make a routine that files a task in my Follow-ups list for each email here that asks a question.';
 const AGENT_TIMEOUT = 420_000;
 /** The tasks the six seeded emails ask for. */
 const TASKS = 3;
@@ -234,24 +233,23 @@ export const steps = [
     },
   },
   {
-    name: 'Open the Follow-ups list',
-    narration:
-      'The space holds an Inbox with six messages, three of which ask a question, and an empty Follow-ups list.',
+    name: 'Open the Inbox',
+    narration: 'The space holds an Inbox with six emails, three of which ask a question, and an empty Follow-ups list.',
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
-      await demo.title({ value: 'Pipelines', subtitle: 'Ask, inspect, enable', hold: 3_600 });
-      await caption(demo, 'An Inbox, and a Follow-ups list with no tasks yet');
-      await openFollowUps(demo, page);
+      await demo.title({ value: 'Routines', subtitle: 'Ask, inspect, enable', hold: 3_600 });
+      await caption(demo, 'An Inbox of six emails; three ask a question');
+      await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
-    name: 'Ask the assistant for a pipeline',
-    narration: 'Open the assistant beside the list and ask for a pipeline over the Inbox.',
+    name: 'Ask the assistant for a routine',
+    narration: "Open the Inbox's assistant and ask, in plain words, for a routine that files the questions as tasks.",
     done: async ({ page }) => (await pipelineName(page)) !== null,
     run: async ({ demo, page }) => {
-      await caption(demo, 'Ask the assistant for a pipeline');
+      await caption(demo, 'Ask the Inbox’s assistant for a routine');
       const tab = '[data-testid="deck.companion.tab.assistant-chat"]';
       if (
         !(await page
@@ -272,9 +270,9 @@ export const steps = [
     },
   },
   {
-    name: 'The agent builds the pipeline and tests it',
+    name: 'The agent builds the routine and tests it',
     narration:
-      'The agent creates the pipeline, writes its script and tests it against the mail already in the Inbox. The list gets a task for each email that asks a question.',
+      'The agent builds the routine as a pipeline, writes its script and tests it against the mail already in the Inbox.',
     run: async ({ demo, page }) => {
       await caption(demo, 'The agent builds it and tests it on the Inbox');
       await demo.speed({ factor: 8 });
@@ -289,17 +287,28 @@ export const steps = [
         { timeout: AGENT_TIMEOUT, polling: 1_000 },
       );
       await demo.speed({ factor: 1 });
-      await caption(demo, 'Tested: three emails ask a question, three tasks');
+      await caption(demo, 'Built and tested; Enable is left to you');
       await page.waitForTimeout(BEAT * 3);
     },
   },
   {
-    name: 'Open the pipeline',
+    name: 'Open the Follow-ups list',
+    narration: 'The test filed a task in the Follow-ups list for each email that asks a question.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Three tasks, one for each question');
+      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+      await openFollowUps(demo, page);
+      await waitForTasks(page, TASKS);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Open the routine',
     narration:
-      'The pipeline is a routine. Its settings end with a Pipeline section: its state, how many items it has processed, its runs and its outputs.',
+      'The routine is a pipeline. Its settings end with a Pipeline section: its state, how many items it has processed, its runs and its outputs.',
     done: async ({ page }) => (await page.locator(PIPELINE).count()) > 0,
     run: async ({ demo, page }) => {
-      await caption(demo, 'Open the pipeline');
+      await caption(demo, 'Open the routine');
       await openPipeline(demo, page);
       await page.locator(`${PIPELINE}[data-state="tested"]`).first().waitFor({ timeout: 30_000 });
       if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
@@ -322,7 +331,7 @@ export const steps = [
     },
   },
   {
-    name: 'Enable the pipeline',
+    name: 'Enable the routine',
     narration:
       'Enable switches it on. It works through the items that waited, and from now on runs on every new email.',
     done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
@@ -386,9 +395,9 @@ export const steps = [
     },
   },
   {
-    name: 'Reset the pipeline to the beginning',
+    name: 'Reset the routine to the beginning',
     narration:
-      'Reset sends the pipeline back to the first item, so it runs over the whole Inbox again. Its script skips what it already filed, so the list does not grow.',
+      'Reset sends the routine back to the first item, so it runs over the whole Inbox again. Its script skips what it already filed, so the list does not grow.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Reset it: it runs over the Inbox from the beginning');
       const before = await panelCount(page, 'runs');
@@ -402,7 +411,7 @@ export const steps = [
     name: 'The list follows',
     narration: 'The Follow-ups list holds four tasks: three from the test, and one for Carol’s new question.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Four follow-ups: Carol’s question was filed by the pipeline', 'middle');
+      await caption(demo, 'Four follow-ups: the routine filed Carol’s question', 'middle');
       await openFollowUps(demo, page);
       await waitForTasks(page, TASKS + 1);
       await page.waitForTimeout(BEAT * 4);
