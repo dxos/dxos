@@ -14,8 +14,9 @@ task for each email that asks a question, tests it on the mail already there, th
 
 ### Mail
 
-One `Mailbox` named Inbox; its feed holds 6 `Message.Message`s, each sender an `Actor` with an email. Three of the
-bodies ask a question, marked below.
+One `Mailbox` named Inbox; its feed holds 6 `Message.Message`s, each sender an `Actor` with an email and each
+tagged `inbox`, so the mailbox's Inbox view lists them as it does synced mail. Three of the bodies ask a question,
+marked below.
 
 | Key                 | From       | Subject              | Body                                           | Asks | Sent  |
 | ------------------- | ---------- | -------------------- | ---------------------------------------------- | ---- | ----- |
