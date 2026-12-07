@@ -980,6 +980,39 @@ describe('TriggerDispatcher', () => {
     );
 
     it.effect(
+      'a switched-off feed trigger runs only by hand, and that run moves its cursor',
+      Effect.fnUntraced(function* ({ expect }) {
+        const feed = yield* Database.add(Feed.make());
+        const functionObj = yield* registerOperation(Reply);
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: false,
+          spec: Trigger.specFeed(feed),
+        });
+        yield* Database.add(trigger);
+        yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+        const dispatcher = yield* TriggerDispatcher;
+        expect(yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] })).toEqual([]);
+        expect(Option.isNone(Annotation.get(trigger, Feed.CursorAnnotation))).toBe(true);
+
+        const results = yield* dispatcher.invokeScheduledTriggers({
+          kinds: ['feed'],
+          triggerIds: [trigger.id],
+          manual: true,
+        });
+        expect(results.length).toBe(1);
+        expect(Exit.isSuccess(results[0].result)).toBe(true);
+        expect(Option.isSome(Annotation.get(trigger, Feed.CursorAnnotation))).toBe(true);
+
+        // Nothing is left after the cursor, so a second run by hand has nothing to do.
+        expect(
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [trigger.id], manual: true }),
+        ).toEqual([]);
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
       'the cursor is an annotation, and a legacy foreign key is adopted',
       Effect.fnUntraced(function* ({ expect }) {
         const feed = yield* Database.add(Feed.make());

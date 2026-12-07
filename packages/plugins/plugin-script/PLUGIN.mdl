@@ -1270,6 +1270,14 @@ decision D-37: A pipeline is a Routine whose `pipeline` field is true, not any r
   rejected: [inferring a pipeline from a Script action — it shows pipeline UI on every scripted routine and none on a pipeline with another action]
 ```
 
+```mdl
+decision D-38: A pipeline run by hand from the routine's article (Run now) takes the next batch from the trigger's cursor and moves the cursor past it, as a fire does. Only the skill's testPipeline leaves the cursor where it is. Revises [D-34].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-10.1]
+  why: The user ran a pipeline twice from its article and the source card still read 0 of 1105 processed; the user asked that running it update the count (plugin-routine [D-8]).
+```
+
 ---
 
 ## Appendix: Extension Definitions

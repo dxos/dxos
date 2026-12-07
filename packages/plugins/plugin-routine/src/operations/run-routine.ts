@@ -35,6 +35,14 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
         return;
       }
 
+      // A pipeline's run is its feed's next batch: the dispatcher reads it from the cursor and moves the
+      // cursor past it, so a run by hand counts as processed exactly as a fire does.
+      if (routineObj.pipeline && trigger?.spec?.kind === 'feed' && trigger.runnable) {
+        const monitor = yield* Trigger.ManagerService;
+        yield* monitor.runPending({ trigger });
+        return;
+      }
+
       // The action kind is explicit in `spec`; dispatch by kind rather than dereferencing to classify.
       const spec = routineObj.spec;
       if (spec?.kind === 'instructions') {
