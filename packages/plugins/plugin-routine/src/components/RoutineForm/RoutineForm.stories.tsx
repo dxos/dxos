@@ -146,8 +146,15 @@ export const OperationRoundTrip: Story = {
     await waitFor(() => expect(isRunInstructions(primaryTrigger()?.runnable)).toBe(true));
     // The kind switch remounts the form after the data changes; a click on the outgoing tree's toggle is lost.
     await waitFor(() => expect(instructionsToggle.isConnected).toBe(false));
-    await userEvent.click(await canvas.findByText('Operation'));
-    await waitFor(() => expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri));
+    // A second remount can still replace the tree the click landed on, so click until the switch is saved; a
+    // click on the already selected kind is ignored.
+    await waitFor(
+      async () => {
+        await userEvent.click(canvas.getByText('Operation'));
+        expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri);
+      },
+      { timeout: 10_000, interval: 250 },
+    );
     await expect(liveAutomation && Routine.runnableRef(liveAutomation)?.uri).toBe(syncOperation.uri);
     await expect(canvas.queryByTestId('routine-form.action-unset')).toBeNull();
   },
