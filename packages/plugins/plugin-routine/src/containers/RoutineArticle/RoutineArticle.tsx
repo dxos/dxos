@@ -15,7 +15,7 @@ import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { type Database, Obj, Ref } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
+import { useObject, useResolveRef } from '@dxos/echo-react';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -57,7 +57,8 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const [trigger] = useObject(routine.triggers.at(0));
   const deployed = trigger?.enabled === true;
 
-  const [runnable] = useObject(Routine.runnableRef(routine));
+  // The live Script, not a snapshot: the Script tab edits it.
+  const runnable = useResolveRef(Routine.runnableRef(routine));
   const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
 
   // The tab is view state under the routine's URI, so it outlives the plank and the reload.

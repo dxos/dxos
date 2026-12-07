@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { type PropsWithChildren, type ReactNode, type RefObject, useCallback, useMemo, useRef } from 'react';
+import React, { type PropsWithChildren, type ReactNode, type RefObject, useCallback, useMemo } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
@@ -121,8 +121,7 @@ export const RoutineForm = Util.composable<HTMLDivElement, RoutineFormProps>((pr
   const [auto] = useObject(routine);
   const trigger = usePrimaryTrigger(routine);
   const [triggerSnapshot] = useObject(trigger);
-  // Held here, above the kind-keyed remount, so switching the action kind and back restores the action.
-  const actionStash = useRef<ActionStash>({});
+  const actionStash = getActionStash(routine);
 
   const formKey = [
     routine.id,
@@ -137,6 +136,19 @@ export const RoutineForm = Util.composable<HTMLDivElement, RoutineFormProps>((pr
 });
 
 RoutineForm.displayName = 'RoutineForm';
+
+// Per routine rather than per form, so a remount (a kind switch, Enable, leaving the Overview tab) keeps the action
+// the editor switched away from.
+const actionStashes = new WeakMap<Routine.Routine, RefObject<ActionStash>>();
+
+const getActionStash = (routine: Routine.Routine): RefObject<ActionStash> => {
+  let stash = actionStashes.get(routine);
+  if (!stash) {
+    stash = { current: {} };
+    actionStashes.set(routine, stash);
+  }
+  return stash;
+};
 
 type RoutineFormImplProps = RoutineFormProps & {
   trigger?: Trigger.Trigger;
