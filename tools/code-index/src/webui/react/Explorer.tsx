@@ -38,6 +38,7 @@ import { api } from '../client.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
+import { useHighlightedLines } from './useHighlightedLines.ts';
 import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
 /**
@@ -356,8 +357,26 @@ const DIFF_LINE_CLASSES: Record<DiffLine['op'], string> = {
 };
 
 /** A comparison card's code: the item's lines at the base against the head, each marked kept, removed or added. */
-const DiffView = ({ before, after }: { before: string; after: string }) => {
-  const lines = useMemo(() => lineDiff(before, after), [before, after]);
+const DiffView = ({ before, after, language }: { before: string; after: string; language: string }) => {
+  // Each side is highlighted whole, so a construct spanning lines is coloured as itself; a diff line shows
+  // its own line of the side it comes from, a kept line the head's.
+  const lines = useMemo(() => {
+    let beforeLine = 0;
+    let afterLine = 0;
+    return lineDiff(before, after).map((line) => {
+      if (line.op === '-') {
+        return { ...line, side: 'before' as const, index: beforeLine++ };
+      }
+      if (line.op === ' ') {
+        beforeLine++;
+      }
+      return { ...line, side: 'after' as const, index: afterLine++ };
+    });
+  }, [before, after]);
+  const highlighted = {
+    before: useHighlightedLines(before, language),
+    after: useHighlightedLines(after, language),
+  };
   return (
     <ScrollArea.Root orientation='horizontal'>
       <ScrollArea.Viewport>
@@ -365,13 +384,23 @@ const DiffView = ({ before, after }: { before: string; after: string }) => {
           {lines.map((line, index) => (
             <div key={index} className={`px-2 whitespace-pre ${DIFF_LINE_CLASSES[line.op]}`} data-op={line.op}>
               <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
-              {line.text}
+              <HighlightedLine fragment={highlighted[line.side]?.[line.index]} text={line.text} />
             </div>
           ))}
         </pre>
       </ScrollArea.Viewport>
     </ScrollArea.Root>
   );
+};
+
+/** A highlighted line, or its plain text until the highlighter has it. */
+const HighlightedLine = ({ fragment, text }: { fragment?: DocumentFragment; text: string }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    // A fragment empties when appended, so each render places a copy.
+    ref.current?.replaceChildren(fragment ? fragment.cloneNode(true) : document.createTextNode(text));
+  }, [fragment, text]);
+  return <span ref={ref}>{text}</span>;
 };
 
 /** Whether a node belongs to the comparison tree, whose code is read from the two versions rather than the index. */
@@ -433,9 +462,13 @@ const SourceCard = ({
                 none and always shows its code. */}
             {source.status !== undefined ? (
               mode === 'signature' && (source.signature !== undefined || source.beforeSignature !== undefined) ? (
-                <DiffView before={source.beforeSignature ?? ''} after={source.signature ?? ''} />
+                <DiffView
+                  before={source.beforeSignature ?? ''}
+                  after={source.signature ?? ''}
+                  language={languageOf(source.path)}
+                />
               ) : (
-                <DiffView before={source.before ?? ''} after={source.code} />
+                <DiffView before={source.before ?? ''} after={source.code} language={languageOf(source.path)} />
               )
             ) : mode === 'signature' && source.signature !== undefined ? (
               <SyntaxHighlighter
