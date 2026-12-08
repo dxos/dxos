@@ -42,8 +42,8 @@ export const make = () =>
         on the file's kind, taken from its media type, else from its name's extension:
         - PDF, and image (png, jpg, gif, webp; not svg): the file itself, as a File content block. You
           receive it natively and can describe, transcribe, or otherwise reason over its contents.
-        - Text (any \`text/*\` type, json, xml, yaml, ndjson, md, html, log): its text, cut off at 100,000
-          characters.
+        - Text (any \`text/*\` type, json, xml, yaml, ndjson, md, html, log): its text, up to 100,000
+          characters a call.
         - Spreadsheet (xlsx, xlsm, xls, ods, csv, tsv): text. The first line says it is a spreadsheet and
           names the ${Skill.toolName(FileOperation.ReadTable)} call that reads its rows as data; then every sheet follows as a
           \`Sheet "name" (N rows)\` line, the header, and the rows, tab-separated.
@@ -53,6 +53,14 @@ export const make = () =>
           The result is one line saying no reader opens that type. Tell the user the type is not
           supported; there is no URL to fetch and nothing to parse.
         A file over 10MB is refused, whatever its kind.
+        A text longer than 100,000 characters comes in parts. Whatever is shown as text carries
+        \`range: { offset, length, total }\` in the result, counted in characters of the decoded text
+        (a string's \`length\`), not bytes. When \`offset + length < total\` a last line gives the
+        characters served, the total, and the next call: the same operation with
+        \`{ file, offset: offset + length }\`. Pass \`length\` (at most 100,000) for a smaller part.
+        Never parse a part as if it were the whole file. To parse a long JSON or NDJSON file in code
+        mode, read parts until \`offset + length === total\`, join each \`result.content[0].text\`
+        (exactly the characters \`range\` names; the notice line is a separate block), and parse that.
         In code mode, print what the operation returns and the file is shown to you after the
         program's output:
         \`const Read = yield* Database.resolve('${FileOperation.Read.meta.key}');\`
