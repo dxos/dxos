@@ -1256,7 +1256,7 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
     render is the time from opening the link to the new tasks on screen; all are shown as the take runs.
   actors: human
   covers: [F-2.4]
-  status: unverified          # 2026-12-08: steps reordered to open the project before the tasks; the last take (https://dx.pub/demo/2026-12-08-kai-discord-project-fast/) passed the earlier order
+  status: passed              # 2026-12-08, preview EDGE (https://dx.pub/demo/2026-12-08-kai-discord-project-renders/): every step passed in one take; the project turn took 93 s
   given:
     - discord: discord.com is signed in, in the autocue profile, as a member of the DXOS server
     - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
