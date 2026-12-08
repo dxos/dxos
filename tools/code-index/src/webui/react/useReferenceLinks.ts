@@ -5,6 +5,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
 import { identifierAt } from '../identifier.ts';
+import { type Peek, makePeeker } from '../peek.ts';
 
 /** The CSS highlight the hovered link is drawn with; a highlight underlines without touching the highlighter's DOM. */
 const HIGHLIGHT = 'code-index-reference';
@@ -95,17 +96,29 @@ const linkAt = (container: HTMLElement, x: number, y: number): Link | undefined 
 
 const isModified = (event: { readonly metaKey: boolean; readonly ctrlKey: boolean }) => event.metaKey || event.ctrlKey;
 
+/** What a popup over a peeked name tells the links: the pointer is in it, or has left it. */
+export type PeekHandle = { readonly enter: () => void; readonly exit: () => void };
+
 /**
  * Makes identifiers in the code under `containerRef` links while ⌘ (or Ctrl) is held: the one under the
  * pointer is underlined, and a ⌘-click calls `onOpen` with its dotted path. A plain click is left alone.
+ * Resting on one calls `onPeek` with it, and `onPeek(undefined)` once it should close.
  */
 export const useReferenceLinks = (
   containerRef: RefObject<HTMLElement | null>,
   onOpen: ((name: string) => void) | undefined,
-) => {
+  onPeek?: (peek: Peek | undefined) => void,
+): PeekHandle => {
   const onOpenRef = useRef(onOpen);
   onOpenRef.current = onOpen;
+  const onPeekRef = useRef(onPeek);
+  onPeekRef.current = onPeek;
   const enabled = onOpen !== undefined;
+  const peekerRef = useRef<ReturnType<typeof makePeeker> | undefined>(undefined);
+  if (!peekerRef.current) {
+    peekerRef.current = makePeeker((peek) => onPeekRef.current?.(peek));
+  }
+  const peeker = peekerRef.current;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -131,6 +144,12 @@ export const useReferenceLinks = (
         }
       }
       container.style.cursor = link ? 'pointer' : '';
+      if (link) {
+        const box = link.range.getBoundingClientRect();
+        peeker.hover(link.name, { left: box.left, top: box.top, bottom: box.bottom });
+      } else {
+        peeker.leave();
+      }
     };
 
     const update = (modified: boolean) =>
@@ -155,6 +174,7 @@ export const useReferenceLinks = (
       if (link) {
         event.preventDefault();
         event.stopPropagation();
+        peeker.close();
         onOpenRef.current?.(link.name);
       }
     };
@@ -167,6 +187,7 @@ export const useReferenceLinks = (
     window.addEventListener('blur', handleBlur);
     return () => {
       show(undefined);
+      peeker.close();
       container.removeEventListener('mousemove', handleMove);
       container.removeEventListener('mouseleave', handleLeave);
       container.removeEventListener('click', handleClick);
@@ -175,4 +196,5 @@ export const useReferenceLinks = (
       window.removeEventListener('blur', handleBlur);
     };
   }, [containerRef, enabled]);
+  return { enter: peeker.enter, exit: peeker.exit };
 };

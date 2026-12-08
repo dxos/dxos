@@ -11,6 +11,7 @@ import type * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schedule from 'effect/Schedule';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { I18nProvider } from 'react-aria-components';
+import { createPortal } from 'react-dom';
 
 import * as AtomEx from '@dxos/effect/AtomEx';
 import {
@@ -43,12 +44,13 @@ import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine } from '../lineDiff.ts';
 import { MDL, MDL_BLOCK } from '../mdl.ts';
+import { type Peek } from '../peek.ts';
 import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
 import { markColumns } from './changeMarks.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
-import { NO_REFERENCES, useReferenceLinks } from './useReferenceLinks.ts';
+import { NO_REFERENCES, type PeekHandle, useReferenceLinks } from './useReferenceLinks.ts';
 
 /**
  * The tree tab: the repository's file tree down to each package, then each package's entrypoints and
@@ -632,6 +634,99 @@ const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: P
 /** Whether a node belongs to the comparison tree, whose code is read from the two versions rather than the index. */
 const isComparisonNode = (node: Protocol.TreeNode): boolean => node.id.startsWith('chg:');
 
+/** How many lines of a peeked declaration the popup shows: enough for a signature, not a whole body. */
+const PEEK_LINES = 24;
+
+/**
+ * The card a ⌘-hovered name resolves to, floating beside it: its signature, or the start of its code.
+ * Nothing shows for a name that resolves to nothing; a click on its title opens it as a card of its own.
+ */
+const PeekCard = ({
+  from,
+  peek,
+  handle,
+  onOpen,
+}: {
+  from: string;
+  peek: Peek;
+  handle: PeekHandle;
+  onOpen?: (node: Protocol.TreeNode) => void;
+}) => {
+  const [found, setFound] = useState<{ node: Protocol.TreeNode; source: Protocol.TreeSource } | undefined>();
+  useEffect(() => {
+    let live = true;
+    setFound(undefined);
+    void api
+      .resolveReference(from, peek.name)
+      .then(async (node) => {
+        const source = node && (await api.treeSource(node.id));
+        if (live && node && source) {
+          setFound({ node, source });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [from, peek.name]);
+  if (!found) {
+    return null;
+  }
+  const { node, source } = found;
+  const code = (source.signature ?? source.code).split('\n');
+  // Below the name, unless that would run off the bottom of the window.
+  const below = peek.anchor.bottom < window.innerHeight * 0.6;
+  return createPortal(
+    <div
+      className='bg-base-surface border-separator fixed z-50 flex max-h-[360px] w-[560px] max-w-[90vw] flex-col overflow-hidden rounded-md border shadow-lg'
+      style={{
+        left: Math.max(8, Math.min(peek.anchor.left, window.innerWidth - 568)),
+        ...(below ? { top: peek.anchor.bottom + 4 } : { bottom: window.innerHeight - peek.anchor.top + 4 }),
+      }}
+      onMouseEnter={handle.enter}
+      onMouseLeave={handle.exit}
+      data-testid='tree-peek'
+      data-peek-id={node.id}
+    >
+      <button
+        type='button'
+        className='hover:bg-hover-surface flex min-w-0 items-center gap-2 px-3 pt-2 text-start'
+        onClick={() => onOpen?.(node)}
+        data-testid='tree-peek-title'
+      >
+        <span className='flex shrink-0'>
+          <RowIcon node={node} />
+        </span>
+        <span className='truncate font-mono text-sm'>{displayName(node, source.title)}</span>
+        <span className='text-fg-muted shrink-0 text-xs'>{source.subtitle}</span>
+      </button>
+      <div className='text-fg-muted truncate px-3 pb-1 text-xs'>
+        {[source.packageName, `${source.path}:${source.line}`].filter(Boolean).join(' · ')}
+      </div>
+      <div className='overflow-auto px-1 pb-2'>
+        {languageOf(source.path) === MDL ? (
+          <LineCode
+            code={code.slice(0, PEEK_LINES).join('\n')}
+            language={source.subtitle === 'block' ? MDL_BLOCK : MDL}
+            wrap
+            testId='tree-peek-code'
+          />
+        ) : (
+          <SyntaxHighlighter
+            language={languageOf(source.path)}
+            {...WRAPPED_CODE}
+            scroll={false}
+            data-testid='tree-peek-code'
+          >
+            {code.slice(0, PEEK_LINES).join('\n')}
+          </SyntaxHighlighter>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
 /** One card in the stack: the item's code, fetched when the card is added. */
 const SourceCard = ({
   node,
@@ -654,7 +749,8 @@ const SourceCard = ({
   onOpen?: (node: Protocol.TreeNode) => void;
 }) => {
   const codeRef = useRef<HTMLDivElement>(null);
-  useReferenceLinks(codeRef, onReference);
+  const [peek, setPeek] = useState<Peek | undefined>(undefined);
+  const peekHandle = useReferenceLinks(codeRef, onReference, setPeek);
   const [source, setSource] = useState<Protocol.TreeSource | null | undefined>(undefined);
   // A card pushed from the comparison keeps reading from it; one pushed from the whole tree, from the index.
   const comparison = isComparisonNode(node) ? compare : undefined;
@@ -673,6 +769,7 @@ const SourceCard = ({
   return (
     // Unframed: the stack's dividers separate the cards, so a border on each would draw every edge twice.
     <Card.Root border={false} data-testid='tree-card' data-card-id={node.id}>
+      {peek && <PeekCard from={node.id} peek={peek} handle={peekHandle} onOpen={onOpen} />}
       {/* The card names its item as the tree row does: the same icon, so the two read as one thing. */}
       <Card.Header>
         <Card.Title classNames='flex min-w-0 items-center gap-2'>
