@@ -56,6 +56,7 @@ contract, and nothing in the contract knows about the rich service [F-4.7].
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
 | `question` | `org.dxos.mdl.question@1.0` |
+| `test`     | `org.dxos.mdl.test@1.0`     |
 
 ## Model
 
@@ -611,6 +612,58 @@ Changes to the API that are agreed but not designed in full.
 3. Whether the client services stack keeps its lifecycle events or moves them into providers.
 4. The version compatibility rule.
 5. Grants and isolation, beyond [F-7.8].
+
+## QA
+
+```mdl
+test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a budget
+  desc: |
+    The ServiceDiscovery story replays a recorded code-mode session. An agent with a $2 budget plans a
+    weekend in Victoria, BC from services it finds through one ServiceBroker, which fans each search
+    out to four registries that plugins contribute: APIs.guru, the MCP Registry, the Apify Store and
+    the space's own services [F-9.7, F-9.8]. Each script it runs is a card in the middle stack, each
+    service it touches is a card below it with its methods, calls and cost, and what it makes lands
+    on the right.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-services/ServiceDiscovery` `Default`
+  steps:
+    - name: See the registries
+      do: Open the story, pause it and restart the session from the playback toolbar.
+      expect: |
+        The registries bar shows APIs.guru 2,529, Apify Store 133,122, MCP Registry ≥ 2,962 and Local 29,
+        and the transcript opens on the request to plan a weekend in Victoria, BC for under $2.
+    - name: Geocode Victoria
+      do: Play until the first script finishes.
+      expect: Script 1, "Locate Victoria", is done, and the Geocoder REST API card counts one call of `GET /addresses.{outputFormat}`.
+    - name: Find the weather across registries
+      do: Play until the forecast appears.
+      expect: |
+        Script 2's search lists weather services from APIs.guru, the MCP Registry and the Apify Store; the Sidetrip
+        Weather card from the MCP Registry counts one `daily_forecast` call, and a Weekend forecast table appears.
+    - name: Look up holidays and the CAD rate
+      do: Play until the third script finishes.
+      expect: Script 3 prints no BC holiday this weekend and 1 USD = 1.42 CAD; the Canada Holidays API and ExchangeRate-API cards each count one call.
+    - name: Price an Apify scraper and be blocked for a token
+      do: Play until the fourth script fails.
+      expect: |
+        Script 4 lists Google Maps scrapers with their prices, chooses the free one and fails with "Add an Apify access
+        token to this space"; the Google Maps Scraper card from the Apify Store reads "1 call, 1 failed" with its `run`
+        call marked failed, and the spend is still $0.00.
+    - name: Fall back to free places
+      do: Play until the places table appears.
+      expect: Script 5 calls the geocoder's `GET /occupants/near.{outputFormat}` for 8 attractions within 3 km, and a Places nearby table appears.
+    - name: Make the teaser
+      do: Play until the teaser clip appears.
+      expect: Script 6 picks P-Video, the space's own generator at $0.02 a second, and the Victoria teaser card appears; the P-Video card costs $0.06.
+    - name: Read the itinerary and the spend
+      do: Play to the end of the session.
+      expect: |
+        The Weekend in Victoria, BC itinerary appears, the last message reports six services from four registries, and
+        the budget reads "Spent $0.06 of $2.00".
+      note: The clip is a stand-in; its generation was refused for billing when the session was recorded, so its card shows a poster only.
+```
 
 ## Changelog
 
@@ -1269,4 +1322,14 @@ decision D-66: Code mode's worker sandbox reaches the process's broker through t
   affects: [F-9.10]
   why: The worker is untrusted code with no broker of its own, and an rpc tag or an object key is any string, so a name needs no sanitising.
   rejected: Sanitised method names in the APIs.guru plugin, which would stop matching the operation the API's own documentation names.
+```
+
+```mdl
+decision D-67: QA-1 walks the ServiceDiscovery story's recorded session in eight phases, from the registries and their sizes to the spend against the budget, and each phase ends on the event that completes it: a script finishing or failing, or an artifact appearing.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1]
+  why: The story replays on a timer, so a step is judged only once its phase's last event has rendered, and the Apify refusal is its own step because a blocked call that costs nothing is what the budget shows.
+  rejected: One step that plays the whole session, which could not tell a phase that never rendered from one that did.
 ```
