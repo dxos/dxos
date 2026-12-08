@@ -4,6 +4,9 @@
 
 // @import-as-namespace
 
+import * as Effect from 'effect/Effect';
+import type * as Schema from 'effect/Schema';
+
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { DXN } from '@dxos/keys';
@@ -187,3 +190,12 @@ export const makeForCodeMode = ({
 
 export { SkillManagerHandlers as Handlers } from './operations/index.ts';
 export * as Operations from './operations/definitions.ts';
+
+/**
+ * `search` for a host with no conversation behind it, such as an MCP script: it has no agent, so no skill counts as
+ * enabled. Loaded on first use, as the handler is.
+ */
+export const searchDocumentation = (input: Schema.Schema.Type<typeof Search.input>) =>
+  Effect.promise(() => import('./operations/search.ts')).pipe(
+    Effect.flatMap(({ searchDocumentation }) => searchDocumentation(input)),
+  );
