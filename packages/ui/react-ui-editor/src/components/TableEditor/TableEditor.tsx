@@ -4,17 +4,22 @@
 
 import React, {
   type ClipboardEvent,
+  type Dispatch,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type PropsWithChildren,
   type RefObject,
+  type SetStateAction,
+  memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 
 import { createContext } from '@dxos/react-hooks';
@@ -69,11 +74,39 @@ import {
  */
 type TableEditorLeave = (crossing?: TableCrossing) => boolean;
 
+/** A block of more than one cell, and the cell it grew from. */
+type Block = { anchor: string; range: TableRange };
+
 /** What is typed in a cell and not yet written, and the table as it read when the typing began. */
 type Draft = { text: string; table: MarkdownTable };
 
+/** A value as last drawn, which each cell reads its own part of, so a cell is drawn again only where that changed. */
+type Store<T> = { get: () => T; subscribe: (listener: () => void) => () => void };
+
+const useStore = <T,>(value: T): Store<T> => {
+  const [store] = useState(() => {
+    let current = value;
+    const listeners = new Set<() => void>();
+    return {
+      get: () => current,
+      set: (next: T) => {
+        current = next;
+        listeners.forEach((listener) => listener());
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  });
+  // Before paint, so a cell never shows a value older than the one drawn around it.
+  useLayoutEffect(() => store.set(value), [store, value]);
+  return store;
+};
+
 type TableEditorContextValue = {
   table: MarkdownTable;
+  store: Store<MarkdownTable>;
   /** A cell that is not drawn yet and takes the focus once it is: the first of a row a key has just added. */
   awaited: RefObject<TablePosition | undefined>;
   /** Ends the wait for the release of the press that is growing a block; none while no press is. */
@@ -97,6 +130,20 @@ type TableEditorContextValue = {
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
+
+/**
+ * What every cell shares, none of which changes as text is written or the selection moves: a cell is drawn again only
+ * for its own text, alignment or block, so a large table is not drawn whole for each of them.
+ */
+type TableCellContextValue = Pick<
+  TableEditorContextValue,
+  'store' | 'awaited' | 'release' | 'toolbar' | 'focused' | 'onEdit' | 'onLeave' | 'readOnly' | 'growRows'
+> & {
+  block: Store<Block | undefined>;
+  onSelect: Dispatch<SetStateAction<GridEditor.Selection>>;
+};
+
+const [TableCellProvider, useTableCellContext] = createContext<TableCellContextValue>('TableEditor.Content');
 
 const ignoreEdit = (_edit: TableEdit) => {};
 
@@ -200,6 +247,7 @@ const TableEditorRoot = ({
   // The grid says nothing of the text, so it is the same grid while only text changes.
   const grid = useMemo(() => tableToGrid(value), [shape]);
 
+  const store = useStore(value);
   const awaited = useRef<TablePosition | undefined>(undefined);
   const release = useRef<AbortController | undefined>(undefined);
   const toolbar = useRef<HTMLElement | null>(null);
@@ -216,6 +264,7 @@ const TableEditorRoot = ({
   return (
     <TableEditorProvider
       table={value}
+      store={store}
       awaited={awaited}
       release={release}
       toolbar={toolbar}
@@ -677,18 +726,20 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  * a cell's edit is one change of the table and not one for each key. The cell with the focus is also where a block
  * of cells grows from: by an arrow with Shift, a press with Shift on another cell, or a press dragged across cells.
  */
-const TableEditorCell = ({ cell }: { cell: GridCell }) => {
+const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell }) {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows } =
-    useTableEditorContext('TableEditor.Cell');
-  const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
+  const { store, block, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows, onSelect } =
+    useTableCellContext('TableEditor.Cell');
   const { row, col } = cell;
-  const value = getTableCell(table, row, col) ?? '';
-  const align = table.align[col];
-  const [rows, cols] = [tableRowCount(table), table.header.length];
   // The block of more than one cell that grew from this cell; none while this cell is not where one started.
-  const range =
-    selection.cells.length > 1 && selection.cells[0] === cell.id ? tableRangeOf(selection.cells) : undefined;
+  const range = useSyncExternalStore(block.subscribe, () => {
+    const held = block.get();
+    return held?.anchor === cell.id ? held.range : undefined;
+  });
+  const value = useSyncExternalStore(store.subscribe, () => getTableCell(store.get(), row, col) ?? '');
+  const align = useSyncExternalStore(store.subscribe, () => store.get().align[col]);
+  const rows = useSyncExternalStore(store.subscribe, () => tableRowCount(store.get()));
+  const cols = useSyncExternalStore(store.subscribe, () => store.get().header.length);
   // What is typed and not yet written; none while the cell shows the table's own text.
   const [draft, setDraft] = useState<string>();
   const text = draft ?? value;
@@ -699,7 +750,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const blocking = useRef(false);
   const type = (text: string | undefined) => {
     // The table is kept as it read when the typing began: a peer may move or change the cell's row before it ends.
-    pending.current = text === undefined ? undefined : { text, table: pending.current?.table ?? table };
+    pending.current = text === undefined ? undefined : { text, table: pending.current?.table ?? store.get() };
     setDraft(text);
   };
 
@@ -822,7 +873,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const handleCopy = (event: ClipboardEvent<HTMLInputElement>) => {
     if (range) {
       event.preventDefault();
-      event.clipboardData.setData('text/plain', rangeText(table, range));
+      event.clipboardData.setData('text/plain', rangeText(store.get(), range));
     }
   };
 
@@ -978,7 +1029,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       />
     </div>
   );
-};
+});
 
 type TableEditorContentProps = Util.ThemedClassName<{}>;
 
@@ -987,7 +1038,16 @@ type TableEditorContentProps = Util.ThemedClassName<{}>;
  * pointer is over, where a press selects it and opens its menu.
  */
 const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
+  const { store, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows } =
+    useTableEditorContext('TableEditor.Content');
+  const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Content');
   const { columnActions, rowActions } = useTableActions();
+  const held = useMemo(() => {
+    const range = selection.cells.length > 1 ? tableRangeOf(selection.cells) : undefined;
+    return range ? { anchor: selection.cells[0], range } : undefined;
+  }, [selection.cells]);
+  const block = useStore(held);
+  // The same however the table or the selection changes: each cell reads what it shows from the stores.
   const renderCell = useCallback<GridEditor.CellRenderer>((cell) => <TableEditorCell cell={cell} />, []);
   const trackActions = useCallback<GridEditor.TrackActions>(
     (axis, index) =>
@@ -997,13 +1057,27 @@ const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
     [columnActions, rowActions],
   );
   return (
-    <GridEditor.Content
-      {...{ [CONTENT_ATTRIBUTE]: true }}
-      classNames={classNames}
-      data-testid='table-editor.content'
-      renderCell={renderCell}
-      trackActions={trackActions}
-    />
+    <TableCellProvider
+      store={store}
+      block={block}
+      awaited={awaited}
+      release={release}
+      toolbar={toolbar}
+      focused={focused}
+      onEdit={onEdit}
+      onLeave={onLeave}
+      readOnly={readOnly}
+      growRows={growRows}
+      onSelect={onSelect}
+    >
+      <GridEditor.Content
+        {...{ [CONTENT_ATTRIBUTE]: true }}
+        classNames={classNames}
+        data-testid='table-editor.content'
+        renderCell={renderCell}
+        trackActions={trackActions}
+      />
+    </TableCellProvider>
   );
 };
 

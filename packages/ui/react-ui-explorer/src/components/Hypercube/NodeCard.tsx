@@ -12,7 +12,13 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Typography from '@dxos/react-ui/Typography';
 import { type ThemedClassName } from '@dxos/ui-types';
 
-import { type HypercubeField, type HypercubeNode, IN_PORT, OUT_PORT } from '../../model/index.ts';
+import {
+  type HypercubeField,
+  type HypercubeNode,
+  type HypercubeProperty,
+  IN_PORT,
+  OUT_PORT,
+} from '../../model/index.ts';
 
 export type HypercubeCardMode = 'compact' | 'full';
 
@@ -71,6 +77,27 @@ const StaticField = ({ label, value }: { label: string; value: string }) => (
     </Typography.Text>
   </>
 );
+
+const PropertyFields = ({ properties }: { properties: readonly HypercubeProperty[] }) =>
+  properties.map((property) => <StaticField key={property.label} label={property.label} value={property.value} />);
+
+/** The node's properties: one column, or two when any property names its column. */
+const Properties = ({ properties }: { properties: readonly HypercubeProperty[] }) => {
+  if (!properties.some((property) => property.column)) {
+    return <PropertyFields properties={properties} />;
+  }
+
+  return (
+    <Layout.Grid cols={2} gap='sm'>
+      <Layout.Flex column>
+        <PropertyFields properties={properties.filter((property) => property.column !== 'end')} />
+      </Layout.Flex>
+      <Layout.Flex column>
+        <PropertyFields properties={properties.filter((property) => property.column === 'end')} />
+      </Layout.Flex>
+    </Layout.Grid>
+  );
+};
 
 /**
  * A reference field: its label, then a clickable row of the referenced type's icon (in the card's start rail) and the
@@ -168,9 +195,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
         {full && (!!node.description || properties.length > 0 || references.length > 0) && (
           <Card.Body>
             {node.description && <Card.Description>{node.description}</Card.Description>}
-            {properties.map((property) => (
-              <StaticField key={property.label} label={property.label} value={property.value} />
-            ))}
+            <Properties properties={properties} />
             {references.map((field) => (
               <ReferenceField
                 key={field.port}

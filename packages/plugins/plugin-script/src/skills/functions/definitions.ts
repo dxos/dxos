@@ -142,8 +142,9 @@ const SCRIPT_FORMAT = [
   1. Read the feed with \`Feed.query(feed, filter).run\`.
   2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
      drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
-  3. Make a second run give the same result: replace what the last run wrote (a sheet's whole table), or skip what it
-     already did (a task already filed).
+  3. Make a second run give the same result: replace what the last run wrote, or skip what it already did (a task
+     already filed). Replace a sheet's table with one \`setRange\` call that also writes \`''\` over the rows the last run
+     wrote and this one does not; clearing in a separate call first shows the sheet empty in between.
   This script files a task for each message that asks a question:
   `,
   `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
@@ -261,7 +262,7 @@ export const CreatePipeline = Operation.make({
     description:
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
-      'Write its script with WriteScript, check it with TestPipeline, and leave deploying it to the user unless they ask.',
+      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask.',
     icon: 'ph--flow-arrow--regular',
   },
   input: Schema.Struct({

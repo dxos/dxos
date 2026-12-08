@@ -35,6 +35,7 @@ type Entry = {
   readonly 'extracted'?: Record<string, string[]>;
   readonly 'spec'?: { readonly kind: string; readonly items?: Ref[]; readonly view?: Ref };
   readonly 'name'?: string;
+  readonly 'fullName'?: string;
   readonly 'parentMessage'?: string;
   readonly 'blocks'?: Array<{ readonly _tag: string; readonly text?: string; readonly disposition?: string }>;
   readonly 'organization'?: Ref;
@@ -97,9 +98,9 @@ describe('Alien Labs inbox and CRM', () => {
     const personByEmail = new Map(people.map((person) => [person.emails?.[0]?.value, person]));
     const extractedIds = new Set(EXTRACTED.map((key) => result.people[key].id));
 
-    // 188 messages in 103 threads, oldest at −60d and newest on the reference date.
+    // 188 messages in 103 threads, oldest at −60d and newest on the reference date, and 12 summaries.
     const messages = ofType(feedEntries, 'type.message:').filter((message) => message.properties?.subject);
-    expect(countOf('type.message:')).toBe(203);
+    expect(countOf('type.message:')).toBe(200);
     expect(messages).toHaveLength(188);
     expect(new Set(messages.map((message) => message.threadId)).size).toBe(103);
     const created = messages.map((message) => message.created!).sort();
@@ -176,6 +177,30 @@ describe('Alien Labs inbox and CRM', () => {
       expect(summary.length, message.properties?.subject).toBeGreaterThan(400);
       expect(summary, message.properties?.subject).toMatch(/^- /m);
       expect(summary, message.properties?.subject).toContain('**Suggested next actions**');
+    }
+
+    // Every summary links each person (by first name) and organization (by first word) it names, and the Sales
+    // pipeline where it mentions it, and every object it links is in the space. "June" is skipped: it is also a month.
+    const objectIds = new Set(archive.objects.map((object) => object.id));
+    const named = [
+      ...people.map((person) => [person.fullName?.split(' ')[0], person.id] as const),
+      ...ofType(archive.objects, 'type.organization:').map((org) => [org.name?.split(' ')[0], org.id] as const),
+      ['Sales pipeline', result.pipeline.kanban.id] as const,
+    ].filter(([name]) => name && name !== 'June');
+    expect(summaryOf.size).toBe(12);
+    for (const summary of summaryOf.values()) {
+      const text = summary ?? '';
+      const linked = new Set([...text.matchAll(/\]\(echo:\/\/\/(\w+)\)/g)].map(([, id]) => id));
+      expect(linked.size, text).toBeGreaterThan(0);
+      for (const id of linked) {
+        expect(objectIds.has(id), id).toBe(true);
+      }
+      const plain = text.replace(/\[[^\]]*\]\(echo:[^)]*\)/g, '');
+      for (const [name, id] of named) {
+        if (new RegExp(`\\b${name}\\b`).test(plain)) {
+          expect(linked.has(id), `${name}: ${text.slice(0, 80)}`).toBe(true);
+        }
+      }
     }
 
     // Senders in the space link to their contact; automated senders link to none.

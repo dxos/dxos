@@ -81,6 +81,10 @@ describe('TagIndex', () => {
     // Same entity id under a different space also matches (the post-import resolution case).
     expect([...tags.objects(EID.make({ spaceId: SpaceId.random(), entityId }))]).toEqual([item]);
 
+    // Unset by either form removes a membership stored under the other.
+    tags.unsetTag(relative, item);
+    expect([...tags.objects(absolute)]).not.toContain(item);
+
     // Non-EID tag ids are still compared verbatim.
     tags.setTag('dxn:tag:urgent', item);
     expect([...tags.objects('dxn:tag:urgent')]).toEqual([item]);

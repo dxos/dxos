@@ -20,6 +20,7 @@ import { makeDocs } from './docs.ts';
 import { makeHistory, planRuns } from './history.ts';
 import { type InboxCrmLinks, makeProjects, threadSubject } from './projects.ts';
 import { makeRoutines } from './routines.ts';
+import { makeThreadSummaries } from './summaries.ts';
 import { makeTasks } from './tasks.ts';
 
 export type { InboxCrmLinks } from './projects.ts';
@@ -78,6 +79,9 @@ export const Partial: SampleSpace.Partial<Provides, Requires> = SampleSpace.part
         task.artifacts = [Ref.make(artifacts.offsiteAgenda)];
       });
       const projects = yield* makeProjects({ team, taskSets, artifacts, inboxCrm });
+      if (inboxCrm) {
+        yield* makeThreadSummaries({ team, inboxCrm, artifacts });
+      }
       yield* makeRoutines({ team, projects, inboxCrm });
       const { chats } = yield* makeHistory({ team, projects, tasks, plan });
       return { projects, taskSets, tasks, chats, artifacts };

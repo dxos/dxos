@@ -89,6 +89,9 @@ const FittedCell = ({ cell }: { cell: GridCell }) => {
   );
 };
 
+/** The cells a fitted grid has drawn, in order, so a test can tell which a change drew again. */
+const drawn: string[] = [];
+
 /** A grid the size of what its cells hold, with every part of the editing but selection left out. */
 const FittedStory = ({ grid, omit, rulers }: StoryProps) => {
   const [value, setValue] = useState(grid);
@@ -110,7 +113,10 @@ const FittedStory = ({ grid, omit, rulers }: StoryProps) => {
       ),
     [],
   );
-  const renderCell = useCallback<GridEditor.CellRenderer>((cell) => <FittedCell cell={cell} />, []);
+  const renderCell = useCallback<GridEditor.CellRenderer>((cell) => {
+    drawn.push(cell.id);
+    return <FittedCell cell={cell} />;
+  }, []);
 
   return (
     <GridEditor.Root value={value} onChange={setValue} omit={omit} rulers={rulers} fitted>
@@ -789,6 +795,32 @@ export const FittedTest: Story = {
     await user.click(await canvas.findByTestId('grid-editor.story.lengthen'));
     await waitFor(() => expect(width('cell-0')).toBeGreaterThan(before + 20));
     await coincide();
+  },
+};
+
+/** A press draws again only the cells it selects and those it no longer does, however many the grid holds. */
+export const FittedRedrawTest: Story = {
+  render: FittedStory,
+  args: Fitted.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const press = async (id: string) => {
+      const live = required(
+        canvasElement.querySelector<HTMLElement>(`[data-testid="grid-editor.fitted"] [data-cell="${id}"]`) ?? undefined,
+      );
+      await user.click(within(live).getByTestId('grid-editor.story.cell'));
+      await waitFor(() =>
+        expect(
+          cells(canvasElement)
+            .find((cell) => cell.dataset.cell === id)
+            ?.getAttribute('aria-selected'),
+        ).toBe('true'),
+      );
+    };
+    await press('cell-4');
+    drawn.length = 0;
+    await press('cell-1');
+    await expect([...new Set(drawn)].toSorted()).toEqual(['cell-1', 'cell-4']);
   },
 };
 

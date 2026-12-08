@@ -13,6 +13,7 @@ import React, {
   type PropsWithChildren,
   type ReactNode,
   type SetStateAction,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -185,6 +186,17 @@ type GridSize = { width: number; height: number };
 type GridCellDescriber = (grid: SizedGrid, cell: GridCell) => { label?: string; role?: string };
 
 const [GridEditorProvider, useGridEditorContext] = createContext<GridEditorContextValue>('GridEditor');
+
+/**
+ * What a cell's frame reads, none of which changes as the selection does: a frame is drawn again only where it is
+ * selected or no longer is, so a grid of many cells is not drawn whole for each press.
+ */
+type GridFrameContextValue = Pick<
+  GridEditorContextValue,
+  'grid' | 'onSelect' | 'onEdit' | 'onDrag' | 'onEnter' | 'offers' | 'fitted'
+>;
+
+const [GridFrameProvider, useGridFrameContext] = createContext<GridFrameContextValue>('GridEditor');
 
 const NO_SELECTION: GridSelection = { cells: [], cols: [], rows: [] };
 
@@ -538,7 +550,17 @@ const GridEditorRoot = ({
       lines={lines}
       onLines={handleLines}
     >
-      {children}
+      <GridFrameProvider
+        grid={shown}
+        onSelect={setSelection}
+        onEdit={handleEdit}
+        onDrag={handleDrag}
+        onEnter={handleEnter}
+        offers={offers}
+        fitted={fitted}
+      >
+        {children}
+      </GridFrameProvider>
     </GridEditorProvider>
   );
 };
@@ -1140,7 +1162,11 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
   const { grid, rem, selection, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<HTMLDivElement | null>(null);
-  const tracks = useMemo<Grid>(() => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }), [grid]);
+  // The grid's size changes as its lines are read back, which leaves its tracks and cells as they were.
+  const tracks = useMemo<Grid>(
+    () => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }),
+    [grid.cols, grid.rows, grid.cells],
+  );
 
   // What a cell holds changes without the grid changing, so the lines are read after every draw.
   useLayoutEffect(() => {
@@ -1173,19 +1199,13 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
       <div className='relative w-max'>
         <GridView.Root grid={tracks} rem={rem} classNames='w-max' data-testid='grid-editor.fitted' ref={setElement}>
           {grid.cells.map((cell) => (
-            <GridView.Cell
+            <FittedCell
               key={cell.id}
-              placement={cell}
-              align={cell.align}
-              justify={cell.justify}
-              classNames={cell.classNames}
-              data-cell={cell.id}
-            >
-              {renderCell?.(cell, {
-                role: describeCell?.(grid, cell).role,
-                selected: selection.cells.includes(cell.id),
-              })}
-            </GridView.Cell>
+              cell={cell}
+              role={describeCell?.(grid, cell).role}
+              selected={selection.cells.includes(cell.id)}
+              renderCell={renderCell}
+            />
           ))}
         </GridView.Root>
         {lines && (
@@ -1203,6 +1223,23 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
     </div>
   );
 };
+
+type FittedCellProps = Pick<GridPageProps, 'renderCell'> & { cell: GridCell; role?: string; selected: boolean };
+
+/** One cell of a fitted grid, drawn again only where what it shows changed. */
+const FittedCell = memo(function FittedCell({ cell, role, selected, renderCell }: FittedCellProps) {
+  return (
+    <GridView.Cell
+      placement={cell}
+      align={cell.align}
+      justify={cell.justify}
+      classNames={cell.classNames}
+      data-cell={cell.id}
+    >
+      {renderCell?.(cell, { role, selected })}
+    </GridView.Cell>
+  );
+});
 
 /** The page itself: what a pointer is measured against, and where a drag across empty tracks draws a cell. */
 const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
@@ -1314,7 +1351,13 @@ const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
             </GridView.Cell>
           ))}
         {grid.cells.map((cell) => (
-          <CellFrame key={cell.id} cell={cell} labelled={!renderCell} described={describeCell?.(grid, cell)} />
+          <CellFrame
+            key={cell.id}
+            cell={cell}
+            labelled={!renderCell}
+            described={describeCell?.(grid, cell)}
+            selected={selection.cells.includes(cell.id)}
+          />
         ))}
         <TrackBands axis='cols' />
         <TrackBands axis='rows' />
@@ -1846,23 +1889,34 @@ const NestedGrid = ({ grid }: { grid: SizedGrid }) => (
   </GridView.Root>
 );
 
-type CellFrameProps = { cell: GridCell; labelled: boolean; described?: ReturnType<GridCellDescriber> };
+type CellFrameProps = {
+  cell: GridCell;
+  labelled: boolean;
+  described?: ReturnType<GridCellDescriber>;
+  selected: boolean;
+};
+
+/** A describer gives a new description each time it is asked, so two are the same where they say the same. */
+const sameFrame = (a: CellFrameProps, b: CellFrameProps): boolean =>
+  a.cell === b.cell &&
+  a.labelled === b.labelled &&
+  a.selected === b.selected &&
+  a.described?.label === b.described?.label &&
+  a.described?.role === b.described?.role;
 
 /**
  * A cell's frame over its tracks: what is pressed to select it and dragged to move it a whole track at a time, onto
  * tracks no other cell covers; with the focus on it, Space selects it. It names the cell; a double click, or Enter,
  * renames it, or where the cell holds a grid, edits that grid.
  */
-const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
+const CellFrame = memo(function CellFrame({ cell, labelled, described, selected: isSelected }: CellFrameProps) {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, onEdit, onDrag, onEnter, offers, fitted } =
-    useGridEditorContext('GridEditor.Cell');
+  const { grid, onSelect, onEdit, onDrag, onEnter, offers, fitted } = useGridFrameContext('GridEditor.Cell');
   const movable = offers('cells') && !fitted;
   const { element } = useGridPage('GridEditor.Cell');
   const { cols, rows } = GridView.useGridView('GridEditor.Cell');
   const active = useRef<CellDrag | undefined>(undefined);
   const [naming, setNaming] = useState<string>();
-  const isSelected = selection.cells.includes(cell.id);
   const { col, row, colSpan, rowSpan } = cell;
   const name = cell.name ?? described?.label ?? cell.id;
   const nested = useMemo(() => (cell.grid ? gridAt(grid, [cell.id]) : undefined), [grid, cell]);
@@ -2009,7 +2063,7 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
       )}
     </div>
   );
-};
+}, sameFrame);
 
 /** The edges a handle moves: `-1` the cell's first line on an axis, `1` its last, `0` neither. */
 type HandleEdge = -1 | 0 | 1;

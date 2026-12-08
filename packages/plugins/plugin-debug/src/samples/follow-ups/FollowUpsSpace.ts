@@ -10,6 +10,7 @@ import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, Feed, Ref, Tag } from '@dxos/echo';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import * as SystemTags from '@dxos/plugin-inbox/SystemTags';
 import { TagIndex } from '@dxos/schema';
 import { type Actor, Message, Task, TaskSet } from '@dxos/types';
 
@@ -51,7 +52,8 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('foll
     Effect.gen(function* () {
       const mailbox = yield* Database.add(Mailbox.make({ name: 'Inbox' }));
       const feed = mailbox.feed.target;
-      if (!feed) {
+      const index = mailbox.tags.target;
+      if (!feed || !index) {
         return yield* Effect.fail(new SampleSpace.SampleSpaceError({ context: { reason: 'mailbox-incomplete' } }));
       }
       const now = (yield* SampleSpace.Clock).now.getTime();
@@ -62,6 +64,11 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('foll
           blocks: [{ _tag: 'text', text: seed.body }],
           properties: { subject: seed.subject, to: 'me@example.com' },
         }),
+      );
+      // The mailbox's Inbox view lists only messages that carry the inbox tag, as synced mail does.
+      yield* SampleSpace.tagBatch(
+        messages.map((message) => ({ object: message, key: 'inbox' })),
+        { index, resolve: (db) => SystemTags.findOrCreateSystemTag(db, 'inbox') },
       );
       yield* SampleSpace.appendToFeed(feed, messages);
       return { mailbox };
