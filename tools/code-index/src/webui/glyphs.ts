@@ -62,6 +62,12 @@ const SUITE_GLYPHS: Record<string, Glyph> = {
   test: { icon: 'ph--flask--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
 };
 
+/** A package's Stories and Tests groups are no folder on disk; each reads as what it holds. */
+const GROUP_GLYPHS: Record<string, Glyph> = {
+  stories: { icon: 'ph--books--regular', className: SUITE_GLYPHS.story.className },
+  tests: { icon: 'ph--test-tube--regular', className: SUITE_GLYPHS.test.className },
+};
+
 const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
 const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };
 const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
@@ -77,7 +83,7 @@ export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
       return REPO_GLYPH;
     case 'dir':
     case 'folder':
-      return FOLDER_GLYPH;
+      return (node.detail === undefined ? undefined : GROUP_GLYPHS[node.detail]) ?? FOLDER_GLYPH;
     case 'package':
       return PACKAGE_ICON;
     // An entry is a module of the package's public surface, `{}`; anything else is the file it is.

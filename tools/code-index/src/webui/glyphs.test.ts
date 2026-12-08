@@ -44,6 +44,17 @@ describe('glyphs', () => {
     expect(glyphOf(test)?.icon).toBe('ph--flask--regular');
   });
 
+  test("a package's Tests and Stories groups have glyphs of their own, not a folder's", ({ expect }) => {
+    const group = (label: string, detail?: string) =>
+      new Protocol.TreeNode({ id: `x:${label}`, label, kind: 'folder', branch: true, detail });
+    const folder = glyphOf(group('src'));
+    const tests = glyphOf(group('Tests', 'tests'));
+    const stories = glyphOf(group('Stories', 'stories'));
+    expect(tests?.icon).toBe('ph--test-tube--regular');
+    expect(stories?.icon).toBe('ph--books--regular');
+    expect(new Set([folder?.icon, tests?.icon, stories?.icon, glyphOf(group('x', 'test'))?.icon]).size).toBe(3);
+  });
+
   test('a type alias and an interface share a glyph', ({ expect }) => {
     const declaration = (detail: string) =>
       new Protocol.TreeNode({ id: `sym:${detail}`, label: detail, kind: 'symbol', branch: false, detail });

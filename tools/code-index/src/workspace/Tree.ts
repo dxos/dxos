@@ -637,11 +637,20 @@ export const make = (store: Store.Api, root: string) =>
                         label: 'Stories',
                         kind: 'folder',
                         branch: true,
+                        detail: 'stories',
                       }),
                     ]
                   : []),
                 ...(own.some((row) => row.tests !== undefined)
-                  ? [new Protocol.TreeNode({ id: `${TESTS}${pkg.iri}`, label: 'Tests', kind: 'folder', branch: true })]
+                  ? [
+                      new Protocol.TreeNode({
+                        id: `${TESTS}${pkg.iri}`,
+                        label: 'Tests',
+                        kind: 'folder',
+                        branch: true,
+                        detail: 'tests',
+                      }),
+                    ]
                   : []),
               ];
               result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...groups, ...listing(packages, pkg.path)]);

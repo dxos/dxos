@@ -224,8 +224,8 @@ describe('Tree', () => {
       ['./index.ts', 'entry', '<root>'],
       ['./Obj.ts', 'entry', undefined],
       ['src', 'folder', undefined],
-      ['Stories', 'folder', undefined],
-      ['Tests', 'folder', undefined],
+      ['Stories', 'folder', 'stories'],
+      ['Tests', 'folder', 'tests'],
     ]);
   });
 

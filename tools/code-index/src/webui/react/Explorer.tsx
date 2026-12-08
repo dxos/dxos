@@ -338,11 +338,13 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
     ) : (
       <Tree.ItemText />
     )}
-    {/* A fallback module's detail is its path, which is already its label. */}
+    {/* A fallback module's detail is its path, which is already its label; a group's names its glyph. */}
     {/* One column for both, since the row is a grid of fixed columns and a fifth child would wrap. */}
     <span className='flex min-w-0 items-center justify-end gap-1.5 pe-2'>
       <span className='text-fg-muted truncate text-xs'>
-        {node.item?.kind !== 'repo' && node.item?.detail !== node.item?.label ? node.item?.detail : undefined}
+        {node.item?.kind !== 'repo' && node.item?.kind !== 'folder' && node.item?.detail !== node.item?.label
+          ? node.item?.detail
+          : undefined}
       </span>
       {node.item && <ChangeBadge node={node.item} />}
     </span>
