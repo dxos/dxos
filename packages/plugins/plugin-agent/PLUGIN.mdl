@@ -1245,6 +1245,60 @@ test QA-6: Kai on Discord — brainstorm a made-up offsite in Kai's thread, writ
       expect: the document is gone
 ```
 
+```mdl
+test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make it a project of tasks, add tasks, open it in Composer
+  desc: |
+    QA-6's journey, with the plan kept as a project of tasks instead of a document. A person mentions Kai in a
+    channel; Kai starts a thread on the message and answers there. In the thread the person brainstorms an invented
+    offsite, asks for the plan as a project marked as a test with a task for each thing to plan first, then asks for
+    three more tasks; then they follow Kai's link to the project in Composer. Each answer's latency is the time between
+    Discord's timestamps of the message and of Kai's answer (the edit that replaces its `thinking...` note), and the
+    render is the time from opening the link to the new tasks on screen; all are shown as the take runs.
+  actors: human
+  covers: [F-2.4]
+  status: draft
+  given:
+    - discord: discord.com is signed in, in the autocue profile, as a member of the DXOS server
+    - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
+    - Kai Preview runs on preview EDGE
+    - composer: dev.composer.space is signed in, in the same profile, as an identity in Kai Preview's space
+  steps:
+    - name: Mention Kai to start a thread about a made-up offsite
+      do: |
+        In the channel, send "@Kai Preview [TEST] Brainstorm with me: we're planning a made-up team offsite called
+        Driftwood, at a lake cabin in the Dolomites on March 12–14, for 10 people. What should we plan first?"
+      expect: Kai starts a thread on the message and answers in it, not in the channel
+      note: NO `invoke` — the gestures are on discord.com. The thread shows before Kai's answer does; the flow waits for the answer.
+    - name: Enter the thread
+      do: Open the thread from its card under the message.
+      expect: the thread holds Kai's first answer
+    - name: Brainstorm the second day
+      do: In the thread, send "@Kai Preview Give me three ideas for day two that mix a morning hike with an afternoon hack session."
+      expect: Kai answers in the thread with ideas for day two
+    - name: Brainstorm the budget
+      do: In the thread, send "@Kai Preview The budget is 9,000 euros. What would you cut first if we run over?"
+      expect: Kai answers in the thread, naming what it would cut
+    - name: Make the plan a project marked as a test
+      do: |
+        In the thread, send "@Kai Preview Make this plan a project called "[TEST] Driftwood offsite", with a task for
+        each thing to plan first, and say in its description that it is a test made for a demo. Reply with its link."
+      expect: Kai answers in the thread with a link to the new project, which holds a task per thing to plan first
+      note: The name and the description mark the project as test data, so it can be found and deleted afterwards.
+    - name: Ask Kai to add three tasks
+      do: |
+        In the thread, send "@Kai Preview Add three tasks to the project: "Book the shuttle from Bolzano", "Rent
+        snowshoes for the ridge hike" and "Order the welcome dinner"."
+      expect: Kai answers in the thread that the tasks were added
+    - name: Open the project in Composer
+      do: Follow the link in Kai's answer about the project.
+      expect: Composer opens "[TEST] Driftwood offsite" with its tasks, the three added ones among them
+      note: As in QA-6, the flow opens the link's path on dev.composer.space, where the identity lives.
+  after:
+    - name: Delete the test project
+      do: In Composer, delete "[TEST] Driftwood offsite" from Kai Preview's space.
+      expect: the project is gone
+```
+
 ## Changelog
 
 ```mdl
@@ -1446,6 +1500,12 @@ decision D-20: sendMessage always posts a channel message through plugin-thread'
   affects: [sendMessage]
   why: An agent should deliberately post every message; a message left in a chat for a host to post waited on that host's sweep, which EDGE no longer runs (dxos/edge#1590).
   source: https://github.com/dxos/dxos/pull/14701
+
+decision D-21: QA-7 is QA-6's timed Kai-on-Discord demo with the plan kept as a project of tasks: Kai makes the project and links it, adds three tasks on request, and the take opens the project from that link. It is recorded by the `discord-project` flow, and every answer is timed by the edit that replaces Kai's `thinking...` note.
+  date: 2026-12-08
+  by: user:mykola-vrmchk
+  affects: [F-2.4]
+  why: The person asked for the demo to be about asking for a project and adding tasks to it. The take leaves the DM out, since a turn answered by DM leaves its `thinking...` note in the thread (dxos/edge discord-service, placeholder per thread); the answer's own timestamp is the note's, about a second after the message, so only the edit time measures the turn.
 ```
 
 ## Appendix: Extension Definitions
