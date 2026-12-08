@@ -14,6 +14,7 @@ import * as Scope from 'effect/Scope';
 
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import { Filter } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 
@@ -396,6 +397,148 @@ describe('ServiceBroker.query', () => {
         Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
       );
       expect(none).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('ServiceBroker.search', () => {
+  /** A catalog of two weather services, recording the resolution context each resolve was given. */
+  const makeWeatherRegistry = () => {
+    const contexts: ServiceBroker.ResolutionContext[] = [];
+    const listings = [
+      ServiceRegistry.listing({
+        registry: 'weather.test',
+        name: 'forecast',
+        methods: ['daily forecast', 'GET /alerts.{format}'],
+        metadata: { title: 'Weather forecast', description: 'Daily weather by city.', source: 'weather.test', cost: 0 },
+      }),
+      ServiceRegistry.listing({
+        registry: 'weather.test',
+        name: 'radar',
+        methods: ['frames'],
+        metadata: { title: 'Weather radar', description: 'Radar frames.', source: 'weather.test', cost: 3 },
+      }),
+    ];
+    const registry: ServiceRegistry.ServiceRegistry = {
+      id: 'weather.test',
+      name: 'Weather',
+      size: Effect.succeed({ count: listings.length, exact: true }),
+      search: (request) =>
+        Effect.succeed(
+          listings
+            .filter(
+              (info) =>
+                (request.key === undefined || info.key === request.key) &&
+                ServiceRegistry.matches(request.text, [info.key, JSON.stringify(info.metadata)]),
+            )
+            .slice(0, ServiceRegistry.limitOf(request)),
+        ),
+      resolve: (info, context) =>
+        Effect.sync(() => {
+          contexts.push(context);
+          return ServiceRegistry.client(info, (method, payload) =>
+            Effect.succeed({ key: info.key, method, payload, space: context.space ?? null }),
+          );
+        }),
+    };
+    return { registry, contexts };
+  };
+
+  const failing: ServiceRegistry.ServiceRegistry = {
+    id: 'down.test',
+    name: 'Down',
+    size: Effect.fail(new ServiceRegistry.ServiceRegistryError({ message: 'The catalog did not load.' })),
+    search: () => Effect.fail(new ServiceRegistry.ServiceRegistryError({ message: 'The catalog did not load.' })),
+    resolve: (info) => Effect.fail(new ServiceBroker.ServiceNotAvailableError(info.key)),
+  };
+
+  it.effect("answers from the broker's own services and every registry, reporting the ones that fail", () =>
+    Effect.gen(function* () {
+      const { local } = yield* makeMesh;
+      const { registry } = makeWeatherRegistry();
+      const broker = ServiceBroker.compose(local.broker, ServiceBroker.fromRegistries([registry, failing]));
+      const found = yield* ServiceBroker.search({ text: 'weather' }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(found.services.map(({ key, host }) => [key, host])).toEqual([
+        ['weather.test/forecast', 'weather.test'],
+        ['weather.test/radar', 'weather.test'],
+      ]);
+      expect(found.errors).toEqual([{ registry: 'down.test', message: 'The catalog did not load.' }]);
+
+      // The broker's own services match on their key, in both hosts; a plain tag is not callable by key, so not found.
+      const own = yield* ServiceBroker.search({ text: 'org.dxos.test' }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(own.services.map(({ key }) => key)).toEqual([Greeter.key, Echo.key]);
+
+      const free = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.lte(0) }) }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(free.services.map(({ key }) => key)).toEqual(['weather.test/forecast']);
+      const one = yield* ServiceBroker.search({ text: 'weather', limit: 1 }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(one.services.map(({ key }) => key)).toEqual(['weather.test/forecast']);
+    }),
+  );
+
+  it.effect('queries a registry listing by key and resolves it under the bound resolution context', () =>
+    Effect.gen(function* () {
+      const { local } = yield* makeMesh;
+      const { registry, contexts } = makeWeatherRegistry();
+      const space = SpaceId.random();
+      const broker = ServiceBroker.bind(ServiceBroker.compose(local.broker, ServiceBroker.fromRegistries([registry])), {
+        space,
+      });
+      const found = yield* ServiceBroker.search({ text: 'forecast' }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      const [forecast] = yield* ServiceBroker.query(found.services[0].key).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(forecast.host).toEqual('weather.test');
+      expect(forecast.metadata.title).toEqual('Weather forecast');
+      // Method names are the registry's own, spaces and braces included.
+      const client = yield* forecast;
+      expect(yield* client['daily forecast']({ city: 'Victoria' })).toEqual({
+        key: 'weather.test/forecast',
+        method: 'daily forecast',
+        payload: { city: 'Victoria' },
+        space,
+      });
+      expect(yield* client['GET /alerts.{format}']({ format: 'json' })).toMatchObject({
+        method: 'GET /alerts.{format}',
+      });
+      expect(contexts.map((context) => context.space)).toEqual([space]);
+
+      // The broker's own services still resolve first, and a key no source holds is not found.
+      expect(
+        yield* (yield* ServiceBroker.get(Echo).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker))).shout(
+          'hi',
+        ),
+      ).toEqual('HI');
+      const none = yield* ServiceBroker.query('weather.test/unknown').pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, broker),
+      );
+      expect(none).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reads registries on every request, so one added later is searched and resolved', () =>
+    Effect.gen(function* () {
+      const registries: ServiceRegistry.ServiceRegistry[] = [];
+      const broker = ServiceBroker.fromRegistries(() => registries);
+      const before = yield* broker.search({ text: 'weather' }, {});
+      expect(before).toEqual({ services: [], errors: [] });
+      registries.push(makeWeatherRegistry().registry);
+      const after = yield* broker.search({ key: 'weather.test/radar' }, {});
+      expect(after.services.map(({ key }) => key)).toEqual(['weather.test/radar']);
+      const radar = yield* broker.resolve(Service.dynamic(after.services[0]), {});
+      expect(yield* radar.frames(null)).toMatchObject({ method: 'frames' });
+      // Only a dynamic contract with a registry's prefix is routed to it.
+      const exit = yield* Effect.exit(broker.resolve(Echo, {}));
+      expect(Exit.isFailure(exit)).toBe(true);
     }).pipe(Effect.scoped),
   );
 });

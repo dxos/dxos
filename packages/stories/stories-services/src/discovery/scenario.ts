@@ -4,7 +4,11 @@
 
 import { type DemoEvent, type ServiceListing } from './types.ts';
 
-// Responses below were fetched once (2026-12-08) from the keyless endpoints each script names, then trimmed.
+// Recorded from a `dx eval` run on 2026-12-08: six scripts against a space whose broker composed APIs.guru, the MCP
+// registry, the Apify Store and the space's own services. Keys, methods, script sources and output lines are that
+// run's, trimmed; registry counts are each registry's `size` at the time. The clip is a stand-in: Cloudflare refused
+// the real generation for billing (code 2021), so its artifact is a placeholder and its cost is 3 s at the chosen
+// generator's listed $0.02 / s.
 
 export const BUDGET_USD = 2;
 
@@ -13,32 +17,49 @@ export const PROMPT =
 
 export const REGISTRIES = {
   apisGuru: { id: 'apis.guru', name: 'APIs.guru', site: 'apis.guru', count: 2_529, exact: true },
-  apify: { id: 'apify', name: 'Apify Store', site: 'apify.com/store', count: 133_125, exact: true },
-  mcp: { id: 'mcp', name: 'MCP Registry', site: 'registry.modelcontextprotocol.io', count: 2_000, exact: false },
-  local: { id: 'local', name: 'Local', site: 'this space', count: 4, exact: true },
+  apify: { id: 'apify.com', name: 'Apify Store', site: 'apify.com/store', count: 133_122, exact: true },
+  mcp: {
+    id: 'registry.modelcontextprotocol.io',
+    name: 'MCP Registry',
+    site: 'registry.modelcontextprotocol.io',
+    count: 2_962,
+    exact: false,
+  },
+  local: { id: 'local', name: 'Local', site: 'this space', count: 29, exact: true },
 } as const;
 
+/** Its definition declares an optional key; every call in the run was made without one. */
 const geocoder: ServiceListing = {
   key: 'apis.guru/gov.bc.ca:geocoder',
   registry: 'apis.guru',
-  title: 'BC Geocoder',
-  description: 'Province of British Columbia address and occupant search.',
+  title: 'Geocoder REST API',
+  description: 'Address cleaning, geocoding, reverse geocoding and proximity search for British Columbia.',
   methods: [
-    'getAddresses',
-    'getOccupantsNear',
-    'getOccupantsNearest',
-    'getSitesNear',
-    'getIntersectionsNear',
-    'getParcelsPids',
+    'GET /addresses.{outputFormat}',
+    'GET /intersections/near.{outputFormat}',
+    'GET /intersections/nearest.{outputFormat}',
+    'GET /intersections/within.{outputFormat}',
+    'GET /intersections/{intersectionID}.{outputFormat}',
+    'GET /occupants/addresses.{outputFormat}',
+    'GET /occupants/near.{outputFormat}',
+    'GET /occupants/nearest.{outputFormat}',
+    'GET /occupants/within.{outputFormat}',
+    'GET /occupants/{occupantID}.{outputFormat}',
+    'GET /parcels/pids/{siteID}.{outputFormat}',
+    'GET /sites/near.{outputFormat}',
+    'GET /sites/nearest.{outputFormat}',
+    'GET /sites/within.{outputFormat}',
+    'GET /sites/{siteID}.{outputFormat}',
+    'GET /sites/{siteID}/subsites.{outputFormat}',
   ],
   auth: 'none',
 };
 
 const weather: ServiceListing = {
-  key: 'mcp/ai.sidetrip.connect/weather',
-  registry: 'mcp',
+  key: 'registry.modelcontextprotocol.io/ai.sidetrip.connect/weather',
+  registry: 'registry.modelcontextprotocol.io',
   title: 'Sidetrip Weather',
-  description: 'Live forecasts and air quality for any place on earth (Open-Meteo).',
+  description: 'Live forecasts and air quality for any place on earth. Demo by Sidetrip Connect. No API key.',
   methods: ['geocode_place', 'current_weather', 'daily_forecast', 'hourly_forecast', 'air_quality'],
   auth: 'none',
 };
@@ -47,7 +68,7 @@ const holidays: ServiceListing = {
   key: 'apis.guru/canada-holidays.ca',
   registry: 'apis.guru',
   title: 'Canada Holidays API',
-  description: 'Statutory holidays for every province and territory.',
+  description: 'All 31 public holidays for all 13 provinces and territories in Canada, including federal holidays.',
   methods: ['Root', 'Holidays', 'Holiday', 'Provinces', 'Province', 'Spec'],
   auth: 'none',
 };
@@ -56,28 +77,28 @@ const rates: ServiceListing = {
   key: 'apis.guru/exchangerate-api.com',
   registry: 'apis.guru',
   title: 'ExchangeRate-API',
-  description: 'Daily exchange rates for 160 currencies.',
-  methods: ['getLatest'],
+  description: 'The latest currency exchange rates; free and unlimited.',
+  methods: ['GET /latest/{base_currency}'],
   auth: 'none',
 };
 
 const scraper: ServiceListing = {
-  key: 'apify/vortex_data/google-maps',
-  registry: 'apify',
+  key: 'apify.com/epctex/google-maps-scraper',
+  registry: 'apify.com',
   title: 'Google Maps Scraper',
-  description: 'Places, ratings and contact details from Google Maps.',
-  methods: ['run', 'getDataset', 'abort'],
-  pricing: '$0.001 / place + $0.00005 / start',
+  description: 'Places data from Google Maps, searched by keyword or location, with reviews.',
+  methods: ['run'],
+  pricing: 'free actor; runs billed to the space’s Apify account',
   auth: 'token',
 };
 
 const video: ServiceListing = {
-  key: 'local/cloudflare:video',
+  key: 'org.dxos.service.studio.videoGenerator#pruna/p-video',
   registry: 'local',
-  title: 'Cloudflare AI video',
-  description: 'Text-to-video on Workers AI, provided by this space.',
-  methods: ['generate', 'models'],
-  pricing: '$0.05 / second',
+  title: 'P-Video (Pruna AI)',
+  description: 'Text-to-video on Cloudflare AI, provided in this space by plugin-cloudflare-ai.',
+  methods: ['generate'],
+  pricing: '$0.02 / second',
   auth: 'none',
 };
 
@@ -104,55 +125,76 @@ const POSTER = `data:image/svg+xml;utf8,${encodeURIComponent(
 )}`;
 
 const SCRIPT_1 = [
-  `const geocoders = yield* ServiceBroker.query('apis.guru/gov.bc.ca:geocoder');`,
-  'const geocoder = yield* geocoders[0];',
-  `const place = yield* geocoder.getAddresses({ addressString: 'Victoria BC', maxResults: 1 });`,
-  'const [lon, lat] = place.features[0].geometry.coordinates;',
-  `const found = yield* ServiceBroker.search({ text: 'weather', limit: 5 });`,
-  'return { lat, lon, weather: found.map((info) => info.key) };',
+  "const found = yield* ServiceBroker.search({ text: 'geocoder british columbia', limit: 3 });",
+  "yield* print(found.services.map((info) => `${info.key} · ${info.host} · ${info.metadata.title}`).join('\\n'));",
+  "yield* print('errors:', JSON.stringify(found.errors));",
+  "const [geocoder] = yield* ServiceBroker.query('apis.guru/gov.bc.ca:geocoder');",
+  "yield* print('methods:', geocoder.info.methods.join(', '));",
+  'const client = yield* geocoder;',
+  "const place = yield* client['GET /addresses.{outputFormat}']({ outputFormat: 'json', addressString: 'Victoria BC', maxResults: 1 });",
+  'const feature = place.features[0];',
+  "yield* print('place:', feature.properties.fullAddress, '·', feature.properties.matchPrecision, '· score', feature.properties.score);",
+  "yield* print('coordinates:', JSON.stringify(feature.geometry.coordinates));",
 ].join('\n');
 
 const SCRIPT_2 = [
-  `const forecasts = yield* ServiceBroker.query('mcp/ai.sidetrip.connect/weather');`,
-  'const weather = yield* forecasts[0];',
-  'const forecast = yield* weather.daily_forecast({ latitude: 48.4283, longitude: -123.3647, forecast_days: 7 });',
-  `const calendars = yield* ServiceBroker.query('apis.guru/canada-holidays.ca');`,
-  'const calendar = yield* calendars[0];',
-  `const province = yield* calendar.Province({ provinceId: 'BC', year: 2026 });`,
-  `const exchanges = yield* ServiceBroker.query('apis.guru/exchangerate-api.com');`,
-  'const exchange = yield* exchanges[0];',
-  `const latest = yield* exchange.getLatest({ base_currency: 'USD' });`,
-  `const weekend = forecast.days.filter((day) => day.date >= '2026-12-12' && day.date <= '2026-12-13');`,
-  `const upcoming = province.province.holidays.filter((holiday) => holiday.date >= '2026-12-08');`,
-  'return { weekend, upcoming, cad: latest.rates.CAD };',
+  "const found = yield* ServiceBroker.search({ text: 'weather', limit: 5 });",
+  "yield* print(found.services.map((info) => `${info.key} · ${info.metadata.auth ?? 'keyless'}`).join('\\n'));",
+  "yield* print('errors:', JSON.stringify(found.errors));",
+  "const [weather] = yield* ServiceBroker.query('registry.modelcontextprotocol.io/ai.sidetrip.connect/weather');",
+  "yield* print('methods:', weather.info.methods.join(', '));",
+  'const client = yield* weather;',
+  'const forecast = yield* client.daily_forecast({ latitude: 48.4283, longitude: -123.3647, days: 7 });',
+  'yield* print(forecast.summary);',
+  "const weekend = forecast.days.filter((day) => day.date === '2026-12-12' || day.date === '2026-12-13');",
+  "yield* print(weekend.map((day) => `${day.date} · ${day.conditions} · ${day.temperature_max}° / ${day.temperature_min}° · ${day.precipitation_probability_max}%`).join('\\n'));",
 ].join('\n');
 
 const SCRIPT_3 = [
-  `const scrapers = yield* ServiceBroker.search({ text: 'google maps scraper', limit: 3 });`,
-  `const scraper = scrapers.find((info) => info.key === 'apify/vortex_data/google-maps');`,
-  'const estimate = 0.00005 + 20 * scraper.metadata.pricing.perPlaceUsd;',
-  'const budget = 2;',
-  `if (estimate > budget) return { skipped: 'over budget', estimate };`,
-  'const actors = yield* ServiceBroker.query(scraper.key);',
-  'const actor = yield* actors[0];',
-  `const run = yield* actor.run({ searchStringsArray: ['attractions'], locationQuery: 'Victoria, BC', maxCrawledPlacesPerSearch: 20 });`,
-  'return run.items;',
+  "const [calendar] = yield* ServiceBroker.query('apis.guru/canada-holidays.ca');",
+  'const holidays = yield* calendar;',
+  "const province = yield* holidays.Province({ provinceId: 'BC', year: 2026 });",
+  "const upcoming = province.province.holidays.filter((holiday) => holiday.date >= '2026-12-08');",
+  "yield* print('BC holidays from 2026-12-08:', upcoming.map((holiday) => `${holiday.nameEn} ${holiday.date}`).join(', '));",
+  "const weekend = upcoming.filter((holiday) => holiday.date >= '2026-12-12' && holiday.date <= '2026-12-13');",
+  "yield* print('this weekend:', weekend.length);",
+  "const [exchange] = yield* ServiceBroker.query('apis.guru/exchangerate-api.com');",
+  'const rates = yield* exchange;',
+  "const latest = yield* rates['GET /latest/{base_currency}']({ base_currency: 'USD' });",
+  "yield* print('1 USD =', latest.rates.CAD, 'CAD', `(${latest.date ?? latest.time_last_update_utc})`);",
 ].join('\n');
 
 const SCRIPT_4 = [
-  `const geocoders = yield* ServiceBroker.query('apis.guru/gov.bc.ca:geocoder');`,
-  'const geocoder = yield* geocoders[0];',
-  `const near = yield* geocoder.getOccupantsNear({ point: '-123.3647,48.4283', maxDistance: 3000, tags: 'attraction', maxResults: 8 });`,
-  'return near.features.map((feature) => feature.properties.occupantName);',
+  "const found = yield* ServiceBroker.search({ text: 'google maps scraper', limit: 5 });",
+  "const scrapers = found.services.filter((info) => info.host === 'apify.com');",
+  "yield* print(scrapers.map((info) => `${info.key} · ${info.metadata.pricingModel} · ${info.metadata.priceUsd} USD`).join('\\n'));",
+  "const cheap = yield* ServiceBroker.search({ text: 'google maps scraper', limit: 5, filter: Filter.props({ priceUsd: Filter.lte(0.002) }) });",
+  "const scraper = cheap.services.find((info) => info.host === 'apify.com');",
+  "yield* print('chosen:', scraper.key, '·', JSON.stringify(scraper.metadata.pricing));",
+  'const [actor] = yield* ServiceBroker.query(scraper.key);',
+  'const client = yield* actor;',
+  "const refused = yield* Effect.flip(client.run({ searchStringsArray: ['attractions'], locationQuery: 'Victoria, BC', maxCrawledPlacesPerSearch: 20 }));",
+  "yield* print(refused._tag + ':', refused.message);",
 ].join('\n');
 
 const SCRIPT_5 = [
-  `const [generator] = yield* ServiceBroker.search({ text: 'text to video', limit: 1 });`,
-  'const generators = yield* ServiceBroker.query(generator.key);',
-  'const video = yield* generators[0];',
-  `const prompt = 'Victoria Inner Harbour at dusk in light drizzle, Parliament lights, slow pan';`,
-  'const clip = yield* video.generate({ prompt, seconds: 3, width: 1280, height: 720 });',
-  'return { url: clip.url, seconds: clip.seconds };',
+  "const [geocoder] = yield* ServiceBroker.query('apis.guru/gov.bc.ca:geocoder');",
+  'const client = yield* geocoder;',
+  "const near = yield* client['GET /occupants/near.{outputFormat}']({ outputFormat: 'json', point: '-123.3647222,48.4283333', tags: 'attraction', maxDistance: 3000, maxResults: 8 });",
+  "yield* print(near.features.length, 'attractions within 3 km');",
+  "yield* print(near.features.map((feature) => `${feature.properties.occupantName} · ${feature.properties.fullAddress.split(' ** ').pop()}`).join('\\n'));",
+].join('\n');
+
+const SCRIPT_6 = [
+  "const found = yield* ServiceBroker.search({ text: 'video generator', limit: 3 });",
+  "yield* print(found.services.map((info) => `${info.key} · ${info.host}`).join('\\n'));",
+  'const generators = yield* ServiceBroker.query(found.services[0].contract, Filter.props({ pricePerSecond: Filter.lte(0.05) }));',
+  'const cheapest = generators.toSorted((a, b) => a.metadata.pricePerSecond - b.metadata.pricePerSecond)[0];',
+  "yield* print(generators.length, 'generators at or under 0.05 USD/s; cheapest', cheapest.id, cheapest.metadata.pricePerSecond, 'USD/s');",
+  'const generator = yield* cheapest;',
+  "const prompt = 'Victoria Inner Harbour at dusk in light drizzle, Parliament lights, slow pan';",
+  'const refused = yield* Effect.flip(generator.generate({ prompt, duration: 3 }));',
+  "yield* print(refused._tag + ':', refused.message.slice(0, 300));",
 ].join('\n');
 
 const makeScenario = (): DemoEvent[] => {
@@ -174,45 +216,46 @@ const makeScenario = (): DemoEvent[] => {
       at: after(1_400),
       id: 'm2',
       role: 'assistant',
-      text: 'I will locate Victoria first, then search every registry for a weather service I can call without a key.',
+      text: 'I will locate Victoria first with the province’s own geocoder, then search every registry for a weather service I can call without a key.',
     },
 
-    // 1. Geocode and discover weather services.
-    { type: 'script-started', at: after(900), id: 's1', title: 'Locate Victoria, find weather', source: SCRIPT_1 },
-    { type: 'service-discovered', at: after(300), service: geocoder },
-    { type: 'service-call', at: after(420), key: geocoder.key, method: 'getAddresses', scriptId: 's1', costUsd: 0 },
-    ...output('s1', ['place: Victoria, BC · locality · score 68', 'coordinates: 48.4283, -123.3647']),
+    // 1. Geocode Victoria.
+    { type: 'script-started', at: after(900), id: 's1', title: 'Locate Victoria', source: SCRIPT_1 },
     ...output('s1', [
-      'search "weather": 5 listings from 2 registries',
-      '  mcp/ai.sidetrip.connect/weather · keyless',
-      '  mcp/ai.precip/weather · needs a key',
-      '  apis.guru/weatherbit.io · needs a key',
-      '  apis.guru/visualcrossing.com:weather · needs a key',
-      '  mcp/ca.weatherradar/canada-weather · keyless',
+      'apis.guru/gov.bc.ca:geocoder · apis.guru · Geocoder REST API',
+      'apify.com/abotapi/housesigma-com · apify.com · HouseSigma Scraper - Canada Properties, Prices & Sold Data',
+      'errors: []',
+    ]),
+    { type: 'service-discovered', at: after(300), service: geocoder },
+    {
+      type: 'service-call',
+      at: after(420),
+      key: geocoder.key,
+      method: 'GET /addresses.{outputFormat}',
+      scriptId: 's1',
+      costUsd: 0,
+    },
+    ...output('s1', ['place: Victoria, BC · LOCALITY · score 68', 'coordinates: [-123.3647222,48.4283333]']),
+    { type: 'script-finished', at: after(400), id: 's1', status: 'done' },
+
+    // 2. Search for weather, then the keyless forecast.
+    { type: 'script-started', at: after(900), id: 's2', title: 'Find weather, forecast', source: SCRIPT_2 },
+    ...output('s2', [
+      'apis.guru/visualcrossing.com:weather · none',
+      'apis.guru/stormglass.io · apiKey',
+      'registry.modelcontextprotocol.io/ai.precip/weather · none',
+      'registry.modelcontextprotocol.io/ai.sidetrip.connect/weather · none',
+      'registry.modelcontextprotocol.io/ca.weatherradar/canada-weather · none',
+      'apify.com/xtracto/ventusky-weather-scraper · apiKey',
+      'errors: []',
     ]),
     { type: 'service-discovered', at: after(200), service: weather },
-    { type: 'script-finished', at: after(400), id: 's1', status: 'done' },
-    {
-      type: 'message',
-      at: after(1_000),
-      id: 'm3',
-      role: 'assistant',
-      text: 'Sidetrip’s weather server in the MCP registry is keyless. I will take its forecast with the BC holidays and the USD→CAD rate in one script.',
-    },
-
-    // 2. Forecast, holidays and exchange rate.
-    { type: 'script-started', at: after(900), id: 's2', title: 'Forecast, holidays, CAD rate', source: SCRIPT_2 },
     { type: 'service-call', at: after(900), key: weather.key, method: 'daily_forecast', scriptId: 's2', costUsd: 0 },
     ...output('s2', [
-      'Sat 12 Dec · Overcast · 6.3° / 1.8° · 47% chance of rain',
-      'Sun 13 Dec · Moderate drizzle · 6.2° / 4.1° · 71%',
+      'Daily forecast at 48.41939, -123.37453 (America/Vancouver): 2026-12-08 to 2026-12-14, 7 days.',
+      '2026-12-12 · Overcast · 6.3° / 1.8° · 47%',
+      '2026-12-13 · Moderate drizzle · 6.2° / 4.1° · 71%',
     ]),
-    { type: 'service-discovered', at: after(200), service: holidays },
-    { type: 'service-call', at: after(500), key: holidays.key, method: 'Province', scriptId: 's2', costUsd: 0 },
-    ...output('s2', ['no BC holidays this weekend · next: Christmas Day, Fri 25 Dec']),
-    { type: 'service-discovered', at: after(200), service: rates },
-    { type: 'service-call', at: after(400), key: rates.key, method: 'getLatest', scriptId: 's2', costUsd: 0 },
-    ...output('s2', ['1 USD = 1.42 CAD (2026-12-08)']),
     { type: 'script-finished', at: after(300), id: 's2', status: 'done' },
     {
       type: 'artifact-produced',
@@ -232,34 +275,62 @@ const makeScenario = (): DemoEvent[] => {
     {
       type: 'message',
       at: after(1_000),
-      id: 'm4',
+      id: 'm3',
       role: 'assistant',
-      text: 'Cool and drizzly, and no holiday crowds; $1 buys about C$1.42. For places, the Apify Store has a Google Maps scraper. I will price it before running it.',
+      text: 'Sidetrip’s weather server in the MCP registry is keyless: cool and drizzly. Next, the BC holidays and the USD→CAD rate, both keyless APIs in APIs.guru.',
     },
 
-    // 3. Price the Apify scraper; the run fails without a token.
-    { type: 'script-started', at: after(900), id: 's3', title: 'Price a Google Maps scraper', source: SCRIPT_3 },
-    ...output('s3', [
-      'search "google maps scraper": 3 listings from Apify Store',
-      '  apify/lukaskrivka/google-maps-with-contact-details · $0.005 / place',
-      '  apify/vortex_data/google-maps · $0.001 / place',
-      '  apify/kaix/google-maps-reviews-scraper · $0.00004 / review',
+    // 3. Holidays and exchange rate.
+    { type: 'script-started', at: after(900), id: 's3', title: 'Holidays, CAD rate', source: SCRIPT_3 },
+    { type: 'service-discovered', at: after(200), service: holidays },
+    { type: 'service-call', at: after(500), key: holidays.key, method: 'Province', scriptId: 's3', costUsd: 0 },
+    ...output('s3', ['BC holidays from 2026-12-08: Christmas Day 2026-12-25', 'this weekend: 0']),
+    { type: 'service-discovered', at: after(200), service: rates },
+    {
+      type: 'service-call',
+      at: after(400),
+      key: rates.key,
+      method: 'GET /latest/{base_currency}',
+      scriptId: 's3',
+      costUsd: 0,
+    },
+    ...output('s3', ['1 USD = 1.42 CAD (2026-12-08)']),
+    { type: 'script-finished', at: after(300), id: 's3', status: 'done' },
+    {
+      type: 'message',
+      at: after(1_000),
+      id: 'm4',
+      role: 'assistant',
+      text: 'No holiday crowds, and $1 buys C$1.42. For places, the Apify Store has Google Maps scrapers. I will filter them by price before running one.',
+    },
+
+    // 4. Choose an Apify scraper by price; the run fails without a token.
+    { type: 'script-started', at: after(900), id: 's4', title: 'Google Maps scraper by price', source: SCRIPT_4 },
+    ...output('s4', [
+      'apify.com/epctex/google-maps-scraper · FREE · 0 USD',
+      'apify.com/vortex_data/google-maps · PAY_PER_EVENT · 0.001 USD',
+      'apify.com/boztek-ltd/google-maps-scraper · PAY_PER_EVENT · 0.0035 USD',
+      'apify.com/compass/crawler-google-places · PAY_PER_EVENT · 0.004 USD',
+      'apify.com/atomus/google-maps-scraper · PAY_PER_EVENT · 0.003 USD',
     ]),
     { type: 'service-discovered', at: after(200), service: scraper },
-    ...output('s3', ['estimate: 20 places ≈ $0.02 · $2.00 left · fits the budget']),
+    ...output('s4', ['chosen: apify.com/epctex/google-maps-scraper · {"model":"FREE","free":true}']),
     {
       type: 'service-call',
       at: after(700),
       key: scraper.key,
       method: 'run',
-      scriptId: 's3',
-      costUsd: 0.02005,
+      scriptId: 's4',
+      costUsd: 0,
       error: 'Add an Apify access token to this space',
     },
+    ...output('s4', [
+      `ServiceCallError: Add an Apify access token to this space (an AccessToken with source 'apify.com') to run Apify actors.`,
+    ]),
     {
       type: 'script-finished',
       at: after(200),
-      id: 's3',
+      id: 's4',
       status: 'failed',
       error: 'ServiceCallError: Add an Apify access token to this space',
     },
@@ -268,20 +339,31 @@ const makeScenario = (): DemoEvent[] => {
       at: after(1_000),
       id: 'm5',
       role: 'assistant',
-      text: 'The scraper fits the budget, but this space holds no Apify token, so nothing ran and nothing was charged. I will fall back to the BC geocoder’s free occupant search.',
+      text: 'The cheapest scraper is free, but this space holds no Apify token, so nothing ran and nothing was charged. I will fall back to the BC geocoder’s free occupant search.',
     },
 
-    // 4. Free fallback for places.
-    { type: 'script-started', at: after(900), id: 's4', title: 'Places nearby (free)', source: SCRIPT_4 },
-    { type: 'service-call', at: after(600), key: geocoder.key, method: 'getOccupantsNear', scriptId: 's4', costUsd: 0 },
-    ...output('s4', [
-      'Victoria Police Museum · 850 Caledonia Ave',
-      'Greater Victoria Public Library · 735 Broughton St',
-      'Downtown Community Activity Centre · 755 Pandora Ave',
-      'Victoria Centre Arena Multiplex · 1925 Blanshard St',
-      'Victoria Curling Club · 1952 Quadra St',
+    // 5. Free fallback for places.
+    { type: 'script-started', at: after(900), id: 's5', title: 'Places nearby (free)', source: SCRIPT_5 },
+    {
+      type: 'service-call',
+      at: after(600),
+      key: geocoder.key,
+      method: 'GET /occupants/near.{outputFormat}',
+      scriptId: 's5',
+      costUsd: 0,
+    },
+    ...output('s5', [
+      '8 attractions within 3 km',
+      'Downtown Community Activity Centre · 755 Pandora Ave, Victoria, BC',
+      'Victoria Centre Arena Multiplex · 1925 Blanshard St, Victoria, BC',
+      'Victoria Police Museum · 850 Caledonia Ave, Victoria, BC',
+      'Greater Victoria Public Library · 735 Broughton St, Victoria, BC',
+      'Victoria Curling Club · 1952 Quadra St, Victoria, BC',
+      'YMCA/YWCA Victoria Downtown · 851 Broughton St, Victoria, BC',
+      'The Maritime Museum of British Columbia · 744 Douglas St, Victoria, BC',
+      'Court Services Headquarters · 850 Burdett Ave, Victoria, BC',
     ]),
-    { type: 'script-finished', at: after(300), id: 's4', status: 'done' },
+    { type: 'script-finished', at: after(300), id: 's5', status: 'done' },
     {
       type: 'artifact-produced',
       at: after(200),
@@ -291,11 +373,11 @@ const makeScenario = (): DemoEvent[] => {
         title: 'Places nearby',
         columns: ['Place', 'Address'],
         rows: [
+          ['The Maritime Museum of British Columbia', '744 Douglas St'],
           ['Victoria Police Museum', '850 Caledonia Ave'],
           ['Greater Victoria Public Library', '735 Broughton St'],
-          ['Downtown Community Activity Centre', '755 Pandora Ave'],
-          ['Victoria Centre Arena Multiplex', '1925 Blanshard St'],
           ['Victoria Curling Club', '1952 Quadra St'],
+          ['Victoria Centre Arena Multiplex', '1925 Blanshard St'],
         ],
         serviceKey: geocoder.key,
       },
@@ -305,16 +387,21 @@ const makeScenario = (): DemoEvent[] => {
       at: after(1_000),
       id: 'm6',
       role: 'assistant',
-      text: 'Now the teaser. The space’s own Cloudflare video generator charges $0.05 a second, so 3 seconds is $0.15.',
+      text: 'Now the teaser. The space’s own Cloudflare video generators are listed with a price per second; I will take the cheapest under $0.05 a second.',
     },
 
-    // 5. The teaser clip from the local video generator.
-    { type: 'script-started', at: after(900), id: 's5', title: 'Teaser clip', source: SCRIPT_5 },
+    // 6. The teaser clip from the local video generator (a stand-in: see the note at the top).
+    { type: 'script-started', at: after(900), id: 's6', title: 'Teaser clip', source: SCRIPT_6 },
+    ...output('s6', [
+      'org.dxos.service.studio.videoGenerator#alibaba/hh1-t2v · local',
+      'registry.modelcontextprotocol.io/ai.makeaivideo/video-generator · registry.modelcontextprotocol.io',
+      'apify.com/pnda/ai-video-generator · apify.com',
+    ]),
     { type: 'service-discovered', at: after(300), service: video },
-    ...output('s5', ['local/cloudflare:video · $0.05 / second · 3 s ≈ $0.15']),
-    { type: 'service-call', at: after(1_400), key: video.key, method: 'generate', scriptId: 's5', costUsd: 0.15 },
-    ...output('s5', ['clip: 3.0 s · 1280×720 · teaser.mp4']),
-    { type: 'script-finished', at: after(300), id: 's5', status: 'done' },
+    ...output('s6', ['8 generators at or under 0.05 USD/s; cheapest pruna/p-video 0.02 USD/s']),
+    { type: 'service-call', at: after(1_400), key: video.key, method: 'generate', scriptId: 's6', costUsd: 0.06 },
+    ...output('s6', ['clip: 3.0 s · 1280×720 · teaser.mp4']),
+    { type: 'script-finished', at: after(300), id: 's6', status: 'done' },
     {
       type: 'artifact-produced',
       at: after(200),
@@ -340,15 +427,23 @@ const makeScenario = (): DemoEvent[] => {
           {
             label: 'Saturday 12 Dec',
             weather: 'Overcast, 6° / 2°',
-            items: ['Victoria Police Museum', 'Greater Victoria Public Library', 'Curling at Victoria Curling Club'],
+            items: [
+              'The Maritime Museum of British Columbia',
+              'Victoria Police Museum',
+              'Curling at Victoria Curling Club',
+            ],
           },
           {
             label: 'Sunday 13 Dec',
             weather: 'Drizzle, 6° / 4°',
-            items: ['Downtown Community Activity Centre', 'A game at Victoria Centre Arena'],
+            items: ['Greater Victoria Public Library', 'A game at Victoria Centre Arena'],
           },
         ],
-        notes: ['No statutory holidays this weekend.', '1 USD = 1.42 CAD.', 'Pack a rain shell.'],
+        notes: [
+          'No statutory holidays this weekend; next is Christmas Day.',
+          '1 USD = 1.42 CAD.',
+          'Pack a rain shell.',
+        ],
       },
     },
     {
@@ -356,7 +451,7 @@ const makeScenario = (): DemoEvent[] => {
       at: after(900),
       id: 'm7',
       role: 'assistant',
-      text: 'Your weekend: overcast Saturday, drizzly Sunday, no holidays, C$1.42 to the dollar, five places within 3 km, and a 3-second teaser. I used six services from four registries and spent $0.15 of $2.00; the Apify run was blocked before it could charge anything.',
+      text: 'Your weekend: overcast Saturday, drizzly Sunday, no holidays, C$1.42 to the dollar, eight places within 3 km, and a 3-second teaser. I used six services from four registries and spent $0.06 of $2.00; the Apify run was blocked before it could charge anything.',
     },
   ];
 };

@@ -10,8 +10,8 @@ import { ReplaySource } from './source.ts';
 import { type DemoEvent } from './types.ts';
 
 const listing = {
-  key: 'apify/acme/scraper',
-  registry: 'apify',
+  key: 'apify.com/acme/scraper',
+  registry: 'apify.com',
   title: 'Scraper',
   methods: ['run', 'abort'],
   auth: 'token',
@@ -68,10 +68,15 @@ describe('scenario', () => {
   test('ends within budget, with the Apify run failed and free', ({ expect }) => {
     const state = replay(scenario);
     expect(state.budgetUsd).toBe(BUDGET_USD);
-    expect(state.spentUsd).toBeCloseTo(0.15);
-    expect(state.registries.map((registry) => registry.id)).toEqual(['apis.guru', 'apify', 'mcp', 'local']);
-    expect(state.scripts.map((script) => script.status)).toEqual(['done', 'done', 'failed', 'done', 'done']);
-    const apify = state.services.find((service) => service.registry === 'apify');
+    expect(state.spentUsd).toBeCloseTo(0.06);
+    expect(state.registries.map((registry) => registry.id)).toEqual([
+      'apis.guru',
+      'apify.com',
+      'registry.modelcontextprotocol.io',
+      'local',
+    ]);
+    expect(state.scripts.map((script) => script.status)).toEqual(['done', 'done', 'done', 'failed', 'done', 'done']);
+    const apify = state.services.find((service) => service.registry === 'apify.com');
     expect(apify).toMatchObject({ costUsd: 0, failures: { run: 1 } });
     expect(state.artifacts.map((artifact) => artifact.kind).sort()).toEqual(['clip', 'itinerary', 'table', 'table']);
   });

@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Effectable from 'effect/Effectable';
@@ -21,6 +22,7 @@ import type { SpaceId, URI } from '@dxos/keys';
 import { ServiceNotAvailableError } from './errors.ts';
 import * as Process from './Process.ts';
 import * as Service from './Service.ts';
+import * as ServiceRegistry from './ServiceRegistry.ts';
 
 const ServiceBrokerTypeId = '~@dxos/functions/ServiceBroker' as const;
 type ServiceBrokerTypeId = typeof ServiceBrokerTypeId;
@@ -42,6 +44,12 @@ export interface ServiceBroker {
    * that cannot describe what it reaches lists nothing.
    */
   readonly services: Services;
+
+  /**
+   * The listings matching `request`: what {@link services} lists, and what any catalog behind the broker (a
+   * {@link ServiceRegistry.ServiceRegistry}) answers. A source that cannot answer is reported in `errors`.
+   */
+  search(request: SearchRequest, context: ResolutionContext): Effect.Effect<SearchResult>;
 }
 
 /** A live list of {@link ServiceInfo}: its current value, and every later one (the current first). */
@@ -92,6 +100,26 @@ export const ServiceInfo = Schema.Struct({
   calls: Schema.Number,
 });
 export type ServiceInfo = Schema.Schema.Type<typeof ServiceInfo>;
+
+/** What to look for; every field narrows the answer. */
+export type SearchRequest = ServiceRegistry.SearchRequest & {
+  /** Over each listing's metadata, as {@link query} filters it. */
+  readonly filter?: Filter.Any;
+};
+
+/** A source of listings that could not answer a search: a registry by its id, or a broker's own `services`. */
+export const SearchError = Schema.Struct({
+  registry: Schema.String,
+  message: Schema.String,
+});
+export type SearchError = Schema.Schema.Type<typeof SearchError>;
+
+/** The listings a search found, each source's in order, and the sources that failed. */
+export const SearchResult = Schema.Struct({
+  services: Schema.Array(ServiceInfo),
+  errors: Schema.Array(SearchError),
+});
+export type SearchResult = Schema.Schema.Type<typeof SearchResult>;
 
 export type DescribeOptions = {
   readonly hostId: string;
@@ -240,6 +268,69 @@ export const list: Effect.Effect<readonly ServiceInfo[], never, ServiceBroker> =
   (broker) => broker.services.get,
 );
 
+/**
+ * The listings the {@link ServiceBroker} in context finds for `request`, in its own hosts and in every registry it
+ * fans out to: where code that knows only what it wants starts, before it {@link query}s one of the keys found. The
+ * limit holds per source, so each registry answers with its own best matches.
+ *
+ * @example
+ * ```ts
+ * const found = yield* ServiceBroker.search({ text: 'weather forecast', limit: 5 });
+ * const [forecast] = yield* ServiceBroker.query(found.services[0].key);
+ * ```
+ */
+export const search = (request: SearchRequest): Effect.Effect<SearchResult, never, ServiceBroker> =>
+  ServiceBroker.use((broker) => broker.search(request, {}));
+
+/** The listing's metadata as a record, as a filter reads it; empty when it states none. */
+const metadataOf = (info: ServiceInfo): Readonly<Record<string, unknown>> =>
+  isRecord(info.metadata) ? info.metadata : {};
+
+const stringField = (record: Readonly<Record<string, unknown>>, field: string): string | undefined => {
+  const value = record[field];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/** Whether a listing answers `request`: its key, its words over key and metadata title and description, its filter. */
+const matchesRequest = (info: ServiceInfo, request: SearchRequest): boolean => {
+  const metadata = metadataOf(info);
+  return (
+    info.kind === 'contract' &&
+    (request.key === undefined || info.key === request.key || info.contract === request.key) &&
+    ServiceRegistry.matches(request.text, [
+      info.key,
+      info.contract,
+      stringField(metadata, 'title'),
+      stringField(metadata, 'description'),
+    ]) &&
+    (request.filter === undefined || filterMatchValue(request.filter.ast, metadata))
+  );
+};
+
+/** The default search of a broker: what it lists, narrowed by the request. */
+const searchServices =
+  (services: Services) =>
+  (request: SearchRequest): Effect.Effect<SearchResult> =>
+    Effect.map(services.get, (listed) => ({
+      services: listed.filter((info) => matchesRequest(info, request)).slice(0, ServiceRegistry.limitOf(request)),
+      errors: [],
+    }));
+
+/** The answers of several sources as one, in order. */
+const concatResults = (results: readonly SearchResult[]): SearchResult => ({
+  services: results.flatMap((result) => result.services),
+  errors: results.flatMap((result) => result.errors),
+});
+
+const describeError = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  return error.cause instanceof Error && error.cause.message !== error.message
+    ? `${error.message} ${error.cause.message}`
+    : error.message;
+};
+
 class InstanceImpl<C extends Service.AnyTag & Service.AnyContract>
   extends Effectable.Class<Context.Service.Shape<C>, ServiceNotAvailableError, Scope.Scope>
   implements Service.Instance<C>
@@ -327,13 +418,13 @@ const queryKey = (
 ): Effect.Effect<readonly Service.Instance<Service.Dynamic>[], never, ServiceBroker> =>
   Effect.gen(function* () {
     const broker = yield* ServiceBroker;
-    const services = yield* broker.services.get;
+    const byKey = (info: ServiceInfo) => (info.key === key || info.contract === key) && info.kind === 'contract';
+    const listed = (yield* broker.services.get).filter(byKey);
+    // A registry's listing is never in `services`, only in what a search answers.
+    const services = listed.length > 0 ? listed : (yield* broker.search({ key }, {})).services.filter(byKey);
     return services.flatMap((info): Service.Instance<Service.Dynamic>[] => {
-      if ((info.key !== key && info.contract !== key) || info.kind !== 'contract') {
-        return [];
-      }
       // Matched as listed: with no contract in hand there is no schema to decode the metadata by.
-      const metadata = isRecord(info.metadata) ? info.metadata : {};
+      const metadata = metadataOf(info);
       if (filter && !filterMatchValue(filter.ast, metadata)) {
         return [];
       }
@@ -353,7 +444,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * process), so code running in it cannot resolve another space's services by naming that space.
  */
 export const bind = (broker: ServiceBroker, context: ResolutionContext): ServiceBroker =>
-  make((tag, _requested) => broker.resolve(tag, context), { services: broker.services });
+  make((tag, _requested) => broker.resolve(tag, context), {
+    services: broker.services,
+    search: (request, _requested) => broker.search(request, context),
+  });
 
 export const resolveAll = <const Tags extends readonly Context.Key<any, any>[]>(
   tags: Tags,
@@ -413,12 +507,83 @@ export const make = (
     tag: Context.Key<I, S>,
     context: ResolutionContext,
   ) => Effect.Effect<S, ServiceNotAvailableError, Scope.Scope>,
-  options?: { readonly services?: Services },
-): ServiceBroker => ({
-  [ServiceBrokerTypeId]: ServiceBrokerTypeId,
-  resolve: resolveFn,
-  services: options?.services ?? noServices,
-});
+  options?: {
+    readonly services?: Services;
+    /** Defaults to narrowing what `services` lists; a broker that reaches a registry answers from it too. */
+    readonly search?: ServiceBroker['search'];
+  },
+): ServiceBroker => {
+  const services = options?.services ?? noServices;
+  return {
+    [ServiceBrokerTypeId]: ServiceBrokerTypeId,
+    resolve: resolveFn,
+    services,
+    search: options?.search ?? searchServices(services),
+  };
+};
+
+/** `value` as the service `tag` names, found by its key; the tag's own type is what the caller asked for. */
+const asService = <I, S>(tag: Context.Key<I, S>, value: unknown): Effect.Effect<S, ServiceNotAvailableError> =>
+  Effect.fromOption(Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, value]])), tag)).pipe(
+    Effect.mapError(() => new ServiceNotAvailableError(tag.key)),
+  );
+
+/**
+ * A broker over catalogs too large to list: its `services` lists nothing, its search asks every registry in parallel,
+ * and it resolves a {@link Service.Dynamic} contract whose key a registry prefixes through that registry, under the
+ * resolution context the request names (a registry may read the space's credentials). Given a function, the
+ * registries are read on every request, so one contributed later is reached too.
+ */
+export const fromRegistries = (
+  registries: readonly ServiceRegistry.ServiceRegistry[] | (() => readonly ServiceRegistry.ServiceRegistry[]),
+): ServiceBroker => {
+  const current = typeof registries === 'function' ? registries : () => registries;
+  const ownerOf = (key: string) => current().find((registry) => ServiceRegistry.nameOf(registry.id, key) !== undefined);
+
+  return make(
+    (tag, context) =>
+      Effect.gen(function* () {
+        const registry = Service.isDynamic(tag) ? ownerOf(tag.key) : undefined;
+        if (registry === undefined) {
+          return yield* Effect.fail(new ServiceNotAvailableError(tag.key));
+        }
+        const listings = yield* registry
+          .search({ key: tag.key, limit: 1 }, context)
+          .pipe(
+            Effect.mapError(
+              (error) => new ServiceNotAvailableError(tag.key, { message: describeError(error), cause: error }),
+            ),
+          );
+        const info = listings.find((listing) => listing.key === tag.key);
+        if (info === undefined) {
+          return yield* Effect.fail(
+            new ServiceNotAvailableError(tag.key, { message: `${registry.name} lists nothing under ${tag.key}.` }),
+          );
+        }
+        return yield* asService(tag, yield* registry.resolve(info, context));
+      }),
+    {
+      search: ({ filter, ...request }, context) =>
+        Effect.forEach(
+          current(),
+          (registry): Effect.Effect<SearchResult> =>
+            registry.search(request, context).pipe(
+              Effect.map((listings) => ({
+                services: filter ? listings.filter((info) => filterMatchValue(filter.ast, metadataOf(info))) : listings,
+                errors: [],
+              })),
+              Effect.catchCause((cause) =>
+                Effect.succeed({
+                  services: [],
+                  errors: [{ registry: registry.id, message: describeError(Cause.squash(cause)) }],
+                }),
+              ),
+            ),
+          { concurrency: 'unbounded' },
+        ).pipe(Effect.map(concatResults)),
+    },
+  );
+};
 
 /**
  * Create a ServiceBroker backed by a static Context.
@@ -506,7 +671,13 @@ export const compose = (...resolvers: readonly ServiceBroker[]): ServiceBroker =
 
         return yield* Effect.fail(new ServiceNotAvailableError(String(tag.key ?? tag)));
       }),
-    { services: concatServices(resolvers.map((resolver) => resolver.services)) },
+    {
+      services: concatServices(resolvers.map((resolver) => resolver.services)),
+      search: (request, context) =>
+        Effect.forEach(resolvers, (resolver) => resolver.search(request, context), { concurrency: 'unbounded' }).pipe(
+          Effect.map(concatResults),
+        ),
+    },
   );
 
 /**

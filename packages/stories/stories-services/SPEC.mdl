@@ -106,6 +106,27 @@ type Provider
 ```
 
 ```mdl
+type ServiceRegistry
+  desc: |
+    A catalog of services too large to list, such as an API directory, an MCP server registry or an actor
+    store. A plugin contributes one; a broker searches it and resolves the listings it returns [F-9.8].
+  fields:
+    id: string            # the host of every listing and the prefix of every key, e.g. `apis.guru`
+    name: string
+    size: { count: number, exact: boolean }   # a lower bound when not exact
+    search: (request, context) => ServiceInfo[]
+    resolve: (listing, context) => Client     # one JSON method per listed method
+```
+
+```mdl
+type SearchResult
+  desc: What a broker's search found, each source's listings in order, and the sources that failed [F-9.7].
+  fields:
+    services: ServiceInfo[]
+    errors: { registry: string, message: string }[]
+```
+
+```mdl
 type Instance
   desc: |
     One provider of a contract, as a query finds it. It is an Effect: yielded, it gives the client
@@ -508,6 +529,34 @@ feat F-9: Discovery
   req F-9.5:
     when: a consumer asks the broker for a contract that several providers serve
     then: the broker picks the first one it lists, its own host before a linked one
+
+  req F-9.6:
+    when: a consumer lists the broker, or queries it by a contract's key rather than the contract
+    then: `list` gives every service the broker lists, and a query by key gives an `Instance` for each
+          provider of that key, whose contract is rebuilt from the listing with one JSON method per
+          listed method, so the consumer calls it by method name with plain values
+
+  req F-9.7:
+    when: a consumer searches the broker with text, a key, a filter and a limit
+    then: the broker answers from what it lists and from every registry behind it, asked in parallel;
+          the limit holds per source, and a registry that fails is reported in the result's `errors`
+          while the others still answer
+
+  req F-9.8:
+    when: a plugin contributes a `ServiceRegistry`, at boot or later
+    then: the app's broker searches it and resolves its listings without a rebuild, and never lists its
+          services
+
+  req F-9.9:
+    when: a consumer queries a key that only a registry holds, and yields the instance
+    then: the query finds the listing by a search for its key, and the registry resolves it under the
+          resolution context of the consumer's broker, which carries the space
+
+  req F-9.10:
+    when: code in code mode's worker sandbox lists, searches, queries or calls a service
+    then: it reaches the process's broker on the host through the sandbox's `services`, `search` and
+          `serviceCall` calls; a filter crosses as its AST, and a method name crosses as the registry
+          wrote it, spaces and braces included
 ```
 
 `Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
@@ -1161,4 +1210,63 @@ question Q-10: Should metadata collapse into properties, with the broker respons
   options:
     - Collapse: a contract declares only properties, and the broker reads and caches each provider's values to answer a query.
     - Keep apart: metadata stays a static value a provider states when it is declared, listed without building the provider.
+```
+
+```mdl
+decision D-60: Code discovers services through the ServiceBroker, not through operations.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-9.6, F-9.7]
+```
+
+```mdl
+decision D-61: Service registries are contributed by plugins, and the broker fans a search out to them.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [ServiceRegistry, F-9.7, F-9.8]
+```
+
+```mdl
+decision D-62: The Apify plugin reads its access token from the space a call runs in.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-9.9]
+```
+
+```mdl
+decision D-63: A query by a contract's key returns instances of a dynamic contract rebuilt from each listing, with one JSON rpc per method, and `list` returns what the broker lists. Fills in [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6]
+  why: Code written at run time holds no contract's schemas, so the provider decodes the JSON by its own contract in whichever host it runs.
+```
+
+```mdl
+decision D-64: `search` is a member of every broker. By default it narrows what the broker lists; `compose` and `bind` forward it; `ServiceBroker.fromRegistries` makes a broker that lists nothing and answers a search from its registries, and the app composes it after its own stack. A search answers `{ services, errors }`, and its limit holds per source. Fills in [D-61].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SearchResult, F-9.7, F-9.8]
+  why: A broker built from registries composes with any other broker like one, and one registry that is down must not cost a search the others' answers.
+  rejected: A limit over the whole answer, which would let the first registry's matches hide every later registry's.
+```
+
+```mdl
+decision D-65: A query by key that the broker does not list searches for the key, and the registry broker resolves the found listing under the resolution context the request names. Fills in [D-61] and [D-62].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.9]
+  why: A registry's services are never listed, and the Apify registry needs the space to read its token.
+```
+
+```mdl
+decision D-66: Code mode's worker sandbox reaches the process's broker through three host calls, `services`, `search` and `serviceCall`. A filter crosses as its AST, and a method name keeps the registry's own form, such as `GET /addresses.{outputFormat}` for an OpenAPI operation with no id. Fills in [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.10]
+  why: The worker is untrusted code with no broker of its own, and an rpc tag or an object key is any string, so a name needs no sanitising.
+  rejected: Sanitised method names in the APIs.guru plugin, which would stop matching the operation the API's own documentation names.
 ```

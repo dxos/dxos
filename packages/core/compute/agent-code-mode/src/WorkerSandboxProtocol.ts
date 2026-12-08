@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import { ClientServicesRpcs } from '@dxos/client-protocol';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import type { JsonSchema } from '@dxos/echo';
+import { type JsonSchema, QueryAST } from '@dxos/echo';
 
 import { Attachment } from './attachments.ts';
 
@@ -103,7 +103,17 @@ export const SandboxHostRpcs = RpcGroup.make(
   Rpc.make('Sandbox.services', {
     success: Schema.Array(ServiceBroker.ServiceInfo),
   }),
-  // A method of a listed service, called by name with JSON through the process's broker; the service's failure is data.
+  // What the process's broker finds, in its own hosts and every registry; the filter travels as its AST.
+  Rpc.make('Sandbox.search', {
+    payload: Schema.Struct({
+      text: Schema.optional(Schema.String),
+      key: Schema.optional(Schema.String),
+      limit: Schema.optional(Schema.Number),
+      filter: Schema.optional(QueryAST.Filter),
+    }),
+    success: ServiceBroker.SearchResult,
+  }),
+  // A method of a found service, called by name with JSON through the process's broker; the service's failure is data.
   Rpc.make('Sandbox.serviceCall', {
     payload: Schema.Struct({ key: Schema.String, method: Schema.String, payload: Schema.Json }),
     success: Schema.Union([

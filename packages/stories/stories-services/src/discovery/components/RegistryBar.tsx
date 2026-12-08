@@ -13,8 +13,8 @@ import { type RegistryInfo, type ServiceView } from '../types.ts';
 
 const REGISTRY_ICONS: Record<string, string> = {
   'apis.guru': 'ph--brackets-curly--regular',
-  'apify': 'ph--storefront--regular',
-  'mcp': 'ph--plugs-connected--regular',
+  'apify.com': 'ph--storefront--regular',
+  'registry.modelcontextprotocol.io': 'ph--plugs-connected--regular',
   'local': 'ph--house-line--regular',
 };
 

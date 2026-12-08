@@ -42,13 +42,34 @@ Most of what an operation does to a single object is a line of `Obj` / `Database
 ## Services
 
 A service the workspace provides but no operation wraps is reached through the process's service
-broker. You need no definition of it: list what is there, find the providers of a key, choose one by
-what it states about itself (its `metadata`), and call its methods by name with plain JSON.
+broker. You need no definition of it: list or search what is there, find the providers of a key,
+choose one by what it states about itself (its `metadata`), and call its methods by name with plain JSON.
 
 ```js
 const services = yield* ServiceBroker.list;
 yield* print(services.map((service) => [service.contract ?? service.key, service.id, service.methods, service.metadata]));
 ```
+
+`list` holds only the workspace's own services. Registries (API directories, MCP servers, actor stores)
+are too large to list, so `search` asks them, together with the workspace's own services:
+
+```js
+const found = yield* ServiceBroker.search({ text: 'weather forecast', limit: 5 });
+yield* print(found.errors);
+yield* print(found.services.map((service) => [service.key, service.host, service.methods, service.metadata.title]));
+const [weather] = yield* ServiceBroker.query(found.services[0].key);
+const client = yield* weather;
+const forecast = yield* client['GET /forecast.{format}']({ city: 'Victoria', format: 'json' });
+```
+
+- `search({ text?, key?, filter?, limit? })` answers `{ services, errors }`. Every word of `text` must
+  occur in a listing's key, title or description. `limit` (default 10) holds for each source, so
+  each registry answers with its own best matches. A registry that fails is in `errors` with its id,
+  and the others still answer.
+- A listing's `host` is the registry that holds it, and its key starts with that registry's id.
+  Pass the key to `query` to call it.
+- A method name is the registry's own and can hold spaces, slashes or braces (an API operation with no
+  id is named `GET /path.{param}`). Index the client with the name in quotes, as above.
 
 ```js
 const generators = yield* ServiceBroker.query(

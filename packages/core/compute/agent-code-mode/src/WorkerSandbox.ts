@@ -24,7 +24,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, JsonSchema, Type } from '@dxos/echo';
+import { Database, Filter, JsonSchema, type QueryAST, Type } from '@dxos/echo';
 import type { EchoClient } from '@dxos/echo-client';
 import { DXN, PublicKey, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -182,6 +182,7 @@ export const make = (options: Options): Sandbox.Sandbox => ({
             'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
             'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
             'Sandbox.services': () => listServices(context),
+            'Sandbox.search': (request) => searchServices(context, request),
             'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
             'Sandbox.complete': ({ value, failure, heads }) =>
               Effect.sync(() => {
@@ -352,17 +353,31 @@ const listServices = (context: BindingsContext) =>
     onSome: (broker) => broker.services.get,
   });
 
+/** The answer to the worker's `Sandbox.search`, with the filter rebuilt from the AST it crossed as. */
+const searchServices = (
+  context: BindingsContext,
+  { filter, ...request }: { text?: string; key?: string; limit?: number; filter?: QueryAST.Filter },
+) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ services: [], errors: [] }),
+    onSome: (broker) =>
+      broker.search({ ...request, ...(filter !== undefined ? { filter: Filter.fromAst(filter) } : {}) }, {}),
+  });
+
 /**
  * The answer to the worker's `Sandbox.serviceCall`: the service resolved through the process's broker by the contract
- * its listing rebuilds, so its provider decodes the payload by its own schemas in whichever host it runs.
+ * its listing rebuilds, so its provider decodes the payload by its own schemas in whichever host it runs. A registry's
+ * listing is found by a search for its key, since a broker never lists a registry's services.
  */
 const callService = (context: BindingsContext, key: string, method: string, payload: Schema.Json) =>
   Option.match(brokerOf(context), {
     onNone: () => Effect.succeed({ _tag: 'Error' as const, message: 'No services are reachable from this sandbox.' }),
     onSome: (broker) =>
       Effect.gen(function* () {
-        const services = yield* broker.services.get;
-        const info = services.find((candidate) => candidate.key === key && candidate.kind === 'contract');
+        const isListing = (candidate: ServiceBroker.ServiceInfo) =>
+          candidate.key === key && candidate.kind === 'contract';
+        const info =
+          (yield* broker.services.get).find(isListing) ?? (yield* broker.search({ key }, {})).services.find(isListing);
         if (info === undefined) {
           return { _tag: 'Error' as const, message: `No service is listed under ${key}.` };
         }

@@ -195,7 +195,7 @@ export class ServiceRuntime {
     const composed = options.upstream ? ServiceBroker.compose(gateway, options.upstream.broker) : gateway;
     this.#broker = ServiceBroker.make(
       (tag, context) => composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
-      { services: composed.services },
+      { services: composed.services, search: composed.search },
     );
 
     const services = features.reduce(

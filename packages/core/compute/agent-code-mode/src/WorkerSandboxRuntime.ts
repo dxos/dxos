@@ -295,8 +295,8 @@ const forwardOperations = (
 });
 
 /**
- * The process's service broker as the worker reaches it: its listing, and the services `ServiceBroker.query` found by
- * key, each called by method name on the host. A contract the code was written against cannot be, since the worker
+ * The process's service broker as the worker reaches it: its listing, its search (the host's, registries included), and
+ * the services `ServiceBroker.query` found by key, each called by method name on the host. A contract the code was written against cannot be, since the worker
  * holds no contract's schemas.
  */
 const forwardServices = (client: SandboxClient): ServiceBroker.ServiceBroker => {
@@ -311,24 +311,39 @@ const forwardServices = (client: SandboxClient): ServiceBroker.ServiceBroker => 
           }),
         );
       }
-      const call = (method: string) => (payload: unknown) =>
-        client['Sandbox.serviceCall']({ key: tag.key, method, payload: toWire(payload) ?? null }).pipe(
+      const call = (method: string) => (payload: unknown) => {
+        const context = { key: tag.key, member: method };
+        // The host's error already appended this context to its message, and the error made here appends it again.
+        const suffix = `: ${JSON.stringify(context)}`;
+        return client['Sandbox.serviceCall']({ key: tag.key, method, payload: toWire(payload) ?? null }).pipe(
           Effect.orDie,
           Effect.flatMap((outcome) =>
             outcome._tag === 'Ok'
               ? Effect.succeed(outcome.value)
               : Effect.fail(
-                  new Service.CallError({ message: outcome.message, context: { key: tag.key, member: method } }),
+                  new Service.CallError({
+                    message: outcome.message.endsWith(suffix)
+                      ? outcome.message.slice(0, -suffix.length)
+                      : outcome.message,
+                    context,
+                  }),
                 ),
           ),
         );
+      };
       const methods = Object.fromEntries(Object.keys(tag.shape.methods).map((method) => [method, call(method)]));
       // Looked up by the requested tag, so the client comes back as the type that tag names.
       return Effect.fromOption(
         Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, methods]])), requested),
       ).pipe(Effect.mapError(() => new ServiceBroker.ServiceNotAvailableError(tag.key)));
     },
-    { services: { get: list, changes: Stream.fromEffect(list) } },
+    {
+      services: { get: list, changes: Stream.fromEffect(list) },
+      search: ({ filter, ...request }) =>
+        client['Sandbox.search']({ ...request, ...(filter !== undefined ? { filter: filter.ast } : {}) }).pipe(
+          Effect.orDie,
+        ),
+    },
   );
 };
 

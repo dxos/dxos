@@ -52,8 +52,8 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * A budgeted agent plans a weekend in Victoria, BC across four registries, replayed from a recording: it geocodes with
- * APIs.guru, takes a keyless forecast from the MCP Registry, prices an Apify scraper that fails for want of a token,
- * falls back to a free source, and pays $0.15 for a local teaser clip.
+ * APIs.guru, takes a keyless forecast from the MCP Registry, chooses an Apify scraper by price whose run fails for want of a token,
+ * falls back to a free source, and pays $0.06 for a local teaser clip.
  */
 export const Default: Story = {
   args: { autoplay: true },
@@ -64,7 +64,7 @@ export const Final: Story = {
   args: { autoplay: false, cursor: scenario.length },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByTestId('script-s3')).toHaveAttribute('data-status', 'failed');
-    await expect((await canvas.findByTestId('budget')).textContent).toContain('$0.15 of $2.00');
+    await expect(await canvas.findByTestId('script-s4')).toHaveAttribute('data-status', 'failed');
+    await expect((await canvas.findByTestId('budget')).textContent).toContain('$0.06 of $2.00');
   },
 };

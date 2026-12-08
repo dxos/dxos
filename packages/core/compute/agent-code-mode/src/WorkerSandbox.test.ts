@@ -14,6 +14,8 @@ import { ServiceRuntime } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -232,6 +234,36 @@ const generatorProvider = (id: string, pricePerSecond: number) =>
       }),
   });
 
+/** A registry of one weather API whose method is named as an OpenAPI operation without an id is. */
+const weatherRegistry: ServiceRegistry.ServiceRegistry = (() => {
+  const info = ServiceRegistry.listing({
+    registry: 'weather.test',
+    name: 'forecast',
+    methods: ['GET /forecast.{format}', 'alerts'],
+    metadata: { title: 'Weather forecast', description: 'Daily weather by city.', source: 'weather.test', cost: 0 },
+  });
+  return {
+    id: 'weather.test',
+    name: 'Weather',
+    size: Effect.succeed({ count: 1, exact: true }),
+    search: (request) =>
+      Effect.succeed(
+        (request.key === undefined || request.key === info.key) &&
+          ServiceRegistry.matches(request.text, [info.key, 'weather forecast'])
+          ? [info]
+          : [],
+      ),
+    resolve: (listing) =>
+      Effect.succeed(
+        ServiceRegistry.client(listing, (method, payload) =>
+          method === 'alerts'
+            ? Effect.fail('The station is offline.')
+            : Effect.succeed({ method, payload, sky: 'clear' }),
+        ),
+      ),
+  };
+})();
+
 describe('worker sandbox', () => {
   test('reads and writes the host database from another thread', async () => {
     const { db, run } = await setup();
@@ -369,6 +401,34 @@ describe('worker sandbox', () => {
     `,
     );
     expect(output).toEqual('3 cheap,cheaper cheaper://3s/22 ServiceCallError');
+  }, 60_000);
+
+  test("searches the broker's registries and calls a registry listing by a method name with spaces and braces", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const found = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.lte(0) }) });
+      yield* print(found.services.map((info) => info.key).join(','), found.errors.length);
+      const [forecast] = yield* ServiceBroker.query(found.services[0].key);
+      const client = yield* forecast;
+      const answer = yield* client['GET /forecast.{format}']({ city: 'Victoria', format: 'json' });
+      yield* print(forecast.host, JSON.stringify(answer));
+      const refused = yield* Effect.flip(client.alerts(null));
+      yield* print(refused._tag, refused.message);
+      const none = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.gt(0) }) });
+      yield* print(none.services.length);
+    `,
+    );
+    expect(output).toEqual(
+      [
+        'weather.test/forecast 0',
+        'weather.test {"method":"GET /forecast.{format}","payload":{"city":"Victoria","format":"json"},"sky":"clear"}',
+        // The context is stated once, though the failure crossed from the host.
+        'ServiceCallError The station is offline.: {"key":"weather.test/forecast","member":"alerts"}',
+        '0',
+      ].join('\n'),
+    );
   }, 60_000);
 
   test('reports a throw in the worker as a failed tool call rather than failing the turn', async () => {
@@ -698,7 +758,9 @@ const setup = async () => {
     ],
   });
   onTestFinished(() => EffectEx.runPromise(services.destroy()));
-  const { manager, dispose } = await makeProcessManager(services.broker);
+  const { manager, dispose } = await makeProcessManager(
+    ServiceBroker.compose(services.broker, ServiceBroker.fromRegistries([weatherRegistry])),
+  );
 
   onTestFinished(dispose);
 
