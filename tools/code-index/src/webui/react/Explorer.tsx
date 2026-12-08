@@ -1192,9 +1192,10 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     setStack((current) => [node, ...current.filter((entry) => entry.id !== node.id)]);
     setPushed((previous) => ({ id: node.id, count: (previous?.count ?? 0) + 1 }));
   }, []);
+  // The canvas reveals with its camera rather than by scrolling, so only the stack is scrolled here.
   useEffect(() => {
-    const scope = pane === 'canvas' ? canvasRef.current : stackRef.current;
-    const card = pushed && scope?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`);
+    const card =
+      pane === 'stack' && pushed && stackRef.current?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`);
     if (card instanceof HTMLElement) {
       return revealElement(card);
     }
@@ -1559,7 +1560,13 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           </ToggleGroup.Root>
         </div>
         {pane === 'canvas' && stack.length > 0 ? (
-          <CanvasView cards={stack} parents={parents} containerRef={canvasRef} renderCard={renderCard} />
+          <CanvasView
+            cards={stack}
+            parents={parents}
+            containerRef={canvasRef}
+            revealed={pushed}
+            renderCard={renderCard}
+          />
         ) : (
           <ScrollArea.Root classNames='dx-grow' orientation='vertical'>
             <ScrollArea.Viewport>
