@@ -1198,7 +1198,7 @@ test QA-6: Kai on Discord — brainstorm a made-up offsite in Kai's thread, writ
     take runs.
   actors: human
   covers: [F-2.4]
-  status: passing             # 2026-11-19, recorded by the discord-offsite flow against preview EDGE (https://dx.pub/demo/2026-11-19-kai-discord/); the DM's link is rewritten to dev.composer.space until dxos/dxos#14637
+  status: unverified          # 2026-11-19 passed (https://dx.pub/demo/2026-11-19-kai-discord/), before the bot's `thinking...` note (dxos/edge#1569); the flow now times each answer by the note's edit and has not been re-run. The DM's link is rewritten to dev.composer.space until dxos/dxos#14637
   given:
     - discord: discord.com is signed in, in the autocue profile, as a member of the DXOS server
     - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
@@ -1256,7 +1256,7 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
     render is the time from opening the link to the new tasks on screen; all are shown as the take runs.
   actors: human
   covers: [F-2.4]
-  status: draft
+  status: blocked             # 2026-12-08, preview EDGE: steps 1-6 passed in one take; the last step is blocked because preview EDGE does not replicate to the take's Composer identity, which has no Hub Account
   given:
     - discord: discord.com is signed in, in the autocue profile, as a member of the DXOS server
     - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
@@ -1292,11 +1292,12 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
     - name: Open the project in Composer
       do: Follow the link in Kai's answer about the project.
       expect: Composer opens "[TEST] Driftwood offsite" with its tasks, the three added ones among them
-      note: As in QA-6, the flow opens the link's path on dev.composer.space, where the identity lives.
+      note: As in QA-6, the flow opens the link's path on dev.composer.space, where the identity lives. That identity needs a Hub Account; without one EDGE answers `EDGE replicates only for identities with a Hub Account.` and the project is never found.
   after:
     - name: Delete the test project
       do: In Composer, delete "[TEST] Driftwood offsite" from Kai Preview's space.
       expect: the project is gone
+      note: Not in the flow; delete each take's project by hand.
 ```
 
 ## Changelog
@@ -1500,12 +1501,14 @@ decision D-20: sendMessage always posts a channel message through plugin-thread'
   affects: [sendMessage]
   why: An agent should deliberately post every message; a message left in a chat for a host to post waited on that host's sweep, which EDGE no longer runs (dxos/edge#1590).
   source: https://github.com/dxos/dxos/pull/14701
+```
 
-decision D-21: QA-7 is QA-6's timed Kai-on-Discord demo with the plan kept as a project of tasks: Kai makes the project and links it, adds three tasks on request, and the take opens the project from that link. It is recorded by the `discord-project` flow, and every answer is timed by the edit that replaces Kai's `thinking...` note.
+```mdl
+decision D-21: QA-7 is QA-6's timed Kai-on-Discord demo with the plan kept as a project of tasks: Kai makes the project and links it, adds three tasks on request, and the take opens the project from that link. It is recorded by the `discord-project` flow. Both Discord flows share `autocue/discord.mjs`, which times every answer by the edit that replaces Kai's `thinking...` note.
   date: 2026-12-08
   by: user:mykola-vrmchk
   affects: [F-2.4]
-  why: The person asked for the demo to be about asking for a project and adding tasks to it. The take leaves the DM out, since a turn answered by DM leaves its `thinking...` note in the thread (dxos/edge discord-service, placeholder per thread); the answer's own timestamp is the note's, about a second after the message, so only the edit time measures the turn.
+  why: The person asked for the demo to be about asking for a project and adding tasks to it, so it has no DM. The answer's own timestamp is the note's, about a second after the message, so only the edit time measures the turn. A turn answered by DM left its note in the thread until dxos/edge#1622; with that deployed, QA-7 can take QA-6's DM step back.
 ```
 
 ## Appendix: Extension Definitions
