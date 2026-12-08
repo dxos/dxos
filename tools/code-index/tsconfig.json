@@ -76,6 +76,9 @@
       "path": "../../packages/ui/react-ui-chat"
     },
     {
+      "path": "../../packages/ui/react-ui-dnd"
+    },
+    {
       "path": "../../packages/ui/react-ui-feed"
     },
     {

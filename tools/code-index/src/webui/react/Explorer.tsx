@@ -14,6 +14,7 @@ import { I18nProvider } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
 import * as AtomEx from '@dxos/effect/AtomEx';
+import { ResizeHandle, type Size, resizeAttributes, sizeStyle } from '@dxos/react-ui-dnd';
 import {
   Tree,
   type TreeItemDataProps,
@@ -33,6 +34,7 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Theme from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import { translations } from '@dxos/react-ui/translations';
+import { mx } from '@dxos/ui-theme';
 
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
@@ -373,6 +375,15 @@ const WRAP_KEY = 'code-index.tree.wrap';
 
 /** Whether the right-hand pane shows its cards as a stack or as a canvas; remembered, like the wrap. */
 const PANE_KEY = 'code-index.tree.pane';
+/** The tree sidebar's width in rem, as `ResizeHandle` measures it, and whether it is hidden. */
+const SIDEBAR_WIDTH_KEY = 'code-index.tree.width';
+const SIDEBAR_HIDDEN_KEY = 'code-index.tree.hidden';
+const DEFAULT_SIDEBAR_WIDTH = 32;
+
+const storedSidebarWidth = (): number => {
+  const stored = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+  return Number.isFinite(stored) && stored > 0 ? stored : DEFAULT_SIDEBAR_WIDTH;
+};
 type Pane = 'stack' | 'canvas';
 const isPane = (value: string): value is Pane => value === 'stack' || value === 'canvas';
 
@@ -1181,6 +1192,20 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     setPaneState(next);
     localStorage.setItem(PANE_KEY, next);
   }, []);
+  const [sidebarWidth, setSidebarWidth] = useState<Size>(storedSidebarWidth);
+  const handleSidebarResize = useCallback((next: Size, commit?: boolean) => {
+    setSidebarWidth(next);
+    if (commit && typeof next === 'number') {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
+    }
+  }, []);
+  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem(SIDEBAR_HIDDEN_KEY) === 'hidden');
+  const toggleSidebar = useCallback(() => {
+    setSidebarHidden((hidden) => {
+      localStorage.setItem(SIDEBAR_HIDDEN_KEY, hidden ? 'shown' : 'hidden');
+      return !hidden;
+    });
+  }, []);
   // Newest first; an item already in the stack moves back to the top.
   const [stack, setStack] = useState<readonly Protocol.TreeNode[]>([]);
   // The card each was opened from, which the canvas connects it to; a card picked in the tree has none.
@@ -1452,7 +1477,21 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   return (
     <div className='flex dx-grow'>
       <CommentPopover />
-      <div className='border-separator flex min-w-0 flex-1 flex-col border-r' data-testid='tree-panel'>
+      {/* Hidden rather than unmounted, so the tree keeps what is expanded while the canvas has the screen. */}
+      <div
+        className={mx('border-separator relative flex min-w-0 shrink-0 flex-col border-r', sidebarHidden && 'hidden')}
+        style={sizeStyle(sidebarWidth, 'horizontal')}
+        {...resizeAttributes}
+        data-testid='tree-panel'
+      >
+        <ResizeHandle
+          side='inline-end'
+          fallbackSize={DEFAULT_SIDEBAR_WIDTH}
+          size={sidebarWidth}
+          minSize={16}
+          maxSize={80}
+          onSizeChange={handleSidebarResize}
+        />
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
           {comparing && <ComparePicker value={comparison} onChange={setComparison} />}
           <Button.Root
@@ -1529,6 +1568,16 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       <div className='flex min-w-0 flex-1 flex-col'>
         {/* One switch for the whole stack: reading a set of declarations, you want them all at one depth. */}
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
+          <Button.Root
+            variant='ghost'
+            compact
+            classNames='me-auto'
+            icon='ph--sidebar-simple--regular'
+            label={sidebarHidden ? 'Show tree' : 'Hide tree'}
+            iconOnly
+            onClick={toggleSidebar}
+            data-testid='tree-sidebar-toggle'
+          />
           <ToggleGroup.Root
             type='single'
             value={pane}
