@@ -21,6 +21,8 @@ import { PANEL_FRAME, WidgetPanel, WidgetPanelRow } from './WidgetPanel.tsx';
 export type ToolWidgetProps = WidgetProps<{
   /** A host's slot at the end of each call's row (its cost, say), keyed by the call's id. */
   renderCallAspect?: (toolCallId: string) => ReactNode;
+  /** A host's slot at the end of a run's header, keyed by the ids of the run's calls (their total cost, say). */
+  renderRunAspect?: (toolCallIds: readonly string[]) => ReactNode;
 }>;
 
 /**
@@ -28,7 +30,7 @@ export type ToolWidgetProps = WidgetProps<{
  * the run as JSON — the item is rebuilt from its message alone, so there is no widget-state side
  * channel to accumulate blocks through.
  */
-export const ToolWidget = ({ view, children, renderCallAspect }: ToolWidgetProps) => {
+export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect }: ToolWidgetProps) => {
   const blocks = useMemo<ContentBlock.Any[]>(() => {
     const parsed = safeParseJson(getXmlTextChild(children ?? []) ?? '');
     return Array.isArray(parsed) ? (parsed as ContentBlock.Any[]) : [];
@@ -55,7 +57,14 @@ export const ToolWidget = ({ view, children, renderCallAspect }: ToolWidgetProps
     return null;
   }
 
-  return <ToolPanel entries={entries} renderCallAspect={renderCallAspect} onChangeOpen={handleChangeOpen} />;
+  return (
+    <ToolPanel
+      entries={entries}
+      renderCallAspect={renderCallAspect}
+      renderRunAspect={renderRunAspect}
+      onChangeOpen={handleChangeOpen}
+    />
+  );
 };
 
 /**
@@ -208,7 +217,7 @@ const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
 
 type ToolPanelProps = {
   entries: ToolEntry[];
-} & Pick<ToolWidgetProps, 'renderCallAspect'> &
+} & Pick<ToolWidgetProps, 'renderCallAspect' | 'renderRunAspect'> &
   Pick<TogglePanelRootProps, 'onChangeOpen'>;
 
 /** The host's aspect for a call row; status, reasoning and background rows answer no call of this run. */
@@ -236,7 +245,7 @@ const toneText = (tone: 'error' | 'warning' | undefined): string | undefined =>
 const hasDetail = (entry: ToolEntry): boolean =>
   entry.text !== undefined || entry.input !== undefined || entry.error !== undefined || entry.result !== undefined;
 
-const ToolPanel = ({ entries, renderCallAspect, onChangeOpen }: ToolPanelProps) => {
+const ToolPanel = ({ entries, renderCallAspect, renderRunAspect, onChangeOpen }: ToolPanelProps) => {
   const { t } = Hooks.useTranslation(translationKey);
 
   const calls = entries.filter((entry) => entry.kind === 'call');
@@ -270,6 +279,8 @@ const ToolPanel = ({ entries, renderCallAspect, onChangeOpen }: ToolPanelProps) 
         ? entryLabel(singleCall, t)
         : count;
   const icon = narrating?.icon ?? running?.icon ?? singleCall?.icon ?? TOOL_ICON;
+  // The calls of this run a host can speak for: background rows answer calls of an earlier turn.
+  const runCallIds = calls.filter((call) => !call.background).map((call) => call.id);
 
   // Nothing an expansion could show — a lone status, which is what a run looks like while the model
   // is still saying what it is about to do. A caret that reveals emptiness reads as a failure, so
@@ -291,7 +302,9 @@ const ToolPanel = ({ entries, renderCallAspect, onChangeOpen }: ToolPanelProps) 
           {failed > 0 && (
             <span className='shrink-0 text-error-text'>· {t('tool-failed.label', { count: failed })}</span>
           )}
-          {singleCall && callAspect(singleCall, renderCallAspect)}
+          {singleCall
+            ? callAspect(singleCall, renderCallAspect)
+            : runCallIds.length > 0 && renderRunAspect?.(runCallIds)}
         </>
       }
       testId={singleCall ? 'assistant.tool-call' : 'assistant.tool-run'}

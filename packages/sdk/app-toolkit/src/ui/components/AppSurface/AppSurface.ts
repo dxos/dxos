@@ -722,6 +722,15 @@ export type ToolCallAspectData<Subject = Obj.Unknown> = {
 /** At the end of a tool call's row in an agent's transcript. */
 export const ToolCallAspect: Role.Role<ToolCallAspectData> = Role.make('org.dxos.role.toolCallAspect');
 
+/** Data for a tool run's aspect slot: every call in the run, and the conversation it ran in. */
+export type ToolRunAspectData<Subject = Obj.Unknown> = {
+  toolCallIds: readonly string[];
+  subject?: Subject;
+};
+
+/** At the end of a tool run's header, where a run of several calls sums what each call's row shows (its cost, say). */
+export const ToolRunAspect: Role.Role<ToolRunAspectData> = Role.make('org.dxos.role.toolRunAspect');
+
 /** Data for the contact-picker slot on a space's members article. */
 export type ContactPickerData = {
   space: Space;

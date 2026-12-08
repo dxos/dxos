@@ -10,7 +10,9 @@ import { CostBadge } from '#components';
 
 import { useToolCallCost } from '../../hooks/index.ts';
 
-export type ToolCallCostProps = Pick<AppSurface.ToolCallAspectData, 'toolCallId'>;
+export type ToolCallCostProps = AppSurface.ToolCallAspectData;
 
 /** What a tool call spent, in the call row's aspect slot. */
-export const ToolCallCost = ({ toolCallId }: ToolCallCostProps) => <CostBadge lines={useToolCallCost(toolCallId)} />;
+export const ToolCallCost = ({ toolCallId, subject }: ToolCallCostProps) => (
+  <CostBadge lines={useToolCallCost([toolCallId], subject)} />
+);

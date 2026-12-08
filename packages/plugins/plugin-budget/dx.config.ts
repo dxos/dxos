@@ -35,7 +35,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/cost-ledger.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
-      roles: [AppSurface.PromptAspect, AppSurface.ItemAspect, AppSurface.ToolCallAspect],
+      roles: [AppSurface.PromptAspect, AppSurface.ItemAspect, AppSurface.ToolCallAspect, AppSurface.ToolRunAspect],
     }),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
   ],

@@ -11,7 +11,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as Agent from '@dxos/compute/Agent';
 import { Task } from '@dxos/types';
 
-import { PromptBudget, TaskBudget, ToolCallCost } from '#containers';
+import { PromptBudget, TaskBudget, ToolCallCost, ToolRunCost } from '#containers';
 
 /** The budget's UX aspects, each filling a slot its host renders without knowing budgets exist. */
 export default Capability.makeModule(() =>
@@ -33,7 +33,13 @@ export default Capability.makeModule(() =>
         id: 'toolCallAspect.cost',
         filter: Surface.makeFilter(AppSurface.ToolCallAspect),
         component: ToolCallCost,
-        props: ({ data: { toolCallId } }) => ({ toolCallId }),
+        props: ({ data: { toolCallId, subject } }) => ({ toolCallId, subject }),
+      }),
+      Surface.create({
+        id: 'toolRunAspect.cost',
+        filter: Surface.makeFilter(AppSurface.ToolRunAspect),
+        component: ToolRunCost,
+        props: ({ data: { toolCallIds, subject } }) => ({ toolCallIds, subject }),
       }),
     ]),
   ),

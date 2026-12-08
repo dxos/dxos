@@ -161,7 +161,7 @@ const DefaultStory = ({ initialSteps, limitUsd }: { initialSteps: number; limitU
   const steps = STEPS.slice(0, stepCount);
   const records = useMemo(() => recordsFor(steps, [Obj.getURI(tasks[0])]), [steps, tasks]);
 
-  // The host's slot, filled here as the plugin's tool-call aspect fills it in the app.
+  // The host's slots, filled here as the plugin's tool-call and tool-run aspects fill them in the app.
   const registry = useMemo(
     () => ({
       ...assistantRegistry,
@@ -172,6 +172,11 @@ const DefaultStory = ({ initialSteps, limitUsd }: { initialSteps: number; limitU
             {...props}
             renderCallAspect={(toolCallId) => (
               <CostBadge lines={Budget.lines(Budget.forToolCall(records, toolCallId))} />
+            )}
+            renderRunAspect={(toolCallIds) => (
+              <CostBadge
+                lines={Budget.lines(toolCallIds.flatMap((toolCallId) => Budget.forToolCall(records, toolCallId)))}
+              />
             )}
           />
         ),
@@ -232,6 +237,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   args: { initialSteps: 2, limitUsd: 10 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The first run's three calls: two searches, a scrape, a free read and a forecast.
+    const [run] = await canvas.findAllByTestId('assistant.tool-run');
+    await waitFor(() => expect(within(run).getByTestId('budget.cost-badge.amount')).toHaveTextContent('$0.26'));
+  },
 };
 
 /** The next step's long clip carries the conversation past its limit and the delegated task past its own. */
