@@ -64,8 +64,9 @@ const isDisabledRefusal = (error: unknown): boolean => isRefusal(error) && error
  * view (edge entries here supersede the bare database ones).
  *
  * `invokeTrigger` force-runs the trigger's cron on the EDGE dispatcher via
- * {@link EdgeHttpClient.forceRunCronTrigger}, carrying the fire event's `data`. A feed trigger's cursor is not EDGE's: it is `Feed.CursorAnnotation` on the
- * trigger in ECHO, so a reset is an ECHO write ({@link TriggerManager}).
+ * {@link EdgeHttpClient.forceRunCronTrigger}, carrying the fire event's `data`. A feed trigger's cursor is not
+ * EDGE's: it is `Feed.CursorAnnotation` on the trigger in ECHO, so a reset is an ECHO write (`TriggerManager` in
+ * `@dxos/compute-runtime`).
  */
 const toState = (status: EdgeTriggerStatus): Trigger.State => ({
   // Space-relative echo ref (same shape as `Ref.make(trigger)` for an in-space object), resolvable
