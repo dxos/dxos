@@ -12,7 +12,7 @@ import { invariant } from '@dxos/invariant';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { EdgeResponse, makeInProcessClient } from '@dxos/protocols';
-import type { EdgeFunctionEnv, FunctionProtocol, WorkingSetService } from '@dxos/protocols';
+import type { EdgeFunctionEnv, FunctionProtocol, TraceProtocol, WorkingSetService } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { ServiceContainer } from './internal/index.ts';
@@ -42,6 +42,7 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
       const serviceContainer = new ServiceContainer({}, env.DATA_SERVICE, env.QUEUE_SERVICE, env.FUNCTIONS_AI_SERVICE);
       // The bridged in-process rpc clients live for the duration of a single invocation.
       const serviceScope = Effect.runSync(Scope.make());
+      const trace = env.TRACE_SERVICE && forwardTrace(env.TRACE_SERVICE);
       try {
         const context = await createFunctionContext({
           serviceContainer,
@@ -50,8 +51,15 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
           accessTokenService: env.ACCESS_TOKEN_SERVICE,
         });
 
-        return EdgeResponse.success(await invokeFunction(func, context, request));
+        return EdgeResponse.success(
+          await invokeFunction(
+            func,
+            { ...context, services: { ...context.services, traceService: trace?.service } },
+            request,
+          ),
+        );
       } finally {
+        await trace?.drain();
         await EffectEx.runPromise(Scope.close(serviceScope, Exit.void));
       }
     } catch (error: any) {
@@ -62,6 +70,23 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
       });
     }
   };
+};
+
+/**
+ * Tracks the writes to the invocation's trace: `env.TRACE_SERVICE` is an RPC stub valid only for this call, so a write
+ * still in flight when the call returns would be lost.
+ */
+export const forwardTrace = (target: TraceProtocol.TraceService) => {
+  const pending = new Set<Promise<void>>();
+  const service: TraceProtocol.TraceService = {
+    write: (events) => {
+      const write: Promise<void> = Promise.resolve(target.write(events))
+        .catch((error) => log.warn('trace write failed', { error }))
+        .finally(() => pending.delete(write));
+      pending.add(write);
+    },
+  };
+  return { service, drain: () => Promise.all(pending).then(() => undefined) };
 };
 
 const invokeFunction = async (func: FunctionProtocol.Func, context: FunctionProtocol.Context, request: Request) => {
