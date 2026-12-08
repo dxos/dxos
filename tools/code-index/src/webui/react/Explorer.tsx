@@ -49,6 +49,7 @@ import { type Peek } from '../peek.ts';
 import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
+import { CanvasView } from './CanvasView.tsx';
 import { markColumns } from './changeMarks.ts';
 import { CommentPopover } from './CommentPopover.tsx';
 import { useHighlightedLines } from './useHighlightedLines.ts';
@@ -368,6 +369,11 @@ const DIFF_LINE_CLASSES: Record<DiffLine['op'], string> = {
 };
 
 const WRAP_KEY = 'code-index.tree.wrap';
+
+/** Whether the right-hand pane shows its cards as a stack or as a canvas; remembered, like the wrap. */
+const PANE_KEY = 'code-index.tree.pane';
+type Pane = 'stack' | 'canvas';
+const isPane = (value: string): value is Pane => value === 'stack' || value === 'canvas';
 
 /** A wrapped line keeps its indentation and breaks a long token rather than overflowing the card. */
 const WRAPPED_LINE = 'whitespace-pre-wrap wrap-break-word';
@@ -1168,8 +1174,16 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     setWrapState(next);
     localStorage.setItem(WRAP_KEY, next ? 'wrap' : 'scroll');
   }, []);
+  const [pane, setPaneState] = useState<Pane>(() => (localStorage.getItem(PANE_KEY) === 'canvas' ? 'canvas' : 'stack'));
+  const setPane = useCallback((next: Pane) => {
+    setPaneState(next);
+    localStorage.setItem(PANE_KEY, next);
+  }, []);
   // Newest first; an item already in the stack moves back to the top.
   const [stack, setStack] = useState<readonly Protocol.TreeNode[]>([]);
+  // The card each was opened from, which the canvas connects it to; a card picked in the tree has none.
+  const [parents, setParents] = useState<ReadonlyMap<string, string>>(new Map());
+  const canvasRef = useRef<HTMLDivElement>(null);
   // The card just pushed, kept until it is scrolled into view; a counter, so pushing the same item again scrolls too.
   const [pushed, setPushed] = useState<{ id: string; count: number }>();
   const stackRef = useRef<HTMLDivElement>(null);
@@ -1178,12 +1192,13 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     setPushed((previous) => ({ id: node.id, count: (previous?.count ?? 0) + 1 }));
   }, []);
   useEffect(() => {
-    const card = pushed && stackRef.current?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`);
+    const scope = pane === 'canvas' ? canvasRef.current : stackRef.current;
+    const card = pushed && scope?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`);
     if (card instanceof HTMLElement) {
       return revealElement(card);
     }
     return undefined;
-  }, [pushed]);
+  }, [pushed, pane]);
 
   // Go to definition opens the target right below the card it was clicked in, or scrolls to it if already open.
   const openBelow = useCallback((from: Protocol.TreeNode, target: Protocol.TreeNode) => {
@@ -1194,6 +1209,8 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       const index = current.findIndex((entry) => entry.id === from.id);
       return [...current.slice(0, index + 1), target, ...current.slice(index + 1)];
     });
+    // A card already open keeps the source it was first opened from.
+    setParents((previous) => (previous.has(target.id) ? previous : new Map(previous).set(target.id, from.id)));
     setPushed((previous) => ({ id: target.id, count: (previous?.count ?? 0) + 1 }));
   }, []);
   const openReference = useCallback(
@@ -1322,8 +1339,15 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           run: () => setWrap(false),
         },
         { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
+        { id: 'tree.stack', label: 'Cards: show as a stack', icon: 'ph--stack--regular', run: () => setPane('stack') },
+        {
+          id: 'tree.canvas',
+          label: 'Cards: show on a canvas',
+          icon: 'ph--graph--regular',
+          run: () => setPane('canvas'),
+        },
       ]),
-    [onActivate, setShowPrivate, setApiOnly, setWrap, model, registry],
+    [onActivate, setShowPrivate, setApiOnly, setWrap, setPane, model, registry],
   );
 
   // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
@@ -1380,6 +1404,19 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   const canSelect = useCallback(
     ({ item }: { item: Protocol.TreeNode }) => item.kind !== 'dir' && item.kind !== 'repo' && item.kind !== 'folder',
     [],
+  );
+
+  const renderCard = (node: Protocol.TreeNode) => (
+    <SourceCard
+      key={node.id}
+      node={node}
+      mode={mode}
+      wrap={wrap}
+      compare={compare}
+      onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
+      onReference={(name) => openReference(node, name)}
+      onOpen={(target) => openBelow(node, target)}
+    />
   );
 
   return (
@@ -1462,6 +1499,16 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       <div className='flex min-w-0 flex-1 flex-col'>
         {/* One switch for the whole stack: reading a set of declarations, you want them all at one depth. */}
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
+          <ToggleGroup.Root
+            type='single'
+            value={pane}
+            onValueChange={(value) => isPane(value) && setPane(value)}
+            aria-label='Cards'
+            data-testid='tree-pane-mode'
+          >
+            <ToggleGroup.Item value='stack'>Stack</ToggleGroup.Item>
+            <ToggleGroup.Item value='canvas'>Canvas</ToggleGroup.Item>
+          </ToggleGroup.Root>
           {/* A one-item group is a toggle: pressed, a long line wraps in its card instead of scrolling it. */}
           <ToggleGroup.Root
             type='multiple'
@@ -1483,30 +1530,23 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
             <ToggleGroup.Item value='implementation'>Implementations</ToggleGroup.Item>
           </ToggleGroup.Root>
         </div>
-        <ScrollArea.Root classNames='dx-grow' orientation='vertical'>
-          <ScrollArea.Viewport>
-            <div ref={stackRef} className='divide-separator flex flex-col divide-y' data-testid='tree-stack'>
-              {stack.length === 0 ? (
-                <p className='text-fg-muted p-2 text-sm'>
-                  Click an item in the tree, or press ⌘P, to show its code here.
-                </p>
-              ) : (
-                stack.map((node) => (
-                  <SourceCard
-                    key={node.id}
-                    node={node}
-                    mode={mode}
-                    wrap={wrap}
-                    compare={compare}
-                    onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
-                    onReference={(name) => openReference(node, name)}
-                    onOpen={(target) => openBelow(node, target)}
-                  />
-                ))
-              )}
-            </div>
-          </ScrollArea.Viewport>
-        </ScrollArea.Root>
+        {pane === 'canvas' && stack.length > 0 ? (
+          <CanvasView cards={stack} parents={parents} containerRef={canvasRef} renderCard={renderCard} />
+        ) : (
+          <ScrollArea.Root classNames='dx-grow' orientation='vertical'>
+            <ScrollArea.Viewport>
+              <div ref={stackRef} className='divide-separator flex flex-col divide-y' data-testid='tree-stack'>
+                {stack.length === 0 ? (
+                  <p className='text-fg-muted p-2 text-sm'>
+                    Click an item in the tree, or press ⌘P, to show its code here.
+                  </p>
+                ) : (
+                  stack.map(renderCard)
+                )}
+              </div>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
+        )}
       </div>
       <GoToDialog open={searching} onOpenChange={setSearching} onPick={handlePick} />
     </div>
