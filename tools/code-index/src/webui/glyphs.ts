@@ -55,9 +55,10 @@ const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 export const displayName = (node: Protocol.TreeNode, label: string = node.label): string =>
   node.kind === 'entry' && MODULE_FILE.test(node.label) ? label.replace(MODULE_FILE, '') : label;
 
-/** Stories, tests and errors are no declaration kind VS Code has a codicon for; Phosphor's read as what they are. */
+/** Stories, tests, errors and components are no declaration kind VS Code has a codicon for; Phosphor's read as what they are. */
 const SUITE_GLYPHS: Record<string, Glyph> = {
   error: { icon: 'ph--warning-octagon--regular', className: 'text-[#cf222e] dark:text-[#f85149]' },
+  component: { icon: 'ph--atom--regular', className: 'text-[#0969da] dark:text-[#58a6ff]' },
   story: { icon: 'ph--book-open--regular', className: 'text-[#c2185b] dark:text-[#f06292]' },
   describe: { icon: 'ph--list-checks--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
   test: { icon: 'ph--flask--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },

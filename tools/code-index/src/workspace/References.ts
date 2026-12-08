@@ -260,7 +260,12 @@ export const make = (store: Store.Api, root: string, search: Searcher) =>
           label: row.canonical ?? row.name,
           kind: 'symbol',
           branch: members.length > 0,
-          detail: Tree.semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet }),
+          detail: Tree.semanticKind({
+            kind: row.kind,
+            typeTerm: row.typeTerm,
+            snippet: row.snippet,
+            path: Tree.pathOfSymbol(iri),
+          }),
         });
       });
 

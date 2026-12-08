@@ -326,7 +326,7 @@ export const declared = (path: string, text: string): Map<string, Declared> => {
     const span =
       statement.type === 'VariableDeclaration' && childList(statement, 'declarations').length > 1 ? node : statement;
     const signature = snippetOf(text, declaration, comments) ?? text.slice(span.start, span.end);
-    const kind = Tree.semanticKind({ kind: declaration.kind, snippet: signature });
+    const kind = Tree.semanticKind({ kind: declaration.kind, snippet: signature, path });
     const exported = declaration.exported || exportedLocals.has(declaration.name);
     const members = new Map<string, Declared>();
     for (const member of membersOf(text, node, (offset) => lineOf(starts, offset))) {

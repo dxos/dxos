@@ -120,6 +120,7 @@ const build = (store: Store.Api): Effect.Effect<readonly Entry[], Store.StoreErr
               kind: row.kind === 'reexport' ? (row.realKind ?? 'variable') : row.kind,
               typeTerm: row.typeTerm,
               snippet: row.snippet,
+              path: row.path,
             }),
           }),
           description: row.packageName ?? row.path,

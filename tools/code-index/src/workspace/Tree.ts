@@ -179,7 +179,7 @@ const isManifest = (path: string): boolean => path.endsWith('/package.json');
 // A named re-export takes the kind of what it resolves to, so `export { DXN } from` reads as the class it is.
 // Declarations the module keeps to itself come too, marked; the synthetic top-level symbol is not one.
 const declarationsQuery = (modules: readonly string[]) => `${DEUS}
-SELECT ?module ?symbol ?name ?declKind ?realKind ?target ?snippet ?members ?realMembers ?typeTerm ?realTypeTerm ?realSnippet ?defaultExport ?exported WHERE {
+SELECT ?module ?symbol ?name ?declKind ?real ?realKind ?target ?snippet ?members ?realMembers ?typeTerm ?realTypeTerm ?realSnippet ?defaultExport ?exported WHERE {
   VALUES ?module { ${values(modules)} }
   ?module deus:declares ?symbol .
   ?symbol deus:name ?name ; deus:kind ?declKind .
@@ -205,6 +205,7 @@ const rowKind = (row: Store.Binding): string =>
     realKind: row.realKind,
     typeTerm: row.realTypeTerm ?? row.typeTerm,
     snippet: row.realSnippet ?? row.snippet,
+    path: pathOfSymbol(row.real ?? row.symbol),
   });
 
 // A named re-export has no members of its own; it lists those of the declaration it resolves to, which owns them.
@@ -348,32 +349,76 @@ export const isFunctionInitializer = (snippet: string): boolean => {
  */
 const ERROR_CLASS = /\bclass\s+[\w$]+(?:\s*<[^{]*?>)?\s+extends\s+(?:[\w$]+\.)*(?:[\w$]*Error\b|BaseError\.extend\b)/;
 
+/** A file whose code may hold JSX: where a React or Solid component is declared. */
+const JSX_FILE = /\.[cm]?[jt]sx$/;
+
+/** The name a declaring statement gives: `const Foo`, `function Foo`, `class Foo`. */
+const DECLARED_NAME = /\b(?:const|let|var|function\*?|class)\s+([\w$]+)/;
+
+/** A class component: one that extends React's `Component` or `PureComponent`. */
+const COMPONENT_CLASS = /\bextends\s+(?:[\w$]+\.)?(?:Pure)?Component\b/;
+
+/** A value made by wrapping a function (`forwardRef((props, ref) => …)`, `memo(function …)`, `composable<…>(…)`). */
+const WRAPPED_FUNCTION = /=\s*[\w$.]+\s*(?:<[^=]*?>)?\s*\(\s*(?:async\s*)?(?:function\b|\(|[\w$]+\s*=>)/;
+
+/**
+ * Whether a declaration is a React or Solid component: named in PascalCase, declared in a JSX file,
+ * and a function — or, given `shape`, a value whose snippet matches it (a wrapped function, a class
+ * component). Neither framework marks a component otherwise, so the convention is what there is to read.
+ */
+const isComponent = (path: string | undefined, snippet: string, shape?: RegExp): boolean =>
+  path !== undefined &&
+  JSX_FILE.test(path) &&
+  /^[A-Z]/.test(DECLARED_NAME.exec(snippet)?.[1] ?? '') &&
+  (shape === undefined || shape.test(snippet));
+
 /**
  * What a declaration is, which is what the tree and the palette label and draw it by: a `const` holding
  * a function is a function. Its inferred type says so (`deus:typeTerm`'s kind); where inference gave up,
  * the declaring statement still shows a function initializer. Anything else keeps the kind it was
- * declared as, a named re-export the kind of what it resolves to; a class that is an error is an `error`.
+ * declared as, a named re-export the kind of what it resolves to; a class that is an error is an `error`,
+ * and a function (or class) that renders JSX by the frameworks' naming convention is a `component`.
  */
 export const semanticKind = (row: {
   readonly kind: string;
   readonly realKind?: string;
   readonly typeTerm?: string;
   readonly snippet?: string;
+  /** The declaring file, when known: a component is told apart by the JSX file it is declared in. */
+  readonly path?: string;
 }): string => {
   const kind = row.realKind ?? row.kind;
-  if (kind === 'class' && ERROR_CLASS.test(row.snippet ?? '')) {
-    return 'error';
+  const snippet = row.snippet ?? '';
+  if (kind === 'class') {
+    return ERROR_CLASS.test(snippet) ? 'error' : isComponent(row.path, snippet, COMPONENT_CLASS) ? 'component' : kind;
+  }
+  if (kind === 'function') {
+    return isComponent(row.path, snippet) ? 'component' : kind;
   }
   if (kind !== 'variable') {
     return kind;
   }
   const typeKind = row.typeTerm ? /^\{"k":"(\w+)"/.exec(row.typeTerm)?.[1] : undefined;
-  if (typeKind === 'function') {
-    return 'function';
+  const isFunction =
+    typeKind === 'function' ||
+    ((typeKind === undefined || typeKind === 'unresolved') && isFunctionInitializer(snippet));
+  if (isComponent(row.path, snippet, isFunction ? undefined : WRAPPED_FUNCTION)) {
+    return 'component';
   }
-  return (typeKind === undefined || typeKind === 'unresolved') && isFunctionInitializer(row.snippet ?? '')
-    ? 'function'
-    : kind;
+  return isFunction ? 'function' : kind;
+};
+
+/** The repository path a symbol's IRI names its file by, or `undefined` for an IRI that is no file's. */
+export const pathOfSymbol = (iri: string | undefined): string | undefined => {
+  if (!iri?.startsWith(Ontology.FILE_BASE)) {
+    return undefined;
+  }
+  const path = iri.slice(Ontology.FILE_BASE.length).split('#')[0];
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 };
 
 /** Whether an export is its module's default: the parser marks it, since `export default class X` is named `X`. */
@@ -672,7 +717,7 @@ export const relationsOf = (
             label: row.canonical ?? row.name,
             kind: 'symbol',
             branch: false,
-            detail: semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet }),
+            detail: semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet, path: row.path }),
             ...(row.exported === 'true' ? {} : { exported: false }),
           }),
           via: api ? 'api' : 'impl',
@@ -1261,7 +1306,9 @@ export const make = (store: Store.Api, root: string) =>
           return new Protocol.TreeSource({
             id,
             title: member ? `${owner}.${member.name}` : owner,
-            subtitle: member?.kind ?? semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet }),
+            subtitle:
+              member?.kind ??
+              semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet, path: row.path }),
             packageName: row.packageName,
             path: row.path,
             line: first + 1,

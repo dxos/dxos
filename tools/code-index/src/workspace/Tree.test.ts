@@ -585,6 +585,30 @@ describe('semanticKind', () => {
   });
 });
 
+describe('semanticKind for components', () => {
+  test('a PascalCase function, wrapped function or Component class in a JSX file is a component', ({ expect }) => {
+    const kindOf = (kind: string, snippet: string, path = 'src/components/Panel.tsx') =>
+      Tree.semanticKind({ kind, snippet, path });
+    expect([
+      kindOf('variable', 'export const Panel = ({ title }: PanelProps) => { /*...*/ };'),
+      kindOf('function', 'export function Panel(props: PanelProps) { /*...*/ }'),
+      kindOf('variable', 'export const Panel = forwardRef<HTMLDivElement, PanelProps>((props, ref) => { /*...*/ });'),
+      kindOf('variable', 'export const Panel = memo(function Panel() { /*...*/ });'),
+      kindOf('class', 'export class Panel extends React.Component<PanelProps> { /*...*/ }'),
+      kindOf('variable', 'const Row: Component<RowProps> = (props) => <div />;', 'src/Row.jsx'),
+    ]).toEqual(['component', 'component', 'component', 'component', 'component', 'component']);
+    expect([
+      // A hook, a helper and a constant are no components, nor is a PascalCase function outside a JSX file.
+      kindOf('variable', 'export const usePanel = () => { /*...*/ };'),
+      kindOf('variable', 'export const PANEL_WIDTH = 240;'),
+      kindOf('variable', 'export const Theme = { dark: true };'),
+      kindOf('variable', 'export const Panel = (props: PanelProps) => { /*...*/ };', 'src/Panel.ts'),
+      kindOf('class', 'export class PanelError extends Error {}'),
+    ]).toEqual(['function', 'variable', 'variable', 'function', 'error']);
+    expect(Tree.pathOfSymbol('https://dxos.org/deus/file/src/a%20b.tsx#Panel')).toBe('src/a b.tsx');
+  });
+});
+
 describe('isFunctionInitializer', () => {
   test('a value is a function when its initializer is one, whatever its parameters and return type hold', ({
     expect,
