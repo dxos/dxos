@@ -48,13 +48,25 @@ const byName = (name) => {
 const probe = (page) =>
   page.evaluate(
     async ({ name, selector }) => {
-      const { client, DXN, Filter } = globalThis.dxos;
+      const { client, DXN, Filter, Query } = globalThis.dxos;
       const space = client.spaces.get().find((space) => space.properties?.name === name);
       const [routine] = await space.db.query(Filter.type(DXN.make('org.dxos.type.routine'))).run();
       const trigger = await routine?.triggers?.[0]?.load();
       const lists = await space.db.query(Filter.type(DXN.make('org.dxos.type.taskSet'))).run();
       const list = lists.find((list) => list.name === name);
       const panel = document.querySelector(selector);
+      // EDGE's runs reach the trace feed as operations of its worker loader; they carry no stage events, so the
+      // panel's run count does not include them.
+      const feeds = await space.db.query(Filter.type(DXN.make('org.dxos.type.feed'))).run();
+      const trace = feeds.find((feed) => feed.kind === 'dxos.org.feed.trace');
+      const messages = trace ? await space.db.query(Query.select(Filter.everything()).from(trace)).run() : [];
+      const edgeRuns = messages
+        .map((message) => JSON.parse(JSON.stringify(message)))
+        .filter(
+          (message) =>
+            message.meta?.runtimeName === 'edge-worker-loader' &&
+            (message.events ?? []).some((event) => event.type === 'operation.end'),
+        ).length;
       return {
         trigger: trigger && { enabled: trigger.enabled, remote: trigger.remote },
         // `Feed.CursorAnnotation`: the position the Scheduler delivered through, which EDGE now writes in ECHO.
@@ -62,7 +74,7 @@ const probe = (page) =>
           trigger && JSON.parse(JSON.stringify(trigger))['@meta']?.annotations?.['org.dxos.annotation.feed-cursor'],
         tasks: list?.tasks?.length ?? 0,
         pending: Number(panel?.getAttribute('data-pending') ?? Number.NaN),
-        runs: Number(panel?.getAttribute('data-runs') ?? Number.NaN),
+        edgeRuns,
       };
     },
     { name: SPACE, selector: PANEL },
@@ -202,8 +214,8 @@ export const steps = [
       const before = await probe(page);
       await caption(demo, 'Reset: the cursor goes back to the start, in ECHO');
       await demo.click({ selector: RESET, label: 'Reset' });
-      const rerun = await watch(page, (state) => state.runs > before.runs, 60_000);
-      if (!(rerun.runs > before.runs)) {
+      const rerun = await watch(page, (state) => state.edgeRuns > before.edgeRuns, 60_000);
+      if (!(rerun.edgeRuns > before.edgeRuns)) {
         throw new Error('Reset did not rerun the pipeline on EDGE.');
       }
       const settled = await watch(page, (state) => state.cursor === before.cursor, 60_000);
