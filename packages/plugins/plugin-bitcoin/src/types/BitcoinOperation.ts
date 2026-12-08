@@ -43,14 +43,15 @@ export const AddAccount = Operation.make({
     key: DXN.make('org.dxos.operation.bitcoin.addAccount'),
     name: 'Add Bitcoin account',
     description:
-      'Add a watch-only Bitcoin account (one or more public addresses, never keys) to a finance portfolio. Run SyncAccounts afterwards to read its balance and history.',
+      'Add a watch-only Bitcoin account (public addresses, or a wallet’s extended public key — xpub, ypub, zpub — never private keys) to a finance portfolio. Run SyncAccounts afterwards to read its balance and history. Adding addresses an account already has adds nothing.',
     icon: 'ph--currency-btc--regular',
   },
   input: Schema.Struct({
     portfolio: Ref.Ref(Finance.Portfolio).annotate({ description: 'Portfolio the account belongs to.' }),
     name: Schema.optional(Schema.String).annotate({ description: 'Account name; defaults to "Bitcoin".' }),
     addresses: Schema.Array(Schema.String).annotate({
-      description: 'Public Bitcoin addresses (1…, 3…, bc1…) the account holds.',
+      description:
+        'Public Bitcoin addresses (1…, 3…, bc1…) or extended public keys (xpub…, ypub…, zpub…) the account holds; a key stands for every address its wallet has used.',
     }),
   }),
   output: Schema.Struct({

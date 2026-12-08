@@ -85,6 +85,15 @@ export const DIALECTS: readonly Operation.ScriptDialect[] = [
 
 const DEFAULT_TIMEOUT: Duration.Input = '60 seconds';
 
+/**
+ * A stage's counts for whoever spawned the run to read off its process, as it reads the script's prints:
+ * `Trace.PipelineStage` is durable, and a process hands its live subscribers ephemeral events only.
+ */
+export const StageReport = Trace.EventType('script.pipelineStage', {
+  schema: Trace.PipelineStage.schema,
+  isEphemeral: true,
+});
+
 /** What a script's handler runs against: the space's database, and the invoker and process manager of its own process. */
 type HandlerServices = Echo.Database.Service | ScriptRunner.Requirements;
 
@@ -126,10 +135,14 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
 
     // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
     const trace = yield* Effect.serviceOption(Trace.TraceService);
-    const reportStage = Option.isSome(trace)
-      ? (metric: Stage.Metric) =>
-          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
-      : undefined;
+    const reportStage = (metric: Stage.Metric) =>
+      Effect.sync(() => writer.write(StageReport, metric)).pipe(
+        Effect.andThen(
+          Option.isSome(trace)
+            ? Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+            : Effect.void,
+        ),
+      );
     // And each item's progress through them, which a pipeline's page shows as a card per item.
     const reportItem = Option.isSome(trace)
       ? (event: Stage.ItemEvent) =>

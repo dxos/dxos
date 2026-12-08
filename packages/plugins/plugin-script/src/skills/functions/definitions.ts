@@ -106,9 +106,10 @@ const AVAILABLE_PACKAGES = trim`
 
 /**
  * How a script that runs in Composer is written. Kept beside the operations that write and run it, since this text is
- * what the model codes against.
+ * what the model codes against. WriteScript's description and the Pipeline skill's `script-format.md` resource are
+ * both this one text.
  */
-const SCRIPT_FORMAT = [
+export const SCRIPT_FORMAT = [
   trim`
   A script is a TypeScript module that defines one operation and \`export default\`s it with its handler.
   It runs in Composer, in the user's own space, when the user clicks "Run once" (or when you call RunScript).
@@ -266,7 +267,8 @@ export const CreatePipeline = Operation.make({
     description:
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
-      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask.',
+      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask. ' +
+      'For a routine that already runs a script, call ConvertToPipeline instead, which keeps the routine and its script.',
     icon: 'ph--flow-arrow--regular',
   },
   input: Schema.Struct({
@@ -285,14 +287,55 @@ export const CreatePipeline = Operation.make({
   services: [Database.Service],
 });
 
+export const ConvertToPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.convertToPipeline'),
+    name: 'Convert to pipeline',
+    description:
+      'Turns a routine that already runs a Script into a pipeline, in place: the Routine, its Script, their ids, ' +
+      'everything stored under them (a chat) and the run history are kept. ' +
+      "The routine's trigger becomes a feed trigger, which keeps a cursor in the feed; it stays switched on or off as it was. " +
+      'Then rewrite the script as a pipeline of stages with WriteScript and check it with TestPipeline.',
+    icon: 'ph--flow-arrow--regular',
+  },
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The routine to convert; its action must be a Script.',
+    }),
+    source: Schema.optional(Ref.Ref(Obj.Unknown)).annotate({
+      description:
+        "The feed the pipeline reads, or an object that has one (a Mailbox). Omit it when the routine's trigger already watches the feed.",
+    }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({
+      description: 'URI of the pipeline (the same Routine). Pass it to TestPipeline.',
+    }),
+    script: Schema.String.annotate({ description: "URI of the pipeline's Script. Pass it to WriteScript." }),
+  }),
+  services: [Database.Service],
+});
+
+/** What one stage of a pipeline did over a run, as the agent reads it. */
+const StageCounts = Schema.Struct({
+  id: Schema.String.annotate({ description: "The stage's name; the sink is the last one." }),
+  kind: Schema.String.annotate({ description: 'What built the stage: map, filter, batch, window or sink.' }),
+  received: Schema.Number.annotate({ description: 'Items that reached the stage.' }),
+  passed: Schema.Number.annotate({ description: 'Items the stage passed on.' }),
+  created: Schema.optional(Schema.Number).annotate({
+    description: 'Artifacts the stage said it created with Stage.created; absent when it said none.',
+  }),
+});
+
 export const TestPipeline = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.runPipelineTest'),
     name: 'Test pipeline',
     description:
       "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
-      "Returns what the script printed; each stage's counts go to the pipeline's page, where the user reads them. " +
-      'Have the script print what you need to judge the run (how many items it read and how many it wrote). When it fails, fix the source with WriteScript and test again.',
+      "Returns what the script printed and each stage's counts, in pipeline order, which the user also reads on the pipeline's page. " +
+      'Judge the run by the stages: items that reached the sink with nothing created is what a second run of a pipeline that skips its own earlier work looks like, ' +
+      'while no stages at all means the script ran no pipeline. When it fails, fix the source with WriteScript and test again.',
     icon: 'ph--flask--regular',
   },
   input: Schema.Struct({
@@ -300,7 +343,12 @@ export const TestPipeline = Operation.make({
       description: 'The pipeline: the Routine object CreatePipeline returned.',
     }),
   }),
-  output: RunScript.output,
+  output: Schema.Struct({
+    ...RunResult.fields,
+    stages: Schema.Array(StageCounts).annotate({
+      description: 'What each stage of the run did, in pipeline order with the sink last; empty when no stage ran.',
+    }),
+  }),
   services: [Database.Service, Process.ManagerService],
 });
 

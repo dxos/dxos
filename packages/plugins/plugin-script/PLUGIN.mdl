@@ -255,15 +255,35 @@ op createPipeline
 ```
 
 ```mdl
+op convertToPipeline
+  key: org.dxos.operation.script.convertToPipeline
+  desc: |
+    Turns a Routine whose action is a Script into a pipeline in place: it sets the routine's `pipeline`
+    field and rewrites the spec of its one trigger to a feed trigger that takes up to 100 new items a
+    run. The Routine, the Script and the Trigger keep their ids, so what is stored under them and the
+    run history stay. The trigger stays enabled or disabled as it was. A routine with no trigger gets
+    a new, disabled feed trigger.
+  input:
+    routine: Ref<Routine>
+    source?: Ref<object>        # a Feed, or an object holding one; needed when the trigger names no single feed
+  output: { routine: string, script: string }
+  errors:
+    notAScript: The routine's action is not a Script.
+    notAFeed: The routine's trigger is neither a subscription nor a feed trigger, or the routine has more than one.
+    noFeed: No source is given and the trigger's query does not read from exactly one feed.
+  effects: [echo:read, echo:write]
+```
+
+```mdl
 op testPipeline
   key: org.dxos.operation.script.runPipelineTest
   desc: |
     Runs a pipeline's script once over everything its feed holds now, attributed to the pipeline's
-    trigger so the run joins its history, and returns what the script printed. Each stage's counts go
-    to the run's trace, not to this result.
+    trigger so the run joins its history, and returns what the script printed and what each stage
+    did. The stages are in pipeline order, the sink last, and empty when the script ran no stage.
   input:
     routine: Ref<Routine>
-  output: { output: string, error?: string }
+  output: { output: string, error?: string, stages: { id: string, kind: string, received: number, passed: number, created?: number }[] }
   effects: [echo:read, echo:write]
 ```
 
@@ -481,7 +501,7 @@ feat F-9: Run On New Items
 
 ```mdl
 feat F-10: Pipelines
-  uses: [createPipeline, writeScript, testPipeline, deployPipeline, Script]
+  uses: [createPipeline, convertToPipeline, writeScript, testPipeline, deployPipeline, Script]
 
   req F-10.1: A pipeline is a Routine marked by its `pipeline` field; it adds no type. The pipelines this
               plugin makes have a Script as their action and one feed trigger, which keeps a cursor in the
@@ -494,13 +514,22 @@ feat F-10: Pipelines
   req F-10.3: A stage that fails still writes its event, so a run fired by a trigger and a test show the
               same stages. The script's result carries no stages.
   req F-10.4: testPipeline runs the script over the whole feed and attributes the run to the pipeline's
-              trigger; deployPipeline enables or disables that trigger.
-  req F-10.5: The Pipeline skill (`org.dxos.skill.pipeline`) offers createPipeline, writeScript, testPipeline
-              and deployPipeline. Its instructions have the agent build and test a pipeline, change and test
-              it again when asked, and deploy only when the user asks.
+              trigger; deployPipeline enables or disables that trigger. testPipeline's answer carries each
+              stage's id, kind, items received, items passed on and artifacts created, in pipeline order,
+              beside what the script printed. The runner writes each stage's counts a second time as an
+              ephemeral `script.pipelineStage` event, which is what the process's spawner reads.
+  req F-10.5: The Pipeline skill (`org.dxos.skill.pipeline`) offers createPipeline, convertToPipeline,
+              writeScript, testPipeline and deployPipeline. Its instructions have the agent build and test a
+              pipeline, change and test it again when asked, and deploy only when the user asks.
   req F-10.6: The Pipeline skill's description, which the skill catalog shows before the skill is enabled,
               says it builds a routine that works through a feed's items as a pipeline of named stages,
               tested on what the feed holds, that runs on each new item once the user enables it.
+  req F-10.7: convertToPipeline makes a pipeline of a routine that already runs a Script, without making
+              a new Routine, Script or Trigger. The skill's instructions have the agent call it, and not
+              createPipeline, when the user asks to turn such a routine into a pipeline.
+  req F-10.8: The Pipeline skill has a `script-format.md` resource, which its instructions name where they
+              say to follow the script format. Its text is the script format in writeScript's description,
+              from one constant.
 ```
 
 ```mdl
@@ -1633,7 +1662,37 @@ decision D-58: A pipeline keeps its own position in its feed (`Source.feed` of `
 ```
 
 ```mdl
-decision D-59: QA-9 grows the routine one stage at a time after its first test: the user asks the Inbox's chat for each stage, and the agent rewrites the script and tests it again. The first added stage saves each sender as a contact with an organization for their company, so the Follow-ups senders write from company domains. The Pipeline skill tells the agent to add a stage to the one chain, as a pass-through Stage.map placed before the filters, and to dedupe per key inside the stage.
+decision D-59: convertToPipeline, a new operation of the Pipeline skill, makes a pipeline of a routine that already runs a Script: it sets the `pipeline` field and rewrites the trigger's spec to a feed trigger on the feed the subscription read from, or on `source` when given. The Routine, Script and Trigger objects are kept, and the trigger stays switched on or off as it was. It refuses a routine whose trigger is a timer, webhook, email or direct trigger.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.7, F-10.5, convertToPipeline]
+  why: An agent asked to turn a routine into a pipeline had to build a new one, copy the script, move the chat stored under the old routine and delete the old objects by hand (issue VSAD4Y). The trigger is rewritten and not replaced because a routine's history is read by its trigger's id. It stays enabled because the routine was already running and the user did not ask to pause it.
+  rejected: [a `routine` input on createPipeline — its `name` and `source` are required and it promises an empty script, so one operation would have two contracts; replacing the trigger with a new one — the run history would stay with the old trigger; disabling the trigger as createPipeline does — it would stop a routine that was running]
+```
+
+```mdl
+decision D-60: The Pipeline skill has the script format as a `script-format.md` resource, and its instructions name it. The resource and writeScript's description read the same constant.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.8]
+  why: The instructions said to follow the format exactly, but the format was only in the description of the writeScript operation, which neither reading the skill nor searching the documentation shows (issue XC2KZ1).
+  rejected: [copying the format into the instructions — it is about 7k characters loaded with every enabled skill, and a second copy to keep current]
+```
+
+```mdl
+decision D-61: testPipeline's answer has each stage's counts beside the output: id, kind, received, passed and created, in pipeline order. The script runner writes each stage's counts as an ephemeral `script.pipelineStage` event beside the durable `pipeline.stage` event, and the test reads the ephemeral ones from the process it spawned. runScript's answer is unchanged.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.4, testPipeline]
+  why: A test of an idempotent pipeline that writes nothing printed the same as a broken one, and the agent could not tell that the stages ran (issue ASFF2W). `pipeline.stage` is durable, and a process sends its spawner ephemeral events only; the trace feed that holds the durable ones is written after the run answers.
+  rejected: [reading `pipeline.stage` events back from the trace feed — the write is not finished when the run answers; making `pipeline.stage` ephemeral — the routine's Pipeline tab reads it from the stored trace]
+```
+
+```mdl
+decision D-62: QA-9 grows the routine one stage at a time after its first test: the user asks the Inbox's chat for each stage, and the agent rewrites the script and tests it again. The first added stage saves each sender as a contact with an organization for their company, so the Follow-ups senders write from company domains. The Pipeline skill tells the agent to add a stage to the one chain, as a pass-through Stage.map placed before the filters, and to dedupe per key inside the stage.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1642,7 +1701,7 @@ decision D-59: QA-9 grows the routine one stage at a time after its first test: 
 ```
 
 ```mdl
-decision D-60: A script uses the language model as an operation does: it declares `AiService.AiService` in its `services`, and the runner provides each declared service the process does not already hold from the process's service broker for the length of the run. Scripts may import `@dxos/ai`, `effect/Layer` and `effect/ai/LanguageModel`.
+decision D-63: A script uses the language model as an operation does: it declares `AiService.AiService` in its `services`, and the runner provides each declared service the process does not already hold from the process's service broker for the length of the run. Scripts may import `@dxos/ai`, `effect/Layer` and `effect/ai/LanguageModel`.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1651,7 +1710,7 @@ decision D-60: A script uses the language model as an operation does: it declare
 ```
 
 ```mdl
-decision D-61: QA-9's contacts stage saves only the people the user corresponds with, using the Inbox skill's `contacts` resource and `@dxos/extractor-lib`'s strict gate, which scripts may now import. The Follow-ups mailbox is named after its address, me@example.com, as the app reads the user's own address from a mailbox's name, and adds a newsletter, a cold pitch and a message the user sent to Carol; the stage saves 3 people and 3 organizations and skips the other two. The Pipeline skill tells the agent to use another skill's rules for a stage's work when it has them. Refines [D-59].
+decision D-64: QA-9's contacts stage saves only the people the user corresponds with, using the Inbox skill's `contacts` resource and `@dxos/extractor-lib`'s strict gate, which scripts may now import. The Follow-ups mailbox is named after its address, me@example.com, as the app reads the user's own address from a mailbox's name, and adds a newsletter, a cold pitch and a message the user sent to Carol; the stage saves 3 people and 3 organizations and skips the other two. The Pipeline skill tells the agent to use another skill's rules for a stage's work when it has them. Refines [D-62].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1660,7 +1719,7 @@ decision D-61: QA-9's contacts stage saves only the people the user corresponds 
 ```
 
 ```mdl
-decision D-62: QA-9's second added stage summarizes each email from a contact. The script asks the language model through its declared AiService and saves each summary with plugin-inbox's `inbox.addSummary`, which writes the mailbox annotation the message view shows and keeps a message to its first summary. After each added stage the demo opens CRM's People, where the contacts and their summarized mail show what the stage made; the flow enables the CRM plugin for it.
+decision D-65: QA-9's second added stage summarizes each email from a contact. The script asks the language model through its declared AiService and saves each summary with plugin-inbox's `inbox.addSummary`, which writes the mailbox annotation the message view shows and keeps a message to its first summary. After each added stage the demo opens CRM's People, where the contacts and their summarized mail show what the stage made; the flow enables the CRM plugin for it.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1669,7 +1728,7 @@ decision D-62: QA-9's second added stage summarizes each email from a contact. T
 ```
 
 ```mdl
-decision D-63: QA-9 runs the original routine first (build, test, inspect, enable, a new email, reset) and adds the stages after it, with the routine live. The mailbox's chat stays open from one request to the next. After the summaries stage the demo opens a thread from a contact, which shows the summaries themselves.
+decision D-66: QA-9 runs the original routine first (build, test, inspect, enable, a new email, reset) and adds the stages after it, with the routine live. The mailbox's chat stays open from one request to the next. After the summaries stage the demo opens a thread from a contact, which shows the summaries themselves.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1678,7 +1737,7 @@ decision D-63: QA-9 runs the original routine first (build, test, inspect, enabl
 ```
 
 ```mdl
-decision D-64: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
+decision D-67: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1687,7 +1746,7 @@ decision D-64: The summaries stage summarizes conversations, not single emails, 
 ```
 
 ```mdl
-decision D-65: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
+decision D-68: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1696,7 +1755,7 @@ decision D-65: QA-9 adds a drafts stage after the summaries stage. It drafts a r
 ```
 
 ```mdl
-decision D-66: The drafts stage sits right after the routine's question filter, not with the contacts and summaries stages before the filters: a reply is follow-up work for the emails that filter keeps. The Pipeline skill places a stage by the items it acts on, and QA-9 checks the order.
+decision D-69: The drafts stage sits right after the routine's question filter, not with the contacts and summaries stages before the filters: a reply is follow-up work for the emails that filter keeps. The Pipeline skill places a stage by the items it acts on, and QA-9 checks the order.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1705,7 +1764,7 @@ decision D-66: The drafts stage sits right after the routine's question filter, 
 ```
 
 ```mdl
-decision D-67: QA-9 adds a research stage after the drafts stage. For each contact who writes, it keeps a research document for their organization with `crm.researchOrganization`, which creates the Profile document and its ProfileOf relation the first time and refreshes the relation after that; the CRM skill's new `research` resource shows the stage. The demo opens Lumenlabs from Organizations, under CRM, and its research document from the organization's related objects.
+decision D-70: QA-9 adds a research stage after the drafts stage. For each contact who writes, it keeps a research document for their organization with `crm.researchOrganization`, which creates the Profile document and its ProfileOf relation the first time and refreshes the relation after that; the CRM skill's new `research` resource shows the stage. The demo opens Lumenlabs from Organizations, under CRM, and its research document from the organization's related objects.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1714,14 +1773,16 @@ decision D-67: QA-9 adds a research stage after the drafts stage. For each conta
 ```
 
 ```mdl
-decision D-68: QA-9 adds a funnel stage after the research stage. The Follow-ups template now holds an empty Sales funnel kanban whose columns are the funnel's stages; for each contact who writes, the stage asks the model which column their company's mail suggests and adds the organization there, or moves it when the answer changes. The CRM skill's new `funnel` resource shows the stage. The demo ends on the board.
+decision D-71: QA-9 adds a funnel stage after the research stage. The Follow-ups template now holds an empty Sales funnel kanban whose columns are the funnel's stages; for each contact who writes, the stage asks the model which column their company's mail suggests and adds the organization there, or moves it when the answer changes. The CRM skill's new `funnel` resource shows the stage. The demo ends on the board.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-9]
   why: Keeping a sales funnel for each organization on a kanban is the last stage the user asked for. `Organization` has no stage field, so the board's arrangement places each card, as the Fieldstone sample's Sales pipeline does.
+```
 
-decision D-69: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
+```mdl
+decision D-72: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah

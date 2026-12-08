@@ -7,7 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Feed, Ref } from '@dxos/echo';
+import { Collection, Database, DXN, Feed, Ref } from '@dxos/echo';
 
 import * as Finance from './Finance.ts';
 
@@ -17,7 +17,7 @@ export const MaterializeInstrument = Operation.make({
     key: DXN.make('org.dxos.operation.finance.materializeInstrument'),
     name: 'Materialize instrument',
     description:
-      'Find or create a tradable Instrument keyed by a foreign id (ticker/<exchange>, isin, ibkr.com conid); idempotent.',
+      'Find or create a tradable Instrument keyed by a foreign id (ticker/<exchange>, isin, ibkr.com conid); idempotent. With no instrument under any of the keys, the one instrument with the same symbol and no conflicting exchange, currency or asset class is taken and gains the keys.',
     icon: 'ph--chart-line-up--regular',
   },
   input: Schema.Struct({
@@ -192,12 +192,22 @@ export const GetPortfolioSummary = Operation.make({
   }),
   output: Schema.Struct({
     baseCurrency: Schema.String,
-    total: Schema.Number,
+    total: Schema.Number.annotate({
+      description:
+        'Value of every account in the base currency: holdings plus cash. A reported valuation wins over one computed from holdings, so total can differ from invested + cash by what the ledger does not record.',
+    }),
+    invested: Schema.Number.annotate({
+      description: 'Sum of the holdings in the base currency; the allocation weights are shares of it.',
+    }),
+    cash: Schema.optional(Schema.Number).annotate({
+      description: 'Cash across the accounts in the base currency, when their valuations or ledgers state it.',
+    }),
     holdings: Schema.Array(
       Schema.Struct({
         symbol: Schema.String,
         quantity: Schema.Number,
-        value: Schema.Number,
+        value: Schema.Number.annotate({ description: "Market value in the holding's own currency." }),
+        baseValue: Schema.Number.annotate({ description: 'Market value in the base currency.' }),
         costBasis: Schema.optional(Schema.Number),
         unrealizedPnl: Schema.optional(Schema.Number),
         currency: Schema.String,
@@ -276,3 +286,61 @@ export const MoveAccount = Operation.make({
   types: [Finance.Portfolio, Finance.Account, Finance.Lot, Finance.Transaction, Finance.Valuation, Feed.Feed],
   services: [Database.Service],
 });
+
+/** Moves every account of a portfolio into another, with a connector's binding, and deletes the emptied portfolio. */
+export const MergePortfolio = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.mergePortfolio'),
+    name: 'Merge portfolio',
+    description:
+      "Merge a portfolio into another and delete it: every account moves with its history and lots, and a connector's binding and raw reports move too, so its sync keeps writing to the target. Refused, changing nothing, when the two are synced by different connectors.",
+    icon: 'ph--arrows-merge--regular',
+  },
+  input: Schema.Struct({
+    source: Ref.Ref(Finance.Portfolio).annotate({ description: 'The portfolio to empty and delete.' }),
+    target: Ref.Ref(Finance.Portfolio).annotate({ description: 'The portfolio that receives everything.' }),
+  }),
+  output: Schema.Struct({
+    merged: Schema.Boolean,
+    conflict: Schema.optional(Schema.Literals(['same-portfolio', 'connector'])).annotate({
+      description: 'Why nothing was merged: both refs name one portfolio, or the two have different connectors.',
+    }),
+    accounts: Schema.Number.annotate({ description: 'Accounts moved.' }),
+    lots: Schema.Number.annotate({
+      description: 'Lots that named the source portfolio itself and now name the target.',
+    }),
+    connector: Schema.optional(Schema.String).annotate({ description: 'The connector the target now syncs with.' }),
+  }),
+  types: [
+    Finance.Portfolio,
+    Finance.Account,
+    Finance.Lot,
+    Finance.Transaction,
+    Finance.Valuation,
+    Feed.Feed,
+    Collection.Collection,
+  ],
+  services: [Database.Service],
+}).pipe(Operation.mutation('destructive'));
+
+/** Folds a duplicate instrument into another. */
+export const MergeInstruments = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.mergeInstruments'),
+    name: 'Merge instruments',
+    description:
+      'Fold a duplicate instrument into the one to keep, for one security registered twice: lots and transactions that name the duplicate name the kept one, its identifiers carry over, and the duplicate is deleted. Its cached prices are dropped; RefreshPriceHistory fetches them again.',
+    icon: 'ph--arrows-merge--regular',
+  },
+  input: Schema.Struct({
+    keep: Ref.Ref(Finance.Instrument),
+    duplicate: Ref.Ref(Finance.Instrument).annotate({ description: 'The instrument to fold in and delete.' }),
+  }),
+  output: Schema.Struct({
+    merged: Schema.Boolean.annotate({ description: 'False when both refs name one instrument.' }),
+    lots: Schema.Number.annotate({ description: 'Lots repointed.' }),
+    transactions: Schema.Number.annotate({ description: 'Transactions repointed.' }),
+  }),
+  types: [Finance.Instrument, Finance.Account, Finance.Lot, Finance.Transaction, Feed.Feed, Collection.Collection],
+  services: [Database.Service],
+}).pipe(Operation.mutation('destructive'));
