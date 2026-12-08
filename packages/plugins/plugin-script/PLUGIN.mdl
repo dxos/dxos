@@ -1028,13 +1028,14 @@ test QA-9: Ask for a routine over the Inbox in Composer
         after the filter that keeps the emails asking something;
         Carol's Lunch on Thursday thread ends in a draft that answers her, addressed to her with a Re: subject
     - name: Ask for a research stage
-      do: In the mailbox's companion chat, type "Add a stage that keeps a research document for the company of each
-        contact who writes to me." and send it.
+      do: In the mailbox's companion chat, type "Add a stage that keeps a research document, written from our mail, for
+        the company of each contact who writes to me." and send it.
       expect: the prompt in the chat
     - name: The agent adds the research stage
       do: Wait for the agent to finish, then open the routine's Pipeline tab.
       expect: the space holds 3 research documents, one each for Lumenlabs, Northwind and Quantahealth, each linked to
-        its organization; the Pipeline tab's chain has the new stage after the contacts stage; Follow-ups still holds
+        its organization and each with Overview, Relationship and Open items sections written from the mail with that
+        organization's people; the Pipeline tab's chain has the new stage after the contacts stage; Follow-ups still holds
         4 tasks; Lumenlabs, opened from Organizations under CRM, lists its research document among its related
         objects, and the document opens with Organizations › Lumenlabs in its heading
     - name: Ask for a funnel stage
@@ -1649,6 +1650,13 @@ decision D-67: QA-9 adds a funnel stage after the research stage. The Follow-ups
   for: user:wittjosiah
   affects: [QA-9]
   why: Keeping a sales funnel for each organization on a kanban is the last stage the user asked for. `Organization` has no stage field, so the board's arrangement places each card, as the Fieldstone sample's Sales pipeline does.
+
+decision D-68: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user found the skeleton document too thin and chose to write it from the mail rather than enrich the sample organizations.
 ```
 
 ---

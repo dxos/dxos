@@ -145,4 +145,44 @@ describe('Research operations', () => {
       TestHelpers.provideTestContext,
     ),
   );
+  it.effect(
+    'ResearchOrganization writes researched sections, on creation and on a re-run',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const { db } = yield* Database.Service;
+        const organization = db.add(Obj.make(Organization.Organization, { name: 'Lumenlabs' }));
+        yield* Effect.promise(() => db.flush());
+
+        const { profile } = yield* Operation.invoke(CrmOperation.ResearchOrganization, {
+          subject: Ref.make(organization),
+          sections: [
+            { heading: 'Overview', body: 'Lumenlabs builds lighting.' },
+            { heading: 'Open items', body: '- A quote by Friday.' },
+          ],
+        });
+        const document = yield* Database.load(profile);
+        const text = yield* Database.load(document.content);
+        expect(text.content).toContain('## Overview\n\nLumenlabs builds lighting.');
+        // A section the skeleton lacks goes above the ones the user fills in.
+        expect(text.content.indexOf('## Open items')).toBeLessThan(text.content.indexOf('## Key Links'));
+
+        // A re-run replaces only the sections it names; the user's notes stay.
+        Obj.update(text, (text) => {
+          text.content = text.content.replace('## Notes\n', '## Notes\n\nMet at the fair.\n');
+        });
+        yield* Operation.invoke(CrmOperation.ResearchOrganization, {
+          subject: Ref.make(organization),
+          sections: [{ heading: 'Open items', body: 'None.' }],
+        });
+        expect(text.content).toContain('## Open items\n\nNone.');
+        expect(text.content).not.toContain('A quote by Friday.');
+        expect(text.content).toContain('Lumenlabs builds lighting.');
+        expect(text.content).toContain('Met at the fair.');
+        const [relation] = yield* Database.query(Filter.type(ProfileOf.ProfileOf)).run;
+        expect(relation.summary).toBe('Lumenlabs builds lighting.');
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
 });

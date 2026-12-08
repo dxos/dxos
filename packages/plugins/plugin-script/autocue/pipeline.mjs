@@ -125,11 +125,13 @@ const ADDED_STAGES = [
   },
   {
     name: 'research',
-    prompt: 'Add a stage that keeps a research document for the company of each contact who writes to me.',
-    caption: "A research document for each contact's company",
-    holds: async (page) => (await countOf(page, PROFILE_OF)) === CORRESPONDENTS,
+    prompt:
+      'Add a stage that keeps a research document, written from our mail, for the company of each contact who writes to me.',
+    caption: "A research document for each contact's company, written from their mail",
+    holds: async (page) =>
+      (await countOf(page, PROFILE_OF)) === CORRESPONDENTS && (await researchedCount(page)) === CORRESPONDENTS,
     describe: async (page) =>
-      `The space holds ${await countOf(page, PROFILE_OF)} research documents, not one for each of the ${CORRESPONDENTS} organizations.`,
+      `The space holds ${await countOf(page, PROFILE_OF)} research documents, ${await researchedCount(page)} written from the mail, not one for each of the ${CORRESPONDENTS} organizations.`,
     // It needs the organization the contacts stage saves, so it runs after that stage.
     order: (stages) => {
       const research = stages.findIndex((id) => /research|profile/i.test(id));
@@ -145,8 +147,8 @@ const ADDED_STAGES = [
       await caption(demo, 'Lumenlabs lists its research document among its related objects');
       await page.waitForTimeout(BEAT * 2);
       await demo.click({ selector: research, label: 'Research document' });
-      await page.locator(`${PLANK} .cm-content:has-text("Key Links")`).first().waitFor({ timeout: 30_000 });
-      await caption(demo, 'The research document, under Organizations › Lumenlabs');
+      await page.locator(`${PLANK} .cm-content:has-text("Open items")`).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'Its research document, written from their mail');
       await page.waitForTimeout(BEAT * 4);
     },
   },
@@ -247,6 +249,20 @@ const countOf = (page, typename) =>
     },
     { name: SPACE, typename },
   );
+
+/** How many research documents hold the sections the model writes from the mail. */
+const researchedCount = (page) =>
+  page.evaluate(async (name) => {
+    try {
+      const { client, DXN, Filter } = globalThis.dxos;
+      const space = client.spaces.get().find((space) => space.properties?.name === name);
+      const texts = await space.db.query(Filter.type(DXN.make('org.dxos.type.text'))).run();
+      return texts.filter((text) => /^## Relationship$/m.test(text.content) && /^## Open items$/m.test(text.content))
+        .length;
+    } catch {
+      return 0;
+    }
+  }, SPACE);
 
 /** How many messages the mailbox holds a summary for: annotations in its `annotations` feed. */
 const summaryCount = (page) =>

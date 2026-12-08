@@ -33,27 +33,52 @@ export const findProfileRelation = (subject: Obj.Unknown) =>
     return relations.at(0);
   });
 
+/** Researched text for one `##` section of a profile; the `Overview` section's text is also the relation's summary. */
+export type ProfileSectionText = {
+  readonly heading: string;
+  readonly body: string;
+};
+
+const OVERVIEW = 'Overview';
+
 /**
  * Creates the profile document + ProfileOf relation for a subject, or refreshes the relation's
- * `lastResearchedAt` when a profile already exists. The document body is user/agent-owned after
- * creation and is never regenerated. The document is parented to its subject so it shares the
- * subject's lifetime (cascade delete).
+ * `lastResearchedAt` when a profile already exists. The document is parented to its subject so it
+ * shares the subject's lifetime (cascade delete).
+ *
+ * `sections` is researched text written into the document, on creation or on a later run: each
+ * replaces the body of its section and leaves the others as the user left them. Without it an
+ * existing document is not touched.
  */
-export const upsertProfile = (subject: Person.Person | Organization.Organization, content: ProfileContent) =>
+export const upsertProfile = (
+  subject: Person.Person | Organization.Organization,
+  content: ProfileContent,
+  sections: ReadonlyArray<ProfileSectionText> = [],
+) =>
   Effect.gen(function* () {
+    const overview = sections.find((section) => sameHeading(section.heading, OVERVIEW))?.body;
     const existing = yield* findProfileRelation(subject);
     if (existing) {
-      Relation.update(existing, (existing) => {
-        existing.lastResearchedAt = new Date().toISOString();
-      });
       const source = Relation.getSource(existing);
       invariant(Obj.instanceOf(Markdown.Document, source), 'ProfileOf source must be a markdown document.');
+      if (sections.length > 0) {
+        const text = yield* Database.load(source.content);
+        Obj.update(text, (text) => {
+          text.content = applyProfileSections(text.content, sections);
+        });
+      }
+      Relation.update(existing, (existing) => {
+        existing.lastResearchedAt = new Date().toISOString();
+        if (overview !== undefined) {
+          existing.summary = overview;
+        }
+      });
       return { profile: Ref.make(source), created: false };
     }
 
     const profile = Obj.make(Markdown.Document, {
       name: content.title,
-      content: Ref.make(Text.make({ content: renderProfile(content) })),
+      content: Ref.make(Text.make({ content: applyProfileSections(renderProfile(content), sections) })),
       [Obj.Parent]: subject,
     });
     yield* Database.add(profile);
@@ -63,12 +88,48 @@ export const upsertProfile = (subject: Person.Person | Organization.Organization
         [Relation.Target]: subject,
         sources: [],
         lastResearchedAt: new Date().toISOString(),
-        summary: content.summary,
+        summary: overview ?? content.summary,
       }),
     );
 
     return { profile: Ref.make(profile), created: true };
   });
+
+const sameHeading = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
+
+/** The section researched text goes before when the profile lacks it, so it sits above the sections the user fills. */
+const INSERT_BEFORE = 'Key Links';
+
+/**
+ * Writes researched text into a profile's markdown: each section's body replaces the body under its `##` heading, and a
+ * section the profile lacks is added before `Key Links` (or at the end). Everything else is kept as it was.
+ */
+export const applyProfileSections = (markdown: string, sections: ReadonlyArray<ProfileSectionText>): string => {
+  if (sections.length === 0) {
+    return markdown;
+  }
+  const head: string[] = [];
+  const blocks: { heading: string; lines: string[] }[] = [];
+  for (const line of markdown.split('\n')) {
+    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      blocks.push({ heading: heading[1], lines: [] });
+    } else {
+      (blocks.at(-1)?.lines ?? head).push(line);
+    }
+  }
+  for (const section of sections) {
+    const lines = ['', section.body.trim(), ''];
+    const block = blocks.find((block) => sameHeading(block.heading, section.heading));
+    if (block) {
+      block.lines = lines;
+    } else {
+      const index = blocks.findIndex((block) => sameHeading(block.heading, INSERT_BEFORE));
+      blocks.splice(index < 0 ? blocks.length : index, 0, { heading: section.heading.trim(), lines });
+    }
+  }
+  return [...head, ...blocks.flatMap((block) => [`## ${block.heading}`, ...block.lines])].join('\n');
+};
 
 /** Renders the profile document body from the deterministic section template. */
 export const renderProfile = ({ title, summary, sections }: ProfileContent): string =>

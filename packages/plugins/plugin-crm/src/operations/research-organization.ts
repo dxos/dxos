@@ -14,12 +14,12 @@ import { organizationProfileContent, upsertProfile } from './research.ts';
 
 const handler: Operation.WithHandler<typeof CrmOperation.ResearchOrganization> = CrmOperation.ResearchOrganization.pipe(
   Operation.withHandler(
-    Effect.fn(function* ({ subject }) {
+    Effect.fn(function* ({ subject, sections }) {
       const organization = yield* Database.load(subject);
       const organizationUri = Ref.make(organization).uri;
       const persons = yield* Database.query(Filter.type(Person.Person)).run;
       const people = persons.filter((person) => person.organization?.uri === organizationUri);
-      return yield* upsertProfile(organization, organizationProfileContent(organization, people));
+      return yield* upsertProfile(organization, organizationProfileContent(organization, people), sections);
     }),
   ),
 );

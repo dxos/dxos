@@ -4,6 +4,7 @@
 
 export * from './domain.ts';
 export * from './identity.ts';
+export * from './profile.ts';
 export * from './reply.ts';
 export * from './selection.ts';
 export * from './summary.ts';
