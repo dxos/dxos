@@ -17,11 +17,16 @@
 # and the resolved declaration — which is also where a relative import of the `Plugin` namespace
 # inside the framework lands, through `plugx:via` below.
 plugx:define plugx:class deus:Plugin.
+# A plugin authored in its package's `dx.config.ts`: `Plugin.config({ plugin, modules })` is the plugin.
+plugx:config plugx:class deus:Plugin.
 plugx:lazy plugx:class deus:LazyPlugin.
 plugx:getMetaFromConfig plugx:class deus:PluginMeta.
 plugx:makeMeta plugx:class deus:PluginMeta.
 
 <https://dxos.org/deus/module/@dxos/app-framework/Plugin#define> plugx:role plugx:define.
+<https://dxos.org/deus/module/@dxos/app-framework/Plugin#config> plugx:role plugx:config.
+<https://dxos.org/deus/module/@dxos/app-framework#Plugin.config> plugx:role plugx:config.
+<https://dxos.org/deus/file/packages/sdk/app-framework/src/core/plugin.ts#config> plugx:role plugx:config.
 <https://dxos.org/deus/module/@dxos/app-framework/Plugin#lazy> plugx:role plugx:lazy.
 <https://dxos.org/deus/module/@dxos/app-framework/Plugin#getMetaFromConfig> plugx:role plugx:getMetaFromConfig.
 <https://dxos.org/deus/module/@dxos/app-framework/Plugin#makeMeta> plugx:role plugx:makeMeta.

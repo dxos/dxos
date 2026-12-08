@@ -92,11 +92,13 @@ const ROLE_GLYPHS: Record<string, { readonly glyph: Glyph; readonly label: strin
     glyph: { icon: 'ph--lightning--regular', className: 'text-[#b35900] dark:text-[#f0a35e]' },
     label: 'operation',
   },
+  'plugin': { glyph: { icon: 'ph--plug--regular', className: 'text-[#8250df] dark:text-[#d2a8ff]' }, label: 'plugin' },
 };
 
 /** What a row says a node is: its role where it has one, else its detail (a declaration kind, a directory). */
 export const detailOf = (node: Protocol.TreeNode): string | undefined =>
-  node.role !== undefined ? (ROLE_GLYPHS[node.role]?.label ?? node.detail) : node.detail;
+  // A package keeps its directory name: its glyph already says it is a plugin's.
+  node.kind !== 'package' && node.role !== undefined ? (ROLE_GLYPHS[node.role]?.label ?? node.detail) : node.detail;
 
 const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
 const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };

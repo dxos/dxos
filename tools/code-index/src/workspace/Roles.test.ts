@@ -17,6 +17,7 @@ import * as Roles from './Roles.ts';
 import * as Tree from './Tree.ts';
 
 const symbol = (name: string) => Ontology.symbolIri('packages/lib/src/defs.ts', name).value;
+const file = Ontology.fileIri('packages/lib/src/defs.ts').value;
 const deus = (term: string) => `<${Ontology.PREFIX}${term}>`;
 const type = (name: string, term: string) =>
   `<${symbol(name)}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ${deus(term)} .`;
@@ -24,6 +25,7 @@ const type = (name: string, term: string) =>
 /** A node, the facts the rule files would have derived about it, and the role it should then be drawn as. */
 type Case = {
   readonly id: string;
+  readonly kind?: 'package';
   readonly facts: readonly string[];
   readonly role?: string;
 };
@@ -45,6 +47,32 @@ const CASES: readonly Case[] = [
   },
   { id: `${Tree.SYMBOL}${symbol('HasTask')}`, facts: [type('HasTask', 'EchoRelation')], role: 'echo-relation' },
   { id: `${Tree.SYMBOL}${symbol('Create')}`, facts: [type('Create', 'Operation')], role: 'operation' },
+  { id: `${Tree.SYMBOL}${symbol('config')}`, facts: [type('config', 'Plugin')], role: 'plugin' },
+  {
+    // `export default config`: a default export has the role of what it names.
+    id: `${Tree.SYMBOL}${symbol('default')}`,
+    facts: [
+      `<${symbol('default')}> ${deus('defaultExport')} true .`,
+      `<${symbol('default')}> ${deus('derivedFrom')} <${symbol('config')}> .`,
+    ],
+    role: 'plugin',
+  },
+  {
+    // `export * as XPlugin from '#meta'`: a namespace over the module that declares a plugin.
+    id: `${Tree.SYMBOL}${symbol('XPlugin')}`,
+    facts: [
+      `<${symbol('XPlugin')}> ${deus('namespaceOf')} <${file}> .`,
+      `<${file}> ${deus('declares')} <${symbol('config')}> .`,
+    ],
+    role: 'plugin',
+  },
+  {
+    id: `${Tree.PACKAGE}${Ontology.packageIri('@fixture/plugin-x').value}`,
+    kind: 'package',
+    facts: [`<${Ontology.packageIri('@fixture/plugin-x').value}> ${deus('definesPlugin')} <${symbol('config')}> .`],
+    role: 'plugin',
+  },
+  { id: `${Tree.PACKAGE}${Ontology.packageIri('@fixture/lib').value}`, kind: 'package', facts: [] },
 ];
 
 /** Roles are read from the classes the rule files derive; here those facts are loaded into a real store. */
@@ -76,7 +104,8 @@ describe('Roles', () => {
             Roles.annotate(
               store,
               CASES.map(
-                ({ id }) => new Protocol.TreeNode({ id, label: id, kind: 'symbol', branch: false, detail: 'variable' }),
+                ({ id, kind }) =>
+                  new Protocol.TreeNode({ id, label: id, kind: kind ?? 'symbol', branch: false, detail: 'variable' }),
               ),
             ),
           ),
