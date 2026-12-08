@@ -12,6 +12,20 @@ import * as Trace from '@dxos/compute/Trace';
 import type { SpaceId } from '@dxos/keys';
 
 import { formatValue } from './format.ts';
+import * as ModuleRunner from './ModuleRunner.ts';
+
+/** What one stage of a pipeline did over a run. */
+export type StageCounts = {
+  readonly id: string;
+  /** The constructor that built the stage: map, filter, batch, window or sink. */
+  readonly kind: string;
+  /** Items that reached the stage. */
+  readonly received: number;
+  /** Items the stage passed on. */
+  readonly passed: number;
+  /** Artifacts the stage said it created; absent for a stage that said none. */
+  readonly created?: number;
+};
 
 /** One run as its reader is shown it: what the script printed and returned, and the failure it ended in. */
 export type RunResult = {
@@ -19,6 +33,8 @@ export type RunResult = {
   readonly output: string;
   /** Why the script failed; absent when it ran to its end. */
   readonly error?: string;
+  /** Each `@dxos/pipeline` stage the script ran, in pipeline order with the sink last; empty when it ran none. */
+  readonly stages: readonly StageCounts[];
 };
 
 /**
@@ -45,21 +61,35 @@ export const runOnce = Effect.fnUntraced(function* (
   });
   const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
     work: handle.submitInput(input),
-    eventTypes: [Trace.ScriptPrint],
+    eventTypes: [Trace.ScriptPrint, ModuleRunner.StageReport],
   }).pipe(Effect.onInterrupt(() => handle.terminate()));
 
   const lines = events.flatMap((event) =>
     Trace.isOfType(Trace.ScriptPrint, event) && event.data._tag === 'text' ? [event.data.text] : [],
   );
+  // Stages end in no fixed order, so the order they report in is not the pipeline's; each says how many follow it.
+  const stages = events
+    .flatMap((event) => (Trace.isOfType(ModuleRunner.StageReport, event) ? [event.data] : []))
+    .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
+    .map(({ id, kind, in: received, out: passed, created }): StageCounts => ({
+      id,
+      kind,
+      received,
+      passed,
+      ...(created !== undefined ? { created } : {}),
+    }));
   if (Exit.isSuccess(output)) {
-    return { output: [...lines, ...(output.value !== undefined ? [formatValue(output.value)] : [])].join('\n') };
+    return {
+      output: [...lines, ...(output.value !== undefined ? [formatValue(output.value)] : [])].join('\n'),
+      stages,
+    };
   }
   if (Cause.hasInterruptsOnly(output.cause)) {
     return yield* Effect.interrupt;
   }
   // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
   const error = failureMessage(output.cause);
-  return { output: [...lines, `Error: ${error}`].join('\n'), error };
+  return { output: [...lines, `Error: ${error}`].join('\n'), error, stages };
 });
 
 /** Why the process failed, in the words of whatever it failed or died with. */

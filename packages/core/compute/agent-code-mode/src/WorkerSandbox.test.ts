@@ -94,6 +94,15 @@ const File = Operation.make({
 
 const FILE_KEY = String(File.meta.key);
 
+/** Removes the objects it is given and answers with them, as `RemoveObjects` does for its undo. */
+const Discard = Operation.make({
+  meta: { key: DXN.make('com.example.operation.discard'), name: 'Discard' },
+  input: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+  output: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+});
+
+const DISCARD_KEY = String(Discard.meta.key);
+
 /** Stands in for a skill-bound tool. Its handler stays here, which is the point of the call home. */
 const scored: string[] = [];
 const ScoreOperation: SandboxOperation = {
@@ -116,6 +125,14 @@ const FileOperation: SandboxOperation = {
   parameters: {},
   definition: File,
   // Reached only through `Operation.invoke`, which runs the definition rather than the tool.
+  invoke: () => Effect.die(new Error('not used')),
+};
+
+const DiscardOperation: SandboxOperation = {
+  name: 'discard',
+  description: 'Removes objects',
+  parameters: {},
+  definition: Discard,
   invoke: () => Effect.die(new Error('not used')),
 };
 
@@ -190,6 +207,17 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
         })),
       );
     },
+  };
+  handlers[DISCARD_KEY] = (input) => {
+    if (!Schema.is(Discard.input)(input)) {
+      return Effect.die(new Error('Discard: bad input'));
+    }
+    input.objects.forEach((object) => db.remove(object));
+    // Held until the removal has reached the worker's replica, where a removed object no longer loads by default.
+    return Effect.promise(() => db.flush()).pipe(
+      Effect.andThen(Effect.sleep('500 millis')),
+      Effect.as({ objects: input.objects }),
+    );
   };
   handlers[LATE_KEY] = (input) =>
     Schema.decodeUnknownEffect(Late.input)(input).pipe(
@@ -561,6 +589,26 @@ describe('worker sandbox', () => {
         .toEqual([['Write the docs', 'filed']]);
     }, 60_000);
 
+    test('reads the objects an operation removed and answered with', async () => {
+      const { db, runWith } = await setup();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const first = yield* Database.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));
+        const second = Obj.make(Task, { title: 'Ship the release', status: 'open' });
+        Obj.setParent(second, first);
+        yield* Database.add(second);
+        const result = yield* Operation.invoke((yield* Database.resolve('${DISCARD_KEY}')), { objects: [first, second] });
+        yield* print(result.objects.map((object) => object.id === first.id || object.id === second.id).join(' '));
+        yield* print(result.objects.map((object) => Obj.isDeleted(object)).join(' '));
+      `,
+      );
+      expect(output).toEqual('true true\ntrue true');
+      expect(await db.query(Filter.type(Task)).run()).toEqual([]);
+    }, 60_000);
+
     test('passes a detached object to an operation as an object of its type', async () => {
       const { db, runWith } = await setup();
 
@@ -810,7 +858,7 @@ const setup = async () => {
           dialect,
           sandbox,
           runtime,
-          operations: [ScoreOperation, FileOperation, WeatherTool, LookupOperation],
+          operations: [ScoreOperation, FileOperation, DiscardOperation, WeatherTool, LookupOperation],
           ...(lookupOperation !== undefined ? { lookupOperation } : {}),
           timeout,
         });

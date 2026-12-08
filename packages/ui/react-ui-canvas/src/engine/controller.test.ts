@@ -5,13 +5,13 @@
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import { describe, test } from 'vitest';
 
-import { isInstanceNode, isViewNode, linkMarkers } from '@dxos/scene';
+import { type Scene, isInstanceNode, isViewNode, linkMarkers } from '@dxos/scene';
 
-import { ViewBuilder, type ViewTree } from '../builder/index.ts';
+import { ViewBuilder, type ViewElement, type ViewTree } from '../builder/index.ts';
 import { defaultNodeRegistry } from '../components/index.ts';
 import { type BackgroundGrid } from '../model/index.ts';
 import { createCanvasAtoms } from './atoms.ts';
-import { type LookHandlers, createCanvasController } from './controller.ts';
+import { type CameraMotion, type LookHandlers, createCanvasController } from './controller.ts';
 import { createDrawState, drawStateVersions } from './draw-state.ts';
 import { createDrawScene, withHistory } from './draw.ts';
 import { createLocalHistory } from './history.ts';
@@ -47,11 +47,26 @@ const deep = () =>
     ]).at({ x: 512, y: 0, width: 512, height: 256 }),
   ]).build();
 
+/** Views nested `depth` levels below the root, `l1` holding `l2` and so on, each beside a rectangle. */
+const chain = (depth: number, level = 1): ViewElement =>
+  ViewBuilder.view(level === 1 ? 'root' : `l${level - 1}`, [
+    ViewBuilder.rect(`r${level}`, box(0)),
+    ...(level <= depth ? [chain(depth, level + 1).at({ x: 512, y: 0, width: 512, height: 256 })] : []),
+  ]);
+
 const setup = ({
   readonly = false,
   tree = flat(),
   look = {},
-}: { readonly?: boolean; tree?: ViewTree; look?: LookHandlers } = {}) => {
+  camera,
+  viewScale,
+}: {
+  readonly?: boolean;
+  tree?: ViewTree;
+  look?: LookHandlers;
+  camera?: CameraMotion;
+  viewScale?: () => Scene.ViewScale;
+} = {}) => {
   const registry = Registry.make();
   const store = createDrawState(tree.views);
   const atoms = createCanvasAtoms(tree.root);
@@ -74,6 +89,8 @@ const setup = ({
     viewport: () => VIEWPORT,
     inset: () => 0,
     look: () => look,
+    camera: camera && (() => camera),
+    viewScale: viewScale && (() => () => viewScale()),
     history: () => history,
     createId: (prefix) => `${prefix}-${next++}`,
   });
@@ -148,6 +165,78 @@ describe('CanvasController', () => {
       expect(registry.get(atoms.path)).toEqual(['root']);
       controller.navigation.openView(['root', 'grand'], { animate: false });
       expect(registry.get(atoms.path)).toEqual(['root']);
+    });
+
+    test('a jump of more than two levels cuts: it stops a drill under way and fades rather than zooms', ({
+      expect,
+    }) => {
+      // A camera whose moves land only when the test says, so a drill can be left in flight.
+      let pending: (() => void) | undefined;
+      let cancelled = 0;
+      const { registry, atoms, controller } = setup({
+        tree: chain(4).build(),
+        camera: {
+          animateTo: (_target, done) => (pending = done),
+          target: () => registry.get(atoms.camera),
+          setOpening: () => {},
+          cancel: () => {
+            cancelled++;
+            pending = undefined;
+          },
+        },
+      });
+      controller.navigation.openView(['root', 'l1', 'l2', 'l3'], { animate: false });
+      // One level, animated: the drill into l4 is still flying when the jump comes.
+      controller.navigation.openView(['root', 'l1', 'l2', 'l3', 'l4'], { animate: true });
+      expect(pending).toBeDefined();
+      const before = cancelled;
+      controller.navigation.openView(['root'], { animate: true });
+      expect(cancelled).toBe(before + 1);
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root']);
+      expect(registry.get(atoms.cut)).toBe(1);
+      const history = registry.get(atoms.history);
+      expect(registry.get(atoms.camera)).toEqual(history.entries[history.index].camera);
+      // Two levels still zoom.
+      controller.navigation.openView(['root', 'l1', 'l2'], { animate: true });
+      expect(registry.get(atoms.cut)).toBe(1);
+      // A target with a missing frame on the way goes as far as it can, with no cut that would land nowhere new; the
+      // drill into l2 still flying is stopped all the same, so it does not land on the root.
+      expect(pending).toBeDefined();
+      controller.navigation.openView(['root', 'missing', 'l2', 'l3'], { animate: true });
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root']);
+      expect(registry.get(atoms.cut)).toBe(1);
+    });
+
+    test('a drill keeps the frame it entered through, though the view scale changes while it flies', ({ expect }) => {
+      let pending: (() => void) | undefined;
+      let scale: Scene.ViewScale = 'fit';
+      const tree = ViewBuilder.view('root', [
+        ViewBuilder.view('child', [ViewBuilder.rect('c', { x: 0, y: 0, width: 1024, height: 128 })]).at({
+          x: 512,
+          y: 0,
+          width: 512,
+          height: 256,
+        }),
+      ]).build();
+      const { registry, atoms, controller, scene, views } = setup({
+        tree,
+        viewScale: () => scale,
+        camera: {
+          animateTo: (_target, done) => (pending = done),
+          target: () => registry.get(atoms.camera),
+          setOpening: () => {},
+        },
+      });
+      const portal = scene().nodes.child;
+      const entered = controller.navigation.childFrame(portal, views().child);
+      controller.navigation.drillIn(portal);
+      scale = 'grid';
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root', 'child']);
+      expect(controller.navigation.childFrame(portal, views().child)).not.toEqual(entered);
+      expect(controller.navigation.frame(['root', 'child'], views().child)).toEqual(entered);
     });
 
     test('openView leaves isolation first', ({ expect }) => {

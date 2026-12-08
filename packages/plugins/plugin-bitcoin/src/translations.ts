@@ -12,7 +12,7 @@ export const translations = [
         'add-account.label': 'Add Bitcoin account',
         'add-account-dialog.title': 'Add Bitcoin account',
         'add-account-dialog.description':
-          'Watch-only: enter public addresses, never a private key or seed phrase. The balance and history are read from the public chain.',
+          'Watch-only: enter public addresses or an xpub, never a private key or seed phrase. The balance and history are read from the public chain.',
         'add-account-submit.label': 'Add and sync',
         'add-account-error.label': 'Could not add the account',
         'sync.label': 'Sync Bitcoin',

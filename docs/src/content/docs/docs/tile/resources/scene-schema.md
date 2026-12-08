@@ -115,10 +115,11 @@ A 2D layout as plain data.
 | `grid?`        | [Scene.GridPitch](#scenegridpitch)                    |
 | `lattice?`     | [Scene.Lattice](#scenelattice)                        |
 | `constraints?` | [Scene.Constraint](#sceneconstraint)[]                |
+| `viewScale?`   | [Scene.ViewScale](#enums)                             |
 
 ### Scene.LayoutRecord3D
 
-A 3D layout as plain data. As [Scene.LayoutRecord2D](#scenelayoutrecord2d), without `grid`, `lattice`, `constraints`.
+A 3D layout as plain data. As [Scene.LayoutRecord2D](#scenelayoutrecord2d), without `grid`, `lattice`, `constraints`, `viewScale`.
 
 | Field      | Type                                                  |
 | ---------- | ----------------------------------------------------- |
@@ -1140,6 +1141,7 @@ Each enum is a set of literal values.
 | Name               | Values                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `Scene.LayoutKind` | `view` `composite`                                                                                                 |
+| `Scene.ViewScale`  | `fit` `grid`                                                                                                       |
 | `Scene.Placement`  | `right-of` `left-of` `above` `below` `aligned`                                                                     |
 | `PartConstraint`   | `min` `max` `stretch` `center` `scale`                                                                             |
 | `InstanceFit`      | `fit` `fill` `none`                                                                                                |

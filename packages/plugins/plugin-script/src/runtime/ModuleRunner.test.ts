@@ -5,6 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
@@ -44,6 +45,8 @@ import {
   SUPPORT_INBOX,
 } from '../skills/examples/index.ts';
 import {
+  AutomateScript,
+  ConvertToPipeline,
   CreatePipeline,
   DeployPipeline,
   ScriptHandlers,
@@ -149,6 +152,9 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     Layer.provide(Layer.succeed(Trace.TraceSink, { write: (message) => traced.push(message) })),
     Layer.provideMerge(TestDatabaseLayer({ types })),
   );
+
+/** The feed a feed trigger reads and how many items it takes a run; nothing for a trigger of another kind. */
+const feedOf = ({ spec }: Trigger.Trigger) => (spec?.kind === 'feed' ? [spec.feed?.uri, spec.batchSize] : []);
 
 /** Runs `code` as a TypeScript module script, as "Run once" does: what it printed and returned, or its error. */
 const run = (code: string, input?: unknown) =>
@@ -550,7 +556,7 @@ ${body}
       'answers with what was printed even when the handler returns nothing',
       Effect.fnUntraced(function* () {
         const result = yield* run(handlerScript(`console.log('ran');`));
-        expect(result).toEqual({ output: 'ran' });
+        expect(result).toEqual({ output: 'ran', stages: [] });
       }, Effect.provide(testLayer())),
     );
 
@@ -887,6 +893,12 @@ export default Operation.make({
           ['skip-free-mail', 2, 1],
           ['sink', 1, 1],
         ]);
+        // The answer carries the stages too, so an agent can tell a run that wrote nothing from one that ran no stage.
+        expect(result.stages).toEqual([
+          { id: 'company', kind: 'map', received: 2, passed: 2 },
+          { id: 'skip-free-mail', kind: 'filter', received: 2, passed: 1 },
+          { id: 'sink', kind: 'sink', received: 1, passed: 1 },
+        ]);
         expect(pipelineCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
         // Testing does not deploy: the trigger stays off until someone asks.
         expect(trigger.enabled).toBe(false);
@@ -902,6 +914,100 @@ export default Operation.make({
           [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
           OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
         ),
+      ),
+    ),
+  );
+
+  const convertedCells: Record<string, string | number> = {};
+  it.effect(
+    'a routine that runs a script on a feed becomes a pipeline in place, keeping the routine, its script and its trigger',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
+        yield* Database.flush({ indexes: true });
+
+        const { script: scriptUri } = yield* Operation.invoke(
+          WriteScript,
+          { source: COUNT_COMPANIES },
+          { on: 'local' },
+        );
+        const [script] = yield* Database.query(Filter.type(Script.Script)).run;
+        yield* Operation.invoke(
+          AutomateScript,
+          { script: Ref.make(script), source: Ref.make(mailbox) },
+          { on: 'local' },
+        );
+        const [routine] = yield* Database.query(Filter.type(Routine.Routine)).run;
+        const trigger = yield* Database.load(routine.triggers[0]);
+        expect(trigger.spec?.kind).toBe('subscription');
+        // A routine that is not a pipeline has no pipeline test.
+        expect(routine.pipeline).toBeUndefined();
+
+        const converted = yield* Operation.invoke(ConvertToPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(converted).toEqual({ routine: Obj.getURI(routine), script: scriptUri });
+        expect(routine.pipeline).toBe(true);
+        expect(yield* Database.query(Filter.type(Routine.Routine)).run).toHaveLength(1);
+        expect(yield* Database.query(Filter.type(Script.Script)).run).toHaveLength(1);
+        expect(yield* Database.query(Filter.type(Trigger.Trigger)).run).toHaveLength(1);
+        // The same trigger, now on the feed the subscription watched, and still switched on.
+        expect(routine.triggers.map((ref) => ref.uri)).toEqual([Ref.make(trigger).uri]);
+        expect(feedOf(trigger)).toEqual([Ref.make(feed).uri, Trigger.MAX_FEED_BATCH_SIZE]);
+        expect(trigger.enabled).toBe(true);
+        expect((yield* Database.load(script.source)).content).toBe(COUNT_COMPANIES);
+
+        const result = yield* Operation.invoke(TestPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(result.error).toBeUndefined();
+        expect(result.stages.map((stage) => stage.id)).toEqual(['company', 'skip-free-mail', 'sink']);
+        expect(convertedCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
+
+        // Converting a pipeline again changes nothing.
+        yield* Operation.invoke(ConvertToPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(yield* Database.query(Filter.type(Trigger.Trigger)).run).toHaveLength(1);
+        expect(trigger.spec?.kind).toBe('feed');
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          OperationHandlerSet.merge(sheetOperations(convertedCells), ScriptHandlers),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    'a routine with no trigger is converted with the feed it is given, and its new trigger starts switched off',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const script = yield* Database.add(Script.make({ name: 'Count' }));
+        const routine = yield* Database.add(
+          Routine.make({ name: 'Count', spec: { kind: 'runnable', runnable: Ref.make(script) } }),
+        );
+        // No trigger names a feed, so the caller has to.
+        const missing = yield* Operation.invoke(
+          ConvertToPipeline,
+          { routine: Ref.make(routine) },
+          { on: 'local' },
+        ).pipe(Effect.exit);
+        expect(Exit.isFailure(missing)).toBe(true);
+        expect(routine.pipeline).toBeUndefined();
+
+        yield* Operation.invoke(
+          ConvertToPipeline,
+          { routine: Ref.make(routine), source: Ref.make(feed) },
+          { on: 'local' },
+        );
+        expect(routine.pipeline).toBe(true);
+        const trigger = yield* Database.load(routine.triggers[0]);
+        expect(feedOf(trigger)).toEqual([Ref.make(feed).uri, Trigger.MAX_FEED_BATCH_SIZE]);
+        expect(trigger.enabled).toBe(false);
+        expect(trigger.runnable?.uri).toBe(Ref.make(script).uri);
+      },
+      Effect.provide(
+        testLayer([Feed.Feed, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text], ScriptHandlers),
       ),
     ),
   );

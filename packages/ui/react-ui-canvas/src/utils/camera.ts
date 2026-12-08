@@ -9,7 +9,16 @@
 
 import { interpolateZoom } from 'd3';
 
-import { type Bounds, type Node, type Point, type Size, nodeFrame } from '@dxos/scene';
+import {
+  type Bounds,
+  MAJOR_GRID,
+  MAJOR_GRID_RATIO,
+  type Node,
+  type Point,
+  type Scene,
+  type Size,
+  nodeFrame,
+} from '@dxos/scene';
 
 import { type Camera } from '../model/index.ts';
 import { nodeBounds } from './shapes.ts';
@@ -87,20 +96,45 @@ export const portalScale = (portal: Node, region: Bounds) => {
  * level. An empty child is the box itself, centred on its origin. A portal with a `frame` (a placed composite at its
  * scale) shows that region instead.
  */
-export const portalFrame = (portal: Node, child: Bounds | undefined): Bounds => {
+export const portalFrame = (portal: Node, child: Bounds | undefined, scale: Scene.ViewScale = 'fit'): Bounds => {
   const fixed = nodeFrame(portal);
   if (fixed) {
     return fixed;
   }
-  const { width, height } = nodeBounds(portal);
+  const box = nodeBounds(portal);
   const content = child ?? { x: 0, y: 0, width: 0, height: 0 };
-  const factor = Math.max(1, content.width / width, content.height / height);
-  const frame = { width: width * factor, height: height * factor };
-  return {
-    x: content.x + (content.width - frame.width) / 2,
-    y: content.y + (content.height - frame.height) / 2,
-    ...frame,
-  };
+  const fit = Math.max(1, content.width / box.width, content.height / box.height);
+  const centred = (factor: number): Bounds => ({
+    x: content.x + (content.width - box.width * factor) / 2,
+    y: content.y + (content.height - box.height * factor) / 2,
+    width: box.width * factor,
+    height: box.height * factor,
+  });
+  if (scale === 'fit') {
+    return centred(fit);
+  }
+  // The epsilon keeps an exact power from rounding up a level through floating-point error.
+  let factor = MAJOR_GRID_RATIO ** Math.ceil(Math.log(fit) / Math.log(MAJOR_GRID_RATIO) - 1e-9);
+  // A larger factor leaves more room around the content, so within a few steps an aligned position fits.
+  for (let step = 0; step < 4; step++, factor *= MAJOR_GRID_RATIO) {
+    const frame = centred(factor);
+    const x = gridAligned(frame.x, content.x + content.width - frame.width, content.x, box.x * factor);
+    const y = gridAligned(frame.y, content.y + content.height - frame.height, content.y, box.y * factor);
+    if (x !== undefined && y !== undefined) {
+      return { ...frame, x, y };
+    }
+  }
+  return centred(factor);
+};
+
+/**
+ * The frame origin nearest `centre` within [`min`, `max`] whose major grid lines land on the parent's: a child line at
+ * `n·MAJOR_GRID` maps to the parent at `portal + (n·MAJOR_GRID − origin) / factor`, a parent line just when the origin
+ * is `anchor` (the portal's corner times the factor) plus whole major cells.
+ */
+const gridAligned = (centre: number, min: number, max: number, anchor: number): number | undefined => {
+  const nearest = anchor + MAJOR_GRID * Math.round((centre - anchor) / MAJOR_GRID);
+  return [nearest, nearest - MAJOR_GRID, nearest + MAJOR_GRID].find((origin) => origin >= min && origin <= max);
 };
 
 /** Child-scene CSS transform inside a portal node whose own origin is the node's top-left. */

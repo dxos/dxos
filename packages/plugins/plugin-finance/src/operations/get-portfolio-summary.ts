@@ -15,9 +15,9 @@ import {
   type PriceInput,
   type TransactionInfo,
   isReported,
-  lotsFromTransactions,
-  markLots,
   navPointsOf,
+  positionsOf,
+  storedAccountsOf,
 } from '../dashboard/model.ts';
 import * as Ledger from '../ledger/Ledger.ts';
 import * as PriceCache from '../prices/PriceCache.ts';
@@ -44,16 +44,53 @@ const lotInfo = (lot: Finance.Lot): LotInfo => ({
   value: lot.value,
   markPrice: lot.markPrice,
   costBasis: lot.costBasis,
+  unrealizedPnl: lot.unrealizedPnl,
   sold: lot.sold,
   currency: lot.currency,
   fxRate: lot.fxRate,
 });
 
-/** What the summary reads of a holding, whether from lots or derived from trades. */
-type HoldingSummary = Pick<
-  Ledger.Holding,
-  'symbol' | 'quantity' | 'value' | 'costBasis' | 'unrealizedPnl' | 'currency' | 'baseValue'
->;
+/** One instrument's open position in one currency, summed over the positions shown for it. */
+type HoldingSummary = {
+  readonly symbol: string;
+  readonly quantity: number;
+  readonly value: number;
+  readonly costBasis?: number;
+  readonly unrealizedPnl?: number;
+  readonly currency: string;
+  readonly baseValue: number;
+};
+
+const sumDefined = (left: number | undefined, right: number | undefined): number | undefined =>
+  left === undefined && right === undefined ? undefined : (left ?? 0) + (right ?? 0);
+
+/** Open positions summed per instrument and currency, largest base value first. */
+const holdingsOf = (
+  positions: readonly LotInfo[],
+  baseCurrency: string,
+  convert: (amount: number, currency: string | undefined, fxRate?: number) => number,
+): HoldingSummary[] => {
+  const groups = new Map<string, HoldingSummary>();
+  for (const lot of positions) {
+    if (lot.sold) {
+      continue;
+    }
+    const currency = lot.currency ?? baseCurrency;
+    const key = `${lot.instrument}|${currency}`;
+    const value = lot.value ?? (lot.markPrice ?? 0) * lot.quantity;
+    const held = groups.get(key);
+    groups.set(key, {
+      symbol: lot.symbol,
+      quantity: (held?.quantity ?? 0) + lot.quantity,
+      value: (held?.value ?? 0) + value,
+      costBasis: sumDefined(held?.costBasis, lot.costBasis),
+      unrealizedPnl: sumDefined(held?.unrealizedPnl, lot.unrealizedPnl),
+      currency,
+      baseValue: (held?.baseValue ?? 0) + convert(value, currency, lot.fxRate),
+    });
+  }
+  return [...groups.values()].sort((left, right) => right.baseValue - left.baseValue);
+};
 
 /** Rate to base: one for the base currency, else today's cached rate, else the row's own rate. */
 const toBase =
@@ -88,37 +125,26 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
         );
         const prices: PriceInput | undefined = book.closes.size > 0 ? book : undefined;
         const today = yield* PriceCache.today;
-        // A portfolio recorded from documents has no lots: its positions are what its trades imply, as the dashboard shows.
-        const derived = lotsFromTransactions(transactions.map(transactionInfo));
-        const positions: readonly HoldingSummary[] =
-          lots.length > 0
-            ? Ledger.holdings(lots, baseCurrency)
-            : (prices ? markLots(derived, prices, baseCurrency, today) : derived).map((lot) => ({
-                symbol: lot.symbol,
-                quantity: lot.quantity,
-                value: lot.value ?? 0,
-                costBasis: lot.costBasis,
-                unrealizedPnl: lot.unrealizedPnl,
-                currency: lot.currency ?? baseCurrency,
-                baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
-              }));
+        const infos = transactions.map(transactionInfo);
+        const stored = lots.map(lotInfo);
+        // The dashboard's positions, through the same function: an account without lots holds what its trades imply.
+        const shown = positionsOf(stored, infos, prices, baseCurrency, today);
         const convert = toBase(baseCurrency, prices, today);
+        const positions = holdingsOf(shown, baseCurrency, convert);
         const point = (valuation: Finance.Valuation) => ({
           date: valuation.date.slice(0, 10),
           account: valuation.account ? Ledger.targetId(valuation.account) : '',
           total: convert(valuation.total, valuation.currency),
           ...(valuation.cash === undefined ? {} : { cash: convert(valuation.cash, valuation.currency) }),
         });
-        const infos = transactions.map(transactionInfo);
         // The dashboard's rule, through the same function, so the two never disagree on a portfolio's value.
         const nav = Analytics.navWalk(
           navPointsOf({
             reported: valuations.filter(isReported).map(point),
             storedComputed: valuations.filter((valuation) => !isReported(valuation)).map(point),
             transactions: infos,
-            lots:
-              lots.length > 0 ? lots.map(lotInfo) : prices ? markLots(derived, prices, baseCurrency, today) : derived,
-            storedLots: lots.length > 0,
+            lots: shown,
+            storedAccounts: storedAccountsOf(stored),
             prices,
             base: baseCurrency,
             today,
@@ -131,11 +157,14 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
         return {
           baseCurrency,
           total: latest?.total ?? invested,
-          holdings: positions.map(({ symbol, quantity, value, costBasis, unrealizedPnl, currency }) => ({
+          invested,
+          ...(latest?.cash === undefined ? {} : { cash: latest.cash }),
+          holdings: positions.map(({ symbol, quantity, value, costBasis, unrealizedPnl, currency, baseValue }) => ({
             symbol,
             quantity,
             value,
             currency,
+            baseValue,
             ...(quantity > 0 && value === 0 ? { unpriced: true } : {}),
             ...(costBasis !== undefined ? { costBasis } : {}),
             ...(unrealizedPnl !== undefined ? { unrealizedPnl } : {}),
