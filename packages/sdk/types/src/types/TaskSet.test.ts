@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, test } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
-import { Database, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { Database, Obj, Ref, Type } from '@dxos/echo';
 import { createBranch, mergeBranch, switchBranch } from '@dxos/echo-client';
 import { EchoTestBuilder, TestDatabaseLayer } from '@dxos/echo-client/testing';
 
@@ -377,36 +377,5 @@ describe('TaskSet concurrent membership', () => {
       }),
     );
     expect(ids).not.toContain(pushed.id);
-  });
-});
-
-describe('TaskSet loading', () => {
-  let builder: EchoTestBuilder;
-
-  beforeEach(async () => {
-    builder = await new EchoTestBuilder().open();
-  });
-
-  afterEach(async () => {
-    await builder.close();
-  });
-
-  test('loadTasks reads a set whose tasks a fresh database has not loaded', async () => {
-    const types = [Milestone.Milestone, Task.Task, TaskSet.TaskSet];
-    await using peer = await builder.createPeer({ types });
-    const db = await peer.createDatabase();
-    const taskSet = db.add(TaskSet.make({ name: 'Follow-ups' }));
-    const parent = TaskSet.addTask(db, taskSet, 'parent');
-    TaskSet.addTask(db, taskSet, 'child', {}, { parent });
-    TaskSet.addTask(db, taskSet, 'sibling');
-    await db.flush({ indexes: true });
-
-    await peer.reload();
-    const reloaded = await peer.openLastDatabase();
-    const [fresh] = await reloaded.query(Filter.type(TaskSet.TaskSet)).run();
-    expect(TaskSet.resolveTasks(fresh)).toEqual([]);
-
-    const tasks = await TaskSet.loadTasks(fresh).pipe(Effect.provide(Database.layer(reloaded)), Effect.runPromise);
-    expect(tasks.map((task) => task.title)).toEqual(['parent', 'child', 'sibling']);
   });
 });

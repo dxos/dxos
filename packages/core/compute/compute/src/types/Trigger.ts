@@ -300,12 +300,6 @@ export interface State {
   };
 
   /**
-   * Where a feed trigger the EDGE dispatcher runs is in its feed: the cursor of the last item delivered, `''` before
-   * the first. A local feed trigger keeps its cursor on the trigger object ({@link Feed.CursorAnnotation}) instead.
-   */
-  readonly feedCursor?: string;
-
-  /**
    * Result of the most recent invocation of this trigger.
    */
   readonly lastResult: Exit.Exit<unknown> | null;

@@ -11,6 +11,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { type Database, Obj, Ref } from '@dxos/echo';
@@ -132,13 +133,13 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   }, [invokePromise, db, subject, routine.triggers, deployed]);
 
   // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
-  // Rewound where it runs: the EDGE dispatcher keeps a remote trigger's position, not the trigger object.
   const resettable = trigger?.spec?.kind === 'feed';
   const handleReset = useCallback(() => {
-    if (db) {
-      void invokePromise(RoutineOperation.ResetRoutine, { routine: Ref.make(subject) }, { spaceId: db.spaceId });
+    const target = routine.triggers.at(0)?.target;
+    if (target) {
+      resetFeedCursor(target);
     }
-  }, [invokePromise, db, subject]);
+  }, [routine.triggers]);
 
   const menuActions = useArticleMenuActions({
     tabs,

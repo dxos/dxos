@@ -108,22 +108,6 @@ export const RunRoutine = Operation.make({
   output: Schema.Void,
 });
 
-// Rewinds a pipeline's feed trigger to the start of its feed where the trigger runs: the EDGE dispatcher's cursor for
-// a `remote` trigger, the trigger's own cursor otherwise. Its handler reads the pipeline's first trigger, as RunRoutine
-// does.
-export const ResetRoutine = Operation.make({
-  meta: {
-    key: DXN.make('org.dxos.operation.routine.reset'),
-    name: 'Reset Routine',
-    icon: 'ph--arrow-counter-clockwise--regular',
-  },
-  services: [Trigger.ManagerService],
-  input: Schema.Struct({
-    routine: Ref.Ref(Routine.Routine),
-  }),
-  output: Schema.Void,
-});
-
 // Makes a routine's `remote` triggers runnable on EDGE before it is deployed: EDGE invokes only a deployed function,
 // never a Script, so the routine's action is published and those triggers point at the function. Handled by the plugin
 // that owns the action's type (plugin-script deploys a Script); a routine with no remote trigger is left as it is.

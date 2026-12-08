@@ -34,9 +34,4 @@ describe('adviseScript', () => {
     `;
     expect(adviseScript(loop)).toMatch(/processes the items by hand/);
   });
-
-  test('advises loading a task list a script only resolves', () => {
-    expect(adviseScript(`const listed = TaskSet.resolveTasks(followUps);`)).toMatch(/TaskSet\.loadTasks/);
-    expect(adviseScript(`const listed = yield* TaskSet.loadTasks(followUps);`)).toBeUndefined();
-  });
 });

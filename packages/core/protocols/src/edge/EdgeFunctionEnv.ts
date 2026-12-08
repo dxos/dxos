@@ -8,7 +8,6 @@ import { type QueryRequest, type QueryResponse } from '../buf/proto/gen/dxos/ech
 import { type CreateDocumentResponse } from '../DataService.ts';
 import type * as FeedProtocol from '../FeedProtocol.ts';
 import type { SerializedError } from '../index.ts';
-import type * as TraceProtocol from '../TraceProtocol.ts';
 
 /*
 
@@ -66,11 +65,6 @@ export interface Env {
   FUNCTIONS_AI_SERVICE: FunctionsAiService;
   /** Absent when the function is not invoked in the context of a space. */
   ACCESS_TOKEN_SERVICE?: AccessTokenService;
-  /**
-   * The invocation's trace: EDGE writes each event under the run it started, so what the function traces (a
-   * pipeline's stages) joins that run. Present for one call only, and absent where EDGE does not trace the run.
-   */
-  TRACE_SERVICE?: TraceProtocol.TraceService;
 }
 
 /**

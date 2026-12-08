@@ -2,13 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
-import * as Cause from 'effect/Cause';
-import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
-import * as Atom from 'effect/reactivity/Atom';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
@@ -16,10 +11,8 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { filterReadyFeedItems } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
-import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
-import { EID } from '@dxos/keys';
 
 import { type PipelineView } from '#components';
 
@@ -37,22 +30,15 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
   const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
   const [source] = useObject(script?.source);
   const runs = useRoutineRuns(db, routine);
-  const remote = useRemoteTriggerState(trigger?.remote === true ? routine.triggers.at(0)?.target : undefined);
-  const pending = usePendingItems(db, routine, remote);
+  const pending = usePendingItems(db, routine);
 
-  // The newest run that has ended: one still running says nothing yet about whether the script works. A run on EDGE
-  // that failed before it reported a run of its own (it could not start, say) is known only from EDGE's status.
+  // The newest run that has ended: one still running says nothing yet about whether the script works.
   const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
-  const remoteError = remote?.lastResult && failureMessage(remote.lastResult);
   const state = pipelineState({
     // A script is built once it has source; any other action is built by being set.
     built: script ? (source?.content ?? '').trim().length > 0 : snapshot.spec !== undefined,
     deployed: trigger?.enabled === true,
-    lastRun: remoteError
-      ? 'failure'
-      : last?.status === 'success' || last?.status === 'failure'
-        ? last.status
-        : undefined,
+    lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
   const outputs = useMemo(() => committed(runs), [runs]);
   // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
@@ -70,7 +56,7 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
   return {
     state,
     stages: last?.stages ?? staged?.stages,
-    error: remoteError ?? last?.error,
+    error: last?.error,
     runs: runs.length,
     source: pending?.label,
     sourceIcon: sourceIcon?.icon,
@@ -105,50 +91,8 @@ type PendingItems = {
   readonly source?: Obj.Unknown;
 };
 
-const NO_TRIGGER_STATES = Atom.make((): readonly Trigger.State[] => []);
-
-/**
- * A trigger's state on the EDGE dispatcher, which a remote trigger runs on: its position in its feed and its last
- * result. Undefined for no trigger, and until the dispatcher's status is first read.
- */
-const useRemoteTriggerState = (trigger: Trigger.Trigger | undefined): Trigger.State | undefined => {
-  const spaceId = trigger ? Obj.getDatabase(trigger)?.spaceId : undefined;
-  const [manager, setManager] = useState<Trigger.Manager>();
-  const resolveManager = Hooks.useSpaceCallback(spaceId, [Trigger.ManagerService], () =>
-    Effect.gen(function* () {
-      return yield* Trigger.ManagerService;
-    }),
-  );
-  useEffect(() => {
-    if (spaceId) {
-      resolveManager().then(setManager, () => setManager(undefined));
-    }
-  }, [resolveManager, spaceId]);
-  const states = useAtomValue(manager?.triggers ?? NO_TRIGGER_STATES);
-  // The dispatcher names a trigger by a space-relative reference, so it is matched by id.
-  return states.find(
-    (state) => state.environment === 'edge' && EID.getEntityId(EID.parse(state.trigger.uri)) === trigger?.id,
-  );
-};
-
-/** What a failed run reports, as one line; undefined for a run that succeeded. */
-const failureMessage = (exit: Exit.Exit<unknown>): string | undefined => {
-  if (Exit.isSuccess(exit)) {
-    return undefined;
-  }
-  const error = Cause.squash(exit.cause);
-  return error instanceof Error ? error.message : String(error);
-};
-
-/**
- * How far a feed trigger's cursor is through its feed. Undefined for other triggers. A remote trigger's cursor is the
- * EDGE dispatcher's, which the trigger object does not carry.
- */
-const usePendingItems = (
-  db: Database.Database,
-  routine: Routine.Routine,
-  remote: Trigger.State | undefined,
-): PendingItems | undefined => {
+/** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
+const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
   const [trigger] = useObject(routine.triggers.at(0));
   const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
   // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
@@ -179,13 +123,12 @@ const usePendingItems = (
     if (!spec) {
       return undefined;
     }
-    const position = trigger?.remote === true ? remote?.feedCursor : stored;
-    const cursor = position !== undefined && position !== Feed.START ? Feed.Cursor.make(position) : undefined;
+    const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
     return {
       source: feed ? sourceOf(feed) : undefined,
       label,
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
-  }, [spec, label, items, stored, positioned, trigger?.remote, remote?.feedCursor]);
+  }, [spec, label, items, stored, positioned]);
 };
