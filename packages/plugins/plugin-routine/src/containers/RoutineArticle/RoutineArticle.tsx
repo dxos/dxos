@@ -109,7 +109,19 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     ).finally(() => registry.set(runningAtom, false));
   }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
-  const handleDeploy = useCallback(() => {
+  const handleDeploy = useCallback(async () => {
+    // A remote trigger runs on EDGE, which invokes only a deployed function: publish the action first, and stay
+    // paused if that fails.
+    if (!deployed && db && routine.triggers.some((ref) => ref.target?.remote === true)) {
+      const result = await invokePromise(
+        RoutineOperation.PublishRoutine,
+        { routine: Ref.make(subject) },
+        { spaceId: db.spaceId, notify: { error: ['publish-error.message', { ns: RoutineNamespace.key }] } },
+      );
+      if (result?.error) {
+        return;
+      }
+    }
     for (const ref of routine.triggers) {
       const target = ref.target;
       if (target) {
@@ -118,7 +130,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         });
       }
     }
-  }, [routine.triggers, deployed]);
+  }, [invokePromise, db, subject, routine.triggers, deployed]);
 
   // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
   const resettable = trigger?.spec?.kind === 'feed';
@@ -258,7 +270,7 @@ type ArticleMenuActionsOptions = {
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
   /** Set for a pipeline: Run reads Run now, Reset rewinds it to its feed's start, and the Enable switch turns its trigger on. */
-  pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
+  pipeline?: { deployed: boolean; handleDeploy: () => Promise<void>; handleReset?: () => void };
 };
 
 const useArticleMenuActions = ({
@@ -321,7 +333,7 @@ const useArticleMenuActions = ({
             disabled: !deployed && !canRun,
             testId: 'routine.toolbar.deploy',
           },
-          () => handleDeploy(),
+          () => void handleDeploy(),
         )
         .build();
     },

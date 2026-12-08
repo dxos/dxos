@@ -73,6 +73,12 @@
       "path": "../../core/halo/credentials"
     },
     {
+      "path": "../../core/halo/halo"
+    },
+    {
+      "path": "../../core/mesh/edge-client"
+    },
+    {
       "path": "../../core/protocols"
     },
     {

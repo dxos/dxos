@@ -17,6 +17,8 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
+import { EdgeHttpClientService } from '@dxos/edge-client';
+import { Identity } from '@dxos/halo';
 import { EID as _EchoURIReference } from '@dxos/keys';
 
 import { TriggerTemplate } from './Routine.ts';
@@ -104,4 +106,22 @@ export const RunRoutine = Operation.make({
     routine: Ref.Ref(Routine.Routine),
   }),
   output: Schema.Void,
+});
+
+// Makes a routine's `remote` triggers runnable on EDGE before it is deployed: EDGE invokes only a deployed function,
+// never a Script, so the routine's action is published and those triggers point at the function. Handled by the plugin
+// that owns the action's type (plugin-script deploys a Script); a routine with no remote trigger is left as it is.
+export const PublishRoutine = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.routine.publish'),
+    name: 'Publish Routine',
+    icon: 'ph--cloud-arrow-up--regular',
+  },
+  services: [Database.Service, EdgeHttpClientService, Identity.Service],
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine),
+  }),
+  output: Schema.Struct({
+    function: Schema.optional(Ref.Ref(Operation.PersistentOperation)),
+  }),
 });
