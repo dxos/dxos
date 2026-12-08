@@ -33,7 +33,10 @@ export const make = (): Skill.Skill =>
         tools (CreatePipeline, WriteScript, TestPipeline). Import them as
         \`import { SupportStage } from '@dxos/pipeline-support';\` and \`import { Pipeline, Source } from '@dxos/pipeline';\`.
 
-        Read the mailbox's feed with \`Source.feed(feed, { name, filter: Filter.type(Message.Message) }, (messages) => ...)\`.
+        Read the mailbox's feed with
+        \`Source.feed(Query.type(Mailbox).reference('feed'), { name, filter: Filter.type(Message.Message) }, (messages) => ...)\`;
+        the first argument is the feed or a query that finds it. Find the task list with
+        \`yield* Database.query(Filter.type(TaskSet.TaskSet)).first.pipe(Effect.flatMap(Effect.fromOption))\`.
         It keeps the pipeline's own position in the feed: each run reads only the mail that arrived since the last
         one, and the user sees each message move through the stages. Do not query the feed yourself.
 
@@ -42,10 +45,10 @@ export const make = (): Skill.Skill =>
         - \`SupportStage.entities()\`: matches the sender to a Person and an Organization in the space, creating
           them when they are new.
         - \`SupportStage.facts()\`: reads the message's statements, questions and requests as facts, and stores them
-          in the space's memory when the operation lists \`SupportStage.Memory\` in its services.
+          in the space's memory when the operation lists \`MemoryService.MemoryService\` (from \`@dxos/echo-memory\`)
+          in its services.
         - \`SupportStage.triage({ taskSet })\`: files a task in the task list for each request and question.
-        End the stream with \`Pipeline.run({ name, sink: () => Effect.void })\`: the stages write what they make, so
-        the sink has nothing to do. Name the run for what the pipeline ends in (the task list's name).
+        End the stream with \`Pipeline.run({ name })\`: the stages write what they make, so it needs no sink. Name the run for what the pipeline ends in (the task list's name).
         The script needs no output and prints nothing: \`output: Schema.Void\`.
 
         Build what the user asks for and no more: when they ask for the first stages only, write only those, and add a

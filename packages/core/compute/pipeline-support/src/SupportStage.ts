@@ -193,9 +193,6 @@ export type FactsOptions = CommonOptions & {
   readonly put?: PutFacts;
 };
 
-/** The space's fact memory: an operation that lists it in its services lets the facts stage store what it reads. */
-export const Memory = MemoryService.MemoryService;
-
 const putMemory: PutFacts = (found) =>
   Effect.serviceOption(MemoryService.MemoryService).pipe(
     Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (memory) => Effect.asVoid(memory.put(found)) })),

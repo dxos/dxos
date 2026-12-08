@@ -18899,6 +18899,9 @@ importers:
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query
@@ -19053,9 +19056,6 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
-      '@dxos/echo-memory':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory
       '@dxos/echo-memory-sqlite':
         specifier: workspace:*
         version: link:../../core/echo/echo-memory-sqlite
