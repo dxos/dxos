@@ -111,6 +111,11 @@
       "types": "./dist/types/src/skills/PipelineSkill.d.ts",
       "import": "./dist/lib/PipelineSkill.mjs"
     },
+    "./SupportPipelineSkill": {
+      "source": "./src/skills/SupportPipelineSkill.ts",
+      "types": "./dist/types/src/skills/SupportPipelineSkill.d.ts",
+      "import": "./dist/lib/SupportPipelineSkill.mjs"
+    },
     "./ScriptSkill": {
       "source": "./src/skills/ScriptSkill.ts",
       "types": "./dist/types/src/skills/ScriptSkill.d.ts",

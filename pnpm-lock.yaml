@@ -2674,6 +2674,9 @@ importers:
       '@dxos/observability':
         specifier: workspace:*
         version: link:../../sdk/observability
+      '@dxos/pipeline-support':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-support
       '@dxos/plugin-agent':
         specifier: workspace:*
         version: link:../../plugins/plugin-agent

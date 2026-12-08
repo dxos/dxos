@@ -113,6 +113,7 @@ import * as ZenPlugin from '@dxos/plugin-zen/ZenPlugin';
 import { isTruthy } from '@dxos/util';
 
 import { type PluginConfig, getCorePlugins } from './plugin-defs.core.tsx';
+import * as PipelineSupportPlugin from './plugins/PipelineSupportPlugin.ts';
 
 export type { PluginConfig, State } from './plugin-defs.core.tsx';
 
@@ -326,6 +327,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     isTauri && !isMobile && !isPopover && FileSystemPlugin.make(),
     PaymentsPlugin.make(),
     PipelinePlugin.make(),
+    // Not in a production build: the support stages are an unpublished package, served to scripts as a module.
+    (isDev || isLocal) && PipelineSupportPlugin.make(),
     PresenterPlugin.make(),
     QaPlugin.make(),
     // Records a presentation's voice-over; it asks for the microphone only when Record is pressed.
