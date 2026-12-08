@@ -362,8 +362,34 @@ const DIFF_LINE_CLASSES: Record<DiffLine['op'], string> = {
   '+': 'bg-[#e6ffec] dark:bg-[#2ea04326]',
 };
 
+const WRAP_KEY = 'code-index.tree.wrap';
+
+/** A wrapped line keeps its indentation and breaks a long token rather than overflowing the card. */
+const WRAPPED_LINE = 'whitespace-pre-wrap wrap-break-word';
+
+/**
+ * Prism's code wrapped by CSS rather than its `wrapLongLines`, which lays each numbered line out as a
+ * flex row and so drops the spaces between tokens; numbers go inline, each line hanging past its own.
+ */
+const WRAPPED_CODE = {
+  showInlineLineNumbers: true,
+  wrapLines: true,
+  classNames:
+    '[&_code]:whitespace-pre-wrap! [&_code]:wrap-break-word [&_code>span]:block [&_code>span]:ps-10 [&_code>span]:-indent-10',
+} as const;
+
 /** A comparison card's code: the item's lines at the base against the head, each marked kept, removed or added. */
-const DiffView = ({ before, after, language }: { before: string; after: string; language: string }) => {
+const DiffView = ({
+  before,
+  after,
+  language,
+  wrap,
+}: {
+  before: string;
+  after: string;
+  language: string;
+  wrap: boolean;
+}) => {
   // Each side is highlighted whole, so a construct spanning lines is coloured as itself; a diff line shows
   // its own line of the side it comes from, a kept line the head's.
   const lines = useMemo(() => semanticDiff(before, after), [before, after]);
@@ -378,7 +404,7 @@ const DiffView = ({ before, after, language }: { before: string; after: string; 
           {lines.map((line, index) => (
             <div
               key={index}
-              className={`px-2 whitespace-pre ${DIFF_LINE_CLASSES[line.op]}`}
+              className={`px-2 ${wrap ? WRAPPED_LINE : 'whitespace-pre'} ${DIFF_LINE_CLASSES[line.op]}`}
               data-op={line.op}
               data-reference-line
             >
@@ -402,11 +428,13 @@ const LineCode = ({
   code,
   language,
   line,
+  wrap,
   testId,
 }: {
   code: string;
   language: string;
   line?: number;
+  wrap: boolean;
   testId: string;
 }) => {
   const highlighted = useHighlightedLines(code, language);
@@ -416,7 +444,7 @@ const LineCode = ({
       <ScrollArea.Viewport>
         <pre className='py-1 font-mono text-xs leading-5' data-testid={testId} data-language={language}>
           {lines.map((text, index) => (
-            <div key={index} className='px-2 whitespace-pre' data-reference-line>
+            <div key={index} className={`px-2 ${wrap ? WRAPPED_LINE : 'whitespace-pre'}`} data-reference-line>
               {line !== undefined && (
                 <span className='text-fg-muted inline-block w-10 pr-3 text-right select-none'>{line + index}</span>
               )}
@@ -576,6 +604,7 @@ const isComparisonNode = (node: Protocol.TreeNode): boolean => node.id.startsWit
 const SourceCard = ({
   node,
   mode,
+  wrap,
   compare,
   onClose,
   onReference,
@@ -583,6 +612,8 @@ const SourceCard = ({
 }: {
   node: Protocol.TreeNode;
   mode: SourceMode;
+  /** Whether a long line wraps rather than scrolling the card sideways. */
+  wrap: boolean;
   compare?: Protocol.Comparison;
   onClose: () => void;
   /** ⌘-click on an identifier in the code: its dotted path, for the stack to resolve and open. */
@@ -640,20 +671,27 @@ const SourceCard = ({
                   before={source.beforeSignature ?? ''}
                   after={source.signature ?? ''}
                   language={languageOf(source.path)}
+                  wrap={wrap}
                 />
               ) : (
-                <DiffView before={source.before ?? ''} after={source.code} language={languageOf(source.path)} />
+                <DiffView
+                  before={source.before ?? ''}
+                  after={source.code}
+                  language={languageOf(source.path)}
+                  wrap={wrap}
+                />
               )
             ) : languageOf(source.path) === MDL ? (
               mode === 'signature' && source.signature !== undefined ? (
-                <LineCode code={source.signature} language={MDL} testId='tree-card-signature' />
+                <LineCode code={source.signature} language={MDL} wrap={wrap} testId='tree-card-signature' />
               ) : (
-                <LineCode code={source.code} language={MDL} line={source.line} testId='tree-card-code' />
+                <LineCode code={source.code} language={MDL} line={source.line} wrap={wrap} testId='tree-card-code' />
               )
             ) : mode === 'signature' && source.signature !== undefined ? (
               <SyntaxHighlighter
                 language={languageOf(source.path)}
-                scroll='horizontal'
+                scroll={wrap ? false : 'horizontal'}
+                {...(wrap ? WRAPPED_CODE : {})}
                 data-testid='tree-card-signature'
               >
                 {source.signature}
@@ -663,7 +701,8 @@ const SourceCard = ({
                 language={languageOf(source.path)}
                 showLineNumbers
                 startingLineNumber={source.line}
-                scroll='horizontal'
+                scroll={wrap ? false : 'horizontal'}
+                {...(wrap ? WRAPPED_CODE : {})}
                 data-testid='tree-card-code'
               >
                 {source.code}
@@ -947,6 +986,11 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   );
   const [searching, setSearching] = useState(false);
   const [mode, setMode] = useState<SourceMode>('signature');
+  const [wrap, setWrapState] = useState(() => localStorage.getItem(WRAP_KEY) === 'wrap');
+  const setWrap = useCallback((next: boolean) => {
+    setWrapState(next);
+    localStorage.setItem(WRAP_KEY, next ? 'wrap' : 'scroll');
+  }, []);
   // Newest first; an item already in the stack moves back to the top.
   const [stack, setStack] = useState<readonly Protocol.TreeNode[]>([]);
   // The card just pushed, kept until it is scrolled into view; a counter, so pushing the same item again scrolls too.
@@ -1093,9 +1137,16 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           icon: 'ph--code--regular',
           run: () => setMode('implementation'),
         },
+        { id: 'tree.wrap', label: 'Cards: wrap long lines', icon: 'ph--key-return--regular', run: () => setWrap(true) },
+        {
+          id: 'tree.no-wrap',
+          label: 'Cards: scroll long lines',
+          icon: 'ph--arrows-horizontal--regular',
+          run: () => setWrap(false),
+        },
         { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
       ]),
-    [onActivate, setShowPrivate, setApiOnly, model, registry],
+    [onActivate, setShowPrivate, setApiOnly, setWrap, model, registry],
   );
 
   // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
@@ -1106,6 +1157,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     showPrivate,
     apiOnly,
     cardMode: mode,
+    wrap,
     cards: stack.map((node) => ({ id: node.id, label: node.label, kind: node.kind, change: node.change })),
   };
   useEffect(() => registerState('tree', () => described.current), []);
@@ -1231,7 +1283,17 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       </div>
       <div className='flex min-w-0 flex-1 flex-col'>
         {/* One switch for the whole stack: reading a set of declarations, you want them all at one depth. */}
-        <div className='border-separator flex shrink-0 items-center justify-end border-b px-2 py-1'>
+        <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
+          {/* A one-item group is a toggle: pressed, a long line wraps in its card instead of scrolling it. */}
+          <ToggleGroup.Root
+            type='multiple'
+            value={wrap ? ['wrap'] : []}
+            onValueChange={(value) => setWrap(value.includes('wrap'))}
+            aria-label='Lines'
+            data-testid='tree-wrap'
+          >
+            <ToggleGroup.Item value='wrap'>Wrap</ToggleGroup.Item>
+          </ToggleGroup.Root>
           <ToggleGroup.Root
             type='single'
             value={mode}
@@ -1256,6 +1318,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
                     key={node.id}
                     node={node}
                     mode={mode}
+                    wrap={wrap}
                     compare={compare}
                     onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
                     onReference={(name) => openReference(node, name)}
