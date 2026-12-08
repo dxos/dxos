@@ -412,6 +412,43 @@ describe('Finance operations', () => {
     );
 
     it.effect(
+      'counts an account that has both lots and a ledger once, from its lots',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          const [held] = yield* Ledger.accountsOf(portfolio);
+          const [msft] = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          // The broker reports 25 shares; the ledger's 20 are among them, not beside them.
+          yield* Database.add(
+            Obj.make(Finance.Lot, {
+              [Obj.Parent]: held,
+              account: Ref.make(held),
+              instrument: Ref.make(msft),
+              symbol: 'MSFT',
+              quantity: 25,
+              value: 11_250,
+              currency: 'USD',
+            }),
+          );
+          yield* Database.flush();
+
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary.holdings).toEqual([expect.objectContaining({ symbol: 'MSFT', quantity: 25, value: 11_250 })]);
+          expect(summary.invested).toBe(11_250);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
       'reads the history of every account of a portfolio in one pass',
       Effect.fnUntraced(
         function* ({ expect }) {

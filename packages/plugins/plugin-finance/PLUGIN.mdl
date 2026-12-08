@@ -634,6 +634,11 @@ feat F-6: Portfolio dashboard
     honour both: the sender's position shrinks and gives up its share of the cost, the receiver's grows by the stated
     cost, and the portfolio's total is the same before and after the transfer.
 
+  req F-6.23: When only the sender recorded an in-kind transfer, the daily value infers the arriving half: a zero-cash
+    deposit of the same quantity on the same day in the one other account that holds stored lots of the symbol. Nothing
+    is inferred when an arrival of the symbol is recorded within 30 days, or when no account or more than one could have
+    received the shares. The inferred row is never stored or listed, and carries no cost.
+
   req F-6.19: The first portfolio dashboard opened in a space in an app session runs op:RefreshPriceHistory once; a
     missing price-data plugin leaves the dashboard on last trade prices.
 
@@ -1403,4 +1408,14 @@ decision D-63: One security is one instrument: with no key match, op:Materialize
   affects: [F-4.10, MaterializeInstrument, MergeInstruments, Instrument]
   why: Six securities existed twice, once keyed `ticker/<exchange>` from a statement and once keyed by a broker id with only a currency: the two share no key, so holdings split across two rows and a price fetched for one did not serve the other. A statement rarely states an ISIN, so matching on ISIN alone would not have joined them; the symbol does, and requiring exactly one candidate that nothing contradicts keeps two listings of one symbol apart. Cached closes are dropped on a merge because they can be fetched again and may be quoted in another currency.
   rejected: Matching by symbol alone, which joins a US and a European listing quoted in different currencies; merging duplicates automatically on read, which rewrites ledger rows without anyone asking.
+```
+
+```mdl
+decision D-64: The daily value infers the arriving half of an in-kind transfer that only the sender recorded, from the stored lots of the one account that holds the symbol. Pulls the transfer inference of [F-7.2] forward; extends [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.23, F-6.21, F-7.2, PortfolioArticle, GetPortfolioSummary]
+  why: A portfolio's chart fell from 190k to 55k on the day one broker recorded four positions leaving, and recovered ten months later at the receiving broker's first reported valuation: the receiver's Flex report lists the shares as lots and never as a transfer, so its ledger did not know of them. Its lots prove where the shares went. Inferring only for a single possible receiver, and only when no arrival is recorded, keeps a real sale-like departure from being matched to an unrelated account.
+  rejected: Writing the inferred deposit into the receiver's feed, which makes a guess look like a broker's record and survives after the real row is synced; shifting the receiver's whole history up to meet its first report, which is wrong for every day before the transfer.
 ```

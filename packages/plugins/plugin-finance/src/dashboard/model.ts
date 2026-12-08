@@ -438,6 +438,65 @@ export const valueFromLots = (
   });
 };
 
+/** Securities leaving an account without cash: a zero-cash withdrawal with a negative quantity. */
+const isDeparture = (transaction: TransactionInfo): boolean =>
+  transaction.kind === 'withdrawal' &&
+  transaction.amount === 0 &&
+  (transaction.quantity ?? 0) < 0 &&
+  Boolean(transaction.symbol);
+
+/** Days either side of a departure in which a recorded arrival of the same symbol counts as its other half. */
+const ARRIVAL_WINDOW_DAYS = 30;
+
+/**
+ * The ledger with the arriving half of each in-kind transfer that only the sender recorded. A broker that received
+ * the shares often reports them as holdings and never as a transfer, so its ledger alone would leave them out of
+ * every day before its first report. The arrival is inferred only when exactly one other account holds stored lots
+ * of the symbol and no arrival of it is recorded near the day; it carries no cost, which the sender's row does not
+ * state.
+ */
+export const inferArrivals = (
+  transactions: readonly TransactionInfo[],
+  stored: readonly LotInfo[],
+): TransactionInfo[] => {
+  const symbolOf = (value: string | undefined) => value?.toUpperCase() ?? '';
+  const inferred = transactions.filter(isDeparture).flatMap((departure): TransactionInfo[] => {
+    const symbol = symbolOf(departure.symbol);
+    const recorded = transactions.some(
+      (other) =>
+        other.kind === 'deposit' &&
+        other.amount === 0 &&
+        (other.quantity ?? 0) > 0 &&
+        other.account !== departure.account &&
+        symbolOf(other.symbol) === symbol &&
+        Math.abs(Analytics.daysBetween(Analytics.day(departure.date), Analytics.day(other.date))) <=
+          ARRIVAL_WINDOW_DAYS,
+    );
+    const holders = stored.filter(
+      (lot) => !lot.sold && lot.account !== departure.account && symbolOf(lot.symbol) === symbol,
+    );
+    const accounts = new Set(holders.map((lot) => lot.account));
+    const [holder] = holders;
+    if (recorded || accounts.size !== 1 || holder?.account === undefined) {
+      return [];
+    }
+    return [
+      {
+        id: `${departure.id}:arrival`,
+        date: departure.date,
+        kind: 'deposit',
+        amount: 0,
+        currency: holder.currency ?? departure.currency,
+        account: holder.account,
+        instrument: holder.instrument,
+        symbol: holder.symbol,
+        quantity: -(departure.quantity ?? 0),
+      },
+    ];
+  });
+  return inferred.length === 0 ? [...transactions] : [...transactions, ...inferred];
+};
+
 /** What {@link navPointsOf} values a portfolio from. */
 export type NavInput = {
   /** Reported and stored computed valuations, in base currency. */
@@ -463,7 +522,11 @@ export type NavInput = {
  * holdings.
  */
 export const navPointsOf = (input: NavInput): Analytics.NavPoint[] => {
-  const { reported, storedComputed, transactions, lots, prices, base, today, toBase } = input;
+  const { reported, storedComputed, lots, prices, base, today, toBase } = input;
+  const transactions = inferArrivals(
+    input.transactions,
+    lots.filter((lot) => input.storedAccounts.has(lot.account ?? '')),
+  );
   const fromLots = valueFromLots(lots, transactions, today, toBase);
   if (prices) {
     const reportedAccounts = new Set(reported.map((point) => point.account));
