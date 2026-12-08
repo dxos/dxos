@@ -29,6 +29,10 @@ const defaultForeignKeys = ({
   return mergeForeignKeys([key], [...(extraKeys ?? []), ...derived]);
 };
 
+/** Two stated values agree when either is absent or they are the same, ignoring case. */
+const agrees = (left: string | undefined, right: string | undefined): boolean =>
+  left === undefined || right === undefined || left.toUpperCase() === right.toUpperCase();
+
 const handler: Operation.WithHandler<typeof FinanceOperation.MaterializeInstrument> =
   FinanceOperation.MaterializeInstrument.pipe(
     Operation.withHandler(
@@ -47,6 +51,26 @@ const handler: Operation.WithHandler<typeof FinanceOperation.MaterializeInstrume
               Obj.getMeta(instrument).keys.push(...learned);
             });
           }
+          return { instrument: Ref.make(instrument), created: false };
+        }
+
+        // A security keyed once by ticker and once by ISIN or broker id shares no key, only its symbol.
+        const namesakes = (yield* Database.query(Filter.type(Finance.Instrument)).run).filter(
+          (candidate) =>
+            !Finance.isFxInstrument(candidate) &&
+            candidate.symbol.toUpperCase() === symbol.toUpperCase() &&
+            agrees(candidate.exchange, exchange) &&
+            agrees(candidate.currency, currency) &&
+            agrees(candidate.assetClass, assetClass),
+        );
+        if (namesakes.length === 1) {
+          const [instrument] = namesakes;
+          Obj.update(instrument, (instrument) => {
+            Obj.getMeta(instrument).keys.push(...keys);
+            instrument.exchange ??= exchange;
+            instrument.currency ??= currency;
+            instrument.assetClass ??= assetClass;
+          });
           return { instrument: Ref.make(instrument), created: false };
         }
 

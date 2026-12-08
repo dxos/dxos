@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Collection, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 
 import { FinanceOperationHandlerSet } from '#operations';
@@ -19,6 +19,7 @@ import * as Ledger from '../ledger/Ledger.ts';
 const TestLayer = AssistantTestLayer({
   operationHandlers: FinanceOperationHandlerSet,
   types: [
+    Collection.Collection,
     Feed.Feed,
     Finance.Account,
     Finance.Instrument,
@@ -340,14 +341,70 @@ describe('Finance operations', () => {
           });
           expect(summary.total).toBe(8_000);
           expect(summary.holdings).toEqual([
-            { symbol: 'MSFT', quantity: 15, value: 6_000, costBasis: 5_100, unrealizedPnl: 900, currency: 'USD' },
-            { symbol: 'IWDA', quantity: 20, value: 1_000, currency: 'EUR' },
+            {
+              symbol: 'MSFT',
+              quantity: 15,
+              value: 6_000,
+              baseValue: 6_000,
+              costBasis: 5_100,
+              unrealizedPnl: 900,
+              currency: 'USD',
+            },
+            { symbol: 'IWDA', quantity: 20, value: 1_000, baseValue: 2_000, currency: 'EUR' },
           ]);
+          expect(summary.invested).toBe(8_000);
           expect(summary.allocation).toEqual([
             { group: 'USD', value: 6_000, weight: 0.75 },
             { group: 'EUR', value: 2_000, weight: 0.25 },
           ]);
           expect(yield* Database.query(Query.select(Filter.type(Finance.Lot))).run).toHaveLength(4);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'shows the positions of an account without lots beside the lots of another, and a total that adds up',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          // Recorded from statements: no lots, so its position is what its trades imply.
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          const synced = yield* Database.add(
+            Finance.makeAccount({ [Obj.Parent]: portfolio, name: 'Synced', institution: 'Example Broker' }),
+          );
+          const iwda = yield* Database.add(Finance.makeInstrument({ name: 'World', symbol: 'IWDA', currency: 'EUR' }));
+          yield* Database.add(
+            Obj.make(Finance.Lot, {
+              [Obj.Parent]: synced,
+              account: Ref.make(synced),
+              instrument: Ref.make(iwda),
+              symbol: 'IWDA',
+              quantity: 20,
+              value: 1_000,
+              currency: 'EUR',
+              fxRate: 2,
+            }),
+          );
+          yield* Database.flush();
+
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary.holdings).toEqual([
+            expect.objectContaining({ symbol: 'MSFT', quantity: 20, value: 9_000, baseValue: 9_000 }),
+            expect.objectContaining({ symbol: 'IWDA', quantity: 20, value: 1_000, baseValue: 2_000 }),
+          ]);
+          expect(summary.invested).toBe(11_000);
+          expect(summary.allocation.map((slice) => slice.value)).toEqual([9_000, 2_000]);
+          // Cash 10,000 − 9,002 + 16.6 − 5 in the statement account; the synced one holds none.
+          expect(summary.cash).toBeCloseTo(1_009.6);
+          expect(summary.total).toBeCloseTo(summary.invested + (summary.cash ?? 0));
         },
         Effect.provide(TestLayer),
         TestHelpers.provideTestContext,
@@ -467,6 +524,183 @@ describe('Finance operations', () => {
             portfolio: Ref.make(target),
           });
           expect(twice).toMatchObject({ moved: false, transactions: 5 });
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
+
+  describe('MergePortfolio', () => {
+    it.effect(
+      "moves every account, the connector's binding and its reports, and deletes the emptied portfolio",
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const source = yield* Database.add(
+            Finance.makePortfolio({ name: 'Interactive Brokers', baseCurrency: 'USD', connector: 'ibkr' }),
+          );
+          const target = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          const collection = yield* Database.add(
+            Collection.make({ name: 'Portfolios', objects: [Ref.make(source), Ref.make(target)] }),
+          );
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(source),
+            account,
+            transactions: statement,
+          });
+          const [moving] = yield* Ledger.accountsOf(source);
+          const [msft] = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          // Written before accounts owned lots: parented to the portfolio and naming it in the legacy field.
+          const legacy = yield* Database.add(
+            Obj.make(Finance.Lot, {
+              [Obj.Parent]: moving,
+              account: Ref.make(moving),
+              portfolio: Ref.make(source),
+              instrument: Ref.make(msft),
+              symbol: 'MSFT',
+              quantity: 20,
+              value: 9_500,
+              currency: 'USD',
+            }),
+          );
+          const reports = yield* Ledger.reportFeed(source);
+          yield* Database.flush();
+
+          const merged = yield* Operation.invoke(FinanceOperation.MergePortfolio, {
+            source: Ref.make(source),
+            target: Ref.make(target),
+          });
+          expect(merged).toEqual({ merged: true, accounts: 1, lots: 1, connector: 'ibkr' });
+          expect(target.connector).toBe('ibkr');
+          expect(target.feed?.target?.id).toBe(reports.id);
+          expect(Obj.getParent(reports)?.id).toBe(target.id);
+          expect(Obj.getParent(moving)?.id).toBe(target.id);
+          expect(legacy.portfolio?.target?.id).toBe(target.id);
+          expect(collection.objects.map((ref) => Ledger.targetId(ref))).toEqual([target.id]);
+          expect((yield* Database.query(Filter.type(Finance.Portfolio)).run).map((found) => found.id)).toEqual([
+            target.id,
+          ]);
+
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(target),
+          });
+          expect(summary.transactions).toBe(5);
+          expect(summary.holdings).toEqual([expect.objectContaining({ symbol: 'MSFT', quantity: 20, value: 9_500 })]);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'leaves two portfolios with different connectors as they are',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const source = yield* Database.add(Finance.makePortfolio({ name: 'A', connector: 'ibkr' }));
+          const target = yield* Database.add(Finance.makePortfolio({ name: 'B', connector: 'other' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(source),
+            account,
+            transactions: statement,
+          });
+          const merged = yield* Operation.invoke(FinanceOperation.MergePortfolio, {
+            source: Ref.make(source),
+            target: Ref.make(target),
+          });
+          expect(merged).toEqual({ merged: false, conflict: 'connector', accounts: 0, lots: 0 });
+          expect(yield* Ledger.accountsOf(source)).toHaveLength(1);
+          expect(yield* Database.query(Filter.type(Finance.Portfolio)).run).toHaveLength(2);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
+
+  describe('instrument identity', () => {
+    it.effect(
+      'finds an instrument keyed by ticker when the same security arrives under a broker id',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const byTicker = yield* Operation.invoke(FinanceOperation.MaterializeInstrument, {
+            key: { source: Finance.tickerSource('XETRA'), id: 'ASML' },
+            symbol: 'ASML',
+            exchange: 'XETRA',
+          });
+          const byBroker = yield* Operation.invoke(FinanceOperation.MaterializeInstrument, {
+            key: { source: 'ibkr.com', id: '117589399' },
+            symbol: 'ASML',
+            currency: 'EUR',
+            extraKeys: [{ source: Finance.ISIN_SOURCE, id: 'NL0010273215' }],
+          });
+          expect(byBroker.created).toBe(false);
+          expect(byBroker.instrument.target?.id).toBe(byTicker.instrument.target?.id);
+          const [instrument] = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          expect(instrument.currency).toBe('EUR');
+          expect(Ledger.keysOf(instrument)).toContain('isin|NL0010273215');
+
+          // Another listing of the same symbol states a different exchange, so it is its own instrument.
+          const elsewhere = yield* Operation.invoke(FinanceOperation.MaterializeInstrument, {
+            key: { source: Finance.tickerSource('NASDAQ'), id: 'ASML' },
+            symbol: 'ASML',
+            exchange: 'NASDAQ',
+          });
+          expect(elsewhere.created).toBe(true);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'folds a duplicate instrument into the one kept, with the lots and transactions that named it',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          const [duplicate] = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          const keep = yield* Database.add(
+            Finance.makeInstrument({
+              keys: [{ source: Finance.ISIN_SOURCE, id: 'US5949181045' }],
+              name: 'Microsoft',
+              symbol: 'MSFT',
+              currency: 'USD',
+            }),
+          );
+          const [held] = yield* Ledger.accountsOf(portfolio);
+          const lot = yield* Database.add(
+            Obj.make(Finance.Lot, {
+              [Obj.Parent]: held,
+              account: Ref.make(held),
+              instrument: Ref.make(duplicate),
+              symbol: 'MSFT',
+              quantity: 20,
+            }),
+          );
+          yield* Database.flush();
+
+          const merged = yield* Operation.invoke(FinanceOperation.MergeInstruments, {
+            keep: Ref.make(keep),
+            duplicate: Ref.make(duplicate),
+          });
+          // Two buys and a dividend name the instrument.
+          expect(merged).toEqual({ merged: true, lots: 1, transactions: 3 });
+          expect(lot.instrument.target?.id).toBe(keep.id);
+          expect(keep.exchange).toBe('NASDAQ');
+          expect(Ledger.keysOf(keep)).toEqual(expect.arrayContaining(['isin|US5949181045', 'ticker/NASDAQ|MSFT']));
+          expect((yield* Database.query(Filter.type(Finance.Instrument)).run).map((found) => found.id)).toEqual([
+            keep.id,
+          ]);
+          const rows = yield* Ledger.items(held, Finance.Transaction);
+          expect(rows.flatMap((row) => (row.instrument ? [Ledger.targetId(row.instrument)] : []))).toEqual([
+            keep.id,
+            keep.id,
+            keep.id,
+          ]);
         },
         Effect.provide(TestLayer),
         TestHelpers.provideTestContext,

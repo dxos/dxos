@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import { makeSamplePortfolio } from '../testing/sample.ts';
 import {
   type DashboardInput,
+  type LotInfo,
   DEFAULT_VIEW,
   type PriceInput,
   type TransactionInfo,
@@ -15,6 +16,7 @@ import {
   lotsFromTransactions,
   navFromPrices,
   navPointsOf,
+  positionsOf,
   rebaseOnReports,
 } from './model.ts';
 
@@ -431,7 +433,7 @@ describe('rebasing on reports', () => {
       storedComputed: [],
       transactions,
       lots: [{ instrument: 'acme', symbol: 'ACME', account: 'ibkr', quantity: 2_000, value: 217_600, currency: 'USD' }],
-      storedLots: true,
+      storedAccounts: new Set(['ibkr']),
       prices,
       base: 'USD',
       today: '2026-01-06',
@@ -452,7 +454,7 @@ describe('rebasing on reports', () => {
       storedComputed: [],
       transactions: [{ id: '1', date: '2026-01-02', kind: 'deposit', amount: 500, currency: 'USD', account: 'a' }],
       lots: [{ instrument: 'acme', symbol: 'ACME', account: 'a', quantity: 10, value: 3_000, currency: 'USD' }],
-      storedLots: true,
+      storedAccounts: new Set(['a']),
       prices: { closes: new Map([['acme', [{ date: '2026-01-02', close: 1 }]]]), currencies: new Map(), fx: new Map() },
       base: 'USD',
       today: '2026-01-03',
@@ -535,5 +537,47 @@ describe('byPriority', () => {
       ],
     );
     expect(points.map((point) => point.total)).toEqual([1, 3, 4]);
+  });
+});
+
+describe('positionsOf', () => {
+  const buy = (account: string, symbol: string): TransactionInfo => ({
+    id: `${account}-${symbol}`,
+    date: '2026-01-02',
+    kind: 'buy',
+    amount: -1_000,
+    currency: 'USD',
+    account,
+    instrument: symbol.toLowerCase(),
+    symbol,
+    quantity: 10,
+    price: 100,
+  });
+  const lot = (account: string | undefined): LotInfo => ({
+    instrument: 'acme',
+    symbol: 'ACME',
+    account,
+    quantity: 5,
+    value: 600,
+    currency: 'USD',
+  });
+
+  test('an account without lots shows what its trades imply beside the stored lots of another', ({ expect }) => {
+    const positions = positionsOf(
+      [lot('synced')],
+      [buy('synced', 'ACME'), buy('statement', 'MSFT')],
+      undefined,
+      'USD',
+      '2026-01-03',
+    );
+    // The synced account's own trade is not replayed on top of its lots.
+    expect(positions.map(({ account, symbol, quantity }) => ({ account, symbol, quantity }))).toEqual([
+      { account: 'synced', symbol: 'ACME', quantity: 5 },
+      { account: 'statement', symbol: 'MSFT', quantity: 10 },
+    ]);
+  });
+
+  test('lots that name no account stand for the whole portfolio', ({ expect }) => {
+    expect(positionsOf([lot(undefined)], [buy('statement', 'MSFT')], undefined, 'USD', '2026-01-03')).toHaveLength(1);
   });
 });

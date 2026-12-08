@@ -444,9 +444,10 @@ export type NavInput = {
   readonly reported: readonly Analytics.NavPoint[];
   readonly storedComputed: readonly Analytics.NavPoint[];
   readonly transactions: readonly TransactionInfo[];
-  /** The lots shown: stored ones, or those derived from the trades when `storedLots` is false. */
+  /** The lots shown ({@link positionsOf}): stored ones, and those derived from the trades of the other accounts. */
   readonly lots: readonly LotInfo[];
-  readonly storedLots: boolean;
+  /** Accounts whose lots are stored ({@link storedAccountsOf}); the rest are valued from their ledger. */
+  readonly storedAccounts: ReadonlySet<string>;
   readonly prices?: PriceInput;
   readonly base: string;
   readonly today: string;
@@ -469,9 +470,12 @@ export const navPointsOf = (input: NavInput): Analytics.NavPoint[] => {
     const lotAccounts = new Set(lots.filter((lot) => !lot.sold).map((lot) => lot.account ?? ''));
     const points = byPriority(
       reported,
-      input.storedLots
-        ? fromLots.filter((point) => lotAccounts.has(point.account) && !reportedAccounts.has(point.account))
-        : [],
+      fromLots.filter(
+        (point) =>
+          input.storedAccounts.has(point.account) &&
+          lotAccounts.has(point.account) &&
+          !reportedAccounts.has(point.account),
+      ),
       rebaseOnReports(navFromPrices(transactions, prices, base, today, input.rates), reported),
       storedComputed,
     );
@@ -590,19 +594,40 @@ export const markLots = (lots: readonly LotInfo[], prices: PriceInput, base: str
     };
   });
 
+/** Accounts whose positions are stored lots; a lot naming no account speaks for every account. */
+export const storedAccountsOf = (stored: readonly LotInfo[]): ReadonlySet<string> =>
+  new Set(stored.map((lot) => lot.account ?? ''));
+
+/**
+ * The positions a portfolio shows: each account's stored lots, and for an account with none, the positions its trades
+ * imply, at their latest cached close when there is one. Stored lots that name no account cannot be told apart by
+ * account, so they stand for the whole portfolio.
+ */
+export const positionsOf = (
+  stored: readonly LotInfo[],
+  transactions: readonly TransactionInfo[],
+  prices: PriceInput | undefined,
+  base: string,
+  today: string,
+): LotInfo[] => {
+  if (stored.some((lot) => lot.account === undefined)) {
+    return [...stored];
+  }
+  const storedAccounts = storedAccountsOf(stored);
+  const derived = lotsFromTransactions(
+    transactions.filter((transaction) => !storedAccounts.has(transaction.account ?? '')),
+  );
+  return [...stored, ...(prices ? markLots(derived, prices, base, today) : derived)];
+};
+
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
 export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardView): DashboardModel => {
   const prices = dashboardInput.prices && dashboardInput.prices.closes.size > 0 ? dashboardInput.prices : undefined;
   const base = dashboardInput.baseCurrency;
-  const input =
-    dashboardInput.lots.length > 0
-      ? dashboardInput
-      : {
-          ...dashboardInput,
-          lots: prices
-            ? markLots(lotsFromTransactions(dashboardInput.transactions), prices, base, dashboardInput.today)
-            : lotsFromTransactions(dashboardInput.transactions),
-        };
+  const input = {
+    ...dashboardInput,
+    lots: positionsOf(dashboardInput.lots, dashboardInput.transactions, prices, base, dashboardInput.today),
+  };
   // Today's cached FX rates win over the latest rate a row happens to carry.
   const cachedRates = prices
     ? Object.fromEntries(
@@ -688,7 +713,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     storedComputed: input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint),
     transactions: input.transactions,
     lots: input.lots,
-    storedLots: dashboardInput.lots.length > 0,
+    storedAccounts: storedAccountsOf(dashboardInput.lots),
     prices,
     base,
     today: input.today,

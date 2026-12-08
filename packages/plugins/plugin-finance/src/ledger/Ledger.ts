@@ -6,7 +6,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Database, Feed, Filter, Obj, Query, Ref, type Type } from '@dxos/echo';
+import { Collection, Database, Feed, Filter, Obj, Query, Ref, type Type } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
 import { Finance } from '#types';
@@ -444,6 +444,129 @@ export const moveAccount = Effect.fn('Ledger.moveAccount')(function* (
   }
   yield* Database.flush();
   return { source, moved: true };
+});
+
+/** Deletes an object, first dropping it from every collection that lists it so none keeps a dangling reference. */
+const removeListed = Effect.fn('Ledger.removeListed')(function* (object: Obj.Unknown) {
+  const collections = yield* Database.query(Filter.type(Collection.Collection)).run;
+  for (const collection of collections) {
+    if (collection.objects.some((ref) => targetId(ref) === object.id)) {
+      Obj.update(collection, (collection) => {
+        collection.objects = collection.objects.filter((ref) => targetId(ref) !== object.id);
+      });
+    }
+  }
+  yield* Database.remove(object);
+});
+
+/** Why {@link mergePortfolio} left two portfolios as they were. */
+export type MergeConflict = 'same-portfolio' | 'connector';
+
+/**
+ * Moves everything a portfolio holds into another and deletes it: every account with its history and lots, lots
+ * that hang off the portfolio itself, and a connector's binding with its feed of raw reports, so the next sync writes
+ * to the target. Two portfolios synced by different connectors are left alone, since a portfolio names one connector.
+ */
+export const mergePortfolio = Effect.fn('Ledger.mergePortfolio')(function* (
+  source: Finance.Portfolio,
+  target: Finance.Portfolio,
+) {
+  const conflict: MergeConflict | undefined =
+    source.id === target.id
+      ? 'same-portfolio'
+      : source.connector && target.connector && source.connector !== target.connector
+        ? 'connector'
+        : undefined;
+  if (conflict) {
+    return { merged: false, conflict, accounts: 0, lots: 0 };
+  }
+  const accounts = yield* accountsOf(source);
+  for (const account of accounts) {
+    yield* moveAccount(account, target);
+  }
+  // Lots written before accounts owned them hang off the portfolio; the legacy `portfolio` field may name it too.
+  const lots = yield* Database.query(Filter.type(Finance.Lot)).run;
+  let moved = 0;
+  for (const lot of lots) {
+    const parented = Obj.getParent(lot)?.id === source.id;
+    const named = lot.portfolio !== undefined && targetId(lot.portfolio) === source.id;
+    if (parented) {
+      Obj.setParent(lot, target);
+    }
+    if (named) {
+      Obj.update(lot, (lot) => {
+        lot.portfolio = Ref.make(target);
+      });
+    }
+    if (parented || named) {
+      moved++;
+    }
+  }
+  const connector = source.connector;
+  if (connector && !target.connector) {
+    const feed = source.feed ? yield* Effect.orDie(Database.load(source.feed)) : undefined;
+    if (feed) {
+      Obj.setParent(feed, target);
+    }
+    Obj.update(source, (source) => {
+      source.feed = undefined;
+    });
+    Obj.update(target, (target) => {
+      target.connector = connector;
+      if (feed) {
+        target.feed = Ref.make(feed);
+      }
+    });
+  }
+  yield* removeListed(source);
+  yield* Database.flush();
+  return { merged: true, accounts: accounts.length, lots: moved, ...(connector ? { connector } : {}) };
+});
+
+/**
+ * Folds a duplicate instrument into the one kept: lots and transactions that name the duplicate name the kept one,
+ * its foreign keys and any field the kept one lacks carry over, and the duplicate is deleted with its cached closes,
+ * which a price refresh fetches again.
+ */
+export const mergeInstruments = Effect.fn('Ledger.mergeInstruments')(function* (
+  keep: Finance.Instrument,
+  duplicate: Finance.Instrument,
+) {
+  if (keep.id === duplicate.id) {
+    return { merged: false, lots: 0, transactions: 0 };
+  }
+  const lots = (yield* Database.query(Filter.type(Finance.Lot)).run).filter(
+    (lot) => targetId(lot.instrument) === duplicate.id,
+  );
+  for (const lot of lots) {
+    Obj.update(lot, (lot) => {
+      lot.instrument = Ref.make(keep);
+    });
+  }
+  const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+  let transactions = 0;
+  for (const account of accounts) {
+    const rows = (yield* items(account, Finance.Transaction)).filter(
+      (row) => row.instrument !== undefined && targetId(row.instrument) === duplicate.id,
+    );
+    for (const row of rows) {
+      Obj.update(row, (row) => {
+        row.instrument = Ref.make(keep);
+      });
+    }
+    transactions += rows.length;
+  }
+  const known = new Set(keysOf(keep));
+  const learned = foreignKeysOf(duplicate).filter((key) => !known.has(keyId(key)));
+  Obj.update(keep, (keep) => {
+    Obj.getMeta(keep).keys.push(...learned);
+    keep.exchange ??= duplicate.exchange;
+    keep.currency ??= duplicate.currency;
+    keep.assetClass ??= duplicate.assetClass;
+  });
+  yield* removeListed(duplicate);
+  yield* Database.flush();
+  return { merged: true, lots: lots.length, transactions };
 });
 
 //
