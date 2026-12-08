@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { readFile } from 'node:fs/promises';
 import { basename, join, normalize } from 'node:path';
+import { parseSync } from 'oxc-parser';
 
 import * as Ontology from '../Ontology.ts';
 import type * as Store from '../Store.ts';
@@ -461,6 +462,26 @@ SELECT ?name ?kind ?line ?endLine ?snippet ?members ?declarations ?typeTerm ?pat
 } LIMIT 1`;
 
 // A file's package is the one it is in; a package's is itself.
+const reexportsQuery = (file: string) => `${DEUS}
+SELECT DISTINCT ?target WHERE { <${file}> deus:reexports ?target }`;
+
+/** How many barrels a module card follows to the code they forward; a chain longer than this is shown where it stops. */
+const MAX_FORWARDS = 4;
+
+/** Whether a module's source is only `export … from` statements: a barrel, whose code is the module it forwards to. */
+export const isBarrel = (path: string, code: string): boolean => {
+  const { program, errors } = parseSync(path, code);
+  return (
+    errors.length === 0 &&
+    program.body.length > 0 &&
+    program.body.every(
+      (statement) =>
+        statement.type === 'ExportAllDeclaration' ||
+        (statement.type === 'ExportNamedDeclaration' && statement.source !== null),
+    )
+  );
+};
+
 const pathQuery = (iri: string) => `${DEUS}
 SELECT ?path ?name ?packageName WHERE {
   <${iri}> deus:path|deus:packagePath ?path .
@@ -1273,12 +1294,26 @@ export const make = (store: Store.Api, root: string) =>
           if (!isIndexIri(iri)) {
             return undefined;
           }
-          const [row] = yield* store.select(pathQuery(iri));
+          let [row] = yield* store.select(pathQuery(iri));
           if (!row) {
             return undefined;
           }
-          const path = isModule ? row.path : join(row.path, 'package.json');
-          const lines = (yield* readLines(path)) ?? [];
+          let path = isModule ? row.path : join(row.path, 'package.json');
+          let lines = (yield* readLines(path)) ?? [];
+          // A module that only forwards one other module (`export * from './impl.ts'`) shows the code it forwards.
+          for (let file = iri, hop = 0; isModule && hop < MAX_FORWARDS && isBarrel(path, lines.join('\n')); hop++) {
+            const targets = yield* store.select(reexportsQuery(file));
+            const [target] = targets;
+            if (targets.length !== 1 || !target || !isIndexIri(target.target)) {
+              break;
+            }
+            const [next] = yield* store.select(pathQuery(target.target));
+            const nextLines = next && (yield* readLines(next.path));
+            if (!next || !nextLines) {
+              break;
+            }
+            [file, row, path, lines] = [target.target, next, next.path, nextLines];
+          }
           return new Protocol.TreeSource({
             id,
             title: isModule ? (row.path.split('/').at(-1) ?? row.path) : (row.name ?? row.path),

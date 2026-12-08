@@ -405,6 +405,20 @@ describe('Tree', () => {
     expect(await withTree((tree) => tree.source('dir:packages'))).toBeUndefined();
   });
 
+  test("a module that only forwards another shows the other's code; a barrel over several shows its own", async ({
+    expect,
+  }) => {
+    const forwarded = await withTree((tree) => tree.source(`mod:${file('barrel.ts')}`));
+    expect(forwarded).toMatchObject({ path: 'packages/lib/src/named.ts', title: 'named.ts', subtitle: 'module' });
+    expect(forwarded?.code).toBe('export const thing = 1;\nexport const hidden = 2;\n');
+    expect(await withTree((tree) => tree.source(`mod:${file('index.ts')}`))).toMatchObject({
+      path: 'packages/lib/src/index.ts',
+    });
+    expect(Tree.isBarrel('a.ts', "export * from './b.ts';\nexport { c } from './c.ts';")).toBe(true);
+    expect(Tree.isBarrel('a.ts', "export * from './b.ts';\nexport const own = 1;")).toBe(false);
+    expect(Tree.isBarrel('a.ts', '')).toBe(false);
+  });
+
   test('a class opens onto its members, each with its own source, signature and place in the tree', async ({
     expect,
   }) => {
