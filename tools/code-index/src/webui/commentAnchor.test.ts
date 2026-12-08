@@ -5,7 +5,7 @@
 
 import { describe, test } from 'vitest';
 
-import { anchorAt, describeAnchor } from './commentAnchor.ts';
+import { anchorAt, describeAnchor, gutterAnchorAt } from './commentAnchor.ts';
 
 const html = (markup: string) => {
   document.body.innerHTML = markup;
@@ -66,5 +66,25 @@ describe('anchorAt', () => {
       path: 'PLUGIN.mdl',
       line: undefined,
     });
+  });
+});
+
+describe('gutterAnchorAt', () => {
+  test("a gutter number is a comment on that line of the card's file; other clicks are not", ({ expect }) => {
+    const at = html(
+      [
+        '<div data-card-id="sym:x#Box"><span data-testid="tree-card-title">Box</span>',
+        '<div data-code-path="src/Box.ts" data-code-line="10">',
+        '<pre data-testid="tree-card-code"><code>',
+        '<span class="linenumber" id="eleven">11</span><span id="code">  size = 1;\n</span>',
+        '</code></pre>',
+        '<pre data-testid="tree-card-signature"><span class="linenumber" id="sig">1</span></pre>',
+        '</div></div>',
+      ].join(''),
+    );
+    expect(gutterAnchorAt(at('#eleven'))).toEqual({ id: 'sym:x#Box', label: 'Box', path: 'src/Box.ts', line: 11 });
+    expect(gutterAnchorAt(at('#code'))).toBeUndefined();
+    // A signature is not the file's lines, so its numbers start no comment.
+    expect(gutterAnchorAt(at('#sig'))).toBeUndefined();
   });
 });

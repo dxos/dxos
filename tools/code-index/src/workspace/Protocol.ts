@@ -184,6 +184,20 @@ export class SearchHit extends Schema.Class<SearchHit>('code-index/SearchHit')({
   description: Schema.String,
 }) {}
 
+/** One message of a comment thread. */
+export const ThreadMessage = Schema.Struct({ created: Schema.Number, author: Schema.String, text: Schema.String });
+
+/** A comment thread on a line of code, placed on the line it is on now (`Threads.locate`). */
+export class CodeThread extends Schema.Class<CodeThread>('code-index/CodeThread')({
+  /** `T-<number>`. */
+  id: Schema.String,
+  status: Schema.Literals(['open', 'resolved']),
+  path: Schema.String,
+  /** The file's line (from 1) the thread is on now. */
+  line: Schema.Number,
+  messages: Schema.Array(ThreadMessage),
+}) {}
+
 /** An issue as filed: its id (`C-12`) and when. */
 export class IssueRecord extends Schema.Class<IssueRecord>('code-index/Issue')({
   id: Schema.String,
@@ -287,6 +301,40 @@ export class Rpcs extends RpcGroup.make(
       screenshot: Schema.optional(Schema.String),
     },
     success: IssueRecord,
+    error: RequestFailed,
+  }),
+
+  /** Comment threads on the code: those on one file, or every one; resolved ones too. */
+  Rpc.make('ListThreads', {
+    payload: { path: Schema.optional(Schema.String) },
+    success: Schema.Array(CodeThread),
+    error: RequestFailed,
+  }),
+
+  /**
+   * Starts a thread on a line: `path` and `line` name it, or else the tree node `id` does (a declaration's
+   * first line). Anchored to the smallest declaration around the line, so it follows that declaration.
+   */
+  Rpc.make('StartThread', {
+    payload: {
+      id: Schema.optional(Schema.String),
+      path: Schema.optional(Schema.String),
+      line: Schema.optional(Schema.Number),
+      text: Schema.String,
+    },
+    success: CodeThread,
+    error: RequestFailed,
+  }),
+
+  Rpc.make('ReplyThread', {
+    payload: { id: Schema.String, text: Schema.String },
+    success: Schema.optional(CodeThread),
+    error: RequestFailed,
+  }),
+
+  Rpc.make('SetThreadStatus', {
+    payload: { id: Schema.String, status: Schema.Literals(['open', 'resolved']) },
+    success: Schema.optional(CodeThread),
     error: RequestFailed,
   }),
 

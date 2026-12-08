@@ -9,15 +9,15 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Input from '@dxos/react-ui/Input';
 
 import { api } from '../client.ts';
-import { captureState, pageMetadata } from '../commands.ts';
-import { type Anchor, anchorAt, describeAnchor } from '../commentAnchor.ts';
+import { type Anchor, anchorAt, describeAnchor, gutterAnchorAt } from '../commentAnchor.ts';
+import { announceThreads } from './CardThreads.tsx';
 
 type Open = { readonly anchor: Anchor; readonly x: number; readonly y: number };
 
 type Filing =
   | { readonly phase: 'editing' }
   | { readonly phase: 'sending' }
-  | { readonly phase: 'filed'; readonly id: string }
+  | { readonly phase: 'started'; readonly id: string }
   | { readonly phase: 'failed'; readonly message: string };
 
 const caretAt = (x: number, y: number): { readonly node: Node; readonly offset: number } | undefined => {
@@ -30,8 +30,8 @@ const caretAt = (x: number, y: number): { readonly node: Node; readonly offset: 
 };
 
 /**
- * Alt+click on a tree node, a card or a line of a card's code opens a comment on it. Until comment
- * threads have a store of their own (C-17), the comment is filed as an issue that names its anchor.
+ * A click on a card's gutter number, or Alt+click on a tree node, a card or a line of a card's code,
+ * starts a comment thread there: in the viewed repository's own thread store, not as an issue.
  */
 export const CommentPopover = () => {
   const [open, setOpen] = useState<Open | undefined>(undefined);
@@ -41,13 +41,15 @@ export const CommentPopover = () => {
   useEffect(() => {
     // Capture, so a row or a card does not also take the click as a selection.
     const handleClick = (event: MouseEvent) => {
-      if (!event.altKey || event.metaKey || event.ctrlKey || event.button !== 0 || !(event.target instanceof Element)) {
+      if (event.metaKey || event.ctrlKey || event.button !== 0 || !(event.target instanceof Element)) {
         return;
       }
       if (event.target.closest('[data-testid=comment-popover]')) {
         return;
       }
-      const anchor = anchorAt(event.target, caretAt(event.clientX, event.clientY));
+      const anchor = event.altKey
+        ? anchorAt(event.target, caretAt(event.clientX, event.clientY))
+        : gutterAnchorAt(event.target);
       if (!anchor) {
         return;
       }
@@ -72,12 +74,14 @@ export const CommentPopover = () => {
     }
     setFiling({ phase: 'sending' });
     try {
-      const issue = await api.submitIssue({
-        text: `Comment on ${describeAnchor(open.anchor)}:\n\n${text.trim()}`,
-        state: JSON.stringify({ ...captureState(), comment: { anchor: open.anchor } }),
-        metadata: JSON.stringify(pageMetadata()),
-      });
-      setFiling({ phase: 'filed', id: issue.id });
+      const { anchor } = open;
+      const thread = await api.startThread(
+        anchor.path !== undefined && anchor.line !== undefined
+          ? { path: anchor.path, line: anchor.line, text: text.trim() }
+          : { id: anchor.id, text: text.trim() },
+      );
+      announceThreads();
+      setFiling({ phase: 'started', id: thread.id });
     } catch (error) {
       setFiling({ phase: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
@@ -98,9 +102,9 @@ export const CommentPopover = () => {
       <div className='text-fg-muted truncate text-xs' data-testid='comment-anchor'>
         {describeAnchor(open.anchor)}
       </div>
-      {filing.phase === 'filed' ? (
-        <p className='text-sm' data-testid='comment-filed'>
-          Filed as <span className='font-mono'>{filing.id}</span>.
+      {filing.phase === 'started' ? (
+        <p className='text-sm' data-testid='comment-started'>
+          Started <span className='font-mono'>{filing.id}</span>.
         </p>
       ) : (
         <>
@@ -125,14 +129,14 @@ export const CommentPopover = () => {
         <Button.Root variant='ghost' onClick={() => setOpen(undefined)} data-testid='comment-close'>
           Close
         </Button.Root>
-        {filing.phase !== 'filed' && (
+        {filing.phase !== 'started' && (
           <Button.Root
             variant='primary'
             disabled={filing.phase === 'sending' || text.trim() === ''}
             onClick={() => void submit()}
             data-testid='comment-submit'
           >
-            {filing.phase === 'sending' ? 'Filing…' : 'Comment'}
+            {filing.phase === 'sending' ? 'Sending…' : 'Comment'}
           </Button.Root>
         )}
       </div>

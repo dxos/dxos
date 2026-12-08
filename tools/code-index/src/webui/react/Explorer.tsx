@@ -53,6 +53,7 @@ import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
 import { CanvasView } from './CanvasView.tsx';
+import { CardThreads } from './CardThreads.tsx';
 import { markColumns } from './changeMarks.ts';
 import { CommentPopover } from './CommentPopover.tsx';
 import { useHighlightedLines } from './useHighlightedLines.ts';
@@ -905,6 +906,14 @@ const SourceCard = ({
               >
                 {source.code}
               </SyntaxHighlighter>
+            )}
+            {source.status === undefined && source.path !== undefined && (
+              <CardThreads
+                path={source.path}
+                first={source.line}
+                last={source.line + source.code.split('\n').length - 1}
+                codeRef={codeRef}
+              />
             )}
             {onOpen && (node.kind === 'symbol' || node.kind === 'member') && <Relations node={node} onOpen={onOpen} />}
           </>

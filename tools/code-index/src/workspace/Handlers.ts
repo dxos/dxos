@@ -16,6 +16,7 @@ import * as Server from '../mcp/Server.ts';
 import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
 import * as Changes from './Changes.ts';
+import * as CodeThreads from './CodeThreads.ts';
 import * as Events from './Events.ts';
 import * as Git from './Git.ts';
 import * as IndexStatus from './IndexStatus.ts';
@@ -78,6 +79,7 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       const search = yield* Search.make(store);
       const references = yield* References.make(store, options.root, search);
       const storybook = yield* Storybook.make();
+      const threads = CodeThreads.make(store, options.root);
       const withRoles = (nodes: readonly Protocol.TreeNode[]) => Roles.annotate(store, nodes);
       const relationRoles = (relations: Protocol.TreeRelations) =>
         Effect.gen(function* () {
@@ -258,6 +260,15 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
         StoryUrl: ({ id }: { id: string }) => storybook.url(id),
 
         ListRefs: () => changes.refs,
+
+        ListThreads: ({ path }) => threads.list(path).pipe(Effect.mapError((cause) => failure(cause.message))),
+
+        StartThread: (request) => threads.start(request).pipe(Effect.mapError((cause) => failure(cause.message))),
+
+        ReplyThread: ({ id, text }) => threads.reply(id, text).pipe(Effect.mapError((cause) => failure(cause.message))),
+
+        SetThreadStatus: ({ id, status }) =>
+          threads.setStatus(id, status).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         SubmitIssue: ({ text, state, metadata, screenshot }) =>
           Effect.gen(function* () {

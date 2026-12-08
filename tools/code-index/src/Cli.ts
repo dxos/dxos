@@ -24,6 +24,7 @@ import * as Chat from './workspace/Chat.ts';
 import * as IssueCli from './workspace/IssueCli.ts';
 import * as Log from './workspace/Log.ts';
 import * as Models from './workspace/Models.ts';
+import * as ThreadsCli from './workspace/ThreadsCli.ts';
 import * as Workspace from './workspace/Workspace.ts';
 
 /**
@@ -511,6 +512,7 @@ export const command = Command.make('code-index', serveFlags, serveHandler).pipe
     types,
     mcp,
     IssueCli.command,
+    ThreadsCli.command,
     DesignCli.command,
   ]),
 );

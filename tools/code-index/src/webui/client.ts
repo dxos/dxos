@@ -75,6 +75,18 @@ export const api = {
   submitIssue: (issue: { text: string; state: string; metadata: string; screenshot?: string }) =>
     call((client) => client.SubmitIssue(issue)),
 
+  /** Comment threads on one file's code, or on every file. */
+  listThreads: (path?: string) => call((client) => client.ListThreads({ path })),
+
+  /** Starts a thread on a line (`path` and `line`), or on a tree node's first line (`id`). */
+  startThread: (request: { id?: string; path?: string; line?: number; text: string }) =>
+    call((client) => client.StartThread(request)),
+
+  replyThread: (id: string, text: string) => call((client) => client.ReplyThread({ id, text })),
+
+  setThreadStatus: (id: string, status: 'open' | 'resolved') =>
+    call((client) => client.SetThreadStatus({ id, status })),
+
   /** Cmd+P: public symbols and packages by name, each with its path in the tree. */
   search: (query: string) => call((client) => client.Search({ query })),
 

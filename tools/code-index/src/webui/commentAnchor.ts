@@ -69,7 +69,21 @@ export const anchorAt = (
   return { id, label, path, line: index === undefined ? undefined : first + index };
 };
 
-/** The anchor as an issue names it: `Box (packages/lib/src/Box.ts:12)`. */
+/** A click on a card's gutter number: a comment on that line of the file, as the gutter numbers it. */
+export const gutterAnchorAt = (target: Element): Anchor | undefined => {
+  const number = target.closest('.linenumber');
+  const card = number?.closest('[data-card-id]');
+  const path = card?.querySelector(`[${CODE_PATH}]`)?.getAttribute(CODE_PATH);
+  const line = Number(number?.textContent?.trim());
+  if (!number?.closest('[data-testid=tree-card-code]') || !card || !path || !Number.isInteger(line)) {
+    return undefined;
+  }
+  const id = card.getAttribute('data-card-id') ?? '';
+  const label = card.querySelector('[data-testid=tree-card-title]')?.textContent?.trim() || id;
+  return { id, label, path, line };
+};
+
+/** The anchor as a comment names it: `Box (packages/lib/src/Box.ts:12)`. */
 export const describeAnchor = (anchor: Anchor): string =>
   anchor.path === undefined
     ? `\`${anchor.label}\` (${anchor.id})`
