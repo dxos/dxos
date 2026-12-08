@@ -9,7 +9,16 @@ import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schedule from 'effect/Schedule';
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, {
+  type MouseEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { I18nProvider } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
@@ -40,6 +49,7 @@ import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { registerCommands, registerState } from '../commands.ts';
 import { CODE_LINE, CODE_PATH } from '../commentAnchor.ts';
+import { type Choice, filterChoices, headChoices, shortRef } from '../compareChoices.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { foldDiff } from '../diffFold.ts';
 import { expandPaths, expandsInTree } from '../expand.ts';
@@ -56,6 +66,7 @@ import { CanvasView } from './CanvasView.tsx';
 import { CardThreads } from './CardThreads.tsx';
 import { markColumns } from './changeMarks.ts';
 import { CommentPopover } from './CommentPopover.tsx';
+import { RepoMenu, isRepoRow } from './RepoMenu.tsx';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { NO_REFERENCES, type PeekHandle, useReferenceLinks } from './useReferenceLinks.ts';
 
@@ -977,16 +988,6 @@ const GoToDialog = ({
 };
 
 /** A short name for a ref: `origin/main` reads as `main`. */
-const shortRef = (ref: string): string => ref.replace(/^origin\//, '');
-
-type Choice = {
-  readonly id: string;
-  readonly label: string;
-  readonly description?: string;
-  readonly icon: string;
-  readonly compare: Protocol.Comparison;
-};
-
 /**
  * What the changes view compares: the head (the working tree, a pull request or a branch) and, but for a
  * pull request, which has its own, the base it is measured against. Each opens a list filtered as you type.
@@ -1032,49 +1033,10 @@ const ComparePicker = ({
         compare: value._tag === 'Refs' ? { ...value, base: branch } : { _tag: 'Worktree', base: branch },
       }));
     }
-    const against = base ?? refs?.base ?? 'origin/main';
-    return [
-      {
-        id: 'worktree',
-        label: 'Working tree',
-        description: refs?.current,
-        icon: 'ph--pencil-simple--regular',
-        compare: { _tag: 'Worktree', base: against },
-      },
-      ...(refs?.pulls ?? []).map((candidate): Choice => ({
-        id: `pull:${candidate.number}`,
-        label: `#${candidate.number} ${candidate.title}`,
-        description: `${candidate.head} → ${candidate.base}`,
-        icon: 'ph--git-pull-request--regular',
-        compare: { _tag: 'Pull', number: candidate.number },
-      })),
-      ...branches.map((branch): Choice => ({
-        id: `head:${branch}`,
-        label: branch,
-        icon: 'ph--git-branch--regular',
-        compare: { _tag: 'Refs', base: against, head: branch },
-      })),
-    ];
+    return headChoices(refs, base ?? refs?.base ?? 'origin/main');
   }, [refs, picking, value, base]);
 
-  const needle = query.trim().toLowerCase();
-  // Only open pull requests are listed; a number typed in reaches any other, a merged one included.
-  const typed = picking === 'head' ? /^#?(\d+)$/.exec(needle)?.[1] : undefined;
-  const matching = needle ? choices.filter((choice) => choice.label.toLowerCase().includes(needle)) : choices;
-  const shown = [
-    ...(typed && !matching.some((choice) => choice.id === `pull:${typed}`)
-      ? [
-          {
-            id: `pull:${typed}`,
-            label: `#${typed}`,
-            description: 'Pull request',
-            icon: 'ph--git-pull-request--regular',
-            compare: { _tag: 'Pull', number: Number(typed) },
-          } satisfies Choice,
-        ]
-      : []),
-    ...matching,
-  ].slice(0, 100);
+  const shown = filterChoices(choices, query, picking === 'head');
 
   return (
     <div className='flex min-w-0 items-center gap-1' data-testid='compare-picker'>
@@ -1149,6 +1111,15 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   const [comparing, setComparing] = useState(() => compareFromUrl() !== undefined);
   const [comparison, setComparison] = useState<Protocol.Comparison>(() => compareFromUrl() ?? { _tag: 'Worktree' });
   const compare = comparing ? comparison : undefined;
+  const [repoMenu, setRepoMenu] = useState<{ readonly x: number; readonly y: number }>();
+  const closeRepoMenu = useCallback(() => setRepoMenu(undefined), []);
+  const handleContextMenu = useCallback((event: MouseEvent) => {
+    const row = event.target instanceof Element ? event.target.closest('[data-tree-row][data-object-id]') : null;
+    if (row && isRepoRow(row.getAttribute('data-object-id') ?? '')) {
+      event.preventDefault();
+      setRepoMenu({ x: event.clientX, y: event.clientY });
+    }
+  }, []);
   const compareKey = JSON.stringify(compare);
   useEffect(() => compareToUrl(compare), [compareKey]);
   const model = useMemo(() => createModel(compare), [compareKey]);
@@ -1491,8 +1462,26 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
         className={mx('border-separator relative flex min-w-0 shrink-0 flex-col border-r', sidebarHidden && 'hidden')}
         style={sizeStyle(sidebarWidth, 'horizontal')}
         {...resizeAttributes}
+        onContextMenu={handleContextMenu}
         data-testid='tree-panel'
       >
+        {repoMenu && (
+          <RepoMenu
+            {...repoMenu}
+            comparing={comparing}
+            base={comparison._tag === 'Pull' ? undefined : comparison.base}
+            onClose={closeRepoMenu}
+            onPick={(picked) => {
+              setRepoMenu(undefined);
+              if (picked === undefined) {
+                setComparing(false);
+              } else {
+                setComparison(picked);
+                setComparing(true);
+              }
+            }}
+          />
+        )}
         <ResizeHandle
           side='inline-end'
           fallbackSize={DEFAULT_SIDEBAR_WIDTH}
