@@ -96,8 +96,7 @@ export const steps = [
   },
   {
     name: 'See the registries',
-    narration:
-      'One ServiceBroker searches four registries that plugins contribute: APIs.guru, the Apify Store, the MCP Registry and the space’s own services.',
+    narration: 'One ServiceBroker searches four registries that plugins contribute.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Service discovery', subtitle: 'A weekend in Victoria, BC for under $2', hold: 3_600 });
       await demo.caption({ value: 'Open the story, pause it and restart the session', subtitle: SUBTITLE });
@@ -110,10 +109,9 @@ export const steps = [
   },
   {
     name: 'Geocode Victoria',
-    narration: 'The first script searches for a geocoder and finds the province’s own in APIs.guru.',
+    narration: 'The first script finds the province’s geocoder in APIs.guru.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the first script finishes', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 16);
       await visible(page, '[data-testid="script-s1"][data-status="done"]');
       await visible(page, '[data-testid="service-apis.guru/gov.bc.ca:geocoder"]');
@@ -122,10 +120,9 @@ export const steps = [
   },
   {
     name: 'Find the weather across registries',
-    narration: 'A search for weather spans every registry, and a keyless forecast server comes from the MCP Registry.',
+    narration: 'A weather search spans every registry; the forecast comes from an MCP server.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the forecast appears', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 32);
       await visible(page, '[data-testid="service-registry.modelcontextprotocol.io/ai.sidetrip.connect/weather"]');
       await visible(page, '[data-testid="artifact-forecast"]');
@@ -134,10 +131,9 @@ export const steps = [
   },
   {
     name: 'Look up holidays and the CAD rate',
-    narration: 'Two more keyless APIs answer the holidays and the exchange rate.',
+    narration: 'Two keyless APIs give the holidays and the exchange rate.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the third script finishes', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 42);
       await visible(page, '[data-testid="script-s3"][data-status="done"]');
       await hasText(page, '[data-testid="script-s3-output"]', '1 USD = 1.42 CAD');
@@ -147,11 +143,9 @@ export const steps = [
   },
   {
     name: 'Price an Apify scraper and be blocked for a token',
-    narration:
-      'It filters Apify’s scrapers by price and picks a free one, but the space holds no Apify token, so the run is refused and nothing is charged.',
+    narration: 'It picks the cheapest Apify scraper, but with no token the run is refused, at no cost.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the fourth script fails', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 54);
       await visible(page, '[data-testid="script-s4"][data-status="failed"]');
       await reveal({ demo, page }, 'apify.com/epctex/google-maps-scraper');
@@ -162,10 +156,9 @@ export const steps = [
   },
   {
     name: 'Fall back to free places',
-    narration: 'It falls back to the geocoder’s free search for places nearby.',
+    narration: 'It falls back to a free search for places nearby.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the places table appears', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 67);
       await visible(page, '[data-testid="artifact-places"]');
       await hasText(page, '[data-testid="script-s5-output"]', '8 attractions within 3 km');
@@ -175,10 +168,9 @@ export const steps = [
   },
   {
     name: 'Make the teaser',
-    narration: 'For the teaser it takes the cheapest of the space’s own video generators, at two cents a second.',
+    narration: 'The teaser comes from the space’s own video generator, at two cents a second.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the teaser clip appears', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 78);
       await visible(page, '[data-testid="artifact-teaser"]');
       await reveal({ demo, page }, 'org.dxos.service.studio.videoGenerator#pruna/p-video');
@@ -188,15 +180,27 @@ export const steps = [
   },
   {
     name: 'Read the itinerary and the spend',
-    narration:
-      'The agent was written against none of these services: it found all six through one ServiceBroker, across four registries that plugins contribute, and spent six cents of its two-dollar budget.',
+    narration: 'The itinerary lands, and the budget shows six cents spent.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play to the end of the session', subtitle: SUBTITLE });
-      await demo.sleep({ ms: 800 });
       await playTo({ demo, page }, 80);
       await visible(page, '[data-testid="artifact-itinerary"]');
       await hasText(page, '[data-testid="budget"]', '$0.06 of $2.00');
-      await demo.sleep({ ms: 10_000 });
+      await demo.sleep({ ms: 1_000 });
+    },
+  },
+  {
+    name: 'Six services, four registries, $0.06 of $2.00',
+    narration:
+      'The agent was written against none of these services: it found all six through one ServiceBroker, across four registries that plugins contribute, and stayed within its budget.',
+    run: async ({ demo }) => {
+      // A caption with a hold keeps its still frames through the trim; at the top it leaves the cards and the budget clear.
+      await demo.caption({
+        value: 'Six services, four registries, $0.06 of $2.00',
+        subtitle: 'found at run time through one ServiceBroker',
+        position: 'top',
+        hold: 10_000,
+      });
     },
   },
 ];
