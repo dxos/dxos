@@ -6,6 +6,8 @@
 // components, so a context exported beside one forces a full reload on every edit — and the edit
 // pane, which lives in its own file, needs the same context the list provides.
 
+import type { ReactNode } from 'react';
+
 import type { MenuItem } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Person, type Task } from '@dxos/types';
@@ -34,6 +36,7 @@ export type TaskListContextValue = {
   showDescription: boolean;
   /** Renderers for a row's description beyond its own — a host's link anchor, say. */
   descriptionComponents?: TaskDescriptionProps['components'];
+  renderAspect?: (task: Task.Task) => ReactNode;
   /** Render the questions in each task's history under its title. */
   hierarchical: boolean;
   /** Whether the leading gutter is rendered at all — it holds the ordinal or the checkbox. */

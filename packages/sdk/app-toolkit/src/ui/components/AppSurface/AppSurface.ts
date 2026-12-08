@@ -697,6 +697,31 @@ export type NavtreeItemEndData<Subject = unknown> = {
 /** Role token for the `navtreeItemEnd` role (was `navtree-item-end`). */
 export const NavtreeItemEnd: Role.Role<NavtreeItemEndData> = Role.make('org.dxos.role.navtreeItemEnd');
 
+//
+// Aspect slots: a host renders one beside an object it shows, so a plugin can add an aspect of that object (a budget,
+// say) without the host or the object's type knowing about it.
+//
+
+/** Data for an aspect slot: the object the host is showing. */
+export type AspectData<Subject = Obj.Unknown> = {
+  subject: Subject;
+};
+
+/** Beside a prompt, above its editor; the subject is the conversation the prompt writes to. */
+export const PromptAspect: Role.Role<AspectData> = Role.make('org.dxos.role.promptAspect');
+
+/** On an object's row in a list, after its own cells; the subject is the row's object. */
+export const ItemAspect: Role.Role<AspectData> = Role.make('org.dxos.role.itemAspect');
+
+/** Data for a tool call's aspect slot: the call, and the conversation it ran in. */
+export type ToolCallAspectData<Subject = Obj.Unknown> = {
+  toolCallId: string;
+  subject?: Subject;
+};
+
+/** At the end of a tool call's row in an agent's transcript. */
+export const ToolCallAspect: Role.Role<ToolCallAspectData> = Role.make('org.dxos.role.toolCallAspect');
+
 /** Data for the contact-picker slot on a space's members article. */
 export type ContactPickerData = {
   space: Space;
