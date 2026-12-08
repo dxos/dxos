@@ -864,6 +864,20 @@ describe('Database', () => {
       expect(target.id).toBe(task.id);
     });
 
+    test('refs to one target stay deeply equal', async ({ expect }) => {
+      const { db } = await builder.createDatabase({ types: [TestSchema.Task] });
+      const task = db.add(Obj.make(TestSchema.Task, { title: 'one' }));
+      const other = db.add(Obj.make(TestSchema.Task, { title: 'two' }));
+      await db.flush();
+      const first = db.makeRef(Obj.getURI(task));
+      const second = db.makeRef(Obj.getURI(task));
+
+      expect(first).not.toBe(second);
+      expect({ task: first }).toEqual({ task: second });
+      expect({ task: first }).toMatchObject({ task: second });
+      expect({ task: first }).not.toEqual({ task: db.makeRef(Obj.getURI(other)) });
+    });
+
     test('yield* ref fails with EntityNotFoundError for a deleted target', async ({ expect }) => {
       const { db } = await builder.createDatabase({ types: [TestSchema.Task] });
       const task = db.add(Obj.make(TestSchema.Task, { title: 'gone' }));

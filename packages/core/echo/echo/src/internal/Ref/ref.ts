@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Effectable from 'effect/Effectable';
 import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
 import * as Option from 'effect/Option';
@@ -837,7 +838,7 @@ export class RefImpl<T> implements Ref<T> {
    * @inheritdoc
    */
   [Symbol.iterator](): Effect.EffectIterator<Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service>> {
-    return loadFromDatabase(this)[Symbol.iterator]();
+    return makeRefLoad(this)[Symbol.iterator]();
   }
 
   /**
@@ -868,6 +869,28 @@ const loadFromDatabase: <T>(ref: RefImpl<T>) => Effect.Effect<T, EchoError.Entit
     const bound = new RefImpl(ref.uri);
     bound._setResolver(db.graph.createRefResolver({ context: { space: db.spaceId } }));
     return yield* Database.load(bound);
+  });
+
+/**
+ * The effect a yielded ref runs. Deep equality (e.g. vitest's) walks iterables into it, so its only
+ * enumerable field is the target URI: two refs compare by target, not by distinct load closures.
+ */
+interface RefLoad<T> extends Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service> {
+  readonly uri: URI.URI;
+  readonly ref: RefImpl<T>;
+}
+
+const RefLoadProto = Effectable.Prototype<RefLoad<any>>({
+  label: '@dxos/echo/Ref.load',
+  evaluate() {
+    return loadFromDatabase(this.ref);
+  },
+});
+
+const makeRefLoad = <T>(ref: RefImpl<T>): RefLoad<T> =>
+  Object.defineProperties(Object.create(RefLoadProto), {
+    uri: { value: ref.uri, enumerable: true },
+    ref: { value: ref, enumerable: false },
   });
 
 /**
