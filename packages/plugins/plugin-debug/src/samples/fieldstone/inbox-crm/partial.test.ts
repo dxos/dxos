@@ -35,6 +35,7 @@ type Entry = {
   readonly 'extracted'?: Record<string, string[]>;
   readonly 'spec'?: { readonly kind: string; readonly items?: Ref[]; readonly view?: Ref };
   readonly 'name'?: string;
+  readonly 'fullName'?: string;
   readonly 'parentMessage'?: string;
   readonly 'blocks'?: Array<{ readonly _tag: string; readonly text?: string; readonly disposition?: string }>;
   readonly 'organization'?: Ref;
@@ -178,14 +179,27 @@ describe('Alien Labs inbox and CRM', () => {
       expect(summary, message.properties?.subject).toContain('**Suggested next actions**');
     }
 
-    // Every summary links at least one object, and every object it links is in the space.
+    // Every summary links each person (by first name) and organization (by first word) it names, and the Sales
+    // pipeline where it mentions it, and every object it links is in the space. "June" is skipped: it is also a month.
     const objectIds = new Set(archive.objects.map((object) => object.id));
+    const named = [
+      ...people.map((person) => [person.fullName?.split(' ')[0], person.id] as const),
+      ...ofType(archive.objects, 'type.organization:').map((org) => [org.name?.split(' ')[0], org.id] as const),
+      ['Sales pipeline', result.pipeline.kanban.id] as const,
+    ].filter(([name]) => name && name !== 'June');
     expect(summaryOf.size).toBe(12);
     for (const summary of summaryOf.values()) {
-      const linked = [...(summary ?? '').matchAll(/\]\(echo:\/\/\/(\w+)\)/g)].map(([, id]) => id);
-      expect(linked.length, summary).toBeGreaterThan(0);
+      const text = summary ?? '';
+      const linked = new Set([...text.matchAll(/\]\(echo:\/\/\/(\w+)\)/g)].map(([, id]) => id));
+      expect(linked.size, text).toBeGreaterThan(0);
       for (const id of linked) {
         expect(objectIds.has(id), id).toBe(true);
+      }
+      const plain = text.replace(/\[[^\]]*\]\(echo:[^)]*\)/g, '');
+      for (const [name, id] of named) {
+        if (new RegExp(`\\b${name}\\b`).test(plain)) {
+          expect(linked.has(id), `${name}: ${text.slice(0, 80)}`).toBe(true);
+        }
       }
     }
 

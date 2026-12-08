@@ -35,7 +35,7 @@ export const MESSAGE_SUMMARIES: Record<string, SummaryText> = {
 - Review call set for Wednesday with Aisha and Kenji.
 
 **Asks and deadlines**
-- No ask of Astrid in this message. The SOC 2 Type I report must reach Meridian within 60 days of Kenji's sign-off.
+- No ask of ${link.person('astrid', 'Astrid')} in this message. The SOC 2 Type I report must reach Meridian within 60 days of Kenji's sign-off.
 
 **Suggested next actions**
 - Confirm the auditor's Type I report date before Wednesday, since it is now contractual.
@@ -50,7 +50,7 @@ export const MESSAGE_SUMMARIES: Record<string, SummaryText> = {
 - Owen brings a clean and an incremental build event log.
 
 **Asks and deadlines**
-- None for Astrid. Kofi should be ready to analyse both logs on the call.
+- None for ${link.person('astrid', 'Astrid')}. Kofi should be ready to analyse both logs on the call.
 
 **Suggested next actions**
 - Ask Kofi to prepare the hit-rate analysis from the event logs and a sizing for 140 engineers and 9,000 targets.
@@ -138,7 +138,7 @@ export const MESSAGE_SUMMARIES: Record<string, SummaryText> = {
 **Suggested next actions**
 - Ask Lucía for an exact quote before the call.
 - Prepare a short comparison against their self-hosted bazel-remote on two machines.
-- Track the Kestrel deal in the Sales pipeline with Kofi as owner.`,
+- Track the ${link.org('kestrel', 'Kestrel')} deal in the ${link.pipeline('Sales pipeline')} with Kofi as owner.`,
 
   [messageSummaryKey('Cairn 1.8 release notes draft', 'astrid', 1)]: (link) =>
     `${link.person('astrid', 'Astrid')} approves the Scribe's draft of the Cairn 1.8 release notes with three changes: lead with the runner-image cache key change and credit ${link.org('okapi', 'Okapi')} for the report, drop the flaky test fix, and move the upgrade note up under the highlights.
