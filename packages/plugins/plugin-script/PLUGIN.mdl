@@ -498,6 +498,9 @@ feat F-10: Pipelines
   req F-10.5: The Pipeline skill (`org.dxos.skill.pipeline`) offers createPipeline, writeScript, testPipeline
               and deployPipeline. Its instructions have the agent build and test a pipeline, change and test
               it again when asked, and deploy only when the user asks.
+  req F-10.6: The Pipeline skill's description, which the skill catalog shows before the skill is enabled,
+              says it builds a routine that works through a feed's items as a pipeline of named stages,
+              tested on what the feed holds, that runs on each new item once the user enables it.
 ```
 
 ```mdl
@@ -691,67 +694,108 @@ test QA-2: Showcase clip
 ```
 
 ```mdl
-test QA-3: Ask the assistant for a script and run it once
+test QA-3: Ask the assistant for a script that counts the inbox into a sheet, and run it once
   desc: |
     The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
     app, against the space — no deploy. "Run once" invokes [op:runScript], which spawns the Script as a
     script operation (`Operation.makeScript` over a ref to the object) that the process manager hands to
     this plugin's `ScriptRunner` for the `typescript` dialect.
+    The script counts each sender's email into a sheet through the sheet's operations, and a later
+    Run once counts the mail that arrived since.
   actors: human
   covers: [F-5, F-8]
-  status: unverified        # driven by autocue/run-once.mjs
+  status: unverified
   given:
     - an identity exists
-    - space: a space is open
-    - plugin-script and plugin-inbox are enabled
-    - mailbox: a mailbox in the space whose feed holds messages from alice@example.com (3),
-      bob@example.com (2) and carol@example.com (1)
-    - contacts: a table "Contacts" over a type with `email` and `emails` (number) fields, one row
-      per sender above, every `emails` 0
+    - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
+    - space: a space made from the Northwind Sales template, whose Sales mailbox holds one message
+      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya
+    - sheet: an empty sheet named "Email counts" in the space
   steps:
+    - name: Open the Sales inbox
+      do: Open Mailboxes, then Sales.
+      expect: the mailbox lists the messages, Wes's "Depot rollout order" first
     - name: Create the script
       do: Click + on the space and choose Script. Name it "Count emails".
       expect: the Script opens in the plank with the default template
-    - name: Open the assistant
-      do: Open the assistant companion beside the script.
-      expect: a chat opens with the script in its context
     - name: Ask for the script
       do: |
-        Type: "Write this script to go through my email and set the emails count of each person in
-        the Contacts table to the number of messages they sent me." and send it.
+        Open the assistant beside the script and send "Write a script that counts the emails from
+        each sender into the Email counts sheet, and run it."
       expect: the agent writes a module into the script — an operation exported with its handler —
-        and the editor shows it
-    - name: Run it once
-      do: Click "Run once" in the script toolbar.
-      expect: the output pane shows what the script printed and returned, with no error
+        and runs it once
     - name: See the counts
-      do: Open the Contacts table.
-      expect: alice 3, bob 2, carol 1 in the emails column
+      do: Open the Email counts sheet.
+      expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
+    - name: More mail arrives
+      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
+      expect: both appear at the top of the Sales mailbox; the sheet is unchanged
+    - name: Run it once
+      do: Open the script and click "Run once" in its toolbar.
+      expect: the output pane shows what the script printed and returned, with no error
+    - name: See the new counts
+      do: Open the Email counts sheet.
+      expect: Dara 2 and a row for Jonas with 1; Wes still 1
+  note: What the agent writes is model-behavioural; the checks read the sheet, not the source, and accept a row keyed
+    by the sender's name as well as its address.
 ```
 
 ```mdl
-test QA-4: Have the script run on every new email
+test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts current
   desc: |
-    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
-    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
-    Script object itself.
+    QA-9's flow over Northwind's sales inbox, with a sheet as the sink. From the chat beside the mailbox
+    the user asks for a routine, without naming a pipeline or a script, that counts each sender's email
+    into a sheet. The agent builds a pipeline and tests it, which fills the sheet; the user opens the
+    routine, sees its stages and its script, enables it, and new mail updates the sheet with no one clicking
+    anything.
   actors: human
-  covers: [F-5, F-9]
-  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  covers: [F-10]
+  status: unverified        # driven by autocue/sender-tally.mjs
   given:
-    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+    - an identity exists
+    - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
+    - space: a space made from the Northwind Sales template, whose Sales mailbox holds one message
+      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya, all eight positioned in the
+      mailbox's feed
+    - sheet: an empty sheet named "Email counts" in the space
   steps:
-    - name: Ask to automate it
+    - name: Open the Sales inbox
+      do: Open Mailboxes, then Sales.
+      expect: the mailbox lists the messages, Wes's "Depot rollout order" first
+    - name: Ask the mailbox's chat
       do: |
-        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
-        send it.
-      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
-    - name: A new email arrives
-      do: A message from carol@example.com is delivered to the Inbox.
-      expect: the routine's trigger fires the script
-    - name: See the count change
-      do: Open the Contacts table.
-      expect: carol 2; alice and bob unchanged
+        Open the assistant beside the mailbox and send "Make a routine that counts the emails from each
+        sender into the Email counts sheet."
+      expect: the prompt in the chat
+    - name: The agent builds a pipeline and tests it
+      do: Wait for the agent to finish.
+      expect: the agent enables the Pipeline skill, creates a pipeline, writes its script with named stages and
+        tests it; it says Enable in the routine's toolbar switches it on, and does not enable it. The chat stays
+        open until the Sales row in the sidebar shows no assistant star, so the reply has been read
+    - name: See the counts
+      do: Open the Email counts sheet.
+      expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
+    - name: Open the routine
+      do: Open the new routine under Routines.
+      expect: its settings end with a Pipeline section that reads tested, with stages, and nothing processed
+    - name: Open its stages
+      do: Click Details in the Pipeline section.
+      expect: the article switches to its Pipeline tab, a chain of cards from the Sales mailbox to the sheet, one
+        per stage with what it took in on the left and gave out on the right
+    - name: Open its script
+      do: Click the Script tab.
+      expect: the script the agent wrote, in the script editor
+    - name: Enable the routine
+      do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
+      expect: the switch is on and the source card reads 8/8 processed
+    - name: Open the sheet
+      do: Open the Email counts sheet.
+      expect: the counts from the test
+    - name: New mail updates the sheet
+      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
+      expect: with no one clicking anything, the sheet shows Dara 2 and a row for Jonas with 1; Wes still 1
+  note: What the agent writes is model-behavioural; the checks read the sheet and the pipeline, not the source, and
+    accept a row keyed by the sender's name as well as its address.
 ```
 
 ```mdl
@@ -1361,6 +1405,107 @@ decision D-46: QA-9's Enable step expects the switch on and 6/6 processed on the
   for: user:wittjosiah
   affects: [QA-9]
   why: The step switches on Enable from the Pipeline tab, where "reads live" has nothing on screen to check.
+```
+
+```mdl
+decision D-47: The Composer demo of the sender tally runs in a space made from the Northwind Sales template, and `autocue/sender-tally.mjs` records it as QA-4: one ask in the chat beside the Sales mailbox has the agent write a script that counts each sender's email into an "Email counts" sheet, run it, and set up the routine that keeps the sheet current. The demo leaves out Run once. It replaces the Email counts template and the `run-once.mjs` flow, which plugin-debug and this plugin no longer carry.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Northwind's Sales mailbox already holds the mail the demo counts, so a template made only for this demo is one more thing to keep. Asking once, from the mailbox, shows the agent doing the whole job.
+  rejected: [keeping the Email counts template beside Northwind — two spaces for one demo, a demo that creates the script by hand and fires it with Run once before automating it — the manual steps hide what the agent does]
+```
+
+```mdl
+decision D-48: In QA-4 the sheet starts empty and is made before the take; the mail that arrives mid-demo is added to the mailbox's feed and tagged Inbox, since Northwind's Inbox lists only tagged messages. The checks read the sheet and the space's routines and accept a row keyed by a sender's name or address. QA-3 keeps the Run once path on the same space, with no flow driving it. Fills in [D-47].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Which column the agent keys rows by is the model's choice, and a message on the feed without the Inbox tag never shows in the mailbox the demo films. Run once still needs a test once the demo stops covering it.
+  rejected: [syncing a real mailbox — the demo would depend on someone's account and its mail]
+```
+
+```mdl
+decision D-49: The sender tally demo is about pipelines: its title is "Pipelines", and QA-4's prompt asks the mailbox's chat for a routine without naming a script. The Script skill carries the context that gets the agent from a routine to a script and a pipeline: a custom routine is written as a script, and a script processes a feed's items with a pipeline. Revises [D-47].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4, F-9.4]
+  why: The demo shows a feed processed by a pipeline; the script is how the agent builds it, not what the person asks for.
+  rejected: [a prompt that names the script and the pipeline — it tells the agent what the skills should]
+```
+
+```mdl
+decision D-50: The context is the Script skill's description, which the skill catalog shows before the skill is enabled and which says a custom routine is written as a script that processes a feed's items with a pipeline, plus one line in its instructions: a routine no existing operation can do is a script attached with automateScript. Fills in [D-49].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.4]
+  why: The skill had no description, so the agent could reach it from a request for a routine only by guessing from its name; instructions arrive only after it is enabled. WriteScript's guidance already asks for a pipeline over a feed.
+  rejected: [a line in the Triggers (automation) skill — it configures triggers on existing functions, and an agent asked for a routine would still have to find the Script skill]
+```
+
+```mdl
+decision D-51: A script replaces a sheet's table in one write: the Script skill and WriteScript's guidance say to pass the whole table to one `setRange` call, writing `''` over the rows the last run wrote and this one does not, rather than clearing the table in a call of its own first. Extends [D-28].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [WriteScript]
+  why: A script that cleared first and then wrote made the open sheet show empty for a frame on every routine run, which a take of the sender tally demo caught.
+  rejected: [batching the sheet's redraw so two writes look like one — the script would still leave the sheet empty for any other reader between them]
+```
+
+```mdl
+decision D-52: The sender tally demo shows the pipeline: the agent builds the routine with the Pipeline skill as a pipeline and tests it, and QA-4 then opens the routine's Pipeline section, its stages in the pipeline companion, and Enable, as QA-9 does over the Follow-ups space. The prompt asks for a routine that counts into the sheet and no longer asks that it keep the sheet current, so enabling it stays the user's click. Revises [D-47], [D-49].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4]
+  why: The demo is about pipelines, and the pipeline routine and its companion now show one: the stages from the mailbox to the sheet and what each passed on, which a routine over a script did not.
+  rejected: [keeping the script attached with automateScript — the demo would show a routine with no stages]
+```
+
+```mdl
+decision D-53: The Pipeline skill carries the catalog description that [D-50] gave the Script skill: it builds a routine that works through a feed's items as a pipeline. The Script skill drops that description and its line about routines, and keeps the one-write rule of [D-51], which the Pipeline skill's instructions also state. Revises [D-50].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-10.6]
+  why: With both descriptions offering routines, the agent could take the Script skill and attach the script with automateScript, which makes a routine that is not a pipeline. The Pipeline skill had no description, so the catalog showed only its name.
+  rejected: [describing both skills — two skills would claim the same request]
+```
+
+```mdl
+decision D-54: QA-4 walks the routine's tabs as QA-9 does: Details switches to the Pipeline tab, the Script tab shows the script the agent wrote, and Enable is the switch at the end of the toolbar, back on the Pipeline tab. Follows [D-43]; revises [D-52].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: org.dxos.plugin.automation#D-11 and #D-12 moved the pipeline from a companion into tabs on the routine's article and made Enable a switch, and the user asked for the demo again on top of it. The Script tab is in because it shows what the agent wrote, the part of a pipeline the companion never showed.
+```
+
+```mdl
+decision D-55: In QA-4 the sheet is open when the new mail arrives, so the update shows as it happens, and the chat stays open after the agent finishes until the Sales row in the sidebar shows no assistant star. Revises [D-50].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4]
+  why: The user wanted to watch the sheet change rather than open it after the fact, and did not want the demo to leave the chat while the mailbox's row still marked the assistant's reply as pending. The star stays amber while a finished reply is unread, and the open chat marks it read.
+```
+
+```mdl
+decision D-56: QA-4's Enable step expects what the Pipeline tab shows, the switch on and 8/8 processed on the source card, as QA-9 does since [D-46]; its demo captions the step without the word live. Refines [D-52].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: A review of the PR pointed out that the step ends on the Pipeline tab, where the live state is not shown, so "reads live" had nothing on screen to check.
+```
+
+```mdl
+decision D-57: QA-4's setup has the mailbox's eight messages positioned in its feed, and its demo waits for the source card to count all eight before it checks that none is pending. Refines [D-56].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: The source card counts only positioned messages, so before positioning it reads 0/0 and "none pending" holds with nothing processed.
 ```
 
 ---
