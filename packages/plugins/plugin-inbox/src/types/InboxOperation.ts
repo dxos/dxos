@@ -44,7 +44,9 @@ export const DraftEmail = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.inbox.draftEmail'),
     name: 'Draft email',
-    description: 'Creates a new email draft.',
+    description:
+      'Creates an email draft. With `replyTo` the draft answers that message: it joins its thread, and an empty `to` ' +
+      'or `subject` takes the sender and a `Re:` subject from it.',
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({

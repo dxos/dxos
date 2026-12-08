@@ -51,6 +51,11 @@ const CORRESPONDENTS = 3;
  * invoice, and Carol's coffee and lunch. The intro to Carol is the user's own message, so it has no summary.
  */
 const CONTACT_THREADS = 5;
+/**
+ * The conversations that end in a contact's question: Alice's slides, and Carol's coffee and lunch. Bob's invoice ends
+ * in "Paid, thanks!", so it needs no reply.
+ */
+const OPEN_QUESTIONS = 3;
 
 /**
  * The stages the demo asks the agent to add to the routine, one at a time after the first test. Each says what the
@@ -88,6 +93,26 @@ const ADDED_STAGES = [
       await page.waitForTimeout(BEAT * 4);
     },
   },
+  {
+    name: 'drafts',
+    prompt: 'Add a stage that drafts a reply to each email from a contact that asks me something.',
+    caption: 'A reply draft for each question a contact is waiting on',
+    holds: async (page) => (await draftCount(page)) === OPEN_QUESTIONS,
+    describe: async (page) =>
+      `The space holds ${await draftCount(page)} reply drafts, not one for each of the ${OPEN_QUESTIONS} open questions.`,
+    // Carol's lunch email arrived while the routine was live; its thread now ends in a draft that answers it.
+    show: async ({ demo, page }) => {
+      await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
+      // Carol's line, not the card: the card's newest row is now the draft, which would open on its own.
+      await demo.click({
+        selector: `${INBOX_CARD}:has-text("Lunch on Thursday") >> text=${NEW_EMAIL.text}`,
+        label: 'Lunch on Thursday',
+      });
+      await page.locator(DRAFT).first().waitFor({ timeout: 30_000 });
+      await caption(demo, "Carol's question, with a reply drafted and waiting to send");
+      await page.waitForTimeout(BEAT * 4);
+    },
+  },
 ];
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
@@ -101,6 +126,7 @@ const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const PLANK = '[data-testid="deck.plank"]';
 /** A summary where a conversation shows one: above the thread, and in place of a collapsed message. */
+const DRAFT = '[data-testid="edit-email-form"]';
 const SUMMARY = ':is([data-testid="conversation.summary"], [data-testid="message.summary"])';
 const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
 /** One per task in an open task list. */
@@ -174,6 +200,22 @@ const summaryCount = (page) =>
           .filter((annotation) => annotation.blocks?.some((block) => block.disposition === 'summary'))
           .map((annotation) => annotation.parentMessage);
         return new Set(summarized).size;
+      } catch {
+        return 0;
+      }
+    },
+    { name: SPACE },
+  );
+
+/** How many messages have a reply draft: drafts live in the space, each naming the message it answers. */
+const draftCount = (page) =>
+  page.evaluate(
+    async ({ name }) => {
+      try {
+        const { client, DXN, Filter } = globalThis.dxos;
+        const space = client.spaces.get().find((space) => space.properties?.name === name);
+        const messages = await space.db.query(Filter.type(DXN.make('org.dxos.type.message'))).run();
+        return new Set(messages.map((message) => message.parentMessage).filter(Boolean)).size;
       } catch {
         return 0;
       }
@@ -547,6 +589,19 @@ export const steps = [
             properties: { subject: email.subject, to: 'me@example.com' },
           });
           await space.db.appendToFeed(feed, [message]);
+          // A sync tags received mail `inbox` in the mailbox's tag index; the Inbox view lists only what carries it.
+          const [inbox] = (await space.db.query(Filter.type(DXN.make('org.dxos.type.tag'))).run()).filter(
+            (tag) => tag.label === 'Inbox',
+          );
+          const tags = await mailbox.tags.load();
+          const key = Object.keys(tags.index).find((key) => key.endsWith(inbox.id)) ?? Obj.getURI(inbox).toString();
+          Obj.update(tags, (tags) => {
+            if (Object.keys(tags.index).includes(key)) {
+              tags.index[key].push(message.id);
+            } else {
+              tags.index[key] = [message.id];
+            }
+          });
         },
         { name: SPACE, email: NEW_EMAIL },
       );

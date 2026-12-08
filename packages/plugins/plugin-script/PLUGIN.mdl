@@ -1015,6 +1015,15 @@ test QA-9: Ask for a routine over the Inbox in Composer
         for the newsletter, the cold pitch or the user's own intro; each reads as plain sentences about the mail, with
         no heading or reply to the user; the Pipeline tab's chain has the new stage; Follow-ups still holds 4 tasks;
         Alice's Launch checklist thread opens on one summary of both its messages
+    - name: Ask for a drafts stage
+      do: In the mailbox's companion chat, type "Add a stage that drafts a reply to each email from a contact that
+        asks me something." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the drafts stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the space holds 3 reply drafts, one each for Alice's slides and Carol's coffee and lunch questions, and
+        none for Bob's invoice, which he settled; nothing is sent; the Pipeline tab's chain has the new stage;
+        Carol's Lunch on Thursday thread ends in a draft that answers her, addressed to her with a Re: subject
   note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
     source. The agent's guidance shows a script of this shape as its example.
 ```
@@ -1581,6 +1590,15 @@ decision D-63: The summaries stage summarizes conversations, not single emails, 
   for: user:wittjosiah
   affects: [QA-9]
   why: In the reordered take the agent's own prompt (the body alone, no instructions) gave summaries with headings, an invented manager and a chat reply ("I don't see an email"), and with no thread ids every message opened as one thread. The user asked earlier that a stage reuse the app's existing code through a skill resource rather than rewrite it.
+```
+
+```mdl
+decision D-64: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: Drafting responses is the third stage the user asked for, and each stage reuses the app's code through a skill resource and shows what it made on camera.
 ```
 
 ---

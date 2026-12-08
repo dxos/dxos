@@ -570,7 +570,9 @@ runnables, disabled by default, surfaced in the automations companion.
   machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
   saves them with `deriveCorrespondents` and `buildContactGraph`. Its `summaries` resource shows a stage that
   summarizes each conversation a contact writes in with `groupThreads` and `threadSummaryPrompt`, and saves the result
-  under the thread's newest message with AddSummary.
+  under the thread's newest message with AddSummary. Its `drafts` resource shows a stage that drafts a reply to each
+  conversation ending in a contact's question with `replyPrompt`, and saves it with DraftEmail as a reply that joins
+  the thread.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -830,6 +832,14 @@ decision D-3: The Inbox skill carries a `summaries` resource: a summary covers a
   by: agent:claude-code
   for: user:wittjosiah
   why: An agent left to write its own prompt sent the body alone and got headings, invented facts and a chat reply back as summaries. The user wants a stage to reuse the app's existing code through a skill resource.
+```
+
+```mdl
+decision D-4: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource built on `replyPrompt`, plugin-brain's reply prompt moved to `@dxos/extractor-lib`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: A draft the agent made with `replyTo` set only `inReplyTo`, so it never joined its thread and the conversation view did not show it. The user wants a drafts stage to reuse the app's code through a skill resource.
 ```
 
 ## Appendix: Extension Definitions
