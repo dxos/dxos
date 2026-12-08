@@ -2,16 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { initSubduction } from '@automerge/automerge-repo';
-import {
-  CommitId,
-  type FragmentWithBlob,
-  MemorySigner,
-  SedimentreeId,
-  type SedimentreeStorage,
-  Subduction,
-} from '@automerge/automerge-subduction';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { Subduction, createMemorySigner, createMemoryStorage } from '@automerge/subduction';
+import { describe, expect, test } from 'vitest';
 
 import { parseSignedFragmentRecord, selfCheckpointRepair } from './0002_self_checkpointed_fragments.ts';
 
@@ -20,11 +12,7 @@ const PREFIX_LENGTH = 12;
 
 const id = (fill: number): Uint8Array => new Uint8Array(ID_LENGTH).fill(fill);
 const prefixOf = (fullId: Uint8Array): Uint8Array => fullId.slice(0, PREFIX_LENGTH);
-const padded = (prefix: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(ID_LENGTH);
-  out.set(prefix);
-  return out;
-};
+const toHex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** Encodes a bijou64 varint the way the engine does: one byte below `0xf8`, else a width byte and the offset value. */
 const bijou64 = (value: number): number[] => {
@@ -125,7 +113,7 @@ describe('selfCheckpointRepair', () => {
     expect(repair!.head).toEqual(head);
     expect(repair!.boundary).toEqual(boundary);
     expect(repair!.blobDigest).toEqual(id(0xa2));
-    expect(repair!.checkpoints).toEqual(kept.map(padded));
+    expect(repair!.checkpoints).toEqual(kept);
   });
 
   test('a head that is the only checkpoint repairs to no checkpoints', () => {
@@ -156,61 +144,35 @@ describe('selfCheckpointRepair', () => {
  * loudly here rather than silently skipping every real record after a format change.
  */
 describe('against the engine encoder', () => {
-  beforeAll(async () => {
-    await initSubduction();
-  });
+  test('a stored self-checkpointed fragment parses and repairs', async ({ expect }) => {
+    const storage = createMemoryStorage();
+    const signer = createMemorySigner();
+    const subduction = new Subduction({ signer, storage });
+    const sedimentreeId = toHex(id(0x11));
+    await subduction.add(
+      sedimentreeId,
+      {
+        fragments: [
+          {
+            head: toHex(id(0x22)),
+            boundary: [toHex(id(0x33))],
+            checkpoints: [id(0x22), id(0x33), id(0x44)].map((fullId) => toHex(prefixOf(fullId))),
+            blob: new Uint8Array(300).fill(7),
+          },
+        ],
+      },
+      { sync: 'localOnly' },
+    );
 
-  test('a stored self-checkpointed fragment parses and repairs', async () => {
-    const stored: Uint8Array[] = [];
-    const signer = MemorySigner.generate();
-    const subduction = new Subduction({
-      signer,
-      storage: capturingStorage(stored),
-      serviceName: 'fragment-checkpoints-test',
-    });
-    const sedimentreeId = SedimentreeId.fromBytes(id(0x11));
-    const head = CommitId.fromBytes(id(0x22));
-    const boundary = CommitId.fromBytes(id(0x33));
-    const checkpoint = CommitId.fromBytes(id(0x44));
-    const blob = new Uint8Array(300).fill(7);
-    await subduction.storeFragment(sedimentreeId, head, [boundary], [head, boundary, checkpoint], blob);
-
+    const stored = await storage.loadAllFragments(sedimentreeId);
     expect(stored).toHaveLength(1);
-    const record = parseSignedFragmentRecord(stored[0]);
-    expect(record!.sedimentreeId).toEqual(id(0x11));
-    expect(record!.head).toEqual(id(0x22));
-    expect(record!.boundary).toEqual([id(0x33)]);
-    expect(record!.checkpoints).toEqual([prefixOf(id(0x22)), prefixOf(id(0x33)), prefixOf(id(0x44))]);
-    expect(record!.issuer).toEqual(signer.verifyingKey());
+    const record = parseSignedFragmentRecord(stored[0].signed);
+    expect(record?.sedimentreeId).toEqual(id(0x11));
+    expect(record?.head).toEqual(id(0x22));
+    expect(record?.boundary).toEqual([id(0x33)]);
+    expect(record?.checkpoints).toEqual([prefixOf(id(0x22)), prefixOf(id(0x33)), prefixOf(id(0x44))]);
+    expect(record?.issuer).toEqual(signer.verifyingKey());
 
-    const repair = selfCheckpointRepair(stored[0]);
-    expect(repair!.checkpoints).toEqual([padded(prefixOf(id(0x44)))]);
+    expect(selfCheckpointRepair(stored[0].signed)?.checkpoints).toEqual([prefixOf(id(0x44))]);
   });
-});
-
-/** The narrowest storage the engine accepts, recording every signed fragment it saves. */
-const capturingStorage = (stored: Uint8Array[]): SedimentreeStorage => ({
-  saveSedimentreeId: async () => {},
-  deleteSedimentreeId: async () => {},
-  loadAllSedimentreeIds: async () => [],
-  saveCommit: async () => {},
-  loadCommit: async () => null,
-  listCommitIds: async () => [],
-  loadAllCommits: async () => [],
-  deleteCommit: async () => {},
-  deleteAllCommits: async () => {},
-  saveFragment: async (_sedimentreeId, _head, signedFragment) => {
-    stored.push(new Uint8Array(signedFragment.encode()));
-  },
-  loadFragment: async () => null,
-  listFragmentIds: async () => [],
-  loadAllFragments: async (): Promise<FragmentWithBlob[]> => [],
-  deleteFragment: async () => {},
-  deleteAllFragments: async () => {},
-  saveBatchAll: async (_sedimentreeId, commits, fragments) => {
-    for (const { signedFragment } of fragments) {
-      stored.push(new Uint8Array(signedFragment.encode()));
-    }
-    return commits.length + fragments.length;
-  },
 });

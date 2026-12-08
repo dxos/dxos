@@ -309,7 +309,8 @@ const upsertChunks = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const [key, data] of entries) {
-      yield* sql`INSERT OR REPLACE INTO automerge_chunks (key, data) VALUES (${key}, ${data})`;
+      // node:sqlite binds a zero-length array without a backing store as NULL, which `data NOT NULL` refuses.
+      yield* sql`INSERT OR REPLACE INTO automerge_chunks (key, data) VALUES (${key}, coalesce(${data}, x''))`;
     }
   });
 

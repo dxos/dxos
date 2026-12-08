@@ -10,7 +10,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { log } from '@dxos/log';
 
-import { SUBDUCTION_TREES_PREFIX, type SqliteStorageAdapter } from '../sqlite-storage-adapter.ts';
+import { type SqliteStorageAdapter, SUBDUCTION_TREES_PREFIX } from '../sqlite-storage-adapter.ts';
 import { type Migration, type WithMigrationEngine } from './index.ts';
 
 /** `subduction/trees/<tree>/fragments/signed/<head>`; the blob is the same key under `fragments/blob/`. */
