@@ -37,6 +37,7 @@ import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { registerCommands, registerState } from '../commands.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
+import { foldDiff } from '../diffFold.ts';
 import { expandPaths, expandsInTree } from '../expand.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
@@ -393,30 +394,54 @@ const DiffView = ({
   // Each side is highlighted whole, so a construct spanning lines is coloured as itself; a diff line shows
   // its own line of the side it comes from, a kept line the head's.
   const lines = useMemo(() => semanticDiff(before, after), [before, after]);
+  const segments = useMemo(() => foldDiff(lines.map((line) => line.op)), [lines]);
+  // Folds the reader opened, by their first line; a new diff starts folded again.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => setUnfolded(new Set()), [lines]);
   const highlighted = {
     before: useHighlightedLines(before, language),
     after: useHighlightedLines(after, language),
+  };
+  const renderLine = (index: number) => {
+    const line = lines[index];
+    return (
+      <div
+        key={index}
+        className={`px-2 ${wrap ? WRAPPED_LINE : 'whitespace-pre'} ${DIFF_LINE_CLASSES[line.op]}`}
+        data-op={line.op}
+        data-reference-line
+      >
+        <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
+        <HighlightedLine
+          fragment={highlighted[line.side]?.[line.index]}
+          text={line.text}
+          op={line.op}
+          marks={line.marks}
+        />
+      </div>
+    );
   };
   return (
     <ScrollArea.Root orientation='horizontal'>
       <ScrollArea.Viewport>
         <pre className='py-1 font-mono text-xs leading-5' data-testid='tree-card-diff'>
-          {lines.map((line, index) => (
-            <div
-              key={index}
-              className={`px-2 ${wrap ? WRAPPED_LINE : 'whitespace-pre'} ${DIFF_LINE_CLASSES[line.op]}`}
-              data-op={line.op}
-              data-reference-line
-            >
-              <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
-              <HighlightedLine
-                fragment={highlighted[line.side]?.[line.index]}
-                text={line.text}
-                op={line.op}
-                marks={line.marks}
-              />
-            </div>
-          ))}
+          {segments.flatMap((segment) =>
+            segment.kind === 'lines'
+              ? segment.indices.map(renderLine)
+              : unfolded.has(segment.from)
+                ? Array.from({ length: segment.to - segment.from }, (_, offset) => renderLine(segment.from + offset))
+                : [
+                    <button
+                      key={`fold-${segment.from}`}
+                      type='button'
+                      className='text-fg-muted hover:text-fg hover:bg-hover-surface bg-input-surface block w-full px-2 text-start select-none'
+                      onClick={() => setUnfolded((current) => new Set([...current, segment.from]))}
+                      data-testid='tree-card-diff-fold'
+                    >
+                      ⋯ {segment.to - segment.from} unchanged lines
+                    </button>,
+                  ],
+          )}
         </pre>
       </ScrollArea.Viewport>
     </ScrollArea.Root>
