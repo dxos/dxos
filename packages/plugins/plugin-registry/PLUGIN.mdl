@@ -44,7 +44,7 @@ component ServicesPanel
     registries: RegistryRow[]       # every source a search reaches, the Composer Plugin Registry last
     query: string
     searching?: boolean
-    groups?: ResultGroup[]          # absent before the first search
+    groups?: ResultGroup[]          # the search's answer, or the app's own providers with no query
     selected?: string               # key of the selected listing
     credential?: CredentialState    # checking | present | missing, for the selected listing
   emits:
@@ -52,24 +52,36 @@ component ServicesPanel
     onSelect(key?: string)
   layout: |
     ┌──────────────────────────────────────────────────────────────┐
+    │ (◇ APIs.guru 2,529) (◇ MCP Registry) (◇ Apify 18,342) (◇ …)  │
     │ [search every registry…]                                     │
     ├───────────────────────────────┬──────────────────────────────┤
-    │ REGISTRIES                    │ ServiceDetail                │
-    │ ┌────────┐┌────────┐┌───────┐ │  (only while one is selected)│
-    │ │ card   ││ card   ││ card  │ │                              │
-    │ └────────┘└────────┘└───────┘ │                              │
-    │ RESULTS                       │                              │
-    │ [error banner per failed src] │                              │
-    │ Registry (n)                  │                              │
-    │   title  key · methods  price │                              │
+    │ RESULTS / AVAILABLE IN APP    │ ServiceDetail                │
+    │ [error banner per failed src] │  (only while one is selected)│
+    │ ┌────────────┐┌────────────┐  │                              │
+    │ │ ServiceCard││ ServiceCard│  │                              │
+    │ └────────────┘└────────────┘  │                              │
     └───────────────────────────────┴──────────────────────────────┘
 ```
 
 ```mdl
-component RegistryCard
-  desc: One source of services, on a card like a plugin's in the catalog.
+component RegistryChip
+  desc: One source of services as a chip in a wrapping line: its icon, name and size, or a warning when its size could not be read; its site, plugin and error in its tooltip. Pressing it narrows the results to that registry.
   props:
-    registry: RegistryRow           # name, site, icon, count?, exact?, plugin?, error?
+    registry: RegistryRow           # name, site, icon, count?, exact?, plugin?, error?, credential?
+    active?: boolean
+  emits:
+    onClick(id: string)
+```
+
+```mdl
+component ServiceCard
+  desc: One listing on a card like a plugin's in the catalog: its title, key, a short description, its methods as a script calls them, and tags for the registry that listed it, its price and its authentication. Selecting it opens its detail.
+  props:
+    service: ServiceView
+    registry?: RegistryRow
+    selected?: boolean
+  emits:
+    onSelect(key?: string)
 ```
 
 ```mdl
@@ -96,10 +108,11 @@ feat F-1: The Services page of a space's settings
 
   req F-1.1: A space's settings section has a Services page.
 
-  req F-1.2: The page lists every registry contributed as `Capabilities.ServiceRegistry` by an enabled plugin, as a card
-    with the registry's name, its id as its site, the icon of the plugin that contributed it, and that plugin's name.
+  req F-1.2: The page lists every registry contributed as `Capabilities.ServiceRegistry` by an enabled plugin compactly,
+    as one chip each in a single wrapping line above the search box, with the registry's name and the icon of the plugin
+    that contributed it; its id as its site and that plugin's name are in the chip's tooltip.
 
-  req F-1.3: A registry's card shows its size as the registry states it, with `+` where the size is a lower bound. A
+  req F-1.3: A registry's chip shows its size as the registry states it, with `+` where the size is a lower bound. A
     registry that states no size shows no count; one whose size fails to load shows why.
 
   req F-1.4: After the registries, the page lists the Composer Plugin Registry: the providers of the app's enabled
@@ -109,11 +122,12 @@ feat F-1: The Services page of a space's settings
     (`ServiceBroker.search({ text })`), bound to the space, once typing pauses for 300 ms. The last results stay on
     screen while a newer search runs.
 
-  req F-1.6: Results are grouped by source in the order the sources are listed: a listing belongs to the registry whose
+  req F-1.6: Results are one grid of cards in the order the sources are listed: a listing belongs to the registry whose
     id is its host, and every other listing to the Composer Plugin Registry. A source that found nothing is left out.
 
-  req F-1.7: Each result shows the listing's title, its key, its methods as listed, its price where it states one, and
-    its authentication where it needs a credential.
+  req F-1.7: Each result is a large card, like a plugin's in the catalog, showing the listing's title, its key, a short
+    description, its methods as listed, a tag for the registry that listed it, its price where it states one, and its
+    authentication where it needs a credential.
 
   req F-1.8: A source that could not answer is shown above the results as an error banner naming the source and its
     message, while the other sources' results still show.
@@ -126,6 +140,12 @@ feat F-1: The Services page of a space's settings
     says whether the space holds an access token under the `AccessToken` source that registry states
     (`ServiceRegistry.credential`), read through the `CredentialsService` the service broker provides for the space. A
     listing from a registry that states no source shows how it authenticates and makes no claim about the space's tokens.
+
+  req F-1.11: With no query, the page shows the cards of what the service broker lists on its own (the app's own
+    providers, which are local and free to list) under the heading Available in this app, rather than an empty grid.
+
+  req F-1.12: Pressing a registry's chip narrows the results to the listings that registry holds; pressing it again shows
+    every source's results.
 ```
 
 ## Changelog
@@ -212,4 +232,32 @@ decision D-9: The credential check asks for the `AccessToken` source a registry 
   affects: [F-1.10, ServiceDetail]
   why: Only Apify reads a token from the space (under `apify.com`); APIs.guru lists APIs whose upstream wants a key it never reads, so looking up an `apis.guru` token reported a missing token no one could add.
   rejected: Hard-coding which registry ids read a token in the page, which would drift from the registries themselves.
+```
+
+```mdl
+decision D-10: Show the registries in a compact way, and use the big cards for the services instead.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.2, F-1.7, ServicesPanel, RegistryChip, ServiceCard]
+```
+
+```mdl
+decision D-11: Each registry is a chip in one wrapping line above the search box, and pressing a chip narrows the results to it; the results are one flat grid of catalog cards, each tagged with its registry, rather than groups. Fills in [D-10].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-8
+  affects: [F-1.2, F-1.3, F-1.6, F-1.7, F-1.12, RegistryChip, ServiceCard, ServicesPanel]
+  why: A chip keeps the size and error a card showed in one line, so the results start near the top; a tag per card names the registry without a group heading, and narrowing by chip does what the groups were for. The Detail parts and the search bar stay shared with the plugin page, and the card grid is now shared by the plugin list and the service cards.
+  rejected: Cards grouped under a heading per registry, which spends a row per registry above every group.
+```
+
+```mdl
+decision D-12: With no query the page shows the app's own providers as cards, under Available in this app. Fills in [D-10].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.11, ServicesPanel]
+  why: Once the registries no longer fill the page, an empty grid says nothing; the broker lists the app's own providers without a network call, so the page opens on services an agent can already call.
+  rejected: Searching the registries for an empty query, which costs a network round trip per registry for a page that has not been asked anything.
 ```

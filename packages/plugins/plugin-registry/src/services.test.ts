@@ -7,8 +7,15 @@ import { describe, test } from 'vitest';
 import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
-import { COMPOSER_REGISTRY_ID, credentialSourceOf, groupResults, needsCredential, toServiceView } from './services.ts';
-import { mockBroker, mockRegistries } from './testing/services.ts';
+import {
+  COMPOSER_REGISTRY_ID,
+  credentialSourceOf,
+  groupResults,
+  needsCredential,
+  toServiceView,
+  visibleGroups,
+} from './services.ts';
+import { composerServices, mockBroker, mockRegistries } from './testing/services.ts';
 
 const rows = (sources: ReturnType<typeof mockRegistries>) => [
   ...sources.map(({ registry }) => ({ id: registry.id, name: registry.name })),
@@ -123,5 +130,25 @@ describe('credentialSourceOf', () => {
   test('checks nothing for a listing that needs no credential', async ({ expect }) => {
     const [guru] = await search('weather.gov');
     expect(credentialSourceOf(guru.services[0], registries)).toBeUndefined();
+  });
+});
+
+describe('visibleGroups', () => {
+  const registries = rows(mockRegistries());
+
+  test('with no query, shows what the broker lists on its own under the Composer Plugin Registry', ({ expect }) => {
+    const groups = visibleGroups({ query: ' ', listed: composerServices }, registries);
+    expect(groups?.map((group) => [group.registry, group.services.length])).toEqual([[COMPOSER_REGISTRY_ID, 4]]);
+  });
+
+  test('with a query, shows the search result and nothing before it answers', ({ expect }) => {
+    expect(visibleGroups({ query: 'weather', listed: composerServices }, registries)).toBeUndefined();
+    const groups = visibleGroups(
+      { query: 'weather', result: { services: composerServices.slice(1, 2), errors: [] }, listed: composerServices },
+      registries,
+    );
+    expect(groups?.flatMap((group) => group.services.map((service) => service.key))).toEqual([
+      'org.dxos.service.weather',
+    ]);
   });
 });

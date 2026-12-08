@@ -4,14 +4,19 @@
 
 import React, { useMemo } from 'react';
 
-import { Listbox } from '@dxos/react-ui-list';
 import * as Banner from '@dxos/react-ui/Banner';
+import * as Button from '@dxos/react-ui/Button';
+import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
+import * as Typography from '@dxos/react-ui/Typography';
+import { ACCENT_HUES } from '@dxos/ui-theme';
 
 import { RegistryNamespace } from '../../namespace.ts';
 import { type RegistryRow, type ResultGroup, type ServiceView, needsCredential } from '../../services.ts';
+import { CardGrid } from '../CardGrid/index.ts';
 
 export type ServiceResultsProps = {
   groups: readonly ResultGroup[];
@@ -22,25 +27,12 @@ export type ServiceResultsProps = {
 };
 
 /**
- * What a search found, one group per source in the order the registries are listed, and a banner for each source that
- * could not answer.
+ * What a search found, as one flat grid of cards in the order the registries are listed, each card tagged with the
+ * registry that listed it, and a banner above for each source that could not answer.
  */
 export const ServiceResults = ({ groups, registries, selected, onSelect }: ServiceResultsProps) => {
   const { t } = Hooks.useTranslation(RegistryNamespace.key);
-  const found = useMemo(() => groups.filter((group) => group.services.length > 0), [groups]);
-  const items = useMemo(
-    () =>
-      found.flatMap((group) => {
-        const icon = registries.find((row) => row.id === group.registry)?.icon ?? 'ph--plug--regular';
-        return group.services.map((service) => ({
-          value: service.key,
-          label: service.title,
-          icon,
-          description: service.key,
-        }));
-      }),
-    [found, registries],
-  );
+  const services = useMemo(() => groups.flatMap((group) => group.services), [groups]);
 
   return (
     <Layout.Flex column gap='md'>
@@ -52,21 +44,23 @@ export const ServiceResults = ({ groups, registries, selected, onSelect }: Servi
             <Banner.Body>{group.error}</Banner.Body>
           </Banner.Root>
         ))}
-      <Listbox.Root items={items} value={selected} onValueChange={onSelect} onDeselect={() => onSelect(undefined)}>
-        <Listbox.Content aria-label={t('services.results.label')} data-testid='services.results'>
-          {found.map((group) => (
-            <Listbox.ItemGroup key={group.registry} data-testid={`services.group.${group.registry}`}>
-              <Listbox.ItemGroupLabel>
-                {t('services.group.label', { registry: group.name, count: group.services.length })}
-              </Listbox.ItemGroupLabel>
-              {group.services.map((service) => (
-                <ServiceRow key={service.key} service={service} />
-              ))}
-            </Listbox.ItemGroup>
-          ))}
-          <Listbox.Empty>{t('services.results.empty.message')}</Listbox.Empty>
-        </Listbox.Content>
-      </Listbox.Root>
+      {services.length === 0 ? (
+        <Status.Empty icon='ph--magnifying-glass--regular'>{t('services.results.empty.message')}</Status.Empty>
+      ) : (
+        <div data-testid='services.results'>
+          <CardGrid label={t('services.results.label')}>
+            {services.map((service) => (
+              <ServiceCard
+                key={service.key}
+                service={service}
+                registry={registries.find((row) => row.id === service.registry)}
+                selected={service.key === selected}
+                onSelect={onSelect}
+              />
+            ))}
+          </CardGrid>
+        </div>
+      )}
     </Layout.Flex>
   );
 };
@@ -75,37 +69,66 @@ ServiceResults.displayName = 'ServiceResults';
 
 const MAX_METHODS = 4;
 
-/** A listing: its title, its key and methods under it, and what a call costs and needs at the end. */
-const ServiceRow = ({ service }: { service: ServiceView }) => {
+export type ServiceCardProps = {
+  service: ServiceView;
+  /** The source that listed it. */
+  registry?: RegistryRow;
+  selected?: boolean;
+  onSelect: (key: string | undefined) => void;
+};
+
+/** A listing as a catalog card: what it is, the methods a script calls, what a call costs and needs, and where from. */
+export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCardProps) => {
   const { t } = Hooks.useTranslation(RegistryNamespace.key);
+  const titleId = `service-${service.key}-title`;
+  // A plugin's hue is a free string; only a palette hue reaches the tile.
+  const hue = ACCENT_HUES.find((candidate) => candidate === registry?.hue);
   const methods = service.methods.map((method) => method.name);
-  const shown = methods.slice(0, MAX_METHODS).join(', ');
-  const more = methods.length > MAX_METHODS ? ` +${methods.length - MAX_METHODS}` : '';
+  const more = methods.length - MAX_METHODS;
   return (
-    <Listbox.Item id={service.key} data-testid={`services.result.${service.key}`}>
-      <Listbox.ItemIcon />
-      <Listbox.ItemText />
-      <Listbox.ItemDescription>
-        <span className='font-mono'>{service.key}</span>
+    <Card.Root
+      role='listitem'
+      aria-labelledby={titleId}
+      selected={selected}
+      onClick={() => onSelect(selected ? undefined : service.key)}
+      data-testid={`services.result.${service.key}`}
+    >
+      <Card.Tile icon={registry?.icon ?? 'ph--plug--regular'} hue={hue} />
+      <Card.Body>
+        <Card.Header>
+          <Card.Title id={titleId} truncate>
+            {service.title}
+          </Card.Title>
+        </Card.Header>
+        <Typography.Text mono tone='muted' truncate>
+          {service.key}
+        </Typography.Text>
+        {service.description && (
+          <Typography.Text tone='muted' lines={2}>
+            {service.description}
+          </Typography.Text>
+        )}
         {methods.length > 0 && (
-          <span className='font-mono text-fg-subtle'>
-            {' · '}
-            {shown}
-            {more}
-          </span>
+          <Typography.Text mono lines={2} classNames='text-sm' data-testid='services.result.methods'>
+            {methods.slice(0, MAX_METHODS).join(', ')}
+            {more > 0 && <span className='text-fg-subtle'>{` +${more}`}</span>}
+          </Typography.Text>
         )}
-      </Listbox.ItemDescription>
-      <Layout.Flex gap='xs' align='center'>
-        {service.price && <Tag.Tag hue='amber'>{service.price}</Tag.Tag>}
-        {needsCredential(service) && (
-          <Tag.Tag hue='neutral' title={t('services.auth.label')}>
-            {authLabel(service.auth, t)}
-          </Tag.Tag>
-        )}
-      </Layout.Flex>
-    </Listbox.Item>
+        <Button.Group>
+          {registry && <Tag.Tag hue='info'>{registry.name}</Tag.Tag>}
+          {service.price && <Tag.Tag hue='amber'>{service.price}</Tag.Tag>}
+          {needsCredential(service) && (
+            <Tag.Tag hue='neutral' title={t('services.auth.label')}>
+              {authLabel(service.auth, t)}
+            </Tag.Tag>
+          )}
+        </Button.Group>
+      </Card.Body>
+    </Card.Root>
   );
 };
+
+ServiceCard.displayName = 'ServiceCard';
 
 /** How a listing authenticates, in words. */
 export const authLabel = (auth: string | undefined, t: (key: string) => string): string =>

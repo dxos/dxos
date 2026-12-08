@@ -103,6 +103,22 @@ export const useRegistryRows = ({
   );
 };
 
+/**
+ * What the broker lists without a search: the app's own enabled-plugin providers, which are local and free to list.
+ * Absent until the broker first answers.
+ */
+export const useListedServices = (
+  broker?: ServiceBroker.ServiceBroker,
+): readonly ServiceBroker.ServiceInfo[] | undefined => {
+  const [listed, setListed] = useState<readonly ServiceBroker.ServiceInfo[]>();
+  const listing = useMemo(
+    () => broker?.services.changes.pipe(Stream.runForEach((services) => Effect.sync(() => setListed(services)))),
+    [broker],
+  );
+  useFork(listing);
+  return listed;
+};
+
 /** How long typing must pause before a search starts, so a word is searched once rather than per letter. */
 const SEARCH_DELAY = '300 millis';
 

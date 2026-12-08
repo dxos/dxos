@@ -12,8 +12,8 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { useCredential, useRegistryRows, useServiceSearch } from '../../hooks/useServices.ts';
-import { credentialSourceOf, groupResults } from '../../services.ts';
+import { useCredential, useListedServices, useRegistryRows, useServiceSearch } from '../../hooks/useServices.ts';
+import { credentialSourceOf, visibleGroups } from '../../services.ts';
 import {
   type MockBrokerOptions,
   type MockRegistryOptions,
@@ -48,7 +48,11 @@ const DefaultStory = ({ query: initialQuery = '', selected: initialSelected, fai
   const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState(initialSelected);
   const { searching, result } = useServiceSearch({ broker, space: SPACE, text: query });
-  const groups = useMemo(() => (result ? groupResults(result, registries) : undefined), [result, registries]);
+  const listed = useListedServices(broker);
+  const groups = useMemo(
+    () => visibleGroups({ query, result, listed }, registries),
+    [query, result, listed, registries],
+  );
   const service = groups?.flatMap((group) => group.services).find((candidate) => candidate.key === selected);
   const credential = useCredential({
     broker,
@@ -81,7 +85,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Before a search: the registries the space's agents reach, each sized as it states, and a prompt to search. */
+/** Before a search: the registries the space's agents reach in one line, each sized as it states, and the app's own services. */
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -90,7 +94,7 @@ export const Empty: Story = {
         within(canvas.getByTestId('services.registry.apify.com')).getByTestId('services.registry.count'),
       ).toHaveTextContent('18,342'),
     );
-    // The MCP registry states no size, so its card shows none.
+    // The MCP registry states no size, so its chip shows none.
     await expect(
       within(canvas.getByTestId('services.registry.registry.modelcontextprotocol.io')).queryByTestId(
         'services.registry.count',
@@ -102,17 +106,37 @@ export const Empty: Story = {
         within(canvas.getByTestId('services.registry.composer')).getByTestId('services.registry.count'),
       ).toHaveTextContent('4'),
     );
+    // With no query the page lists the app's own providers rather than an empty grid.
+    await canvas.findByTestId('services.result.org.dxos.service.geocoder');
   },
 };
 
-/** A search that every source answers: one group per registry, the app's own providers last. */
+/** A search that every source answers: one card per listing, tagged with its registry, the app's own providers last. */
 export const Results: Story = {
   args: { query: 'weather' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByTestId('services.group.apis.guru');
-    await canvas.findByTestId('services.group.composer');
+    const guru = await canvas.findByTestId('services.result.apis.guru/weather.gov');
+    await expect(guru).toHaveTextContent('APIs.guru');
+    await expect(within(guru).getByTestId('services.result.methods')).toHaveTextContent('getAlertsActive, getPoint');
+    await canvas.findByTestId('services.result.org.dxos.service.weather');
     await expect(canvas.getByTestId('services.result.apify.com/apify/weather-scraper')).toHaveTextContent('Free');
+  },
+};
+
+/** A registry's chip narrows the results to the listings it holds; a second click shows them all again. */
+export const Narrowed: Story = {
+  args: { query: 'weather' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByTestId('services.result.apis.guru/weather.gov');
+    const chip = canvas.getByTestId('services.registry.apify.com');
+    await userEvent.click(chip);
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(canvas.queryByTestId('services.result.apis.guru/weather.gov')).toBeNull());
+    await expect(canvas.getByTestId('services.result.apify.com/apify/weather-scraper')).toBeInTheDocument();
+    await userEvent.click(chip);
+    await canvas.findByTestId('services.result.apis.guru/weather.gov');
   },
 };
 
@@ -124,7 +148,7 @@ export const FailingRegistry: Story = {
     await expect(await canvas.findByTestId('services.error.apis.guru')).toHaveTextContent(
       'The APIs.guru catalog did not answer.',
     );
-    await canvas.findByTestId('services.group.apify.com');
+    await canvas.findByTestId('services.result.apify.com/apify/weather-scraper');
   },
 };
 

@@ -104,6 +104,26 @@ export const groupResults = (
   });
 };
 
+/**
+ * The groups the page shows: what a search found, or with no query what the broker lists on its own (the app's own
+ * providers, local and free to list), so the page opens on services rather than an empty grid.
+ */
+export const visibleGroups = (
+  {
+    query,
+    result,
+    listed,
+  }: {
+    query: string;
+    result?: ServiceBroker.SearchResult;
+    listed?: readonly ServiceBroker.ServiceInfo[];
+  },
+  registries: readonly Pick<RegistryRow, 'id' | 'name'>[],
+): ResultGroup[] | undefined =>
+  query.trim().length > 0
+    ? result && groupResults(result, registries)
+    : listed && groupResults({ services: listed, errors: [] }, registries);
+
 /** A listing as the page shows it. */
 export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string): ServiceView => {
   const metadata = recordOf(info.metadata) ?? {};

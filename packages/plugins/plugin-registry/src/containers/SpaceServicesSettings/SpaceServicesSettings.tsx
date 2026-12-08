@@ -14,9 +14,15 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 
 import { ServicesPanel } from '#components';
 
-import { type RegistrySource, useCredential, useRegistryRows, useServiceSearch } from '../../hooks/index.ts';
+import {
+  type RegistrySource,
+  useCredential,
+  useListedServices,
+  useRegistryRows,
+  useServiceSearch,
+} from '../../hooks/index.ts';
 import { RegistryNamespace } from '../../namespace.ts';
-import { credentialSourceOf, groupResults } from '../../services.ts';
+import { credentialSourceOf, visibleGroups } from '../../services.ts';
 
 /**
  * The services a space's agents can reach, and a search over them.
@@ -53,7 +59,11 @@ const ServicesSettings = ({ space }: { space: Space }) => {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
   const { searching, result } = useServiceSearch({ broker, space: space.id, text: query });
-  const groups = useMemo(() => (result ? groupResults(result, registries) : undefined), [result, registries]);
+  const listed = useListedServices(broker);
+  const groups = useMemo(
+    () => visibleGroups({ query, result, listed }, registries),
+    [query, result, listed, registries],
+  );
   const service = groups?.flatMap((group) => group.services).find((candidate) => candidate.key === selected);
   const credential = useCredential({
     broker,
