@@ -70,6 +70,9 @@ feat F-2: Video generators
     times the seconds.
 
   req F-2.5: When Cloudflare refuses a run, the call fails with Cloudflare's own message.
+
+  req F-2.6: A request Cloudflare throttles with code 971 is retried up to three times, after 1, 2 and 4 seconds. No
+    other failure is retried: a refusal with another code, an answer that was lost, or one that cannot be read.
 ```
 
 ## Changelog
@@ -109,4 +112,14 @@ question Q-1: Which account pays when a grant reaches several?
   options:
     - First: the first account Cloudflare lists, as now.
     - Chosen: the person picks the account when connecting, and the connection keeps its id.
+```
+
+```mdl
+decision D-4: Retry only Cloudflare's throttle, code 971, with exponential backoff, and never an answer that may have run.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: Cloudflare answers 971 before anything runs, so a retry cannot double-charge; a lost or unreadable answer may belong to a run that was billed.
+  rejected: Retrying every failed run, which could pay for a clip twice.
 ```
