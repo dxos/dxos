@@ -105,7 +105,10 @@ export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): vo
     const { into, rows } = queue[index];
     const items = rows((expansion) => queue.push(expansion));
     made += items.length;
-    into.push(...items);
+    // One at a time: spreading a large layout's rows into one call can pass the engine's argument limit.
+    for (const item of items) {
+      into.push(item);
+    }
   }
 };
 
