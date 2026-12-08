@@ -58,6 +58,10 @@ const PROJECT_NAME = '[TEST] Driftwood offsite';
 /** The tasks Kai is asked to add, which the render waits for. */
 const NEW_TASKS = ['Book the shuttle from Bolzano', 'Rent snowshoes for the ridge hike', 'Order the welcome dinner'];
 
+/** The Composer the take's identity lives in, and the Hub account bound to that identity so EDGE replicates to it. */
+const COMPOSER_URL = 'https://dev.composer.space/';
+const HUB_ACCOUNT_EMAIL = process.env.DX_DEMO_HUB_EMAIL ?? 'test+agent-discord-demo@dxos.org';
+
 /** Mentions, written `{name}`, are picked from Discord's autocomplete when typed. */
 const MESSAGES = {
   start:
@@ -102,6 +106,43 @@ const { state, latencies, save, fromAgent, drawLatency, record, send, awaitReply
 });
 
 export const steps = [
+  {
+    // EDGE replicates a space only to an identity bound to a Hub account. Preview's Hub admits a `test+*@dxos.org`
+    // address with no invitation and binds it to the identity on the spot (dxos/edge hub-service `/account/login`),
+    // so the take's Composer identity can open the project Kai makes. The hatch is closed on staging and production.
+    name: "Bind the take's Composer identity to a Hub test account",
+    setup: true,
+    run: async ({ demo, page }) => {
+      await demo.goto({ url: COMPOSER_URL, hud: false });
+      const { identityDid, identityKey, edgeUrl } = await waitFor(
+        () =>
+          page.evaluate(() => {
+            const client = window.__DXOS__?.client;
+            const identity = client?.halo?.identity?.get();
+            return identity
+              ? {
+                  identityDid: identity.did,
+                  identityKey: [...identity.identityKey.data].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+                  edgeUrl: client.config.values.runtime?.services?.edge?.url,
+                }
+              : null;
+          }),
+        { timeout: 60_000, what: "Composer's identity" },
+      );
+      const response = await fetch(new URL('/hub/account/login', edgeUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: HUB_ACCOUNT_EMAIL, identityDid, identityKey }),
+      });
+      // `admitted` is the only sign the test hatch ran rather than the waitlist flow.
+      const body = response.ok ? await response.json() : {};
+      if (body.admitted !== true) {
+        throw new Error(`${edgeUrl}'s Hub did not admit ${HUB_ACCOUNT_EMAIL} (HTTP ${response.status})`);
+      }
+      state.hubAccount = { email: HUB_ACCOUNT_EMAIL, identityDid };
+      save();
+    },
+  },
   {
     name: 'Open the channel',
     setup: true,
@@ -236,6 +277,11 @@ export const steps = [
       const opened = Date.now();
       await demo.goto({ url: toDevComposer(state.projectUrl) });
       await drawLatency(page, { label: LABELS.render, since: opened });
+      // A first visit opens Composer's tour over the page, and its backdrop takes every click.
+      const closeTour = page.locator('[data-testid="helpPlugin.tooltip.close"]');
+      if (await closeTour.isVisible().catch(() => false)) {
+        await closeTour.click();
+      }
       // A project opens on its overview; its tasks show on the Tasks tab.
       const tasksTab = `${PLANK} [data-testid="projectsPlugin.tab.tasks"]`;
       await page.locator(tasksTab).first().waitFor({ state: 'visible', timeout: RENDER_TIMEOUT });

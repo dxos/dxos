@@ -1262,6 +1262,7 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
     - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
     - Kai Preview runs on preview EDGE
     - composer: dev.composer.space is signed in, in the same profile, as an identity in Kai Preview's space
+    - hub: the take binds that identity to the Hub test account test+agent-discord-demo@dxos.org (preview Hub admits `test+*@dxos.org` with no invitation), so preview EDGE replicates the space to it
   steps:
     - name: Mention Kai to start a thread about a made-up offsite
       do: |
