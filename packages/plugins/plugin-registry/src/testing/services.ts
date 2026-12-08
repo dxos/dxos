@@ -258,7 +258,6 @@ export const mockRegistries = (options: MockRegistryOptions = {}): RegistrySourc
   {
     // Apify is the one registry that reads a token from the space when it calls.
     registry: mockRegistry(APIFY, 'Apify Store', apify, { count: 18_342, exact: true }, options, APIFY),
-    // Apify's own manifest names `ph--spider--regular`, which the Phosphor set lacks.
     plugin: { name: 'Apify', icon: 'ph--storefront--regular', hue: 'green' },
   },
 ];

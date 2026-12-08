@@ -17,7 +17,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     spec: 'PLUGIN.mdl',
     description:
       'Makes the actors of the Apify Store searchable through the service broker, each stating its price, so an agent can choose one that fits a budget. Runs are billed to the Apify account whose access token is stored in the space.',
-    icon: { key: 'ph--spider--regular', hue: 'green' },
+    icon: { key: 'ph--storefront--regular', hue: 'green' },
     tags: ['labs'],
   },
   modules: [
