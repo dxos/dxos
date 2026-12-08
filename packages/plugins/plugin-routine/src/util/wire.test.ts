@@ -113,4 +113,42 @@ describe('wire', () => {
       expect(typeof blank.scaffold).toBe('function');
     });
   });
+
+  // EDGE runs only a deployed function, so `PublishRoutine` points a remote trigger at the function its Script was
+  // published as; a later rewire (saving the trigger, say) must not point it back at the Script.
+  test('a remote trigger keeps the function its Script was published as', ({ expect }) => {
+    const script = Script.make({ name: 'Pipeline' });
+    const published = Operation.serialize(
+      Operation.make({
+        meta: { key: DXN.make('com.example.operation.pipeline'), name: 'Pipeline' },
+        input: Schema.Void,
+        output: Schema.Void,
+      }),
+    );
+    Obj.update(published, (published) => {
+      published.source = Ref.make(script);
+    });
+    const remote = Trigger.make({ spec: Trigger.specTimer('0 9 * * *'), remote: true });
+    const local = Trigger.make({ spec: Trigger.specTimer('0 9 * * *') });
+    const routine = makeRoutine({
+      name: 'R',
+      spec: { kind: 'runnable', runnable: Ref.make(script) },
+      triggers: [Ref.make(remote), Ref.make(local)],
+    });
+    Obj.update(remote, (remote) => {
+      remote.runnable = Ref.make(published);
+    });
+
+    wireTriggers(routine);
+    expect(remote.runnable?.target).toBe(published);
+    expect(local.runnable?.target).toBe(script);
+
+    // A new action is not what the function was published from, so the trigger takes it.
+    const other = Script.make({ name: 'Other' });
+    Obj.update(routine, (routine) => {
+      routine.spec = { kind: 'runnable', runnable: Ref.make(other) };
+    });
+    wireTriggers(routine);
+    expect(remote.runnable?.target).toBe(other);
+  });
 });
