@@ -132,8 +132,17 @@ export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): vo
 };
 
 /** Whether a scene has elements to list: one with none queues no children, so the budget can never mark it `truncated`. */
-const hasContents = (scene: RenderList2D): boolean =>
-  Object.keys(scene.nodes).length > 0 || Object.keys(scene.links).length > 0;
+const hasContents = (scene: RenderList2D): boolean => hasKey(scene.nodes) || hasKey(scene.links);
+
+/** Whether `record` has a key of its own, found by stopping at the first rather than listing them all. */
+const hasKey = (record: object): boolean => {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /** An empty list of children that `rows` fills when the walk reaches it, or that stays empty without them. */
 export const deferred = (

@@ -166,7 +166,17 @@ export const selectedElement = (
 };
 
 /** Whether a layout has elements to list: one with none queues no rows, so the budget can never mark it `truncated`. */
-const hasElements = (layout: Scene.LayoutRecord): boolean => Object.keys(layout.elements).length > 0;
+const hasElements = (layout: Scene.LayoutRecord): boolean => hasKey(layout.elements);
+
+/** Whether `record` has a key of its own, found by stopping at the first rather than listing them all. */
+const hasKey = (record: object): boolean => {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /** The hull a row's element is inside, and the scene that hull is drawn in. */
 type Held = { scene: string; group: string };
