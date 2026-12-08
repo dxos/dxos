@@ -32,7 +32,7 @@ export default Capability.makeModule(
       return settingsAtom ? registry.get(settingsAtom) : undefined;
     };
 
-    const recorder = new TranscriptRecorder<Transcript.Transcript>(registry, {
+    const recorder = new TranscriptRecorder<Transcript.Transcript>({
       acquireTrack: async () => {
         const deviceId = getSettings()?.audioDeviceId;
         // `ideal` (not `exact`) so an unavailable device falls back to the default rather than failing.

@@ -3,7 +3,7 @@
 //
 
 import * as Registry from 'effect/reactivity/AtomRegistry';
-import { describe, expect, test } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { Trigger } from '@dxos/async';
 import { type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-transcription';
@@ -38,20 +38,23 @@ class FakeTranscriber implements Transcriber {
   abort(): void {}
 }
 
-const setup = () => {
+const setup = ({ acquireError }: { acquireError?: Error } = {}) => {
   const registry = Registry.make();
   const tracks: FakeTrack[] = [];
-  const transcribers: FakeTranscriber[] = [];
+  const created = new Trigger<FakeTranscriber>();
   const written: string[] = [];
-  const recorder = new TranscriptRecorder<string, FakeTrack>(registry, {
+  const recorder = new TranscriptRecorder<string, FakeTrack>({
     acquireTrack: async () => {
+      if (acquireError) {
+        throw acquireError;
+      }
       const track = new FakeTrack();
       tracks.push(track);
       return track;
     },
     createTranscriber: (_track, callbacks) => {
       const transcriber = new FakeTranscriber(callbacks);
-      transcribers.push(transcriber);
+      created.wake(transcriber);
       return transcriber;
     },
     write: async (target, blocks) => {
@@ -59,76 +62,90 @@ const setup = () => {
     },
   });
   const isRecording = (key: string) => registry.get(recorder.recordingAtom(key));
-  return { recorder, tracks, transcribers, written, isRecording };
-};
-
-const until = async (condition: () => boolean) => {
-  for (let attempt = 0; attempt < 100 && !condition(); attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-  expect(condition()).toBe(true);
+  return { registry, recorder, tracks, created, written, isRecording };
 };
 
 describe('TranscriptRecorder', () => {
   test('recording state belongs to the transcript, not to whoever toggled it', async ({ expect }) => {
-    const { recorder, transcribers, isRecording } = setup();
-    void recorder.toggle('echo://space/transcript', 'transcript');
+    const { recorder, created, isRecording } = setup();
+    const toggling = recorder.toggle('echo://space/transcript', 'transcript');
     expect(isRecording('echo://space/transcript')).toBe(true);
-    await until(() => transcribers.length === 1);
-    transcribers[0].opened.wake();
-    await until(() => transcribers[0].started);
+    (await created.wait()).opened.wake();
+    await toggling;
 
     // A view that mounts later reads the same state.
     expect(isRecording('echo://space/transcript')).toBe(true);
     expect(isRecording('echo://space/other')).toBe(false);
   });
 
+  test('a mounted view sees recording start and stop', async ({ expect }) => {
+    const { registry, recorder, created } = setup();
+    const seen: boolean[] = [];
+    const unsubscribe = registry.subscribe(recorder.recordingAtom('key'), (value) => seen.push(value), {
+      immediate: true,
+    });
+    const starting = recorder.start('key', 'transcript');
+    (await created.wait()).opened.wake();
+    await starting;
+    await recorder.stop('key');
+    unsubscribe();
+    expect(seen).toEqual([false, true, false]);
+  });
+
   test('stop ends the running session and releases the microphone', async ({ expect }) => {
-    const { recorder, tracks, transcribers, isRecording } = setup();
-    void recorder.toggle('key', 'transcript');
-    await until(() => transcribers.length === 1);
-    transcribers[0].opened.wake();
-    await until(() => transcribers[0].started);
+    const { recorder, tracks, created, isRecording } = setup();
+    const starting = recorder.toggle('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.opened.wake();
+    await starting;
+    expect(transcriber.started).toBe(true);
 
     await recorder.toggle('key', 'transcript');
     expect(isRecording('key')).toBe(false);
-    expect(transcribers[0].closed).toBe(true);
+    expect(transcriber.closed).toBe(true);
     expect(tracks[0].stopped).toBe(true);
   });
 
   test('a stop while the session is still connecting closes it once connected', async ({ expect }) => {
-    const { recorder, tracks, transcribers, isRecording } = setup();
-    void recorder.start('key', 'transcript');
-    await until(() => transcribers.length === 1);
+    const { recorder, tracks, created, isRecording } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
 
     await recorder.stop('key');
     expect(isRecording('key')).toBe(false);
-    transcribers[0].opened.wake();
-    await until(() => transcribers[0].closed);
-    expect(transcribers[0].started).toBe(false);
+    transcriber.opened.wake();
+    await starting;
+    expect(transcriber.closed).toBe(true);
+    expect(transcriber.started).toBe(false);
     expect(tracks[0].stopped).toBe(true);
   });
 
-  test('segments are written to the transcript being recorded', async ({ expect }) => {
-    const { recorder, transcribers, written } = setup();
-    void recorder.start('key', 'transcript');
-    await until(() => transcribers.length === 1);
-    transcribers[0].opened.wake();
-    await until(() => transcribers[0].started);
+  test('a failed connect rejects and clears the recording state', async ({ expect }) => {
+    const { recorder, isRecording } = setup({ acquireError: new Error('denied') });
+    await expect(recorder.start('key', 'transcript')).rejects.toThrow('denied');
+    expect(isRecording('key')).toBe(false);
+  });
 
-    await transcribers[0].callbacks.onSegments([{ _tag: 'transcript', started: '', text: 'hello' }]);
+  test('segments are written to the transcript being recorded', async ({ expect }) => {
+    const { recorder, created, written } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.opened.wake();
+    await starting;
+
+    await transcriber.callbacks.onSegments([{ _tag: 'transcript', started: '', text: 'hello' }]);
     expect(written).toEqual(['transcript:hello']);
   });
 
   test('a session the service ends clears the recording state', async ({ expect }) => {
-    const { recorder, transcribers, isRecording } = setup();
-    void recorder.start('key', 'transcript');
-    await until(() => transcribers.length === 1);
-    transcribers[0].opened.wake();
-    await until(() => transcribers[0].started);
+    const { recorder, created, isRecording } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.opened.wake();
+    await starting;
 
-    transcribers[0].callbacks.onEnded?.('ended');
-    await until(() => !isRecording('key'));
-    expect(transcribers[0].closed).toBe(true);
+    transcriber.callbacks.onEnded?.('ended');
+    expect(isRecording('key')).toBe(false);
+    expect(transcriber.closed).toBe(true);
   });
 });

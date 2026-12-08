@@ -3,7 +3,6 @@
 //
 
 import * as Atom from 'effect/reactivity/Atom';
-import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { log } from '@dxos/log';
 import { type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-transcription';
@@ -29,14 +28,19 @@ type Session<Track> = {
  * or switching views never orphans a session that the UI can no longer stop.
  */
 export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaStreamTrack> {
-  readonly #active = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
-  readonly #recordingFamily = Atom.family((key: string) => Atom.make((get) => get(this.#active).has(key)));
   readonly #sessions = new Map<string, Session<Track>>();
+  readonly #listeners = new Set<() => void>();
+  // The session map is the only state: an atom subscribes to it while mounted, so the registry can evict it freely.
+  readonly #recordingFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const update = () => get.setSelf(this.#sessions.has(key));
+      this.#listeners.add(update);
+      get.addFinalizer(() => this.#listeners.delete(update));
+      return this.#sessions.has(key);
+    }),
+  );
 
-  constructor(
-    private readonly _registry: Registry.AtomRegistry,
-    private readonly _deps: TranscriptRecorderDeps<Target, Track>,
-  ) {}
+  constructor(private readonly _deps: TranscriptRecorderDeps<Target, Track>) {}
 
   /** Whether the transcript under `key` is being recorded. */
   recordingAtom(key: string): Atom.Atom<boolean> {
@@ -51,36 +55,18 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     }
   }
 
+  /** Starts recording; a failed connect releases the microphone and clears the state before rejecting. */
   async start(key: string, target: Target): Promise<void> {
     if (this.#sessions.has(key)) {
       return;
     }
     const session: Session<Track> = { stopped: false };
     this.#sessions.set(key, session);
-    this.#setActive(key, true);
-    try {
-      const track = await this._deps.acquireTrack();
-      if (session.stopped) {
-        track.stop();
-        return;
-      }
-      session.track = track;
-      const transcriber = this._deps.createTranscriber(track, {
-        onSegments: (blocks) => this._deps.write(target, blocks),
-        onEnded: () => void this.stop(key).catch((err) => log.catch(err)),
-      });
-      session.transcriber = transcriber;
-      await transcriber.open();
-      // `close()` returns at once on a resource still opening, so a stop that raced the connect is honoured here.
-      if (session.stopped) {
-        await transcriber.close();
-        return;
-      }
-      transcriber.start();
-    } catch (err) {
-      log.catch(err);
+    this.#notify();
+    await this.#connect(key, target, session).catch(async (err) => {
       await this.stop(key);
-    }
+      throw err;
+    });
   }
 
   async stop(key: string): Promise<void> {
@@ -90,7 +76,7 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     }
     session.stopped = true;
     this.#sessions.delete(key);
-    this.#setActive(key, false);
+    this.#notify();
     session.track?.stop();
     session.transcriber?.stop();
     await session.transcriber?.close();
@@ -101,13 +87,30 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     await Promise.all([...this.#sessions.keys()].map((key) => this.stop(key)));
   }
 
-  #setActive(key: string, active: boolean): void {
-    const next = new Set(this._registry.get(this.#active));
-    if (active) {
-      next.add(key);
-    } else {
-      next.delete(key);
+  async #connect(key: string, target: Target, session: Session<Track>): Promise<void> {
+    const track = await this._deps.acquireTrack();
+    if (session.stopped) {
+      track.stop();
+      return;
     }
-    this._registry.set(this.#active, next);
+    session.track = track;
+    const transcriber = this._deps.createTranscriber(track, {
+      onSegments: (blocks) => this._deps.write(target, blocks),
+      onEnded: () => void this.stop(key).catch((err) => log.catch(err)),
+    });
+    session.transcriber = transcriber;
+    await transcriber.open();
+    // `close()` returns at once on a resource still opening, so a stop that raced the connect is honoured here.
+    if (session.stopped) {
+      await transcriber.close();
+      return;
+    }
+    transcriber.start();
+  }
+
+  #notify(): void {
+    for (const listener of this.#listeners) {
+      listener();
+    }
   }
 }
