@@ -18,6 +18,7 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import type * as Fold from '../../workspace/Fold.ts';
 import { linkTarget, requestOpen } from '../openCode.ts';
+import { mentionLabels, useCodeMentions } from './codeMentions.ts';
 
 /**
  * The chat, as Composer's assistant renders it: `ChatThread` over a `FeedModel`, with the
@@ -75,7 +76,7 @@ const toRows = (items: readonly Fold.Item[]): Row[] => {
   const rows: Row[] = [];
   for (const item of items) {
     if (item.kind === 'user') {
-      rows.push({ key: item.id, role: 'user', blocks: [{ _tag: 'text', text: item.text }] });
+      rows.push({ key: item.id, role: 'user', blocks: [{ _tag: 'text', text: mentionLabels(item.text) }] });
       continue;
     }
     let reply = rows.at(-1);
@@ -160,6 +161,7 @@ const Transcript = ({ items, busy, onSend }: ThreadIslandProps) => {
  */
 const Prompt = ({ busy, onSend }: { busy: boolean; onSend: (text: string) => boolean }) => {
   const editorRef = useRef<ChatEditorController>(null);
+  const mentions = useCodeMentions();
   // Tracked from the document rather than read on render: the send control enables as text appears.
   const [hasText, setHasText] = useState(false);
   const extensions = useMemo(
@@ -196,8 +198,9 @@ const Prompt = ({ busy, onSend }: { busy: boolean; onSend: (text: string) => boo
             markdown
             lineWrapping
             classNames='col-span-2 pt-0.5'
-            placeholder={busy ? 'Working…' : 'Ask about the repository…'}
+            placeholder={busy ? 'Working…' : 'Ask about the repository… (@ to mention code)'}
             extensions={extensions}
+            menu={mentions}
             onSubmit={onSend}
           />
         </Layout.Flex>

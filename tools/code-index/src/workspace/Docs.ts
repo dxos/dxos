@@ -116,6 +116,7 @@ export const instructions = (key: string): string =>
     '',
     'Name what you found by its tree id so the user can open it: write `<reference ref="ID">label</reference>`',
     'in your reply, where ID is `sym:<symbol IRI>`, `mod:<file IRI>` or `pkg:<package IRI>` — an IRI a query returned.',
+    'The user names code the same way: a `<reference ref="ID">` in their message is the item they mean; query its IRI.',
     '',
     'Prefer `Display.diagram` when the answer is a shape (dependencies, layering, a flow) and a',
     'table when it is a list of facts. Explore first with small queries and `print`, then display',
