@@ -13,9 +13,9 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 
-import { fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { type BackgroundGrid, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { createFractalTree, useDocumentHost } from '@dxos/react-ui-canvas/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -30,16 +30,25 @@ type StoryArgs = {
   levels: number;
   /** Nested levels drawn live below the open view; deeper ones are summarised. */
   liveDepth: number;
+  /** The grid the view starts with; the theme's own when unset. */
+  grid?: BackgroundGrid;
 };
 
-const DefaultStory = ({ levels, liveDepth }: StoryArgs) => {
+const DefaultStory = ({ levels, liveDepth, grid }: StoryArgs) => {
   const initial = useMemo<Scene.SceneDocument>(() => {
     const tree = createFractalTree(levels);
     return fromRenderLists2D(tree.views, { root: tree.root });
   }, [levels]);
   const { document, onIntent, onModelIntent } = useDocumentHost(initial);
+  const [backgroundGrid, setBackgroundGrid] = useState<BackgroundGrid | undefined>(grid);
   return (
-    <Editor2D.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent}>
+    <Editor2D.Root
+      document={document}
+      onIntent={onIntent}
+      onModelIntent={onModelIntent}
+      backgroundGrid={backgroundGrid}
+      onBackgroundGridChange={setBackgroundGrid}
+    >
       <Editor2D.Viewport liveDepth={liveDepth} />
       <Editor2D.Navigation />
       <Editor2D.Camera />
@@ -51,14 +60,19 @@ const DefaultStory = ({ levels, liveDepth }: StoryArgs) => {
 
 const meta: Meta<StoryArgs> = {
   title: 'ui/react-ui-canvas-editor/components/2d/Editor2D/Fractal',
-  // Keyed on the levels so a new drawing remounts the editor, whose document is made on mount.
-  render: (args) => <DefaultStory key={args.levels} {...args} />,
+  // Keyed on the levels and grid so either remounts the editor, whose document and grid are made on mount.
+  render: (args) => <DefaultStory key={`${args.levels}:${args.grid}`} {...args} />,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations: [...uiTranslations, ...formTranslations, ...menuTranslations] },
   argTypes: {
     levels: {
       control: { type: 'range', min: 1, max: 5, step: 1 },
       description: 'Levels of views below A before the drawing repeats',
+    },
+    grid: {
+      control: { type: 'inline-radio' },
+      options: ['none', 'dots', 'lines'],
+      description: 'The grid the view starts with',
     },
     liveDepth: {
       control: { type: 'range', min: 0, max: 4, step: 1 },
@@ -73,5 +87,5 @@ type Story = StoryObj<typeof meta>;
 
 /** Four levels of views below A; the last level opens A1 to A4 again. */
 export const Default: Story = {
-  args: { levels: 4, liveDepth: 3 },
+  args: { levels: 4, liveDepth: 3, grid: 'lines' },
 };
