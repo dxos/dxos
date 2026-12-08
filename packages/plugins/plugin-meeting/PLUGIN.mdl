@@ -262,11 +262,15 @@ feat F-6: Entity Extraction
 
   req F-6.1:
     when: entityExtraction setting is true and a transcript message arrives
-    then: Assistant annotates mentions of known objects (people, organisations) in the message
+    then: each mention of a person or organization in the space whose search finds one clear match is linked to it in the message
 
   req F-6.2:
     when: entityExtraction setting is false
     then: messages are stored without annotation enrichment
+
+  req F-6.3:
+    when: a mention matches several people or organizations equally, or none
+    then: it is left unlinked and kept on the message as a candidate
 ```
 
 ## Acceptance
@@ -473,14 +477,14 @@ test QA-2: A four-person meeting call, with notes taken during it
 ```mdl
 test QA-4: A live call's transcript fills the meeting
   desc: |
-    The call path end to end against the preview EDGE: the Meeting story's `CallTranscription` variant joins the stories'
+    The call path end to end against the preview EDGE: the Meeting story's `Transcription` variant joins the stories'
     shared call room, turns transcription on, and RealtimeKit's transcript of the local speaker lands in the meeting's
     Transcript tab. The story binds its identity to a test account itself. Needs a network and a microphone.
   actors: human
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/Meeting` `CallTranscription` in isolation mode
+    - storybook serves `plugins/plugin-meeting/stories/Meeting` `Transcription` in isolation mode
   steps:
     - name: Join the call
       do: Point at the call, and click Join in its toolbar.
@@ -651,6 +655,38 @@ decision D-14: QA-4 covers only F-3.5: it starts transcription from the CallTran
   affects: [QA-4, QA-5]
   why: A flow's coverage claim must match what its steps exercise, and the QA dialect allows `actors: agent` only when every step names an operation.
   source: https://github.com/dxos/dxos/pull/14495
+```
+
+```mdl
+decision D-15: Entity extraction ([F-6]) finds names in each segment deterministically, with no model call.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-16: Only the space's people and organizations are linked, and a mention is linked only when one match out-ranks the rest; the others are kept as candidates ([F-6.3]). Fills in [D-15].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1, F-6.3]
+  why: F-6.1 names people and organizations, and linking a tied mention to the first hit links the wrong person as often as the right one.
+```
+
+```mdl
+decision D-17: The Transcript tab shows the transcript as a section, without its own recording toolbar; the meeting's toolbar is the only transcription control.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MeetingArticle]
+  why: The transcript's own toggle starts a separate recorder writing to the same feed as the call.
+```
+
+```mdl
+decision D-18: The Meeting stories' call variants are named `Default` (the call alone) and `Transcription` (the call beside this tab's meeting); QA-4 runs `Transcription`.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [QA-4]
 ```
 
 ## Appendix: Extension Definitions

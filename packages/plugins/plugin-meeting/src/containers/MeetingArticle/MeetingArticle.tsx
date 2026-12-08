@@ -175,7 +175,12 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId }: Meeting
       )}
       {tab !== 'call' && articleData && (
         <Panel.Body>
-          <Surface.Surface type={AppSurface.Article} data={articleData} limit={1} />
+          {/* The transcript as a section, so it brings no recording toolbar: the meeting's own toolbar controls transcription. */}
+          <Surface.Surface
+            type={tab === 'transcript' ? AppSurface.Section : AppSurface.Article}
+            data={articleData}
+            limit={1}
+          />
         </Panel.Body>
       )}
     </Panel.Root>

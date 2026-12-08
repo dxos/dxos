@@ -9,9 +9,9 @@
  * Each tab boots its own identity and its own space, and its calls appear once the identity is bound to a
  * `test+*@dxos.org` account, since calls-service serves account holders only.
  *
- * - `Call`: the call alone in the shared room `ROOM_ID`, so a window per participant makes a multi-party call — the
+ * - `Default`: the call alone in the shared room `ROOM_ID`, so a window per participant makes a multi-party call — the
  *   lobby, then the participant grid with its hover toolbar (mic, camera, screenshare, raised hand, leave).
- * - `CallTranscription`: the shared-room call beside this tab's own meeting; Start transcription makes that meeting the
+ * - `Transcription`: the shared-room call beside this tab's own meeting; Start transcription makes that meeting the
  *   call's and shares the flag. The meeting stays per tab, and since the call's meeting is call-wide, the transcript
  *   lands in the meeting of the tab that last started transcription.
  * - `SharedMeeting` (shown as Meeting): the meeting as Composer shows it, one article whose Call tab joins the meeting's own room. A fresh load
@@ -342,11 +342,11 @@ export default meta;
 
 type Story = StoryObj<StoryArgs>;
 
-export const Call: Story = {
+export const Default: Story = {
   render: () => <CallView />,
 };
 
-export const CallTranscription: Story = {
+export const Transcription: Story = {
   render: () => <CallTranscriptionView />,
 };
 
