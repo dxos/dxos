@@ -12,7 +12,9 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
+import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
@@ -20,14 +22,23 @@ import { Sandbox, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
 import { OpaqueToolkit } from '@dxos/ai';
 import { AiSession, ToolExecutionServices, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
+import {
+  ProcessManager,
+  RemoteProcessManager,
+  RemoteTraceMonitor,
+  UnifiedProcessManager,
+  Verifier,
+} from '@dxos/compute-runtime';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as ComputeAgent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Ref, Registry } from '@dxos/echo';
 import { registryLayer } from '@dxos/echo-client';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { type ContentBlock, Message } from '@dxos/types';
 
 import type * as Store from '../Store.ts';
@@ -79,17 +90,68 @@ const describe = (cause: unknown): string =>
 
 const fail = (message: string) => (cause: unknown) => new AgentError({ message, cause });
 
-/** The code index runs no Composer operations, so an operation the model names has no handler here. */
-const noOperations: Operation.OperationService = {
-  invoke: (op, ..._input) => Effect.fail(new Operation.NoHandlerError(op.meta.key)),
-  schedule: () => Effect.void,
-  invokePromise: async (op, ..._input) => ({ error: new Operation.NoHandlerError(op.meta.key) }),
-};
+/**
+ * The operations code mode's `search` and `read` run on, over the assistant's database and registry. The code index
+ * runs no other Composer operation, so any other has no handler here.
+ */
+const documentationOperations = Layer.effect(
+  Operation.Service,
+  Effect.gen(function* () {
+    const services = yield* Effect.context<Database.Service | Registry.Service>();
+    const { Search, ReadSkill } = SkillManagerSkill.Operations;
+    // Through the search itself, not its handler: the handler declares the agent's services, which no turn here has.
+    const run = (op: Operation.Definition.Any, input: unknown): Effect.Effect<unknown, Operation.NoHandlerError> => {
+      switch (op.meta.key) {
+        case Search.meta.key:
+          return Schema.decodeUnknownEffect(Search.input)(input).pipe(
+            Effect.flatMap(SkillManagerSkill.searchDocumentation),
+            // It asks the operations which plugins are disabled; none are here, and it takes a failure as none.
+            Effect.provideService(Operation.Service, service),
+            Effect.provideContext(services),
+            Effect.orDie,
+          );
+        case ReadSkill.meta.key:
+          return Effect.gen(function* () {
+            const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, ReadSkill);
+            return yield* handler(yield* Schema.decodeUnknownEffect(ReadSkill.input)(input));
+          }).pipe(Effect.provideContext(services), Effect.orDie);
+        default:
+          return Effect.fail(new Operation.NoHandlerError(op.meta.key));
+      }
+    };
+    const invoke = <I, O>(op: Operation.Definition<I, O>, input: unknown): Effect.Effect<O, Operation.NoHandlerError> =>
+      run(op, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(op.output)), Effect.orDie);
+    const service: Operation.OperationService = {
+      invoke: (op, ...[input]) => invoke(op, input),
+      schedule: () => Effect.void,
+      invokePromise: (op, ...[input]) =>
+        EffectEx.runPromise(
+          invoke(op, input).pipe(Effect.match({ onSuccess: (data) => ({ data }), onFailure: (error) => ({ error }) })),
+        ),
+    };
+    return service;
+  }),
+);
+
+/** Runs each `eval` call as a child process of the turn's, as code mode requires; it serves no operations of its own. */
+const processManager = UnifiedProcessManager.layer.pipe(
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
+  Layer.provideMerge(RemoteProcessManager.layerNoop),
+  Layer.provideMerge(RemoteTraceMonitor.layerNoop),
+  Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty)),
+  Layer.provide(KeyValueStore.layerMemory),
+  Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.make())),
+  Layer.provide(AtomRegistry.layer),
+  Layer.provide(Trace.layerNoop),
+);
 
 /** The assistant's runtime: an in-memory database, a registry holding the code index skill, and the tool services. */
 const runtimeLayer = ToolExecutionServices.pipe(
-  Layer.provideMerge(Layer.succeed(Operation.Service, noOperations)),
-  // Code mode always states the Skill Manager's lookups, so their definitions must resolve even though none runs here.
+  Layer.provideMerge(processManager),
+  Layer.provideMerge(documentationOperations),
+  // Code mode states the Skill Manager's lookups, so their definitions must resolve even where no handler runs here.
   Layer.provideMerge(
     Layer.effect(
       Registry.Service,

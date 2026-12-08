@@ -57,6 +57,12 @@ describe('Docs', () => {
     const prompt = CodeIndexSkill.dialectInstructions({ operations: [] });
     expect(prompt.startsWith(EffectDialect.instructions({ operations: [] }))).toBe(true);
     expect(prompt).toContain('const Rdf: Service<');
-    expect(prompt).toContain(`DOCS['skills/${CodeIndexSkill.KEY}.md']`);
+    expect(prompt).toContain(`yield* read('${CodeIndexSkill.KEY}')`);
+  });
+
+  test('the diagram DSL is a resource the instructions point at, not a copy in them', () => {
+    expect(Object.keys(CodeIndexSkill.skill.resources ?? {})).toEqual(['diagrams.md']);
+    expect(CodeIndexSkill.instructions()).toContain(`yield* read('${CodeIndexSkill.KEY}', 'diagrams.md')`);
+    expect(CodeIndexSkill.instructions()).not.toContain('same-col X');
   });
 });

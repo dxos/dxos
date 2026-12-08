@@ -125,6 +125,21 @@ describe('Agent', () => {
     expect(result?._tag === 'ToolResult' && result.output).toContain('stored false');
   });
 
+  test("the model's code reads the code index skill and its resources", async () => {
+    const code = [
+      `yield* print(yield* read('${CodeIndexSkill.KEY}'));`,
+      `yield* print(yield* read('${CodeIndexSkill.KEY}', 'diagrams.md'));`,
+    ].join('\n');
+    const model = scripted([{ parts: [evalCall(code, 'docs')] }, { parts: [text('Read them.')] }]);
+    const { events } = await run('docs', model.layer);
+
+    const result = events.find((event) => event._tag === 'ToolResult');
+    expect(result).toMatchObject({ callId: 'docs', ok: true });
+    const output = result?._tag === 'ToolResult' ? result.output : '';
+    expect(output).toContain('THE RULE THAT MATTERS');
+    expect(output).toContain('`node <id> ["Label"]');
+  });
+
   test('a failing service call fails the code, and the model is told why', async () => {
     const model = scripted([
       {
