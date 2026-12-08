@@ -177,14 +177,17 @@ export class AutomergeDataSource implements IndexDataSource {
       for (const { documentId, heads: docHeads } of changedDocuments) {
         const firstObject = objects.length;
         let docSpaceId: SpaceId | null = null;
+        // The engine can hold a change before the loaded document has applied it, so the cursor records what was read.
+        let readCursor: A.Heads = docHeads;
         const markRead = (spaceId: SpaceId | null) =>
-          updatedCursors.push({ spaceId, resourceId: documentId, cursor: headsCodec.encode(docHeads) });
+          updatedCursors.push({ spaceId, resourceId: documentId, cursor: headsCodec.encode(readCursor) });
         try {
           using lease = yield* Effect.promise(() => this.#automergeHost.loadDoc<DatabaseDirectory>(ctx, documentId));
           if (!lease) {
             continue;
           }
           const doc: DatabaseDirectory = lease.doc();
+          readCursor = A.getHeads(doc);
 
           const spaceId = yield* Effect.promise(() =>
             DatabaseDirectory.getSpaceId(doc).catch((err) => {
