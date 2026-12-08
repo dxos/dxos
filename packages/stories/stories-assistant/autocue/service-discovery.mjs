@@ -144,7 +144,7 @@ export const steps = [
         value: 'Found at run time through one ServiceBroker',
         subtitle: 'real services, a scripted model',
         position: 'top',
-        hold: 8_000,
+        hold: 5_000,
       });
     },
   },

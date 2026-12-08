@@ -19,7 +19,7 @@ export const PROMPT =
   'and make a 3-second teaser clip if one fits the budget.';
 
 /** A turn's pause before it answers, so the chat reads as a conversation rather than a burst. */
-const THINKING = '2500 millis';
+const THINKING = '1200 millis';
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
