@@ -14,9 +14,14 @@ import * as Tree from './Tree.ts';
 /**
  * What a declaration is in this codebase, beyond its TypeScript kind: the classes the rule files
  * derive (`rules/10-effect.n3`, `20-echo.n3`, `30-compute.n3`, `40-composer.n3`). The tree, the
- * palette and the relation lists draw a node by its role where it has one. Most specific first.
+ * palette and the relation lists draw a node by its role where it has one. Most specific first: an
+ * ECHO type is also a schema.
  */
-export const ROLES = [{ role: 'schema', class: 'Schema' }] as const;
+export const ROLES = [
+  { role: 'echo-relation', class: 'EchoRelation' },
+  { role: 'echo-type', class: 'EchoType' },
+  { role: 'schema', class: 'Schema' },
+] as const;
 
 export type Role = (typeof ROLES)[number]['role'];
 

@@ -76,9 +76,17 @@ const GROUP_GLYPHS: Record<string, Glyph> = {
  * type it declares, the rest by what they are to Composer.
  */
 const ROLE_GLYPHS: Record<string, { readonly glyph: Glyph; readonly label: string }> = {
-  schema: {
+  'schema': {
     glyph: { icon: SYMBOL_ICONS['symbol-interface'], className: SYMBOL_GLYPHS.type.className },
     label: 'schema',
+  },
+  'echo-type': {
+    glyph: { icon: 'ph--cube--regular', className: 'text-[#0a7f74] dark:text-[#2dd4bf]' },
+    label: 'ECHO type',
+  },
+  'echo-relation': {
+    glyph: { icon: 'ph--arrows-left-right--regular', className: 'text-[#0a7f74] dark:text-[#2dd4bf]' },
+    label: 'ECHO relation',
   },
 };
 

@@ -37,6 +37,13 @@ const CASES: readonly Case[] = [
     facts: [`<${symbol('PersonAlias')}> ${deus('resolvesTo')} <${symbol('Person')}> .`],
     role: 'schema',
   },
+  {
+    // An ECHO type is a schema too; it reads as the more specific.
+    id: `${Tree.SYMBOL}${symbol('Task')}`,
+    facts: [type('Task', 'Schema'), type('Task', 'EchoType')],
+    role: 'echo-type',
+  },
+  { id: `${Tree.SYMBOL}${symbol('HasTask')}`, facts: [type('HasTask', 'EchoRelation')], role: 'echo-relation' },
 ];
 
 /** Roles are read from the classes the rule files derive; here those facts are loaded into a real store. */
