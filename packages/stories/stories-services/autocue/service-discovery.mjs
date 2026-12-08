@@ -53,12 +53,14 @@ const waitForCursor = (page, cursor, timeout = 30_000) =>
   );
 
 /** Plays the replay on camera until `cursor` events have rendered, then holds there. */
-const playTo = async ({ demo, page }, cursor) => {
+const playTo = async ({ demo, page }, cursor, { clear = true } = {}) => {
   await armPause(page, cursor);
   await demo.click({ selector: TOGGLE, label: 'Play' });
   await waitForCursor(page, cursor);
-  // The caption sits over the service cards, so it goes once the phase has rendered and the result is what is read.
-  await demo.clearCaption({});
+  if (clear) {
+    // The caption sits over the service cards, so it goes once the phase has rendered and the result is what is read.
+    await demo.clearCaption({});
+  }
 };
 
 /** Scrolls a service's card to the top of the services panel, clear of the caption at the bottom of the frame. */
@@ -134,10 +136,12 @@ export const steps = [
     narration: 'Two keyless APIs give the holidays and the exchange rate.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the third script finishes', subtitle: SUBTITLE });
+      // Bring the service's card into view as it is found, so its call lands on screen.
+      await playTo({ demo, page }, 34, { clear: false });
+      await reveal({ demo, page }, 'apis.guru/canada-holidays.ca');
       await playTo({ demo, page }, 42);
       await visible(page, '[data-testid="script-s3"][data-status="done"]');
       await hasText(page, '[data-testid="script-s3-output"]', '1 USD = 1.42 CAD');
-      await reveal({ demo, page }, 'apis.guru/canada-holidays.ca');
       await demo.sleep({ ms: 1_000 });
     },
   },
@@ -146,9 +150,10 @@ export const steps = [
     narration: 'It picks the cheapest Apify scraper, but with no token the run is refused, at no cost.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the fourth script fails', subtitle: SUBTITLE });
+      await playTo({ demo, page }, 49, { clear: false });
+      await reveal({ demo, page }, 'apify.com/epctex/google-maps-scraper');
       await playTo({ demo, page }, 54);
       await visible(page, '[data-testid="script-s4"][data-status="failed"]');
-      await reveal({ demo, page }, 'apify.com/epctex/google-maps-scraper');
       await hasText(page, '[data-testid="service-apify.com/epctex/google-maps-scraper"]', '1 failed');
       await hasText(page, '[data-testid="budget"]', '$0.00 of $2.00');
       await demo.sleep({ ms: 2_000 });
@@ -159,10 +164,10 @@ export const steps = [
     narration: 'It falls back to a free search for places nearby.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the places table appears', subtitle: SUBTITLE });
+      await reveal({ demo, page }, 'apis.guru/gov.bc.ca:geocoder');
       await playTo({ demo, page }, 67);
       await visible(page, '[data-testid="artifact-places"]');
       await hasText(page, '[data-testid="script-s5-output"]', '8 attractions within 3 km');
-      await reveal({ demo, page }, 'apis.guru/gov.bc.ca:geocoder');
       await demo.sleep({ ms: 1_000 });
     },
   },
@@ -171,16 +176,17 @@ export const steps = [
     narration: 'The teaser comes from the space’s own video generator, at two cents a second.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the teaser clip appears', subtitle: SUBTITLE });
+      await playTo({ demo, page }, 73, { clear: false });
+      await reveal({ demo, page }, 'org.dxos.service.studio.videoGenerator#pruna/p-video');
       await playTo({ demo, page }, 78);
       await visible(page, '[data-testid="artifact-teaser"]');
-      await reveal({ demo, page }, 'org.dxos.service.studio.videoGenerator#pruna/p-video');
       await hasText(page, '[data-testid="service-org.dxos.service.studio.videoGenerator#pruna/p-video"]', '$0.06');
       await demo.sleep({ ms: 1_000 });
     },
   },
   {
     name: 'Read the itinerary and the spend',
-    narration: 'The itinerary lands, and the budget shows six cents spent.',
+    narration: 'The itinerary lands.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play to the end of the session', subtitle: SUBTITLE });
       await playTo({ demo, page }, 80);
@@ -192,7 +198,7 @@ export const steps = [
   {
     name: 'Six services, four registries, $0.06 of $2.00',
     narration:
-      'The agent was written against none of these services: it found all six through one ServiceBroker, across four registries that plugins contribute, and stayed within its budget.',
+      'The agent was written against none of these services: it found all six through one ServiceBroker, across four plugin registries, within budget.',
     run: async ({ demo }) => {
       // A caption with a hold keeps its still frames through the trim; at the top it leaves the cards and the budget clear.
       await demo.caption({
