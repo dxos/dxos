@@ -1,7 +1,5 @@
 ---
-'@dxos/compute-runtime': patch
-'@dxos/edge-compute': patch
-'@dxos/edge-client': patch
+'@dxos/compute-runtime': minor
 ---
 
-Resetting a remote feed trigger writes `Feed.START` to its cursor in ECHO, as for a local one: EDGE keeps the same cursor and sees the change. The EDGE reset endpoint and its client calls are removed.
+Resetting a remote feed trigger writes `Feed.START` to its cursor in ECHO, as for a local one, and EDGE runs from that cursor. Breaking: `RemoteTriggerManager.Manager.resetTrigger`, `EdgeHttpClient.resetTrigger` and the EDGE reset endpoint they called are removed.
