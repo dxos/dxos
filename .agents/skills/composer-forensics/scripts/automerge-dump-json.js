@@ -9,7 +9,7 @@ import { findLargestDocumentId } from './src/automerge-load.js';
 const usage = `Usage: automerge-dump-json.js <DXOS.sqlite> <document-id|--largest> [--pretty] [--out-dir /tmp]
 
 Loads an automerge document from SQLite chunks and writes:
-  - <document-id>.bin  merged snapshot + incremental chunk bytes (StorageSubsystem order)
+  - <document-id>.bin  merged chunk bytes, in the order automerge-repo loads them
   - <document-id>.json Automerge.toJS() output
 
 Examples:

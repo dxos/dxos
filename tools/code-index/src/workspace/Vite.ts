@@ -163,7 +163,7 @@ export const middleware = ({
                * pre-bundling it is what converts the CommonJS packages it depends on. Its own
                * automerge imports are externalized out of that chunk and land back here.
                */
-              exclude: ['@automerge/automerge', '@automerge/automerge-subduction'],
+              exclude: ['@automerge/automerge', '@automerge/subduction'],
             },
             logLevel: 'warn',
           }),

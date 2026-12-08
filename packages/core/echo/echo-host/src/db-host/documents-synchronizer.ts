@@ -15,7 +15,7 @@ import { log } from '@dxos/log';
 import { type DataService } from '@dxos/protocols/rpc';
 import { countWork } from '@dxos/util';
 
-import { type AutomergeHost, type DocumentLease } from '../automerge/index.ts';
+import { type AutomergeHost, type DocumentLease, headsWithChanges } from '../automerge/index.ts';
 import { sameHeads } from '../query/object-state.ts';
 
 const MAX_UPDATE_FREQ = 10; // [updates/sec]
@@ -422,18 +422,16 @@ export class DocumentsSynchronizer extends Resource {
 
     const syncState = this._syncStates.get(documentId);
     invariant(syncState, 'Sync state for document not found');
-    // Resident before the import, so the mutation merges into the document's stored history rather
-    // than into an empty document that would leave it parked as a change without its dependencies.
-    // A load that fails rejects the whole update, and the client re-sends the batch.
+    // Loaded for the heads the mutation lands on. A load that fails rejects the whole update, and the client
+    // re-sends the batch.
     using lease = await this._params.automergeHost.loadDoc<DatabaseDirectory>(ctx, documentId, {
       timeout: RELOAD_TIMEOUT,
     });
     invariant(lease, 'Document not found');
     const headsBefore = A.getHeads(lease.doc());
-    const imported = this._params.automergeHost.createDoc(mutation, { documentId, preserveHistory: true });
-    // Read before awaiting: another client's write imported meanwhile is not something this client holds.
-    const headsAfter = A.getHeads(lease.doc());
-    using _imported = await imported;
+    const changes = await this._params.automergeHost.writeChanges(documentId, mutation);
+    // Derived rather than read: another client's write stored meanwhile is not something this client holds.
+    const headsAfter = headsWithChanges(headsBefore, changes);
 
     if (A.equals(headsBefore, syncState.lastSentHead)) {
       // No new mutations were discovered on network, so we do not need to send updates from worker to client.

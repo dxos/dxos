@@ -166,12 +166,12 @@ describe('countIndexBacklog', () => {
     const read = await run(readFeedPin());
     await append(70);
     const pin = await run(readFeedPin());
-    expect(await run(countIndexBacklog({ pin, spaceIds: [spaceId] }))).toEqual({
+    expect(await run(countIndexBacklog({ pin, spaceIds: [spaceId], documentIds: [] }))).toEqual({
       documents: 0,
       blocks: 120,
       catchUp: 0,
     });
-    expect(await run(countIndexBacklog({ pin, spaceIds: [SpaceId.random()] }))).toEqual({
+    expect(await run(countIndexBacklog({ pin, spaceIds: [SpaceId.random()], documentIds: [] }))).toEqual({
       documents: 0,
       blocks: 0,
       catchUp: 0,
@@ -187,7 +187,7 @@ describe('countIndexBacklog', () => {
       }),
     );
     await append(5);
-    expect(await run(countIndexBacklog({ pin, spaceIds: [spaceId] }))).toEqual({
+    expect(await run(countIndexBacklog({ pin, spaceIds: [spaceId], documentIds: [] }))).toEqual({
       documents: 0,
       blocks: 70,
       catchUp: 5,
@@ -204,8 +204,34 @@ describe('countIndexBacklog', () => {
       );
     const [first, second] = IndexEngine.primaryIndexNames;
     await setCursor(second, `token|${pin}`);
-    expect((await run(countIndexBacklog({ pin, spaceIds: [spaceId] }))).blocks).toBe(70);
+    expect((await run(countIndexBacklog({ pin, spaceIds: [spaceId], documentIds: [] }))).blocks).toBe(70);
     await setCursor(first, null);
-    expect((await run(countIndexBacklog({ pin, spaceIds: [spaceId] }))).blocks).toBe(120);
+    expect((await run(countIndexBacklog({ pin, spaceIds: [spaceId], documentIds: [] }))).blocks).toBe(120);
+  });
+
+  test('stored documents without a cursor in the furthest-behind primary index are the rebuild', async () => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const host = new EchoHost({ runtime });
+    await host.open(Context.default());
+    onTestFinished(async () => {
+      await host.close();
+    });
+    const run = RuntimeProvider.runPromise(runtime);
+    const documentIds = ['doc-indexed', 'doc-partial', 'doc-new'];
+    const [first] = IndexEngine.primaryIndexNames;
+    await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        for (const indexName of IndexEngine.primaryIndexNames) {
+          yield* sql`INSERT INTO indexCursor (indexName, spaceId, sourceName, resourceId, cursor)
+            VALUES (${indexName}, '', 'automerge', 'doc-indexed', 'heads')`;
+        }
+        yield* sql`INSERT INTO indexCursor (indexName, spaceId, sourceName, resourceId, cursor)
+          VALUES (${first}, '', 'automerge', 'doc-partial', 'heads')`;
+      }),
+    );
+    const { documents } = await run(countIndexBacklog({ pin: FeedProtocol.FEED_START, spaceIds: [], documentIds }));
+    expect(documents).toBe(2);
   });
 });

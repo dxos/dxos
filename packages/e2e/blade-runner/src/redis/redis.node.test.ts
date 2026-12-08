@@ -2,7 +2,6 @@
 // Copyright 2024 DXOS.org
 //
 
-import { type Message, type PeerId } from '@automerge/automerge-repo';
 import { create } from '@bufbuild/protobuf';
 import { type Any, AnySchema } from '@bufbuild/protobuf/wkt';
 import { Redis, type RedisOptions } from 'ioredis';
@@ -27,6 +26,9 @@ import { createRedisReadableStream, createRedisRpcPort, createRedisWritableStrea
  *               `redis-server --port 6378` to start a Redis server on port 6378.
  * TODO(mykola): Mock Redis server.
  */
+/** A frame the Redis streams carry through cbor; the test only checks that it round-trips. */
+type TestMessage = { type: string; senderId: string; targetId: string; data: Uint8Array };
+
 describe.skip('Redis', () => {
   test('two redis client can exchange messages', async () => {
     const client = await setupRedisClient();
@@ -80,7 +82,7 @@ describe.skip('Redis', () => {
   test('echo connection', async () => {
     const [aliceConnection, bobConnection] = await createLinkedTestEchoConnections();
 
-    const checkConnection = async (readable: ReadableStream<Message>, writable: WritableStream<Message>) => {
+    const checkConnection = async (readable: ReadableStream<TestMessage>, writable: WritableStream<TestMessage>) => {
       const reader = readable.getReader();
       const writer = writable.getWriter();
       onTestFinished(() => reader.releaseLock());
@@ -89,10 +91,10 @@ describe.skip('Redis', () => {
       onTestFinished(() => writer.abort());
       const receivedMessage = reader.read();
 
-      const data = {
+      const data: TestMessage = {
         type: 'sync',
-        senderId: 'sender' as PeerId,
-        targetId: 'receiver' as PeerId,
+        senderId: 'sender',
+        targetId: 'receiver',
         data: new Uint8Array([1, 2, 3]),
       };
       await writer.write(data);

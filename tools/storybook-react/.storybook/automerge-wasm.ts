@@ -4,11 +4,11 @@
 
 /// <reference types="vite/client" />
 
-import subductionWasmUrl from '@automerge/automerge-subduction/wasm?url';
 import automergeWasmUrl from '@automerge/automerge/automerge.wasm?url';
 import { initializeWasm } from '@automerge/automerge/slim';
+import subductionWasmUrl from '@automerge/subduction/wasm?url';
 
-import initSubductionWasm from './subduction-wasm.js';
+import { initSync as initSubductionSync } from './subduction-wasm.js';
 
 let initialized: Promise<void> | undefined;
 
@@ -19,7 +19,8 @@ let initialized: Promise<void> | undefined;
 export const initEchoHostWasm = (): Promise<void> => {
   initialized ??= Promise.all([
     initializeWasm(automergeWasmUrl),
-    initSubductionWasm({ module_or_path: subductionWasmUrl }),
+    // `/slim` exports only the synchronous init, so the module is compiled here, streamed from its URL.
+    WebAssembly.compileStreaming(fetch(subductionWasmUrl)).then((module) => initSubductionSync({ module })),
   ]).then(() => undefined);
   return initialized;
 };

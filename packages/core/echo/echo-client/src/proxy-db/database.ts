@@ -1496,6 +1496,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     return this._entityManager.waitUntilHeadsReplicated(heads);
   }
 
+  /** @deprecated A no-op: the host reads heads off the Subduction engine, so there is no index to rebuild. */
   reIndexHeads() {
     return this._entityManager.reIndexHeads();
   }

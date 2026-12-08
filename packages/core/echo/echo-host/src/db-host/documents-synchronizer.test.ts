@@ -416,18 +416,18 @@ describe('DocumentsSynchronizer', () => {
     await synchronizer2.addDocuments([{ documentId }]);
     await asyncTimeout(Promise.all([client1.loaded(documentId), client2.loaded(documentId)]), 1_000);
 
-    // Holds the first write's import open until the second client's write has been imported.
-    const createDoc = host.createDoc.bind(host);
-    const secondImported = new Trigger();
-    let imports = 0;
-    vi.spyOn(host, 'createDoc').mockImplementation(async (initialValue, opts) => {
-      const lease = await createDoc(initialValue, opts);
-      if (++imports === 1) {
-        await secondImported.wait();
+    // Holds the first write open until the second client's write has been stored.
+    const writeChanges = host.writeChanges.bind(host);
+    const secondWritten = new Trigger();
+    let writes = 0;
+    vi.spyOn(host, 'writeChanges').mockImplementation(async (documentId, changes) => {
+      const written = await writeChanges(documentId, changes);
+      if (++writes === 1) {
+        await secondWritten.wait();
       } else {
-        secondImported.wake();
+        secondWritten.wake();
       }
-      return lease;
+      return written;
     });
 
     await Promise.all([

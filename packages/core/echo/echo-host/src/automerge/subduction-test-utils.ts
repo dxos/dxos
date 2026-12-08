@@ -44,12 +44,13 @@ export const waitForEviction = async (expect: ExpectStatic, host: AutomergeHost,
     .toBe(false);
 };
 
-/** Resolves once the document satisfies `predicate`, re-checked on each change event. */
+/** Resolves once the document satisfies `predicate`, re-checked on each change event and once it is ready. */
 export const waitForDoc = async <T>(
   handle: {
     doc(): T | undefined;
     on(event: 'change', listener: () => void): unknown;
     off(event: 'change', listener: () => void): unknown;
+    waitUntilReady?(): Promise<void>;
   },
   predicate: (doc: T | undefined) => boolean,
   { timeout = SYNC_WINDOW_MS }: { timeout?: number } = {},
@@ -63,7 +64,9 @@ export const waitForDoc = async <T>(
   handle.on('change', check);
   try {
     check();
-    await trigger.wait({ timeout });
+    // A lease that becomes ready already holding its full content fires no `change`.
+    const ready = handle.waitUntilReady?.().then(check);
+    await Promise.all([trigger.wait({ timeout }), ready]);
   } finally {
     handle.off('change', check);
   }

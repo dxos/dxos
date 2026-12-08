@@ -1442,6 +1442,7 @@ export class EntityManager implements IDatabaseBinding {
     );
   }
 
+  /** @deprecated A no-op: the host reads heads off the Subduction engine, so there is no index to rebuild. */
   async reIndexHeads(): Promise<void> {
     const root = this.getSpaceRootDocHandle();
     const doc = this.#rootDirectory();

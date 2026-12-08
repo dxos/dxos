@@ -126,11 +126,11 @@ import {
 } from './service-stack.ts';
 
 /**
- * Subduction needs the edge clients as well as the feature flag: the flag is set in config profiles
+ * The EDGE Subduction replicator needs the edge clients as well as the feature flag: the flag is set in config profiles
  * that configure no edge endpoint, and requiring a tag nothing provides would prune the specs that
  * declare it — silently taking the data space manager, and every service built on it, with them.
  */
-const subductionEnabled = (options: ServiceStackServices): boolean =>
+const edgeReplicatorEnabled = (options: ServiceStackServices): boolean =>
   !!options.edgeFeatures?.subductionReplicator && !!options.edgeAvailable;
 
 /**
@@ -411,7 +411,6 @@ export const EchoHostSpec = (options: ServiceStackServices) =>
     requires: [Hook.Controller, IdentityContract.ManagerService, SpaceManagerService, SqlClient.SqlClient],
     make: () =>
       echoHostLayer({
-        useSubduction: options.edgeFeatures?.subductionReplicator,
         queryExecutor: options.queryExecutor,
       }),
   });
@@ -430,7 +429,7 @@ export const DataSpaceManagerSpec = (options: ServiceStackServices) =>
       InvitationsContract.ManagerService,
       // Read with `Effect.serviceOption`, so each is required only where it is also provided.
       ...(options.disableP2pReplication ? [] : [MeshEchoReplicatorService]),
-      ...(subductionEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
+      ...(edgeReplicatorEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
     ],
     make: () => DataSpaceManagerLayer({ runtimeProps: options, edgeFeatures: options.edgeFeatures }),
   });
@@ -504,7 +503,7 @@ export const IdentityEdgeServicesSpec = (options: ServiceStackServices) =>
       IdentityContract.ManagerService,
       EdgeHttpClientService,
       // Read with `Effect.serviceOption`, so it is required only where it is also provided.
-      ...(subductionEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
+      ...(edgeReplicatorEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
     ],
     make: () =>
       Layer.effectDiscard(
@@ -911,7 +910,7 @@ export const clientServiceSpecs = (options: ServiceStackServices): Service.AnyPr
   CrossDeviceSpaceSynchronizerSpec,
 
   ...(options.disableP2pReplication ? [] : [MeshReplicatorSpec, MeshReplicatorRegistrationSpec]),
-  ...(subductionEnabled(options) ? [EdgeSubductionReplicatorSpec, EdgeSubductionReplicatorRegistrationSpec] : []),
+  ...(edgeReplicatorEnabled(options) ? [EdgeSubductionReplicatorSpec, EdgeSubductionReplicatorRegistrationSpec] : []),
   ...(options.edgeAvailable ? [IdentityEdgeServicesSpec(options)] : []),
   FeedSyncerSpec,
 

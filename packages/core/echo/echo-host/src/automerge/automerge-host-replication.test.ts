@@ -362,8 +362,8 @@ describe('AutomergeHost replication over links', () => {
       expect(waiting.doc().text).toEqual('gated');
     });
 
-    // Fails: a grant re-syncs only documents the holder has open, and the reader's settled lookup never asks again.
-    test.fails('a refused document the holder has evicted syncs once the holder lists it', async ({ expect }) => {
+    // The reader's lookup already settled as unavailable and never asks again, so the holder offers what it granted.
+    test('a refused document the holder has evicted syncs once the holder lists it', async ({ expect }) => {
       const holder = await openHost();
       const reader = await openHost();
       const network = new LinkNetwork();
@@ -383,8 +383,8 @@ describe('AutomergeHost replication over links', () => {
       expect(waiting.doc().text).toEqual('gated');
     });
 
-    // Fails: unbind drops entries the engine still observes for an open document, so the rebind re-runs none.
-    test.fails('a refused document syncs once the peer reconnects', async ({ expect }) => {
+    // The engine keeps the signal it got for an open document across the reconnect, so the rebind re-runs the denial.
+    test('a refused document syncs once the peer reconnects', async ({ expect }) => {
       const holder = await openHost();
       const reader = await openHost();
       const network = new LinkNetwork();

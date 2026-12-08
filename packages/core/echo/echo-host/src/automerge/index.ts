@@ -3,6 +3,7 @@
 //
 
 export * from './automerge-host.ts';
+export * from './change-chunks.ts';
 export * from './document-lease.ts';
 export * from './handle-state.ts';
 export * from './sqlite-storage-adapter.ts';

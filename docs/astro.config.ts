@@ -408,7 +408,7 @@ export default defineConfig({
       alias: [{ find: /^astro:i18n$/, replacement: path.join(import.meta.dirname, 'src/sidebar-topics-i18n.ts') }],
     },
     optimizeDeps: {
-      exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/automerge-subduction'],
+      exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/subduction'],
     },
     // Workers the demos start load wasm with top-level await, which only an ES module worker supports.
     worker: {

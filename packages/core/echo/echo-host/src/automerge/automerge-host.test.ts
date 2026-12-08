@@ -10,7 +10,6 @@ import {
   generateAutomergeUrl,
   parseAutomergeUrl,
 } from '@automerge/automerge-repo';
-import { CommitId, SedimentreeId } from '@automerge/automerge-subduction';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { sleep } from '@dxos/async';
@@ -22,8 +21,7 @@ import { range } from '@dxos/util';
 
 import { createTestSqliteRuntime } from '../testing/index.ts';
 import { TestReplicationNetwork } from '../testing/index.ts';
-import { AutomergeHost, type RootDocumentSpaceKeyProvider, documentIdToSedimentreeIdHex } from './automerge-host.ts';
-import { type EchoNetworkAdapter } from './echo-network-adapter.ts';
+import { AutomergeHost, type RootDocumentSpaceKeyProvider } from './automerge-host.ts';
 import { deriveCollectionIdFromSpaceId } from './space-collection.ts';
 import { waitForEviction } from './subduction-test-utils.ts';
 
@@ -219,60 +217,6 @@ describe('AutomergeHost', () => {
     await network.close();
   });
 
-  test('loadDoc with fetchFromNetwork=false does not announce when doc is in storage', { timeout: 5_000 }, async () => {
-    // Pre-populate host1's storage with the doc, then close so that the
-    // host1 we test with has the doc on disk but did not author it (i.e.
-    // it's not in `_createdDocuments` and won't auto-announce).
-    const tmpPath = `/tmp/dxos-${PublicKey.random().toHex()}.db`;
-    let documentId: DocumentId;
-    {
-      const { runtime, dispose } = createTestSqliteRuntime(tmpPath);
-      const provider = await setupAutomergeHost(runtime);
-      const handle = await provider.createDoc({ text: 'Hello world' });
-      documentId = handle.documentId;
-      await provider.flush(Context.default());
-      await provider.close();
-      await dispose();
-    }
-
-    const { runtime: runtime1, dispose: dispose1 } = createTestSqliteRuntime(tmpPath);
-    onTestFinished(() => dispose1());
-    const host1 = await setupAutomergeHost(runtime1);
-
-    const { runtime: runtime2, dispose: dispose2 } = createTestSqliteRuntime();
-    onTestFinished(() => dispose2());
-    const host2 = await setupAutomergeHost(runtime2);
-
-    const network = await new TestReplicationNetwork().open();
-    await host1.addReplicator(Context.default(), await network.createReplicator());
-    await host2.addReplicator(Context.default(), await network.createReplicator());
-
-    // Spy on host2's incoming-request event — fires when any peer sends
-    // an automerge `request` message for a doc to host2. If host1 ever
-    // announced wanting `documentId`, this would trigger.
-    const requests: DocumentId[] = [];
-    const adapter = (host2 as unknown as { _echoNetworkAdapter: EchoNetworkAdapter })._echoNetworkAdapter;
-    adapter.documentRequested.on(({ documentId: requestedId }) => {
-      requests.push(requestedId);
-    });
-
-    // Load the doc that's already on disk; should resolve from storage.
-    const loaded = await host1.loadDoc<{ text: string }>(Context.default(), documentId, {
-      fetchFromNetwork: false,
-    });
-    invariant(loaded);
-    expect(loaded.doc()!.text).toEqual('Hello world');
-
-    // Give any in-flight share-policy debounce a chance to fire.
-    await sleep(100);
-
-    expect(requests).not.toContain(documentId);
-
-    await host1.close();
-    await host2.close();
-    await network.close();
-  });
-
   test('collection synchronization', { timeout: 30_000 }, async () => {
     const NUM_DOCUMENTS = 10;
 
@@ -309,14 +253,13 @@ describe('AutomergeHost', () => {
     await network.close();
   });
 
-  // A document that is `ready` locally but whose heads disagree with a peer's is the one case
-  // neither Subduction retry path covers: `findWithProgress` resolves from the existing query, and
-  // `shareConfigChanged()` skips entries whose last sync succeeded. `_handleCollectionSync` is the
-  // only place that sees the divergence, so it has to be the place that acts on it.
+  // A document that is `ready` locally but whose heads disagree with a peer's is one the engine has
+  // no reason to sync again: it syncs a document when it opens and when a sync decision changes.
+  // `_handleCollectionSync` is the only place that sees the divergence, so it has to act on it.
   test('a diverged ready document is resynced once per head pair', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
-    const host = new AutomergeHost({ runtime, useSubduction: true });
+    const host = new AutomergeHost({ runtime });
     await host.open();
     onTestFinished(async () => {
       if (host.isOpen) {
@@ -371,7 +314,7 @@ describe('AutomergeHost', () => {
   test('a resident document whose heads overlap is synced, and resynced once for a remote head it lacks', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
-    const host = new AutomergeHost({ runtime, useSubduction: true });
+    const host = new AutomergeHost({ runtime });
     await host.open();
     onTestFinished(async () => {
       if (host.isOpen) {
@@ -415,7 +358,6 @@ describe('AutomergeHost', () => {
     onTestFinished(() => dispose());
     const host = new AutomergeHost({
       runtime,
-      useSubduction: true,
       residency: { evictionDelay: 0, minResidentDocuments: 0 },
     });
     await host.open();
@@ -471,7 +413,6 @@ describe('AutomergeHost', () => {
     const openHost = async () => {
       const host = new AutomergeHost({
         runtime,
-        useSubduction: true,
         residency: { evictionDelay: 0, minResidentDocuments: 0 },
       });
       await host.open();
@@ -497,16 +438,12 @@ describe('AutomergeHost', () => {
       doc.value = 4;
     });
     const [orphanHead] = A.getHeads(orphan);
+    const orphanChange = A.getLastLocalChange(orphan);
+    invariant(orphanChange);
     handle[Symbol.dispose]();
     await waitForEviction(expect, writer, documentId);
-    await (
-      await writer.subduction
-    ).storeCommit(
-      SedimentreeId.fromBytes(Buffer.from(documentIdToSedimentreeIdHex(documentId), 'hex')),
-      CommitId.fromHexString(orphanHead),
-      A.getHeads(orphanParent).map((head) => CommitId.fromHexString(head)),
-      A.getLastLocalChange(orphan)!,
-    );
+    // Stored without its parent, as a peer's commit can arrive ahead of the one it builds on.
+    await writer.writeChanges(documentId, orphanChange);
     await writer.flush(Context.default());
     await writer.close();
 
@@ -540,7 +477,6 @@ describe('AutomergeHost', () => {
     onTestFinished(() => dispose());
     const host = new AutomergeHost({
       runtime,
-      useSubduction: true,
       residency: { evictionDelay: 0, minResidentDocuments: 0 },
     });
     await host.open();
@@ -597,49 +533,45 @@ describe('AutomergeHost', () => {
     ).toEqual(1);
   });
 
-  test('data stored for a document no collection references does not fault it in, across a restart', async () => {
+  test('changes stored for a document that is not loaded do not fault it in, across a restart', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
     const residency = { evictionDelay: 0, minResidentDocuments: 0 };
-    const collectionId = 'test-collection';
 
-    const before = new AutomergeHost({ runtime, useSubduction: true, residency });
+    const before = new AutomergeHost({ runtime, residency });
     await before.open();
-    const removed = await before.createDoc<any>({ value: 1 });
-    const kept = await before.createDoc<any>({ value: 2 });
+    const created = await before.createDoc<any>({ value: 1 });
+    const { documentId } = created;
+    const base = created.doc();
     await before.flush(Context.default());
-    removed[Symbol.dispose]();
-    kept[Symbol.dispose]();
-    // Garbage collection removes a document from every collection.
-    await before.updateLocalCollectionState(collectionId, [kept.documentId]);
-    await before.removeDocument(removed.documentId);
+    created[Symbol.dispose]();
     await before.close();
 
-    const host = new AutomergeHost({ runtime, useSubduction: true, residency });
+    const host = new AutomergeHost({ runtime, residency });
     await host.open();
     onTestFinished(async () => {
       if (host.isOpen) {
         await host.close();
       }
     });
-    await host.updateLocalCollectionState(collectionId, [kept.documentId]);
 
-    // The listener is synchronous, so both outcomes are final here.
-    const repo = host['_repo'];
-    repo.emit('subduction-detached-data', { documentId: removed.documentId });
-    repo.emit('subduction-detached-data', { documentId: kept.documentId });
-    expect(host.loadedDocumentIds).toContain(kept.documentId);
-    expect(host.loadedDocumentIds).not.toContain(removed.documentId);
+    // Written as a peer's change lands: the engine stores it and nothing loads the document.
+    const change = A.getLastLocalChange(A.change(A.clone(base), (doc: any) => (doc.value = 2)));
+    invariant(change);
+    await host.writeChanges(documentId, change);
+    await host.flush(Context.default());
+    expect(host.loadedDocumentIds).not.toContain(documentId);
+
+    using loaded = await host.loadDoc<any>(Context.default(), documentId, { fetchFromNetwork: false });
+    expect(loaded?.doc().value).toEqual(2);
   });
 
-  // The share-policy kick walks every resident document and Subduction ignores it for a diverged one,
-  // so an evicted diverged document must not re-arm it on every diff pass.
-  test('a diverged evicted document does not kick the share policy', async () => {
+  // Opening a document starts its sync round, so an evicted diverged document is leased and not resynced on top.
+  test('a diverged evicted document is leased rather than resynced', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
     const host = new AutomergeHost({
       runtime,
-      useSubduction: true,
       residency: { evictionDelay: 0, minResidentDocuments: 0 },
     });
     await host.open();
@@ -657,68 +589,24 @@ describe('AutomergeHost', () => {
     handle[Symbol.dispose]();
     await waitForEviction(expect, host, documentId);
 
-    const task = (host as any)._sharePolicyChangedTask;
-    const schedule = task.schedule.bind(task);
-    let kicks = 0;
-    task.schedule = () => {
-      kicks++;
-      schedule();
+    const resynced: DocumentId[] = [];
+    const resyncDocument = host.resyncDocument.bind(host);
+    host.resyncDocument = (id) => {
+      resynced.push(id);
+      resyncDocument(id);
     };
-
-    // The pass faults the document back in after deciding on the kick.
-    const leaseUntilSettled = (host as any)._leaseUntilSettled.bind(host);
+    const leaseUntilSettled = host['_leaseUntilSettled'];
     const leased: DocumentId[] = [];
-    (host as any)._leaseUntilSettled = (id: DocumentId) => {
+    host['_leaseUntilSettled'] = (id: DocumentId) => {
       leased.push(id);
-      leaseUntilSettled(id);
+      leaseUntilSettled.call(host, id);
     };
 
-    const synchronizer = (host as any)._collectionSynchronizer;
-    synchronizer.onRemoteStateReceived(collectionId, 'test-peer' as PeerId, {
+    host['_collectionSynchronizer'].onRemoteStateReceived(collectionId, 'test-peer' as PeerId, {
       documents: { [documentId]: ['0'.repeat(64)] },
     });
     await expect.poll(() => leased, { timeout: 2_000 }).toContain(documentId);
-    expect(kicks).toBe(0);
-  });
-
-  // `DeferredTask` clears its scheduled flag before running the callback, so a throttle that waited
-  // inside the callback queued a second run for kicks it had already covered — and that run fanned
-  // out again a full interval later.
-  test('a burst of share-policy kicks inside the throttle window fans out once', { timeout: 15_000 }, async () => {
-    const { runtime, dispose } = createTestSqliteRuntime();
-    onTestFinished(() => dispose());
-    const host = new AutomergeHost({ runtime, useSubduction: true });
-    await host.open();
-    onTestFinished(async () => {
-      if (host.isOpen) {
-        await host.close();
-      }
-    });
-
-    const repo = (host as any)._repo;
-    const shareConfigChanged = repo.shareConfigChanged.bind(repo);
-    let kicks = 0;
-    repo.shareConfigChanged = () => {
-      kicks++;
-      shareConfigChanged();
-    };
-
-    // Inside a throttle window, as right after a previous kick. Wide, so the first run parks even on a
-    // loaded runner: one that reached it only after the deadline would kick at once, and the burst
-    // below would then legitimately cause a second kick.
-    (host as any)._sharePolicyKickNextAllowedAt = Date.now() + 3_000;
-    const task = (host as any)._sharePolicyChangedTask;
-    task.schedule();
-    await expect.poll(() => (host as any)._sharePolicyKickParked, { timeout: 2_500 }).toBe(true);
-
-    // Issued while the first run is parked, which is exactly what the parked kick covers.
-    task.schedule();
-    task.schedule();
-    await expect.poll(() => kicks, { timeout: 10_000 }).toBe(1);
-
-    // A second fan-out would land one minimum interval after the first.
-    await sleep(1_500);
-    expect(kicks).toBe(1);
+    expect(resynced).toEqual([]);
   });
 });
 

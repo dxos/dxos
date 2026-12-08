@@ -7,14 +7,14 @@ import { benchLoadDocument, findLargestDocumentId } from './src/automerge-load.j
 
 const usage = `Usage: automerge-bench-load.js <DXOS.sqlite> <document-id|--largest>
 
-Loads all snapshot + incremental chunks for a document and times Automerge reconstruction.
+Loads all chunks for a document and times Automerge reconstruction.
 
-Uses the same chunk order as automerge-repo StorageSubsystem.loadDoc:
-  1. snapshot chunks (key order)
-  2. incremental chunks (key order)
+Uses the chunk order automerge-repo loads in:
+  - automerge-repo 3: Subduction fragment blobs, then commit blobs (key order)
+  - automerge-repo 2: snapshot chunks, then incremental chunks (key order)
 
 Reports:
-  - merge-then-loadIncremental (what StorageSubsystem.loadDoc does)
+  - merge-then-loadIncremental (what automerge-repo does)
   - per-chunk load / loadIncremental with per-chunk timings
 
 Examples:

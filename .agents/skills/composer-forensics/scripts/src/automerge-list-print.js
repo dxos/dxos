@@ -44,7 +44,7 @@ export const printAutomergeDocumentList = (dbPath, options = {}) => {
 
   console.log(`automerge documents: ${rows.length} (sorted by combined chunk bytes)`);
   console.log('rank  document_id                      binary       chunks  objects  heads');
-  console.log('      (binary = merged snapshot+incremental size; use automerge-inspect for JSON comparison)');
+  console.log('      (binary = stored chunk bytes; use automerge-inspect for JSON comparison)');
   for (const row of rows) {
     console.log(
       `${String(row.rank).padStart(4)}  ${row.documentId.padEnd(32)} ${row.bytesHuman.padStart(10)}  ${String(row.chunks).padEnd(6)} ${String(row.objectMetaRows).padEnd(7)}  ${row.hasHeads}`,

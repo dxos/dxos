@@ -214,29 +214,31 @@ export const readFeedPin = (): Effect.Effect<number, SqlError.SqlError, SqlClien
 
 /**
  * What the primary indexes have not reached, under whichever primary index is furthest behind:
- * documents with no cursor, and the blocks of the feeds of `spaceIds` (the spaces the host has loaded,
- * which the indexer reads), split at `pin` (see {@link readFeedPin}).
+ * the stored `documentIds` with no cursor, and the blocks of the feeds of `spaceIds` (the spaces the host has
+ * loaded, which the indexer reads), split at `pin` (see {@link readFeedPin}).
  *
- * A document with a cursor but newer heads is not counted (heads are stored as a blob that SQL cannot
- * compare with a cursor); the indexing pass counts that catch-up as it reads.
+ * The documents come from the caller because only the Subduction engine can name them: storage keys them by
+ * sedimentree id. A document with a cursor but newer heads is not counted; the indexing pass counts that catch-up
+ * as it reads.
  */
 export const countIndexBacklog = ({
   pin,
   spaceIds,
+  documentIds,
 }: {
   pin: number;
   spaceIds: readonly string[];
+  documentIds: readonly string[];
 }): Effect.Effect<IndexBacklog, SqlError.SqlError, SqlClient.SqlClient> =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
     let documents = 0;
     for (const indexName of IndexEngine.primaryIndexNames) {
-      const [row] = yield* sql<{ count: number }>`
-        SELECT COUNT(*) AS count FROM automerge_heads WHERE document_id NOT IN (
-          SELECT resourceId FROM indexCursor WHERE indexName = ${indexName} AND sourceName = ${SOURCE_AUTOMERGE}
-        )`;
-      documents = Math.max(documents, row?.count ?? 0);
+      const indexed = yield* sql<{ resourceId: string }>`
+        SELECT resourceId FROM indexCursor WHERE indexName = ${indexName} AND sourceName = ${SOURCE_AUTOMERGE}`;
+      const cursors = new Set(indexed.map(({ resourceId }) => resourceId));
+      documents = Math.max(documents, documentIds.filter((documentId) => !cursors.has(documentId)).length);
     }
 
     let blocks = 0;

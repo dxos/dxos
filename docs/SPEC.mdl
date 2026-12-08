@@ -7435,6 +7435,15 @@ decision D-389: The EDGE pages call what admits or refuses a process's calls its
   source: https://github.com/dxos/dxos/pull/14698
 ```
 
+```mdl
+decision D-390: Installation names `@automerge/subduction` among the `optimizeDeps.exclude` entries, the package that holds Subduction's wasm since automerge-repo 3; `@automerge/automerge-subduction` is gone. Amends [D-145].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:mykola
+  affects: [D-145, installation]
+  why: automerge-repo 3 replaced `@automerge/automerge-subduction` with `@automerge/subduction`, so an exclude that names the old package no longer keeps the wasm package out of the optimizer.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

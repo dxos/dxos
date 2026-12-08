@@ -496,8 +496,7 @@ export class EchoHost extends Resource {
       }),
     );
 
-    // AutomergeHost._open() runs its own migrations (automerge_chunks, heads) before
-    // constructing the Repo, so table creation is handled there.
+    // AutomergeHost._open() runs its own migrations before constructing the Repo, so table creation is handled there.
     log('echo-host: opening automerge host...');
     await this._automergeHost.open(ctx);
     log('echo-host: automerge host opened');
@@ -514,9 +513,15 @@ export class EchoHost extends Resource {
       log.warn('index feed pin read failed', { err });
       return FeedProtocol.FEED_START;
     });
-    await this.indexStatus.opened(() =>
-      RuntimeProvider.runPromise(this._runtime)(countIndexBacklog({ pin, spaceIds: this._spaceStateManager.spaceIds })),
-    );
+    await this.indexStatus.opened(async () => {
+      const documentIds: DocumentId[] = [];
+      for await (const { documentId } of this._automergeHost.listDocumentHeads()) {
+        documentIds.push(documentId);
+      }
+      return RuntimeProvider.runPromise(this._runtime)(
+        countIndexBacklog({ pin, spaceIds: this._spaceStateManager.spaceIds, documentIds }),
+      );
+    });
     // The index holds only some feeds' blocks (main branches of indexed feeds), so a query reading a feed from the
     // store re-runs on the store's own signal.
     this._feedStore.onNewBlocks.on(this._ctx, ({ feedIds }) => {

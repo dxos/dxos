@@ -164,10 +164,10 @@ export type ErrorProtocolMessage = {
 };
 
 // ─── Subduction transport / control protocol ──────────────────────────────────
-// Frames produced and consumed by `@automerge/automerge-repo`'s subduction
-// transport bridge (`NetworkAdapterTransport`) plus the DXOS-side envelope
-// and reconnect marker. Carried by the Edge subduction channel
-// (`EdgeService.SUBDUCTION_REPLICATOR`) and the in-memory subduction adapter.
+// `@automerge/subduction` transport frames as echo-host's network adapter
+// addresses them, plus the DXOS-side envelope and reconnect marker. Carried
+// by the Edge subduction channel (`EdgeService.SUBDUCTION_REPLICATOR`) and the
+// mesh and in-memory replicators.
 
 /** Wire literal for {@link SubductionConnectionMessage}. */
 export const MESSAGE_TYPE_SUBDUCTION_CONNECTION = 'subduction-connection';
@@ -176,19 +176,15 @@ export const MESSAGE_TYPE_SUBDUCTION_CONNECTION = 'subduction-connection';
 export const MESSAGE_TYPE_SUBDUCTION_FRAME = 'subduction-frame';
 
 /**
- * Inner subduction transport frame emitted by automerge-repo's
- * `NetworkAdapterTransport.#sendFrame`.
+ * Inner subduction transport frame: one frame of an `@automerge/subduction`
+ * `Transport`, addressed by repo peer ids.
  *
  * @remarks
- * Owned by upstream `@automerge/automerge-subduction`: `data` is an opaque
- * byte blob (handshake bytes prefixed with `SUH\0`, or post-handshake
- * sedimentree messages prefixed with `SUM\0`); DXOS code MUST NOT inspect
- * `data`.
+ * `data` is owned by `@automerge/subduction` (handshake bytes prefixed with
+ * `SUH\0`, or post-handshake sedimentree messages prefixed with `SUM\0`).
  *
- * The literal value `'subduction-connection'` matches the
- * `SUBDUCTION_MESSAGE_TYPE` constant in
- * `@automerge/automerge-repo/src/subduction/network.ts`. Do not redefine the
- * value; if upstream renames it, update {@link MESSAGE_TYPE_SUBDUCTION_CONNECTION}.
+ * The literal value `'subduction-connection'` is part of the wire format EDGE
+ * reads, so it does not change.
  *
  * On the Edge subduction channel this frame never appears top-level — it is
  * always wrapped in a {@link SubductionFrameEnvelope}. In-memory subduction
@@ -349,8 +345,8 @@ export type AutomergeProtocolMessage =
 
 /**
  * Union of every message that flows through the subduction channel **in
- * process** — i.e. between automerge-repo's `NetworkAdapterTransport` and the
- * DXOS adapter / replicator layer, before wire encoding.
+ * process** — i.e. between echo-host's network adapter and the DXOS
+ * replicator layer, before wire encoding.
  *
  * @remarks
  * Distinct from {@link AutomergeProtocolMessage}, which describes the classical
@@ -358,7 +354,7 @@ export type AutomergeProtocolMessage =
  * adapters. The subduction channel multiplexes:
  *
  *   - opaque transport frames ({@link SubductionConnectionMessage}) produced
- *     by `@automerge/automerge-repo/subduction/network.ts`;
+ *     by echo-host's network adapter;
  *   - DXOS collection sync messages ({@link CollectionQueryMessage} /
  *     {@link CollectionStateMessage});
  *   - edge-initiated restart signals ({@link ErrorProtocolMessage} carrying
@@ -390,7 +386,7 @@ export type SubductionProtocolMessage =
  * The wrap/unwrap happens at the
  * {@link EdgeSubductionReplicatorConnection} boundary on the client and the
  * matching `SubductionTransport` boundary on the edge. Other code paths (the
- * in-memory `TestAdapter` pair, in-process subduction adapter) carry
+ * mesh and in-memory replicators) carry
  * {@link SubductionProtocolMessage} directly without ever building an envelope.
  */
 export type SubductionProtocolMessageEnveloped =

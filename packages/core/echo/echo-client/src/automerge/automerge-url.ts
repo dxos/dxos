@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-// Not imported from `@automerge/automerge-repo`: its entry evaluates the subduction WASM bindings, which would then
-// load into every EDGE plugin bundle that reaches this client.
+// Not imported from `@automerge/automerge-repo`: the package declares no `sideEffects`, so its entry would keep the
+// whole Repo graph in every EDGE plugin bundle that reaches this client.
 
 import { type AnyDocumentId, type AutomergeUrl, type DocumentId } from '@automerge/automerge-repo';
 import bs58check from 'bs58check';
@@ -13,7 +13,26 @@ const URL_PREFIX = 'automerge:';
 /** `automerge:<documentId>`, optionally followed by `/<path>`. */
 const URL_PATTERN = /^automerge:([^/]+)(?:\/.*)?$/;
 
-const isValidDocumentId = (value: string): boolean => bs58check.decodeUnsafe(value) !== undefined;
+/** The 32 bytes of a document id: a 16-byte id is the short form of one whose second half is zero. */
+const padDocumentId = (id: Uint8Array | undefined): Uint8Array | undefined => {
+  if (id?.length === 32) {
+    return id;
+  }
+  if (id?.length !== 16) {
+    return undefined;
+  }
+  const padded = new Uint8Array(32);
+  padded.set(id);
+  return padded;
+};
+
+const decodeDocumentId = (value: string): Uint8Array | undefined => padDocumentId(bs58check.decodeUnsafe(value));
+
+const isValidDocumentId = (value: string): boolean => decodeDocumentId(value) !== undefined;
+
+/** The base58check of a 32-byte id, which uses only the first 16 bytes when the rest are zero. */
+const encodeDocumentId = (id: Uint8Array): DocumentId =>
+  bs58check.encode(id.subarray(16).every((byte) => byte === 0) ? id.subarray(0, 16) : id) as DocumentId;
 
 /** `uuid`'s `validate` pattern, which automerge-repo accepts as a legacy document id. */
 const UUID_PATTERN =
@@ -32,17 +51,18 @@ const isValidHead = (head: string): boolean => {
   }
 };
 
-/** The document id of `automerge:<documentId>[/<path>][#<heads>]`, or `undefined` when `url` is not one. */
-const parseDocumentId = (url: string): DocumentId | undefined => {
+/** The 32-byte document id of `automerge:<documentId>[/<path>][#<heads>]`, or `undefined` when `url` is not one. */
+const parseDocumentId = (url: string): Uint8Array | undefined => {
   const [base, heads, ...rest] = url.split('#');
   const documentId = rest.length === 0 ? base.match(URL_PATTERN)?.[1] : undefined;
-  if (documentId === undefined || !isValidDocumentId(documentId)) {
+  const binary = documentId === undefined ? undefined : decodeDocumentId(documentId);
+  if (binary === undefined) {
     return undefined;
   }
   if (heads !== undefined && heads !== '' && !heads.split('|').every(isValidHead)) {
     return undefined;
   }
-  return documentId as DocumentId;
+  return binary;
 };
 
 /** Whether `value` is an Automerge URL whose document id and heads decode. */
@@ -59,12 +79,17 @@ export const stringifyAutomergeUrl = (documentId: DocumentId): AutomergeUrl =>
  */
 export const interpretAsDocumentId = (id: AnyDocumentId): DocumentId => {
   if (id instanceof Uint8Array) {
-    return bs58check.encode(id) as DocumentId;
+    const binary = padDocumentId(id);
+    if (binary === undefined) {
+      throw new Error('Invalid binary document ID');
+    }
+    return encodeDocumentId(binary);
   }
-  const documentId = id.startsWith(URL_PREFIX) ? parseDocumentId(id) : isValidDocumentId(id) ? id : undefined;
-  if (documentId !== undefined) {
-    return documentId as DocumentId;
+  const binary = id.startsWith(URL_PREFIX) ? parseDocumentId(id) : decodeDocumentId(id);
+  if (binary !== undefined) {
+    return encodeDocumentId(binary);
   }
+  // automerge-repo 3 no longer reads these; kept so ids stored before it still resolve.
   if (UUID_PATTERN.test(id)) {
     return bs58check.encode(parseUuid(id)) as DocumentId;
   }

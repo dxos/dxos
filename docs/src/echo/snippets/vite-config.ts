@@ -12,7 +12,7 @@ export default defineConfig({
     exclude: [
       '@dxos/wa-sqlite',
       '@automerge/automerge',
-      '@automerge/automerge-subduction',
+      '@automerge/subduction',
     ],
     include: ['chalk', 'lodash.defaultsdeep', '@dxos/node-std > deep-equal'],
   },

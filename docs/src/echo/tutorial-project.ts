@@ -151,7 +151,7 @@ export default defineConfig({
   build: { target: 'esnext' },
   optimizeDeps: {
     // ECHO loads WebAssembly in the page and in its workers.
-    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/automerge-subduction'],
+    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/subduction'],
     // CommonJS modules only the database worker imports, so the dependency scan does not find them.
     include: ['chalk', 'lodash.defaultsdeep', '@dxos/node-std > deep-equal'],
   },
@@ -303,7 +303,7 @@ export default defineConfig({
   build: { target: 'esnext' },
   optimizeDeps: {
     // The client loads WebAssembly in the page and in its workers.
-    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/automerge-subduction'],
+    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/subduction'],
     // CommonJS modules only the database worker imports, so the dependency scan does not find them.
     include: ['chalk', 'lodash.defaultsdeep', '@dxos/node-std > deep-equal'],
   },

@@ -80,10 +80,13 @@ export class DocumentSyncPolicy {
     return this.reevaluate((entry) => entry.subductionPeerId === subductionPeerId && !entry.access);
   }
 
+  /**
+   * Drops the binding and keeps the peer's decisions: the engine holds the signal it got for an open document across
+   * a reconnect and does not ask again, so {@link bind} must find a denial to re-run. {@link forget} prunes them.
+   */
   unbind({ subductionPeerId, peerId }: SubductionPeerBinding): void {
     if (this.#bindings.get(subductionPeerId) === peerId) {
       this.#bindings.delete(subductionPeerId);
-      this.#entries.delete(subductionPeerId);
     }
   }
 

@@ -2,6 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-// Plain JS with a hand-written .d.ts: the package's `/slim` types omit the wasm-bindgen default
-// init that its runtime (pinned to the non-browser resolution by `slimWasmPlugin`) re-exports.
-export { default } from '@automerge/automerge-subduction/slim';
+// Plain JS with a hand-written .d.ts: the package's `/slim` types omit the wasm-bindgen `initSync` its runtime
+// re-exports, and `/slim` exports no async init at all.
+export { initSync } from '@automerge/subduction/slim';

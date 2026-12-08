@@ -42,6 +42,7 @@ import { trace } from '@dxos/tracing';
 import { ComplexSet, concatUint8Arrays, countWork } from '@dxos/util';
 
 import { SLOW_WORK_MS } from '../util.ts';
+import { type EncodedChange, splitChanges } from './change-chunks.ts';
 import {
   type CollectionState,
   type CollectionStateDiff,
@@ -350,7 +351,6 @@ export class AutomergeHost extends Resource {
         }
       }
       this._onHeadsChanged(docHeads);
-      this.documentsSaved.emit();
     });
 
     // Schema first: the key layout migration renames the records the engine is about to read.
@@ -371,7 +371,10 @@ export class AutomergeHost extends Resource {
       serviceName: SUBDUCTION_SERVICE_NAME,
       disconnectPeer: (subductionPeerId) => this._backend.subduction.disconnectFromPeer(subductionPeerId),
       onPeerBound: (binding) => {
-        void this._syncPolicy.bind(binding).then((granted) => this._syncDocuments(granted));
+        void this._syncPolicy
+          .bind(binding)
+          .then((granted) => this._syncDocuments(granted))
+          .catch((err) => log.warn('failed to re-run sync decisions for a bound peer', { binding, err }));
       },
       onPeerUnbound: (binding) => this._syncPolicy.unbind(binding),
     });
@@ -949,14 +952,15 @@ export class AutomergeHost extends Resource {
     const treeId = documentIdToSedimentreeIdHex(documentId);
     this._savedTrees.delete(treeId);
 
-    // Drains the stores accepted before it, so none lands after the removal.
-    await this._repo.delete(documentId);
-    // The engine removes what it indexed; this also takes a half record or a marker it never loaded.
+    // One transaction before the engine forgets the tree: the orphan scan lists trees by their id markers, so a
+    // partial wipe would strand records no later scan finds. It also takes a half record the engine never loaded.
     await this._storage.enqueue(
       Effect.forEach(sedimentreeKeyPrefixes(treeId), (prefix) => this._storage.removeRangeEffect(prefix), {
         discard: true,
       }),
     );
+    // Drains the stores accepted before it and removes any that landed after the wipe.
+    await this._repo.delete(documentId);
 
     // A removed document never converges, so neither of the other cleanups (convergence of its
     // collection, or its peer disconnecting) is guaranteed to reach its entry.
@@ -994,6 +998,27 @@ export class AutomergeHost extends Resource {
     }
     // The policy pushes the new document to every peer that may hold it, so the creator only needs to hold it.
     return this._leases.acquire<T>(handle.documentId);
+  }
+
+  /**
+   * Writes Automerge changes, as `A.saveSince` encodes them, into a document's stored history the way a peer's
+   * changes arrive: the cost is theirs, where an import would load and merge the whole document. A resident copy
+   * takes them in when the engine reports them. Resolves once they are stored, with each change's hash and deps.
+   */
+  async writeChanges(documentId: DocumentId, changes: Uint8Array): Promise<EncodedChange[]> {
+    invariant(this.isOpen, 'AutomergeHost is not open');
+    if (this.#quarantined.has(documentId)) {
+      throw new DocumentQuarantinedError({ context: { documentId } });
+    }
+    const split = splitChanges(changes);
+    if (split.length > 0) {
+      await this._backend.subduction.add(
+        documentIdToSedimentreeIdHex(documentId),
+        { commits: split.map(({ hash, deps, bytes }) => ({ head: hash, parents: deps, blob: bytes })) },
+        { sync: 'forward' },
+      );
+    }
+    return split;
   }
 
   async waitUntilHeadsReplicated(ctx: Context, heads: DataService.DocHeadsList): Promise<void> {
@@ -1040,31 +1065,41 @@ export class AutomergeHost extends Resource {
    */
   private async _reviewAccess(): Promise<void> {
     const granted = await this._syncPolicy.reevaluate((entry) => !entry.access);
-    this._syncDocuments(granted);
+    await this._syncDocuments(granted);
   }
 
   /** A connected peer gained or lost access to spaces, so every decision for it may have changed either way. */
   private _onAuthScopeChanged(peerId: PeerId): void {
     void this._syncPolicy
       .reevaluate((entry) => this._syncPolicy.getPeerId(entry.subductionPeerId) === peerId)
-      .then((granted) => this._syncDocuments(granted));
+      .then((granted) => this._syncDocuments(granted))
+      .catch((err) => log.warn('failed to re-run sync decisions after an auth scope change', { peerId, err }));
   }
 
-  /** Re-syncs the open documents among `documentIds`; a closed one syncs when it is next opened. */
-  private _syncDocuments(documentIds: Iterable<DocumentId>): void {
-    for (const documentId of new Set(documentIds)) {
-      const status = this._queryState(documentId);
-      if (status === 'ready' || status === 'loading' || status === 'unavailable') {
-        this.resyncDocument(documentId);
-      }
-    }
+  /**
+   * Re-syncs the newly granted documents this host opens or stores: a peer whose lookup already settled as
+   * unavailable does not ask again, so the holder has to offer it, evicted or not.
+   */
+  private async _syncDocuments(documentIds: Iterable<DocumentId>): Promise<void> {
+    await Promise.all(
+      Array.from(new Set(documentIds), async (documentId) => {
+        const status = this._queryState(documentId);
+        const open = status === 'ready' || status === 'loading' || status === 'unavailable';
+        if (open || (await this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId)))) {
+          this.resyncDocument(documentId);
+        }
+      }),
+    );
   }
 
   private _shouldSyncCollection(collectionId: string, peerId: PeerId): boolean {
     return this._echoNetworkAdapter.shouldSyncCollection(peerId, { collectionId });
   }
 
-  /** Called by {@link SqliteStorageAdapter} after a batch is committed; the heads are read off the engine later. */
+  /**
+   * Called by {@link SqliteStorageAdapter} after a batch is committed; the heads are read off the engine later.
+   * `documentsSaved` fires now, so a flush that stored something has scheduled the indexer by the time it returns.
+   */
   private _afterSave(treeIds: ReadonlySet<string>): void {
     if (!this.isOpen) {
       return;
@@ -1073,6 +1108,7 @@ export class AutomergeHost extends Resource {
       this._savedTrees.add(treeId);
     }
     this._onHeadsChangedTask?.schedule();
+    this.documentsSaved.emit();
   }
 
   /**
@@ -1205,10 +1241,14 @@ export class AutomergeHost extends Resource {
 
   /**
    * Returns current heads of each requested document: a loaded document's own, otherwise what the engine stores.
+   * Undefined for one with no stored history, or an id that is not a document id.
    */
   async getHeads(documentIds: DocumentId[]): Promise<(Heads | undefined)[]> {
     return Promise.all(
       documentIds.map(async (documentId) => {
+        if (!isValidDocumentId(documentId)) {
+          return undefined;
+        }
         const doc = this._readyHandle(documentId)?.doc();
         return doc ? getHeads(doc) : this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId));
       }),
@@ -1218,7 +1258,9 @@ export class AutomergeHost extends Resource {
   /** The heads each document's stored records reach, whatever is loaded and unsaved. */
   async getStoredHeads(documentIds: DocumentId[]): Promise<(Heads | undefined)[]> {
     return Promise.all(
-      documentIds.map((documentId) => this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId))),
+      documentIds.map(async (documentId) =>
+        isValidDocumentId(documentId) ? this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId)) : undefined,
+      ),
     );
   }
 
@@ -1504,7 +1546,11 @@ export class AutomergeHost extends Resource {
       hasLocalChange: (documentId, changeHash) => this._hasLocalChange(documentId, changeHash),
     });
     const { different, missingOnLocal, missingOnRemote } = diff;
-    const advertised = await this._confirmFromStorage(diff.advertised, localState, remoteState);
+    const advertised = await this._confirmFromStorage(
+      diff.advertised.filter((documentId) => isValidDocumentId(documentId)),
+      localState,
+      remoteState,
+    );
     if (ctx.disposed) {
       return;
     }
@@ -1528,9 +1574,10 @@ export class AutomergeHost extends Resource {
     }
 
     // An advertised document is in sync, but a sync round costs little and delivers the change if it is new.
-    // A mesh peer's diff is symmetric, so it can still offer a document this host quarantined.
+    // A mesh peer's diff is symmetric, so it can still offer a document this host quarantined, or name one by an id
+    // that is not a document id at all.
     const toReplicate = [...different, ...advertised, ...missingOnRemote, ...missingOnLocal].filter(
-      (documentId) => !this.#quarantined.has(documentId),
+      (documentId) => isValidDocumentId(documentId) && !this.#quarantined.has(documentId),
     );
     if (toReplicate.length === 0) {
       return;
@@ -1545,17 +1592,19 @@ export class AutomergeHost extends Resource {
       handleStates: Object.fromEntries(toReplicate.map((documentId) => [documentId, this._queryState(documentId)])),
     });
 
+    const diverged = new Set<DocumentId>([...different, ...advertised]);
     for (const documentId of toReplicate) {
-      // Opening a document starts its sync round, so only one already open needs a round of its own. One round per
-      // head pair is the budget: a round already spent against this exact pair cannot do better.
       const status = this._queryState(documentId);
-      if (status === 'ready' || status === 'loading' || status === 'unavailable') {
+      const open = status === 'ready' || status === 'loading' || status === 'unavailable';
+      if (diverged.has(documentId)) {
+        // One round per head pair is the budget, resident or not: a round already spent against this exact pair cannot
+        // do better, while either side advancing re-opens it. An evicted document spends it on the load below.
         const resyncKey = JSON.stringify([collectionId, peerId, documentId]);
         const heads = `${(localState.documents[documentId] ?? []).join(',')}|${(remoteState.documents[documentId] ?? []).join(',')}`;
         if (this._divergedResyncHeads.get(resyncKey)?.heads === heads) {
           // Verbose: this fires on every diff pass for docs that are in practice fully synced,
           // so at warn level it floods the console without indicating a real fault.
-          log.verbose('document already resynced at these heads', {
+          log.verbose('diverged document already resynced at these heads', {
             collectionId,
             peerId,
             documentId,
@@ -1564,16 +1613,20 @@ export class AutomergeHost extends Resource {
           continue;
         }
         this._divergedResyncHeads.set(resyncKey, { collectionId, peerId, documentId, heads });
-        log('resyncing document', {
-          collectionId,
-          peerId,
-          documentId,
-          sedimentreeId: documentIdToSedimentreeIdHex(documentId),
-          localHeads: localState.documents[documentId],
-          remoteHeads: remoteState.documents[documentId],
-        });
-        this.resyncDocument(documentId);
+        // The engine syncs an open document only when it opens or a decision changes, so it needs a round of its own.
+        if (open) {
+          log('resyncing diverged document', {
+            collectionId,
+            peerId,
+            documentId,
+            sedimentreeId: documentIdToSedimentreeIdHex(documentId),
+            localHeads: localState.documents[documentId],
+            remoteHeads: remoteState.documents[documentId],
+          });
+          this.resyncDocument(documentId);
+        }
       }
+      // Opening a document starts its sync round, and an open one syncs every connection it gains.
       this._leaseUntilSettled(documentId);
     }
   }

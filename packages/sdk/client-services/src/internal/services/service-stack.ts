@@ -171,7 +171,7 @@ export const storageLifecycleLayer = Layer.effectDiscard(
  * open/close is owned by the layer scope: it opens when the stack is built and closes when the
  * runtime is disposed. Identity-, network-, and storage-bound lifecycle is driven by the events.
  */
-export const echoHostLayer = (options: { useSubduction?: boolean; queryExecutor?: QueryExecutorMode }) =>
+export const echoHostLayer = (options: { queryExecutor?: QueryExecutorMode }) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const echoHost = yield* EchoHostService;
@@ -201,7 +201,6 @@ export const echoHostLayer = (options: { useSubduction?: boolean; queryExecutor?
           return EchoHostLayer({
             peerIdProvider: () => identityManager.identity?.deviceKey?.toHex(),
             getSpaceKeyByRootDocumentId: (documentId) => spaceManager.findSpaceByRootDocumentId(documentId)?.key,
-            useSubduction: options.useSubduction,
             queryExecutor: options.queryExecutor,
           });
         }),

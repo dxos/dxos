@@ -9,7 +9,7 @@ import { findLargestDocumentId } from './src/automerge-load.js';
 const usage = `Usage: automerge-escalate.js <DXOS.sqlite> <document-id|--largest> [--out-dir /tmp/...] [--fast]
 
 Build an escalation bundle for Automerge maintainers:
-  - <document-id>.bin       merged snapshot + incremental bytes
+  - <document-id>.bin       merged chunk bytes
   - <document-id>-report.md stats, mutation breakdown, reproduction steps
 
 Options:

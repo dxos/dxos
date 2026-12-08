@@ -183,7 +183,7 @@ node automerge-inspect.js /tmp/.../DXOS.sqlite <document-id> --json
 
 Shows:
 
-- **combined binary** — merged snapshot + incremental bytes (`loadIncremental` input)
+- **combined binary** — merged chunk bytes (`loadIncremental` input): Subduction fragment then commit blobs, or classical snapshot then incremental chunks
 - **JSON** — compact `JSON.stringify(Automerge.toJS(doc))`
 - **binary / JSON ratio** — high ratio + high ops/MiB suggests history bloat
 - ops, changes, timings
@@ -204,7 +204,7 @@ node automerge-bench-load.js /tmp/.../DXOS.sqlite <document-id>
 Reports:
 
 1. **Merge + single `loadIncremental`** — what automerge-repo does (`mergeArrays` then `A.loadIncremental(A.init(), merged)`)
-2. **Per-chunk** — first chunk `A.load`, rest `A.loadIncremental`, with per-chunk timings
+2. **Per-chunk** — a classical snapshot through `A.load`, every other chunk through `A.loadIncremental`, with per-chunk timings
 
 Via probe:
 
@@ -226,7 +226,7 @@ node automerge-escalate.js /tmp/.../DXOS.sqlite <document-id> --out-dir /tmp/am-
 
 Writes:
 
-- **`<document-id>.bin`** — merged snapshot + incremental bytes (`loadIncremental` input)
+- **`<document-id>.bin`** — merged chunk bytes (`loadIncremental` input)
 - **`<document-id>-report.md`** — load times, size comparison, chunk growth, op breakdown, hypothesis
 
 Use **`--mutations`** on `automerge-inspect.js` for the same analysis without writing files.
@@ -264,7 +264,7 @@ sqlite3 /tmp/composer-forensics/preview.composer.space/DXOS.sqlite \
   "SELECT spaceId, typeDXN, COUNT(*) FROM objectMeta GROUP BY 1,2 ORDER BY 3 DESC LIMIT 20;"
 
 sqlite3 /tmp/composer-forensics/preview.composer.space/DXOS.sqlite \
-  "SELECT document_id FROM automerge_heads ORDER BY document_id;"
+  "SELECT substr(key, 16) FROM automerge_chunks WHERE key GLOB 'subduction/ids/*' ORDER BY key;"
 ```
 
 ---
