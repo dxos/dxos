@@ -56,11 +56,12 @@ export const layer = (options: {
         Layer.provide(Layer.mergeAll(stores, explorer, Telemetry.layer(reporting))),
       )
     : Layer.empty;
+  const chooser = Models.chooserLayer(options.model);
   return Layer.mergeAll(
     stores,
     models,
     index,
-    Agent.layer.pipe(Layer.provide(Layer.mergeAll(stores, index, models, reviewer))),
+    Agent.layer.pipe(Layer.provide(Layer.mergeAll(stores, index, models, reviewer, chooser))),
     Titles.layer.pipe(Layer.provide(explorer)),
   );
 };

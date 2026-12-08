@@ -7,6 +7,7 @@ import { createSignal, onCleanup } from 'solid-js';
 import * as Events from '../workspace/Events.ts';
 import * as Fold from '../workspace/Fold.ts';
 import { api } from './client.ts';
+import { pickedModel } from './modelChoice.ts';
 import * as Pending from './pending.ts';
 
 /**
@@ -46,7 +47,7 @@ export const openSession = (projectId: string): Session => {
       const turnId = Events.newTurnId();
       setPending((previous) => Pending.add(previous, turnId));
       void api
-        .dispatch(projectId, new Events.UserMessage({ text, turnId }))
+        .dispatch(projectId, new Events.UserMessage({ text, turnId, model: pickedModel() }))
         .catch(() => setPending((previous) => Pending.remove(previous, turnId)));
     },
     clearCanvas: () => {

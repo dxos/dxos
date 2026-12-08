@@ -24,10 +24,16 @@ export class ProjectRecord extends Schema.Class<ProjectRecord>('code-index/Proje
   created: Schema.Number,
 }) {}
 
+/** A model a turn may pick, by the short name it is sent as and the label it is shown with. */
+export const Choice = Schema.Struct({ name: Schema.String, label: Schema.String });
+export type Choice = Schema.Schema.Type<typeof Choice>;
+
 export class ServerInfo extends Schema.Class<ServerInfo>('code-index/ServerInfo')({
   root: Schema.String,
   provider: Schema.String,
   model: Schema.String,
+  /** The models a turn may pick instead of `model`, by short name and label; none for a local model. */
+  choices: Schema.optional(Schema.Array(Choice)),
   /** Quads in the index; a zero here is why an agent has nothing to say. */
   quads: Schema.Number,
   files: Schema.Number,

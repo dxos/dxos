@@ -346,7 +346,10 @@ const providerFlag = Flag.String('provider').pipe(
 );
 
 const modelFlag = Flag.String('model').pipe(
-  Flag.withDescription(`Model name (default: ${Models.DEFAULT_OLLAMA_MODEL}, or ${Models.DEFAULT_ANTHROPIC_MODEL}).`),
+  Flag.withDescription(
+    `Model name (default: ${Models.DEFAULT_OLLAMA_MODEL}, or ${Models.DEFAULT_ANTHROPIC_MODEL}); on Anthropic, ` +
+      `${Models.ANTHROPIC_CHOICES.map(({ name }) => name).join(', ')} or a model id.`,
+  ),
   Flag.optional,
 );
 

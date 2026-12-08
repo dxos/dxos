@@ -75,6 +75,8 @@ export type TurnOptions = {
   readonly system?: string;
   /** The id the turn's events carry; the sender passes its own so it can recognise the echo. */
   readonly turnId?: string;
+  /** A model the user picked for this turn (`Models.choices`); the layer's own model otherwise. */
+  readonly model?: string;
 };
 
 export interface Api {
@@ -225,6 +227,8 @@ const make = Effect.gen(function* () {
   // provider was selected at startup.
   const models = yield* Effect.context<LanguageModel.LanguageModel>();
   const runtime = yield* Layer.build(runtimeLayer);
+  // Optional so a test runs every turn on the one model it scripts.
+  const chooser = yield* Effect.serviceOption(Models.Chooser);
   // Optional so a workspace with no reporting credentials, and every test, runs turns unreviewed.
   const reviewer = yield* Effect.serviceOption(Review.Reviewer);
 
@@ -358,10 +362,10 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const turn: Api['turn'] = ({ projectId, text, system, turnId = Events.newTurnId() }) =>
+  const turn: Api['turn'] = ({ projectId, text, system, model, turnId = Events.newTurnId() }) =>
     Effect.gen(function* () {
       yield* log
-        .append(projectId, new Events.UserMessage({ text, turnId }))
+        .append(projectId, new Events.UserMessage({ text, turnId, model }))
         .pipe(Effect.mapError(fail('Cannot record turn')));
       const feed = yield* feedFor(projectId);
 
@@ -406,8 +410,11 @@ const make = Effect.gen(function* () {
         instructions: [],
       });
 
+      const picked = chooser._tag === 'Some' ? chooser.value.languageModel(model) : undefined;
+      const languageModel =
+        picked === undefined ? models : yield* Layer.build(picked).pipe(Effect.mapError(fail('Cannot load the model')));
       yield* producer.runTurn({ prompt: text, system }).pipe(
-        Effect.provideContext(Context.merge(runtime, models)),
+        Effect.provideContext(Context.merge(runtime, languageModel)),
         Effect.provideService(Trace.TraceService, trace),
         Effect.mapError((cause) => new AgentError({ message: describe(cause), cause })),
       );

@@ -22,6 +22,7 @@ import * as Agent from './Agent.ts';
 import * as CodeIndex from './CodeIndex.ts';
 import * as CodeIndexSkill from './CodeIndexSkill.ts';
 import * as Log from './Log.ts';
+import * as Models from './Models.ts';
 
 const { text, toolCall } = ScriptedLanguageModel;
 
@@ -55,13 +56,13 @@ describe('Agent', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const stack = (model: Layer.Layer<LanguageModel.LanguageModel>) => {
+  const stackServices = (model: Layer.Layer<LanguageModel.LanguageModel>) => {
     const store = Store.layer(dir);
-    const log = Log.layer(dir);
-    return Agent.layer.pipe(
-      Layer.provideMerge(Layer.mergeAll(store, log, model, CodeIndex.indexLayer.pipe(Layer.provide(store)))),
-    );
+    return Layer.mergeAll(store, Log.layer(dir), model, CodeIndex.indexLayer.pipe(Layer.provide(store)));
   };
+
+  const stack = (model: Layer.Layer<LanguageModel.LanguageModel>) =>
+    Agent.layer.pipe(Layer.provideMerge(stackServices(model)));
 
   const run = (projectId: string, model: Layer.Layer<LanguageModel.LanguageModel>, prompt = 'show me the layers') =>
     EffectEx.runPromise(
@@ -162,6 +163,33 @@ describe('Agent', () => {
 
     expect(events.filter((event) => event._tag === 'AssistantMessage')).toMatchObject([{ text: reply }]);
     expect(events.some((event) => event._tag === 'AssistantDelta')).toBe(false);
+  });
+
+  test('a turn that names a model the chooser offers runs on that model', async () => {
+    const defaultModel = scripted([{ parts: [text('From the default.')] }]);
+    const picked = scripted([{ parts: [text('From the pick.')] }]);
+    const chooser = Layer.succeed(Models.Chooser, {
+      default: 'sonnet',
+      choices: [],
+      languageModel: (name) => (name === 'haiku' ? picked.layer : undefined),
+    });
+    const events = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const agent = yield* Agent.Agent;
+        const log = yield* Log.Log;
+        yield* log.createProject({ id: 'picks' });
+        yield* agent.turn({ projectId: 'picks', text: 'which model?', model: 'haiku' });
+        return (yield* log.read('picks')).map((entry) => entry.event);
+      }).pipe(
+        Effect.provide(Agent.layer.pipe(Layer.provide(chooser), Layer.provideMerge(stackServices(defaultModel.layer)))),
+        Effect.scoped,
+      ),
+    );
+
+    expect(picked.requests).toHaveLength(1);
+    expect(defaultModel.requests).toHaveLength(0);
+    expect(events.find((event) => event._tag === 'AssistantMessage')).toMatchObject({ text: 'From the pick.' });
+    expect(events.find((event) => event._tag === 'UserMessage')).toMatchObject({ model: 'haiku' });
   });
 
   test('a model failure fails the turn, with the reason recorded', async () => {

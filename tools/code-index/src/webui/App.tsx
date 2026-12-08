@@ -12,6 +12,7 @@ import { Canvas } from './Canvas.tsx';
 import { api } from './client.ts';
 import { registerCommands, registerState } from './commands.ts';
 import { compareFromUrl } from './compareParam.ts';
+import { pickedModel, pickModel } from './modelChoice.ts';
 import { CommandMenuIsland } from './react/CommandMenu.tsx';
 import { ExplorerIsland } from './react/Explorer.tsx';
 import { mount } from './react/Island.ts';
@@ -154,6 +155,30 @@ const ProjectRow = (props: {
   );
 };
 
+/**
+ * The model the next prompt goes to. A server on a local model has nothing to pick, so it shows the model alone; one on
+ * Anthropic offers Composer's models, the server's default first.
+ */
+const ModelPicker = (props: { model: string; choices: readonly Protocol.Choice[] }) => (
+  <Show when={props.choices.length > 0} fallback={<p class='truncate'>{props.model}</p>}>
+    <select
+      data-testid='model-picker'
+      aria-label='Model'
+      class='-ms-1 max-w-full truncate border-none bg-transparent p-0 text-xs text-fg-muted hover:text-baseText'
+      onChange={(event) => pickModel(event.currentTarget.value === props.model ? undefined : event.currentTarget.value)}
+    >
+      {/* Selected per option: a `value` on the select is set before its options exist, and falls back to the first. */}
+      <For each={props.choices}>
+        {(choice) => (
+          <option value={choice.name} selected={choice.name === (pickedModel() ?? props.model)}>
+            {choice.label}
+          </option>
+        )}
+      </For>
+    </select>
+  </Show>
+);
+
 /** The indexer's line in the footer: a coloured dot and what it is doing. */
 const IndexLine = (props: { state: IndexState.State }) => {
   const tone = () => {
@@ -217,7 +242,7 @@ const Sidebar = (props: {
         <Show when={info.latest}>
           {(server) => (
             <>
-              <p class='truncate'>{server().model}</p>
+              <ModelPicker model={server().model} choices={server().choices ?? []} />
               <p class='truncate'>
                 {server().files.toLocaleString()} files · {server().quads.toLocaleString()} quads
               </p>

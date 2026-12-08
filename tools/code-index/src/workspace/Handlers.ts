@@ -21,7 +21,7 @@ import * as Git from './Git.ts';
 import * as IndexStatus from './IndexStatus.ts';
 import * as Issues from './Issues.ts';
 import * as Log from './Log.ts';
-import type * as Models from './Models.ts';
+import * as Models from './Models.ts';
 import * as Protocol from './Protocol.ts';
 import * as References from './References.ts';
 import * as Search from './Search.ts';
@@ -168,6 +168,7 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
                   root: options.root,
                   provider: options.model.provider,
                   model: options.model.model,
+                  choices: Models.choices(options.model),
                   quads: stats.quads,
                   files: stats.files,
                   declarations,
@@ -282,7 +283,7 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
                 yield* FiberSet.run(
                   fibers,
                   agent
-                    .turn({ projectId, text: event.text, turnId: event.turnId })
+                    .turn({ projectId, text: event.text, turnId: event.turnId, model: event.model })
                     .pipe(Semaphore.withPermits(gate, 1)),
                 );
               })
