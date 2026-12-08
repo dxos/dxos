@@ -69,7 +69,7 @@ import {
 } from './quarantine.ts';
 import { documentIdToSedimentreeIdHex, sedimentreeHexToDocumentId } from './sedimentree-ids.ts';
 import { tryGetSpaceIdFromCollectionId } from './space-collection.ts';
-import { SUBDUCTION_TREES_PREFIX, SqliteStorageAdapter, sedimentreeKeyPrefixes } from './sqlite-storage-adapter.ts';
+import { SqliteStorageAdapter, SUBDUCTION_TREES_PREFIX, sedimentreeKeyPrefixes } from './sqlite-storage-adapter.ts';
 import { repairSelfCheckpointedFragments } from './subduction-migrations/0002_self_checkpointed_fragments.ts';
 import { migrationEngine, runMigrations } from './subduction-migrations/index.ts';
 import { EchoSubductionNetwork } from './subduction-network.ts';
@@ -342,13 +342,6 @@ export class AutomergeHost extends Resource {
       ).flat();
       if (!this.isOpen || docHeads.length === 0) {
         return;
-      }
-      for (const [documentId] of docHeads) {
-        const doc = this._readyHandle(documentId)?.doc();
-        if (doc) {
-          const { numChanges, numOps } = stats(doc);
-          this.#reportOversizedDocument(documentId, { changes: numChanges, ops: numOps });
-        }
       }
       this._onHeadsChanged(docHeads);
     });
@@ -888,7 +881,10 @@ export class AutomergeHost extends Resource {
         if (state.status === 'ready') {
           finish();
         } else if (state.status === 'failed') {
-          finish(state.error);
+          // Quarantining drops the document from the repo, which fails its query before the quarantine is announced.
+          finish(
+            this.#quarantined.has(documentId) ? new DocumentQuarantinedError({ context: { documentId } }) : state.error,
+          );
         } else if (state.status === 'deleted') {
           finish(new Error(`Document ${documentId} was deleted.`));
         }
@@ -1098,7 +1094,8 @@ export class AutomergeHost extends Resource {
 
   /**
    * Called by {@link SqliteStorageAdapter} after a batch is committed; the heads are read off the engine later.
-   * `documentsSaved` fires now, so a flush that stored something has scheduled the indexer by the time it returns.
+   * `documentsSaved` and the oversize check run now, so a flush that stored something has done both by the time it
+   * returns.
    */
   private _afterSave(treeIds: ReadonlySet<string>): void {
     if (!this.isOpen) {
@@ -1106,6 +1103,12 @@ export class AutomergeHost extends Resource {
     }
     for (const treeId of treeIds) {
       this._savedTrees.add(treeId);
+      const documentId = sedimentreeHexToDocumentId(treeId);
+      const doc = this._readyHandle(documentId)?.doc();
+      if (doc) {
+        const { numChanges, numOps } = stats(doc);
+        this.#reportOversizedDocument(documentId, { changes: numChanges, ops: numOps });
+      }
     }
     this._onHeadsChangedTask?.schedule();
     this.documentsSaved.emit();

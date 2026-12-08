@@ -3,7 +3,14 @@
 //
 
 import { next as A } from '@automerge/automerge';
-import { type DocumentId, generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
+import {
+  type DocumentId,
+  type DocumentQuery,
+  type QueryState,
+  generateAutomergeUrl,
+  parseAutomergeUrl,
+} from '@automerge/automerge-repo';
+import { type SubductionExtensions } from '@automerge/automerge-repo-subduction';
 import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -15,7 +22,7 @@ import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { createTestSqliteRuntime } from '../testing/index.ts';
-import { AutomergeHost, documentIdToSedimentreeIdHex } from './automerge-host.ts';
+import { AutomergeHost } from './automerge-host.ts';
 import { DocumentQuarantinedError } from './errors.ts';
 import {
   OVERSIZED_DOCUMENT_CHANGES,
@@ -25,13 +32,48 @@ import {
   isOutOfMemoryError,
   oversizeLevel,
 } from './quarantine.ts';
+import { documentIdToSedimentreeIdHex } from './sedimentree-ids.ts';
 import { deriveCollectionIdFromSpaceId } from './space-collection.ts';
-import { SUBDUCTION_PREFIX } from './sqlite-storage-adapter.ts';
+import { SUBDUCTION_TREES_PREFIX } from './sqlite-storage-adapter.ts';
 
 /** The error the browser worker logged for a 45M-op document, as Automerge raises it. */
 const OUT_OF_MEMORY = new RangeError('error inflating document chunk ops: out of memory');
 
 const randomDocumentId = (): DocumentId => parseAutomergeUrl(generateAutomergeUrl()).documentId;
+
+/** Bytes no Automerge version can parse, standing in for a document too large to load. */
+const GARBAGE = new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2, 3, 4, 0, 9, 9, 9]);
+
+/**
+ * Feeds the host the failed query a load that threw `error` leaves behind; no stored bytes make Automerge run out of
+ * memory on demand.
+ */
+const failLoad = (host: AutomergeHost, documentId: DocumentId, error: Error): void => {
+  const state: QueryState<unknown, SubductionExtensions> = { status: 'failed', error };
+  const query: DocumentQuery<unknown, SubductionExtensions> = {
+    documentId,
+    state: () => state,
+    subscribe: (callback) => {
+      callback(state);
+      return () => {};
+    },
+  };
+  host['_watchLoadFailure'](query);
+};
+
+/** Overwrites every record blob stored for the document. */
+const corruptStoredBlobs = (runtime: RuntimeProvider.RuntimeProvider<SqlClient.SqlClient>, documentId: DocumentId) =>
+  RuntimeProvider.runPromise(runtime)(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const blobs = `${SUBDUCTION_TREES_PREFIX}${documentIdToSedimentreeIdHex(documentId)}/*/blob/*`;
+      const rows = yield* sql<{
+        count: number;
+      }>`SELECT COUNT(*) AS count FROM automerge_chunks WHERE key GLOB ${blobs}`;
+      yield* sql`UPDATE automerge_chunks SET data = ${GARBAGE} WHERE key GLOB ${blobs}`;
+      return rows[0]?.count ?? 0;
+    }),
+  );
 
 const openHost = async (runtime: RuntimeProvider.RuntimeProvider<SqlClient.SqlClient>) => {
   const host = new AutomergeHost({ runtime });
@@ -201,15 +243,10 @@ describe('AutomergeHost quarantine', () => {
     const warn = vi.spyOn(log, 'warn');
     onTestFinished(() => warn.mockRestore());
 
-    const repo = host['_repo'];
-    repo.emit('document-load-failed', { documentId: large.documentId, error: OUT_OF_MEMORY, source: 'storage' });
+    failLoad(host, large.documentId, OUT_OF_MEMORY);
     // Once the heap is full every load fails the same way, small documents included.
-    repo.emit('document-load-failed', { documentId: small.documentId, error: OUT_OF_MEMORY, source: 'subduction' });
-    repo.emit('document-load-failed', {
-      documentId: malformed,
-      error: new RangeError('unable to parse chunk: invalid magic bytes'),
-      source: 'storage',
-    });
+    failLoad(host, small.documentId, OUT_OF_MEMORY);
+    failLoad(host, malformed, new RangeError('unable to parse chunk: invalid magic bytes'));
 
     await expect.poll(() => host.isQuarantined(large.documentId)).toBe(true);
     await expect
@@ -224,24 +261,22 @@ describe('AutomergeHost quarantine', () => {
     expect(host.isQuarantined(malformed)).toBe(false);
   });
 
-  test('counts a document held only by the Subduction store', async () => {
+  test('counts the ops of a document that was never loaded', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
     const host = await openHost(runtime);
     const documentId = randomDocumentId();
-    const changes = A.getAllChanges(A.from({ text: 'x'.repeat(QUARANTINE_MIN_OPS) }));
-    await Promise.all(
-      changes.map((change, index) =>
-        host.storage.save([SUBDUCTION_PREFIX, 'blobs', documentIdToSedimentreeIdHex(documentId), `${index}`], change),
-      ),
-    );
+    for (const change of A.getAllChanges(A.from({ text: 'x'.repeat(QUARANTINE_MIN_OPS) }))) {
+      await host.writeChanges(documentId, change);
+    }
+    await host.flush(Context.default());
 
-    host['_repo'].emit('document-load-failed', { documentId, error: OUT_OF_MEMORY, source: 'subduction' });
+    failLoad(host, documentId, OUT_OF_MEMORY);
 
     await expect.poll(() => host.isQuarantined(documentId)).toBe(true);
   });
 
-  test('a document whose stored bytes cannot be applied reports the failure from storage', async () => {
+  test('a document whose stored bytes cannot be applied fails its load and stays loadable', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
 
@@ -251,53 +286,47 @@ describe('AutomergeHost quarantine', () => {
     const documentId = handle.documentId;
     handle[Symbol.dispose]();
     await before.close();
-
-    // Bytes no Automerge version can parse, standing in for a document too large to load.
-    await RuntimeProvider.runPromise(runtime)(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const garbage = new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2, 3, 4, 0, 9, 9, 9]);
-        yield* sql`UPDATE automerge_chunks SET data = ${garbage} WHERE key GLOB ${`${documentId}-*`}`;
-      }),
-    );
+    expect(await corruptStoredBlobs(runtime, documentId)).toBeGreaterThan(0);
 
     const host = await openHost(runtime);
-    const failures: { documentId: DocumentId; source: string }[] = [];
-    host['_repo'].on('document-load-failed', ({ documentId, source }) => failures.push({ documentId, source }));
+    const warn = vi.spyOn(log, 'warn');
+    onTestFinished(() => warn.mockRestore());
     await host.loadDoc(Context.default(), documentId, { timeout: 2_000 }).catch(() => null);
 
-    expect(failures).toContainEqual({ documentId, source: 'storage' });
+    await expect
+      .poll(() =>
+        warn.mock.calls.some(
+          ([message, context]: unknown[]) =>
+            message === 'document load failed' &&
+            typeof context === 'object' &&
+            context !== null &&
+            'documentId' in context &&
+            context.documentId === documentId,
+        ),
+      )
+      .toBe(true);
     // Not out of memory, so the next load may succeed: the document stays loadable.
     expect(host.isQuarantined(documentId)).toBe(false);
   });
 
-  test('a source never inflates a document quarantined while its read was in flight', async () => {
+  test('a load in flight never inflates a document quarantined during it', async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());
 
     const before = await openHost(runtime);
-    const handle = await before.createDoc<{ title: string }>({ title: 'corrupt' });
+    const handle = await before.createDoc<{ title: string }>({ title: 'bloated' });
     await before.flush(Context.default());
     const documentId = handle.documentId;
     handle[Symbol.dispose]();
     await before.close();
-    await RuntimeProvider.runPromise(runtime)(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const garbage = new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2, 3, 4, 0, 9, 9, 9]);
-        yield* sql`UPDATE automerge_chunks SET data = ${garbage} WHERE key GLOB ${`${documentId}-*`}`;
-      }),
-    );
 
     const host = await openHost(runtime);
-    await host.quarantineDocument(documentId, { reason: 'load-failed', error: OUT_OF_MEMORY });
-    const failures: DocumentId[] = [];
-    host['_repo'].on('document-load-failed', ({ documentId }) => failures.push(documentId));
-
     // Straight to the repo, past the host's own guard, as a load already in flight would be.
-    const progress = host['_repo'].findWithProgress(documentId);
-    await expect.poll(() => progress.peek().state).toBe('unavailable');
-    expect(failures).toEqual([]);
+    const query = host['_repo'].query(documentId);
+    expect(query.state().status).toBe('loading');
+    await host.quarantineDocument(documentId, { reason: 'load-failed', error: OUT_OF_MEMORY });
+
+    expect(query.state().status).toBe('failed');
   });
 
   test('never advertises a quarantined document to peers', async () => {

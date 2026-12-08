@@ -1,3 +1,7 @@
+//
+// Copyright 2026 DXOS.org
+//
+
 import * as A from '@automerge/automerge';
 import {
   type AutomergeUrl,

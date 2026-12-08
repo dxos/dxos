@@ -10,7 +10,7 @@ import {
   generateAutomergeUrl,
   parseAutomergeUrl,
 } from '@automerge/automerge-repo';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { sleep } from '@dxos/async';
 import { Context } from '@dxos/context';
@@ -103,6 +103,39 @@ describe('AutomergeHost', () => {
     await handle2.waitUntilReady();
     expect(handle2.doc()!.text).toEqual('Hello world');
     await host2.flush(Context.default());
+  });
+
+  test('a restart reloads stored documents without writing to storage', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const before = await setupAutomergeHost(runtime);
+    const documentIds: DocumentId[] = [];
+    for (const index of range(20)) {
+      using handle = await before.createDoc<{ index: number }>({ index });
+      documentIds.push(handle.documentId);
+    }
+    await before.flush(Context.default());
+    await before.close();
+
+    const host = await setupAutomergeHost(runtime);
+    const saveBatch = vi.spyOn(host.storage, 'saveBatch');
+    for (const [index, documentId] of documentIds.entries()) {
+      using lease = await host.loadDoc<{ index: number }>(Context.default(), documentId);
+      expect(lease?.doc()?.index).toEqual(index);
+    }
+    await host.flush(Context.default());
+    await host.drainEvictions();
+
+    // A reload that re-persisted its history would rewrite every document's records.
+    expect(saveBatch).not.toHaveBeenCalled();
+
+    // Control: a real write goes through the spied path.
+    using edited = await host.loadDoc<{ index: number }>(Context.default(), documentIds[0]);
+    edited?.change((doc) => {
+      doc.index = -1;
+    });
+    await host.flush(Context.default());
+    expect(saveBatch).toHaveBeenCalled();
   });
 
   test('load resolves when document is created from binary', async () => {
@@ -438,19 +471,21 @@ describe('AutomergeHost', () => {
       doc.value = 4;
     });
     const [orphanHead] = A.getHeads(orphan);
-    const orphanChange = A.getLastLocalChange(orphan);
-    invariant(orphanChange);
+    // A child, so the orphan is not itself a stored head: the engine reports every stored tip, parked or not.
+    const orphanChild = A.change(A.clone(orphan), (doc: any) => {
+      doc.value = 5;
+    });
     handle[Symbol.dispose]();
     await waitForEviction(expect, writer, documentId);
-    // Stored without its parent, as a peer's commit can arrive ahead of the one it builds on.
-    await writer.writeChanges(documentId, orphanChange);
+    // Stored without its parent, as a peer's commits can arrive ahead of the one they build on.
+    await writer.writeChanges(documentId, A.saveSince(orphanChild, A.getHeads(orphanParent)));
     await writer.flush(Context.default());
     await writer.close();
 
     const host = await openHost();
     const collectionId = 'test-collection';
     await host.updateLocalCollectionState(collectionId, [documentId]);
-    const [localHead] = (await host.getHeads([documentId]))[0] ?? [];
+    const localHeads = (await host.getHeads([documentId]))[0] ?? [];
     const [missingHead] = A.getHeads(A.from({ elsewhere: true }));
     const synchronizer = host['_collectionSynchronizer'];
     const peerId = 'test-peer' as PeerId;
@@ -467,9 +502,9 @@ describe('AutomergeHost', () => {
       return loads - before;
     };
 
-    expect(await loadsAfter([localHead, ancestorHead])).toEqual(0);
-    expect(await loadsAfter([localHead, orphanHead])).toEqual(1);
-    expect(await loadsAfter([localHead, missingHead])).toEqual(1);
+    expect(await loadsAfter([...localHeads, ancestorHead])).toEqual(0);
+    expect(await loadsAfter([...localHeads, orphanHead])).toEqual(1);
+    expect(await loadsAfter([...localHeads, missingHead])).toEqual(1);
   });
 
   test('an evicted document lacking a change stays synced and is loaded once per head pair and connection', async () => {
