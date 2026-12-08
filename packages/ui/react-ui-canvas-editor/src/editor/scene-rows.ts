@@ -168,7 +168,7 @@ export const selectedElement = (
 /** Whether a layout has elements to list: one with none queues no rows, so the budget can never mark it `truncated`. */
 const hasElements = (layout: Scene.LayoutRecord): boolean => hasKey(layout.elements);
 
-/** Whether `record` has a key of its own, found by stopping at the first rather than listing them all. */
+/** Whether `record` has a key of its own, stopping at the first. */
 const hasKey = (record: object): boolean => {
   for (const key in record) {
     if (Object.hasOwn(record, key)) {
@@ -190,6 +190,17 @@ type Held = { scene: string; group: string };
  */
 export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): ViewTreeItem => {
   const root = sceneLayout(doc, scene);
+  // Cached per layout, as `for...in` lists a record's keys before its first step and a layout recurs on many paths.
+  const filled = new Map<string, boolean>();
+  const isFilled = (layout: Scene.LayoutRecord): boolean => {
+    const known = filled.get(layout.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const has = hasElements(layout);
+    filled.set(layout.id, has);
+    return has;
+  };
   const rowsOf = (
     layout: Scene.LayoutRecord,
     path: string[],
@@ -228,7 +239,7 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
             path: view,
             children: deferred(
               defer,
-              hasElements(parts)
+              isFilled(parts)
                 ? (next) =>
                     rowsOf(
                       parts,
@@ -248,7 +259,7 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
           path,
           children: deferred(
             defer,
-            !parts || !inside || !hasElements(parts)
+            !parts || !inside || !isFilled(parts)
               ? undefined
               : isHull(element)
                 ? (next) =>

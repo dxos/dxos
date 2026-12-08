@@ -134,7 +134,7 @@ export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): vo
 /** Whether a scene has elements to list: one with none queues no children, so the budget can never mark it `truncated`. */
 const hasContents = (scene: RenderList2D): boolean => hasKey(scene.nodes) || hasKey(scene.links);
 
-/** Whether `record` has a key of its own, found by stopping at the first rather than listing them all. */
+/** Whether `record` has a key of its own, stopping at the first. */
 const hasKey = (record: object): boolean => {
   for (const key in record) {
     if (Object.hasOwn(record, key)) {
@@ -161,6 +161,17 @@ export const deferred = (
  * again, so a cycle cannot recurse; rows past `MAX_VIEW_TREE_ROWS` are `truncated`.
  */
 export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem => {
+  // Cached per scene, as `for...in` lists a record's keys before its first step and a scene recurs on many paths.
+  const filled = new Map<ViewId, boolean>();
+  const isFilled = (scene: RenderList2D): boolean => {
+    const known = filled.get(scene.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const has = hasContents(scene);
+    filled.set(scene.id, has);
+    return has;
+  };
   const contents = (
     scene: RenderList2D,
     path: ViewId[],
@@ -188,7 +199,7 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           ...inObject,
           children: deferred(
             defer,
-            child && !seen.has(child.id) && hasContents(child)
+            child && !seen.has(child.id) && isFilled(child)
               ? (next) =>
                   contents(
                     child,
@@ -215,7 +226,7 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           ...inObject,
           children: deferred(
             defer,
-            definition && !seen.has(definition.id) && hasContents(definition)
+            definition && !seen.has(definition.id) && isFilled(definition)
               ? (next) =>
                   contents(
                     definition,
