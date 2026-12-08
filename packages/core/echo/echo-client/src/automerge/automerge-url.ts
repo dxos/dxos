@@ -34,7 +34,7 @@ const isValidDocumentId = (value: string): boolean => decodeDocumentId(value) !=
 const encodeDocumentId = (id: Uint8Array): DocumentId =>
   bs58check.encode(id.subarray(16).every((byte) => byte === 0) ? id.subarray(0, 16) : id) as DocumentId;
 
-/** `uuid`'s `validate` pattern, which automerge-repo accepts as a legacy document id. */
+/** `uuid`'s `validate` pattern: automerge-repo 2 read these as legacy document ids, and 3 no longer does. */
 const UUID_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
 
@@ -89,7 +89,7 @@ export const interpretAsDocumentId = (id: AnyDocumentId): DocumentId => {
   if (binary !== undefined) {
     return encodeDocumentId(binary);
   }
-  // automerge-repo 3 no longer reads these; kept so ids stored before it still resolve.
+  // Kept so ids stored before automerge-repo 3 still resolve.
   if (UUID_PATTERN.test(id)) {
     return bs58check.encode(parseUuid(id)) as DocumentId;
   }

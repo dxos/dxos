@@ -20,7 +20,7 @@ import { IdentityServiceImpl } from './identity-service.ts';
 
 /** Every table {@link wipeSqliteStorage} clears, grouped by the subsystem that owns it. */
 const STORAGE_TABLES = {
-  automerge: ['automerge_chunks', 'automerge_heads'],
+  automerge: ['automerge_chunks'],
   hypercore: ['hypercore_files'],
   feeds: ['feeds', 'blocks', 'branches', 'subscriptions', 'cursor_tokens', 'sync_state'],
   indexer: ['indexCursor', 'objectMeta', 'reverseRef', 'ftsIndex', 'objectSnapshot'],

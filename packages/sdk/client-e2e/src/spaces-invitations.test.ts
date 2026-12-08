@@ -73,6 +73,8 @@ describe('Spaces/invitations', () => {
         multiUse: false,
       });
       await bobInvitations.waitForInvitation(observableInvitation.get());
+      // Bob can only admit Fred into documents he holds, and the invitation reaches him over the feeds, ahead of them.
+      await waitForSpace(bob, space.key!, { ready: true });
       // Alice leaves.
       await alice.destroy();
       // Bob admits Fred.
@@ -103,6 +105,8 @@ describe('Spaces/invitations', () => {
         multiUse: true,
       });
       await bobInvitations.waitForInvitation(observableInvitation.get());
+      // Bob can only admit Fred into documents he holds, and the invitation reaches him over the feeds, ahead of them.
+      await waitForSpace(bob, space.key!, { ready: true });
       await alice.destroy();
       // Bob admits Fred
       const fredInvitations = createInvitationTracker(fred);
