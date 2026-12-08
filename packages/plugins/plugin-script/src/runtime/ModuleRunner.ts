@@ -129,10 +129,16 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
       ? (metric: Stage.Metric) =>
           Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
       : undefined;
+    // And each item's progress through them, which a pipeline's page shows as a card per item.
+    const reportItem = Option.isSome(trace)
+      ? (event: Stage.ItemEvent) =>
+          Trace.write(Trace.PipelineItem, event).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
       Effect.provideService(Stage.Reporter, reportStage),
+      Effect.provideService(Stage.ItemReporter, reportItem),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,

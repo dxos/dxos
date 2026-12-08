@@ -6265,6 +6265,9 @@ importers:
 
   packages/core/compute/pipeline:
     dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../echo/echo
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../../common/invariant
@@ -6275,6 +6278,9 @@ importers:
         specifier: workspace:*
         version: link:../progress
     devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../echo/echo-client
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../../common/effect
@@ -19044,6 +19050,15 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory
+      '@dxos/echo-memory-sqlite':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory-sqlite
+      '@dxos/pipeline-support':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-support
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant

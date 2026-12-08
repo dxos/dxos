@@ -11,7 +11,7 @@ import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { type Fact } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { Pipeline } from '@dxos/pipeline';
+import { Pipeline, Stage } from '@dxos/pipeline';
 import { DraftMessage, Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 import * as Confidence from './Confidence.ts';
@@ -64,18 +64,18 @@ describe('SupportStage', () => {
   const run = async (messages: Message.Message[]) => {
     const facts: Fact.Fact[] = [];
     const notes = new Map<string, string>();
-    const reported: Array<{ message: string; stage: Support.StageRun }> = [];
+    const reported: Array<{ message: string; stage: { id: string; status: Stage.ItemStatus } }> = [];
     const envelopes: SupportStage.Envelope[] = [];
-    const common: SupportStage.CommonOptions = {
-      onStage: (envelope, stage) => reported.push({ message: envelope.item.id, stage }),
-    };
+    const common: SupportStage.CommonOptions = {};
+    const reportItem = (event: Stage.ItemEvent) =>
+      Effect.sync(() => void reported.push({ message: event.item, stage: { id: event.stage, status: event.status } }));
     const put: SupportStage.PutFacts = (found) => Effect.sync(() => void facts.push(...found));
     for (const message of messages) {
       db.add(message);
     }
     await EffectEx.runAndForwardErrors(
       Stream.fromIterable(messages.map((message): SupportStage.Input => ({ message }))).pipe(
-        SupportStage.ingest(common),
+        SupportStage.ingest(),
         SupportStage.entities(common),
         SupportStage.facts({ ...common, put }),
         SupportStage.research({
@@ -99,6 +99,7 @@ describe('SupportStage', () => {
         }),
         SupportStage.triage({ ...common, taskSet }),
         Pipeline.run({ sink: (envelope) => Effect.sync(() => void envelopes.push(envelope)) }),
+        Effect.provideService(Stage.ItemReporter, reportItem),
         Effect.provide(Database.layer(db)),
       ),
     );

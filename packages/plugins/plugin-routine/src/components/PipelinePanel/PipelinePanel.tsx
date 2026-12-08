@@ -11,6 +11,7 @@ import type * as Tag from '@dxos/react-ui/Tag';
 
 import { RoutineNamespace } from '../../namespace.ts';
 import type { PipelineState } from '../../util/index.ts';
+import { type PipelineItem, PipelineItems } from '../PipelineItems/index.ts';
 
 /** One stage of a run: the items that reached it and the items it passed on. */
 export type PipelineStage = {
@@ -45,6 +46,8 @@ export type PipelineView = {
   total?: number;
   /** What its runs committed to their sinks, all runs together. */
   outputs?: number;
+  /** The items its runs reported on, newest first; absent when its stages report no items. */
+  items?: readonly PipelineItem[];
 };
 
 export type PipelinePanelProps = PipelineView;
@@ -88,6 +91,7 @@ export const PipelinePanel = ({
   pending,
   total,
   outputs,
+  items,
 }: PipelinePanelProps) => {
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
 
@@ -184,6 +188,8 @@ export const PipelinePanel = ({
       >
         <Hypercube.Viewport classNames='dx-grow' data-testid='routine.pipeline.stages' />
       </Hypercube.Root>
+      {/* Beside the chain, how each item went through it: the chain says how many, the cards say which. */}
+      {items && items.length > 0 ? <PipelineItems items={items} /> : null}
     </Layout.Flex>
   );
 };

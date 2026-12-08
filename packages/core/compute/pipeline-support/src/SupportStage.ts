@@ -6,9 +6,10 @@
 
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import { Database, Obj } from '@dxos/echo';
-import { type Fact } from '@dxos/echo-memory';
+import { type Fact, MemoryService } from '@dxos/echo-memory';
 import { Stage } from '@dxos/pipeline';
 import { Message, Task, TaskSet } from '@dxos/types';
 
@@ -60,8 +61,6 @@ export type Step = Stage.Stage<Envelope, Envelope, never, Database.Service>;
 
 /** What every stage accepts. */
 export type CommonOptions = {
-  /** Called as the stage starts and ends for each message. */
-  readonly onStage?: (envelope: Envelope, stage: Support.StageRun) => void;
   /** Time the stage waits before it runs, so a viewer can see the working row. */
   readonly delay?: Duration.Input;
 };
@@ -83,10 +82,20 @@ const describe = (cause: unknown): string => (cause instanceof Error ? cause.mes
 const questionsOf = (envelope: Envelope): Fact.Fact[] =>
   envelope.facts.filter((fact) => Support.kindOf(fact) === 'question');
 
+/** Says, through `Stage.report`, where a message stands in a stage. */
+const reportStage = (envelope: Envelope, { id, status, detail }: Support.StageRun): Effect.Effect<void> =>
+  Stage.report({
+    stage: id,
+    item: envelope.item.id,
+    title: envelope.item.subject,
+    status: status === 'not-started' ? 'working' : status,
+    ...(detail !== undefined ? { detail } : {}),
+  });
+
 /** A stage that reports its progress and turns a failure into a failed row, so one bad message never stops the stream. */
 const step = (
   id: Support.StageId,
-  { onStage, delay }: CommonOptions,
+  { delay }: CommonOptions,
   run: (envelope: Envelope) => Effect.Effect<StageResult, unknown, Database.Service>,
   { skip }: { skip?: (envelope: Envelope) => boolean } = {},
 ): Step =>
@@ -95,24 +104,22 @@ const step = (
       if (skip?.(envelope)) {
         return envelope;
       }
-      onStage?.(envelope, { id, status: 'working' });
+      yield* reportStage(envelope, { id, status: 'working' });
       if (delay !== undefined) {
         yield* Effect.sleep(delay);
       }
       return yield* run(envelope).pipe(
-        Effect.map((result) => {
-          if (result.failure !== undefined) {
-            onStage?.(envelope, { id, status: 'failed', detail: result.failure });
-            return { ...result.envelope, failed: [...result.envelope.failed, id] };
-          }
-          onStage?.(envelope, { id, status: 'success', detail: result.detail });
-          return result.envelope;
-        }),
+        Effect.flatMap((result) =>
+          result.failure !== undefined
+            ? reportStage(envelope, { id, status: 'failed', detail: result.failure }).pipe(
+                Effect.as({ ...result.envelope, failed: [...result.envelope.failed, id] }),
+              )
+            : reportStage(envelope, { id, status: 'success', detail: result.detail }).pipe(Effect.as(result.envelope)),
+        ),
         Effect.catch((cause) =>
-          Effect.sync(() => {
-            onStage?.(envelope, { id, status: 'failed', detail: describe(cause) });
-            return { ...envelope, failed: [...envelope.failed, id] };
-          }),
+          reportStage(envelope, { id, status: 'failed', detail: describe(cause) }).pipe(
+            Effect.as({ ...envelope, failed: [...envelope.failed, id] }),
+          ),
         ),
       );
     }),
@@ -133,10 +140,14 @@ export const toItem = ({ message, key }: Input): Support.Item => {
   };
 };
 
-/** Turns a message into the envelope the other stages pass along. Always the first stage. */
-export const ingest = ({ onStage }: CommonOptions = {}): Stage.Stage<Input, Envelope> =>
-  Stage.map('ingest', (input: Input) =>
-    Effect.sync((): Envelope => {
+/**
+ * Turns a message into the envelope the other stages pass along. Always the first stage. Takes a message as a feed
+ * holds it, or one with the key and facts a caller already has for it.
+ */
+export const ingest = (): Stage.Stage<Input | Message.Message, Envelope> =>
+  Stage.map('ingest', (value: Input | Message.Message) =>
+    Effect.gen(function* () {
+      const input: Input = Obj.instanceOf(Message.Message, value) ? { message: value } : value;
       const item = toItem(input);
       const envelope: Envelope = {
         item,
@@ -148,7 +159,11 @@ export const ingest = ({ onStage }: CommonOptions = {}): Stage.Stage<Input, Enve
         outcomes: [],
         updated: [],
       };
-      onStage?.(envelope, { id: 'ingest', status: 'success', detail: count(item.text.split(/\s+/).length, 'word') });
+      yield* reportStage(envelope, {
+        id: 'ingest',
+        status: 'success',
+        detail: count(item.text.split(/\s+/).length, 'word'),
+      });
       return envelope;
     }),
   );
@@ -174,19 +189,25 @@ export const entities = ({ extract = Entities.extract, ...common }: EntitiesOpti
   );
 
 export type FactsOptions = CommonOptions & {
-  /** Stores the facts; without it they are only passed on. */
+  /** Stores the facts; without it they go to the space's memory when the run has one, else are only passed on. */
   readonly put?: PutFacts;
 };
 
+/** The space's fact memory: an operation that lists it in its services lets the facts stage store what it reads. */
+export const Memory = MemoryService.MemoryService;
+
+const putMemory: PutFacts = (found) =>
+  Effect.serviceOption(MemoryService.MemoryService).pipe(
+    Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (memory) => Effect.asVoid(memory.put(found)) })),
+  );
+
 /** RDF facts: reads the message as statements, questions and requests, and stores them. */
-export const facts = ({ put, ...common }: FactsOptions = {}): Step =>
+export const facts = ({ put = putMemory, ...common }: FactsOptions = {}): Step =>
   step('facts', common, (envelope) =>
     Effect.gen(function* () {
       const found = Facts.extractFacts(envelope.item, envelope.recorded);
       // A failed write still passes the facts on: triage must make a task for every request it was asked.
-      const failure = put
-        ? yield* put(found).pipe(Effect.match({ onSuccess: () => undefined, onFailure: describe }))
-        : undefined;
+      const failure = yield* put(found).pipe(Effect.match({ onSuccess: () => undefined, onFailure: describe }));
       const kinds = found.map(Support.kindOf);
       const detail = Support.FactKind.literals
         .map((kind) => [kind, kinds.filter((value) => value === kind).length] as const)

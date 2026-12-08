@@ -68,6 +68,9 @@
       "path": "../../core/compute/pipeline-email"
     },
     {
+      "path": "../../core/compute/pipeline-support"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {

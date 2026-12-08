@@ -10,7 +10,7 @@ import * as Stream from 'effect/Stream';
 
 import { Database } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
-import { Pipeline } from '@dxos/pipeline';
+import { Pipeline, Stage } from '@dxos/pipeline';
 import { Support, SupportStage } from '@dxos/pipeline-support';
 import { type TaskSet } from '@dxos/types';
 
@@ -60,10 +60,17 @@ export type Options = {
 export const stages =
   ({ db, mailbox, taskSet, processors, putFacts, stages: picked = Support.STAGES, onStage, stageDelay }: Options) =>
   <E, R>(source: Stream.Stream<Input, E, R>): Stream.Stream<Envelope, E, R> => {
-    const common: SupportStage.CommonOptions = {
-      onStage: (envelope, stage) => onStage?.(envelope.item.id, stage),
-      delay: stageDelay,
-    };
+    const common: SupportStage.CommonOptions = { delay: stageDelay };
+    // The stages say where each message stands through `Stage.report`, which a script's run writes to its trace.
+    const reportItem = onStage
+      ? (event: Stage.ItemEvent) =>
+          Effect.sync(() => {
+            const id = Support.STAGES.find((stage) => stage === event.stage);
+            if (id !== undefined) {
+              onStage(event.item, { id, status: event.status, ...(event.detail ? { detail: event.detail } : {}) });
+            }
+          })
+      : undefined;
     const available: Record<Exclude<Support.StageId, 'ingest'>, SupportStage.Step> = {
       entities: SupportStage.entities({
         ...common,
@@ -92,9 +99,9 @@ export const stages =
     return steps
       .reduce<Stream.Stream<Envelope, E, R | Database.Service>>(
         (stream, step) => step(stream),
-        source.pipe(SupportStage.ingest({ onStage: common.onStage })),
+        source.pipe(SupportStage.ingest()),
       )
-      .pipe(Stream.provide(Database.layer(db)));
+      .pipe(Stream.provideService(Stage.ItemReporter, reportItem), Stream.provide(Database.layer(db)));
   };
 
 /** Runs the pipeline over a stream of messages until the stream ends; `onDone` receives each finished message. */
