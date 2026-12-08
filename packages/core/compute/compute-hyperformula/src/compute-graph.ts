@@ -196,6 +196,22 @@ export class ComputeGraph extends Resource {
   }
 
   /**
+   * Inverse of `mapFormulaToNative`: a formula as the engine holds it, back in the form a user writes.
+   * E.g., `DX("HELLO", A1)` => `HELLO(A1)`.
+   */
+  mapFormulaFromNative(formula: string): string {
+    return formula
+      .replace(/'([^']+)'!/g, (match, sheetName) => {
+        const { type, id } = parseSheetName(sheetName);
+        const obj = type && id ? this._space?.db.query(Filter.id(id)).runSync()[0] : undefined;
+        return obj?.name ? `'${obj.name}'!` : match;
+      })
+      .replace(new RegExp(`${EDGE_FUNCTION_NAME}\\("(\\w+)"(?:\\s*,\\s*)?`, 'g'), (match, binding) =>
+        this._remoteFunctions.some((fn) => fn.binding === binding) ? `${binding}(` : match,
+      );
+  }
+
+  /**
    * Map from binding to fully qualified ECHO URI (to store).
    * E.g., HELLO() => echo://spaceId/objectId()
    */
