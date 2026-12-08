@@ -57,4 +57,7 @@ export const make = (): Skill.Skill =>
         same text twice, and when you were not addressed, do nothing.
       `,
     }),
+    // Search lists only the operations of skills an agent has or may enable. The bot refuses an agent that serves
+    // no Discord channel, so enabling it grants nothing an unbound agent could use.
+    agentCanEnable: true,
   });
