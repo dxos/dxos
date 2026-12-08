@@ -2,14 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { describe, test } from 'vitest';
 
 import { Obj } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { Task } from '@dxos/types';
 
 import * as Budget from './Budget.ts';
+import * as ServiceBroker from './ServiceBroker.ts';
 import * as Trace from './Trace.ts';
+
+class Scraper extends Context.Service<
+  Scraper,
+  { readonly run: (input: unknown) => Effect.Effect<readonly number[]> }
+>()('test/Scraper') {}
 
 const record = (props: Partial<Budget.CostRecord> & Pick<Budget.CostRecord, 'costUsd'>): Budget.CostRecord => ({
   service: 'cloudflare-ai/video',
@@ -107,5 +116,23 @@ describe('Budget', () => {
       },
     ];
     expect(Budget.fromTrace(events, { subject: 'session-a' })[0].subject).toBe('session-b');
+  });
+
+  test('a cost the provider reports while it answers wins over the listed price', async ({ expect }) => {
+    const calls: unknown[] = [];
+    const writer: Trace.Writer = { write: (_event, payload) => calls.push(payload) };
+    const broker = ServiceBroker.succeed(Scraper, () =>
+      Effect.succeed({ run: () => Budget.reportCost(0.42).pipe(Effect.as([1, 2, 3])) }),
+    );
+    const items = await ServiceBroker.resolve(Scraper, {}).pipe(
+      Effect.flatMap((scraper) => scraper.run({})),
+      Effect.provideService(ServiceBroker.ServiceBroker, Budget.meter(broker, { writer, toolCallId: 'tc-1' })),
+      Effect.scoped,
+      EffectEx.runPromise,
+    );
+    expect(items).toEqual([1, 2, 3]);
+    expect(calls).toMatchObject([{ service: 'test/Scraper', method: 'run', costUsd: 0.42, toolCallId: 'tc-1' }]);
+    // Unmetered, reporting is a no-op.
+    await EffectEx.runPromise(Budget.reportCost(1));
   });
 });

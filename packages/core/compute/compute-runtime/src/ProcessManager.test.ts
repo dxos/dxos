@@ -1882,6 +1882,24 @@ describe('ProcessOperationInvoker invocations', () => {
   );
 
   it.effect(
+    'stamps the tool call the invoking fiber runs code for on the process it spawns',
+    Effect.fn(function* ({ expect }) {
+      capturedTraceMessages.length = 0;
+      const invoker = yield* ProcessOperationInvoker.Service;
+      expect(
+        yield* invoker.invoke(Double, { value: 2 }).pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1')),
+      ).toBe(4);
+      const stamped = capturedTraceMessages.filter((message) => message.meta.toolCallId === 'tc-1');
+      expect(stamped.length).toBeGreaterThan(0);
+      // An explicit `tracing` names the call itself.
+      yield* invoker
+        .invoke(Double, { value: 1 }, { tracing: { toolCallId: 'tc-2' } })
+        .pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1'));
+      expect(capturedTraceMessages.some((message) => message.meta.toolCallId === 'tc-2')).toBe(true);
+    }, Effect.provide(CapturingTraceTestLayer)),
+  );
+
+  it.effect(
     'forwards notify options onto the spawned process params',
     Effect.fn(function* ({ expect }) {
       // Notifications ride the process monitor: `notify` is forwarded onto the spawned process's params

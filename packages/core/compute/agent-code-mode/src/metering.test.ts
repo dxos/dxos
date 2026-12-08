@@ -145,4 +145,45 @@ describe('metered service calls', () => {
     const records = Budget.fromTrace(events);
     expect(Budget.total(Budget.forToolCall(records, 'tc-1'))).toBeCloseTo(0.371);
   }, 30_000);
+
+  test('an operation the code invokes runs for the tool call, so its own broker calls are billed to it', async () => {
+    const builder = new EchoTestBuilder();
+    await builder.open();
+    onTestFinished(async () => void (await builder.close()));
+    const db = await (await builder.createPeer()).createDatabase();
+    const { manager, dispose } = await makeProcessManager(ServiceBroker.empty);
+    onTestFinished(dispose);
+
+    // The turn's operations, which spawn each invocation's process with the tool call they read here.
+    const seen: (string | undefined)[] = [];
+    const observe = Trace.CurrentToolCall.pipe(Effect.map((toolCallId) => void seen.push(toolCallId)));
+    const runtime = Context.make(Database.Service, { db }).pipe(
+      Context.add(Operation.Service, {
+        invoke: () => Effect.die('No operations.'),
+        schedule: () => Effect.die('No operations.'),
+        invokePromise: () => Promise.resolve({ error: new Error('No operations.') }),
+      }),
+      Context.add(Process.ManagerService, manager),
+    );
+
+    const result = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const toolkit = makeEvalToolkit({
+          dialect: EffectDialect,
+          sandbox: Sandbox.inProcess,
+          runtime,
+          operations: [{ name: 'probe', parameters: {}, invoke: () => observe }],
+        });
+        return yield* callTool(yield* toolkit.handlers, {
+          _tag: 'toolCall',
+          toolCallId: 'tc-7',
+          name: EVAL_TOOL_NAME,
+          input: JSON.stringify({ code: 'yield* Tools.probe({});' }),
+          providerExecuted: false,
+        });
+      }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(seen).toEqual(['tc-7']);
+  }, 30_000);
 });

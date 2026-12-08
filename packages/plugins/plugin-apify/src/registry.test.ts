@@ -6,6 +6,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
+import * as Budget from '@dxos/compute/Budget';
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
@@ -34,6 +35,9 @@ const stub = (run: (init: RequestInit) => Response = () => json([{ title: 'Cafe'
     }
     if (url.pathname.endsWith('/run-sync-get-dataset-items')) {
       return run(init);
+    }
+    if (url.pathname.endsWith('/runs/last')) {
+      return json({ data: { status: 'SUCCEEDED', usageTotalUsd: 0.0421 } });
     }
     throw new Error(`unreachable: ${url}`);
   };
@@ -100,13 +104,28 @@ describe('Apify registry', () => {
       expect(yield* client.run({ searchStringsArray: ['cafe'], maxCrawledPlacesPerSearch: 1 })).toEqual([
         { title: 'Cafe' },
       ]);
-      const run = sent.at(-1);
+      const run = sent.find(({ url }) => url.pathname.endsWith('/run-sync-get-dataset-items'));
       expect(run?.url.toString()).toEqual(
         'https://api.apify.com/v2/acts/vortex_data~google-maps/run-sync-get-dataset-items',
       );
       expect(run?.init.method).toEqual('POST');
       expect(new Headers(run?.init.headers).get('authorization')).toEqual('Bearer apify-token');
       expect(run?.init.body).toEqual('{"searchStringsArray":["cafe"],"maxCrawledPlacesPerSearch":1}');
+    }),
+  );
+
+  it.effect("reports what the actor's run used, read from its latest run", () =>
+    Effect.gen(function* () {
+      const { sent, transport } = stub();
+      const registry = make({ transport, token: () => Effect.succeed('apify-token') });
+      const [hit] = yield* registry.search({ key: 'apify.com/vortex_data/google-maps' }, {});
+      const client = yield* Effect.scoped(registry.resolve(hit, {}));
+      const reported: number[] = [];
+      yield* client.run({}).pipe(Effect.provideService(Budget.CostReport, { report: (usd) => reported.push(usd) }));
+      expect(reported).toEqual([0.0421]);
+      const usage = sent.at(-1);
+      expect(usage?.url.toString()).toEqual('https://api.apify.com/v2/acts/vortex_data~google-maps/runs/last');
+      expect(new Headers(usage?.init.headers).get('authorization')).toEqual('Bearer apify-token');
     }),
   );
 

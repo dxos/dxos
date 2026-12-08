@@ -222,6 +222,18 @@ export type MeterOptions = {
   readonly subject?: string;
 };
 
+/**
+ * Where a provider states what the call it is answering cost, when its answer cannot carry it: an actor's results are a
+ * plain list, and what the run used is read from the provider afterwards.
+ */
+export class CostReport extends Context.Service<CostReport, { readonly report: (usd: number) => void }>()(
+  '@dxos/compute/Budget/CostReport',
+) {}
+
+/** States what the call being answered cost, in USD, for the meter around it; nothing happens when no meter is. */
+export const reportCost = (usd: number): Effect.Effect<void> =>
+  Effect.serviceOption(CostReport).pipe(Effect.map(Option.map((cell) => cell.report(usd))), Effect.asVoid);
+
 /** `value` as the service `tag` names, found by its key; the tag's own type is what the caller asked for. */
 const asService = <I, S>(
   tag: Context.Key<I, S>,
@@ -232,9 +244,10 @@ const asService = <I, S>(
   );
 
 /**
- * The broker `broker` is, writing a priced {@link Trace.ServiceCall} for every call that answers through a service it
- * resolves. A call is priced by the listing its key was found under, which the broker keeps from every list and search
- * that passes through it: code reaches a registry's service only by finding its listing first.
+ * The broker `broker` is, writing a priced {@link Trace.ServiceCall} for every call that answers through a listed
+ * service it resolves. A call is priced by the listing its key was found under, which the broker keeps from every list
+ * and search that passes through it: code reaches a registry's service only by finding its listing first. A cost the
+ * provider states with {@link reportCost} while it answers takes precedence, and records a call with no listing too.
  */
 export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions): ServiceBroker.ServiceBroker => {
   const listings = new Map<string, ServiceBroker.ServiceInfo>();
@@ -275,8 +288,21 @@ export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions
       if (!Effect.isEffect(result)) {
         return result;
       }
+      let reported: number | undefined;
       return result.pipe(
-        Effect.tap((value) => record(key, method, start, priceOf(listings.get(key)?.metadata, payload, value))),
+        Effect.provideService(CostReport, {
+          report: (usd) => {
+            reported = (reported ?? 0) + usd;
+          },
+        }),
+        Effect.tap((value) => {
+          const listing = listings.get(key);
+          // A service reached without a listing is the runtime's own (credentials, storage), not one that is bought.
+          if (reported === undefined && listing === undefined) {
+            return Effect.void;
+          }
+          return record(key, method, start, reported ?? priceOf(listing?.metadata, payload, value));
+        }),
       );
     };
 

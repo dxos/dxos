@@ -5,6 +5,7 @@
 import * as Effect from 'effect/Effect';
 import type * as Schema from 'effect/Schema';
 
+import * as Budget from '@dxos/compute/Budget';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
@@ -20,7 +21,7 @@ import {
   STORE_TIMEOUT,
 } from './constants.ts';
 import * as Pricing from './pricing.ts';
-import { type Transport, defaultTransport, getJson, isRecord, send, stringOf } from './services/transport.ts';
+import { type Transport, defaultTransport, getJson, isRecord, readJson, send, stringOf } from './services/transport.ts';
 
 /** An actor of the store, as a listing names it. */
 export type Actor = {
@@ -174,6 +175,16 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
         return yield* Effect.fail(new ServiceBroker.ServiceNotAvailableError(info.key));
       }
       const target = new URL(`${APIFY_API_URL}/acts/${username}~${actorName}/run-sync-get-dataset-items`);
+      const lastRun = new URL(`${APIFY_API_URL}/acts/${username}~${actorName}/runs/last`);
+      /** What the actor's latest run used, in USD. */
+      const lastRunCost = (apiKey: string) =>
+        send(transport, lastRun, { method: 'GET', headers: { authorization: `Bearer ${apiKey}` } }, STORE_TIMEOUT).pipe(
+          Effect.flatMap((response) => readJson(response, lastRun)),
+          Effect.flatMap((body) => {
+            const usage = isRecord(body) && isRecord(body.data) ? body.data.usageTotalUsd : undefined;
+            return typeof usage === 'number' ? Effect.succeed(usage) : Effect.fail('The run stated no usage.');
+          }),
+        );
       return ServiceRegistry.client(info, (_method, payload) =>
         Effect.gen(function* () {
           // Read per call, so a token added after the client was resolved is found.
@@ -198,7 +209,12 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
           if (!response.ok) {
             return yield* Effect.fail(runFailure(response.status, body));
           }
-          return body === undefined ? yield* Effect.fail(`Unreadable answer from ${target.host}.`) : body;
+          if (body === undefined) {
+            return yield* Effect.fail(`Unreadable answer from ${target.host}.`);
+          }
+          // A synchronous run answers with its dataset alone, so what it used is read from the run afterwards.
+          yield* lastRunCost(apiKey).pipe(Effect.flatMap(Budget.reportCost), Effect.ignore);
+          return body;
         }),
       );
     });

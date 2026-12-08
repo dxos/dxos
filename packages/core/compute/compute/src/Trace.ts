@@ -42,6 +42,15 @@ export const CurrentThread: Context.Reference<string | undefined> = Context.Refe
 );
 
 /**
+ * The tool call the current fiber runs code for, stamped as {@link Meta.toolCallId} on the processes it spawns: an
+ * operation that code invokes runs as a process of the turn, and is attributed to the call only through this.
+ */
+export const CurrentToolCall: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentToolCall',
+  { defaultValue: () => undefined },
+);
+
+/**
  * Service that writes events to the trace.
  * Exposed to processes and operations to record events to the trace.
  */

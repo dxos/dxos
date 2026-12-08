@@ -9,17 +9,15 @@ import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { OpaqueToolkit } from '@dxos/ai';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
-import * as Budget from '@dxos/compute/Budget';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Annotation, Database } from '@dxos/echo';
+import { Database } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import { ContentBlock } from '@dxos/types';
 
@@ -172,28 +170,31 @@ const runAsProcess = Effect.fnUntraced(function* (
   // The turn's own dialect under its name, since a producer may hand the model a variant of it (extra bindings).
   // Run without the child process's services, so the code's operations stay the turn's: invoked through its
   // operation service, with the conversation and grants the turn holds. Its broker is the exception, bound to
-  // the process so the code reaches services only as that process may, and metered so each call's cost is written
-  // to that process's trace, where the session's budget and the call's row read it.
-  const subject = Option.getOrUndefined(
-    Option.flatMap(yield* Process.CurrentProcess, (process) =>
-      Annotation.getDictionary(process.params.annotations, Process.SessionAnnotation),
-    ),
-  );
+  // the process so the code reaches services only as that process may (and metered there).
+  // Each operation the code invokes is stamped with this call, so what its process spends is the call's too.
+  const forCall = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    toolCallId === undefined ? effect : effect.pipe(Effect.provideService(Trace.CurrentToolCall, toolCallId));
+  const turnOperations = Context.get(options.runtime, Operation.Service);
+  const operations = Context.add(options.runtime, Operation.Service, {
+    schedule: (op, ...args) => forCall(turnOperations.schedule(op, ...args)),
+    invoke: (op, ...args) => forCall(turnOperations.invoke(op, ...args)),
+    invokePromise: (op, ...args) => turnOperations.invokePromise(op, ...args),
+  });
   const runner = (runtime?: ScriptRunner.Runtime) =>
     Runner.make({
       ...options,
       runtime:
         runtime === undefined
-          ? options.runtime
+          ? operations
           : Context.add(
-              options.runtime,
+              operations,
               ServiceBroker.ServiceBroker,
-              Budget.meter(Context.get(runtime.context, ServiceBroker.ServiceBroker), {
-                writer: Context.get(runtime.context, Trace.TraceService),
-                toolCallId,
-                ...(subject !== undefined ? { subject: String(subject) } : {}),
-              }),
+              Context.get(runtime.context, ServiceBroker.ServiceBroker),
             ),
+      operations: options.operations.map((operation) => ({
+        ...operation,
+        invoke: (input: unknown) => forCall(operation.invoke(input)),
+      })),
       dialects: { [dialect]: options.dialect },
       toolCallId,
       onEvaluated: evaluation.set,
