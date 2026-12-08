@@ -95,6 +95,8 @@ export class TreeNode extends Schema.Class<TreeNode>('code-index/TreeNode')({
   status: Schema.optional(ChangeStatus),
   /** `false` for a declaration its module keeps to itself; absent for an export and where it does not apply. */
   exported: Schema.optional(Schema.Boolean),
+  /** What the reasoner says it is in this codebase (`schema`, `echo-type`, `operation`, `plugin`), where it says. */
+  role: Schema.optional(Schema.String),
 }) {}
 
 /**

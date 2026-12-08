@@ -43,7 +43,7 @@ import { CODE_LINE, CODE_PATH } from '../commentAnchor.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { foldDiff } from '../diffFold.ts';
 import { expandPaths, expandsInTree } from '../expand.ts';
-import { displayName, glyphOf } from '../glyphs.ts';
+import { detailOf, displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine } from '../lineDiff.ts';
 import { MDL, MDL_BLOCK } from '../mdl.ts';
@@ -351,8 +351,8 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
     {/* One column for both, since the row is a grid of fixed columns and a fifth child would wrap. */}
     <span className='flex min-w-0 items-center justify-end gap-1.5 pe-2'>
       <span className='text-fg-muted truncate text-xs'>
-        {node.item?.kind !== 'repo' && node.item?.kind !== 'folder' && node.item?.detail !== node.item?.label
-          ? node.item?.detail
+        {node.item && node.item.kind !== 'repo' && node.item.kind !== 'folder' && node.item.detail !== node.item.label
+          ? detailOf(node.item)
           : undefined}
       </span>
       {node.item && <ChangeBadge node={node.item} />}

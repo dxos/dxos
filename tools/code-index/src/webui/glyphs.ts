@@ -71,6 +71,21 @@ const GROUP_GLYPHS: Record<string, Glyph> = {
   tests: { icon: 'ph--test-tube--regular', className: SUITE_GLYPHS.test.className },
 };
 
+/**
+ * A node the reasoner gave a role (`workspace/Roles.ts`) is drawn as that role: an Effect schema as the
+ * type it declares, the rest by what they are to Composer.
+ */
+const ROLE_GLYPHS: Record<string, { readonly glyph: Glyph; readonly label: string }> = {
+  schema: {
+    glyph: { icon: SYMBOL_ICONS['symbol-interface'], className: SYMBOL_GLYPHS.type.className },
+    label: 'schema',
+  },
+};
+
+/** What a row says a node is: its role where it has one, else its detail (a declaration kind, a directory). */
+export const detailOf = (node: Protocol.TreeNode): string | undefined =>
+  node.role !== undefined ? (ROLE_GLYPHS[node.role]?.label ?? node.detail) : node.detail;
+
 const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
 const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };
 const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
@@ -81,6 +96,10 @@ const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
  * so a thing looks the same wherever it is listed.
  */
 export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
+  const role = node.role === undefined ? undefined : ROLE_GLYPHS[node.role];
+  if (role) {
+    return role.glyph;
+  }
   switch (node.kind) {
     case 'repo':
       return REPO_GLYPH;

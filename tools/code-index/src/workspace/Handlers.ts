@@ -24,6 +24,7 @@ import * as Log from './Log.ts';
 import * as Models from './Models.ts';
 import * as Protocol from './Protocol.ts';
 import * as References from './References.ts';
+import * as Roles from './Roles.ts';
 import * as Search from './Search.ts';
 import * as Storybook from './Storybook.ts';
 import * as Titles from './Titles.ts';
@@ -77,6 +78,18 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       const search = yield* Search.make(store);
       const references = yield* References.make(store, options.root, search);
       const storybook = yield* Storybook.make();
+      const withRoles = (nodes: readonly Protocol.TreeNode[]) => Roles.annotate(store, nodes);
+      const relationRoles = (relations: Protocol.TreeRelations) =>
+        Effect.gen(function* () {
+          const all = [...relations.dependencies, ...relations.dependants];
+          const nodes = yield* withRoles(all.map((relation) => relation.node));
+          const annotated = all.map((relation, index) => new Protocol.Relation({ ...relation, node: nodes[index] }));
+          return new Protocol.TreeRelations({
+            ...relations,
+            dependencies: annotated.slice(0, relations.dependencies.length),
+            dependants: annotated.slice(relations.dependencies.length),
+          });
+        });
       // A tracker that cannot open costs issue filing, not the server.
       const issues = yield* Issues.open().pipe(
         Effect.tapError((error) => Console.error(`Issues unavailable: ${error.message}`)),
@@ -196,13 +209,27 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
         TreeChildren: ({ ids, compare }: { ids: readonly string[]; compare?: Protocol.Comparison }) =>
           Effect.suspend((): Effect.Effect<Protocol.TreeChildren[], Changes.CompareError | Store.StoreError> =>
             compare ? changes.children(ids, compare) : tree.children(ids),
-          ).pipe(Effect.mapError((cause) => failure(cause.message))),
+          ).pipe(
+            Effect.flatMap((levels) =>
+              Effect.forEach(levels, (level) =>
+                Effect.map(withRoles(level.children), (children) => new Protocol.TreeChildren({ ...level, children })),
+              ),
+            ),
+            Effect.mapError((cause) => failure(cause.message)),
+          ),
 
         TreeLocate: ({ id }: { id: string }) =>
           tree.locate(id).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         Search: ({ query }: { query: string }) =>
-          search.search(query).pipe(Effect.mapError((cause) => failure(cause.message))),
+          search.search(query).pipe(
+            Effect.flatMap((hits) =>
+              Effect.map(withRoles(hits.map((hit) => hit.node)), (nodes) =>
+                hits.map((hit, index) => new Protocol.SearchHit({ ...hit, node: nodes[index] })),
+              ),
+            ),
+            Effect.mapError((cause) => failure(cause.message)),
+          ),
 
         TreeSource: ({ id, compare }: { id: string; compare?: Protocol.Comparison }) =>
           Effect.suspend((): Effect.Effect<Protocol.TreeSource | undefined, Changes.CompareError | Store.StoreError> =>
@@ -211,10 +238,22 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
 
         TreeRelations: ({ id }: { id: string }) =>
           // A comparison's declaration is read as the index has it: what uses it now.
-          tree.relations(Changes.indexIdOf(id) ?? id).pipe(Effect.mapError((cause) => failure(cause.message))),
+          tree.relations(Changes.indexIdOf(id) ?? id).pipe(
+            Effect.flatMap((relations) =>
+              relations === undefined ? Effect.succeed(undefined) : relationRoles(relations),
+            ),
+            Effect.mapError((cause) => failure(cause.message)),
+          ),
 
         ResolveReference: ({ from, name }: { from: string; name: string }) =>
-          references.resolve(from, name).pipe(Effect.mapError((cause) => failure(cause.message))),
+          references.resolve(from, name).pipe(
+            Effect.flatMap((node) =>
+              node === undefined
+                ? Effect.succeed(undefined)
+                : Effect.map(withRoles([node]), ([annotated]) => annotated),
+            ),
+            Effect.mapError((cause) => failure(cause.message)),
+          ),
 
         StoryUrl: ({ id }: { id: string }) => storybook.url(id),
 
