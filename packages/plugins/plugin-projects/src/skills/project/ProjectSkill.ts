@@ -86,7 +86,15 @@ export const make = (): Skill.Skill =>
       'Track multi-step work as projects, tasks and design docs in a DXOS space, and file the work ' +
       'products into the project. Use when work spans 3+ steps or phases, will outlive one session, ' +
       'when the user asks for a plan or progress, when filing a created object into a project, or on ' +
-      'any /project verb.',
+      'any /project verb. ' +
+      // Code mode puts only the description in the prompt: without the keys and inputs below, an agent reads the whole
+      // skill and searches for the operations before it can make a project.
+      'An agent running on EDGE (e.g. answering in Discord) works in its own space: skip the space binding and ' +
+      '`whoami`, which does not run there, and pass no `spaceId`. A local session keeps both. ' +
+      `To make a project with tasks, invoke \`${ProjectOperation.Create.meta.key}\` with \`{ name }\`, then ` +
+      `\`${TaskOperation.CreateTask.meta.key}\` with \`{ taskSet, title }\` once per task, where \`taskSet\` is the ` +
+      `returned \`project.taskSet\`; set the project's description with \`${SpaceOperation.UpdateObject.meta.key}\` ` +
+      'and `{ object: <the project>, properties: { description } }`.',
     agentCanEnable: true,
     mcpPrompt: true,
     instructions: {
