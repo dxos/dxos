@@ -114,6 +114,14 @@ export const openLayout2D = (canvas: Canvas.Canvas): Scene.Layout2D | undefined 
 /** Whether the canvas's open 2D scene lays its shapes on a lattice. */
 export const layoutLattice = (canvas: Canvas.Canvas): boolean => openLayout2D(canvas)?.lattice !== undefined;
 
+/** Sets how every 2D layout's Views scale their scenes; `fit`, the default, is stored as none. */
+export const setLayoutViewScale = (canvas: Canvas.Canvas, viewScale: Scene.ViewScale): void => {
+  for (const layout of layouts2D(canvas)) {
+    (layout.viewScale ?? 'fit') !== viewScale &&
+      applyLayoutIntent(layout, { kind: 'layout', patch: { viewScale: viewScale === 'fit' ? undefined : viewScale } });
+  }
+};
+
 /** Puts every 2D layout of the canvas on the default lattice, or takes them off it. */
 export const setLayoutLattice = (canvas: Canvas.Canvas, lattice: boolean): void => {
   for (const layout of layouts2D(canvas)) {
