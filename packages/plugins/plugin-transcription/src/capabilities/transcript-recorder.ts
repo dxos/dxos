@@ -34,6 +34,10 @@ export default Capability.makeModule(
 
     const recorder = new TranscriptRecorder<Transcript.Transcript>({
       acquireTrack: async () => {
+        // Checked before `getUserMedia` so an unconfigured app never prompts for, or opens, the microphone.
+        if (!getEdgeServiceEndpoint(capabilities.get(ClientCapabilities.Client).config, EdgeServiceName.Calls)) {
+          throw new TranscriptionNotConfiguredError();
+        }
         const deviceId = getSettings()?.audioDeviceId;
         // `ideal` (not `exact`) so an unavailable device falls back to the default rather than failing.
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -45,9 +49,6 @@ export default Capability.makeModule(
       },
       createTranscriber: (audioStreamTrack, callbacks) => {
         const client = capabilities.get(ClientCapabilities.Client);
-        if (!getEdgeServiceEndpoint(client.config, EdgeServiceName.Calls)) {
-          throw new TranscriptionNotConfiguredError();
-        }
         const join = () => {
           const identityDid = client.halo.identity.get()?.did;
           invariant(identityDid, 'Transcription needs an identity.');

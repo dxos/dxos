@@ -9,9 +9,9 @@ import { type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-tran
 import { type ContentBlock } from '@dxos/types';
 
 export type TranscriptRecorderDeps<Target, Track extends { stop(): void }> = {
-  /** Opens the microphone. */
+  /** Opens the microphone; throws when transcription is not configured. */
   acquireTrack: () => Promise<Track>;
-  /** Builds the live transcriber for a track; throws when transcription is not configured. */
+  /** Builds the live transcriber for a track. */
   createTranscriber: (track: Track, callbacks: TranscriberCallbacks) => Transcriber;
   /** Appends a batch of final segments to the target. */
   write: (target: Target, blocks: ContentBlock.Transcript[]) => Promise<void>;
@@ -64,14 +64,21 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     this.#sessions.set(key, session);
     this.#notify();
     await this.#connect(key, target, session).catch(async (err) => {
-      await this.stop(key);
+      await this.#end(key, session);
       throw err;
     });
   }
 
   async stop(key: string): Promise<void> {
     const session = this.#sessions.get(key);
-    if (!session) {
+    if (session) {
+      await this.#end(key, session);
+    }
+  }
+
+  /** Stops one session; a no-op once it has ended, so a late callback never stops the session that replaced it. */
+  async #end(key: string, session: Session<Track>): Promise<void> {
+    if (session.stopped) {
       return;
     }
     session.stopped = true;
@@ -96,7 +103,7 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     session.track = track;
     const transcriber = this._deps.createTranscriber(track, {
       onSegments: (blocks) => this._deps.write(target, blocks),
-      onEnded: () => void this.stop(key).catch((err) => log.catch(err)),
+      onEnded: () => void this.#end(key, session).catch((err) => log.catch(err)),
     });
     session.transcriber = transcriber;
     await transcriber.open();

@@ -19,14 +19,24 @@ class FakeTrack {
 
 class FakeTranscriber implements Transcriber {
   readonly opened = new Trigger();
+  openError?: Error;
+  opening = false;
   started = false;
   closed = false;
   constructor(readonly callbacks: TranscriberCallbacks) {}
   async open(): Promise<void> {
+    this.opening = true;
     await this.opened.wait();
+    this.opening = false;
+    if (this.openError) {
+      throw this.openError;
+    }
   }
+  // Like `Resource.close()`, a close during `open()` does nothing.
   async close(): Promise<void> {
-    this.closed = true;
+    if (!this.opening) {
+      this.closed = true;
+    }
   }
   start(): void {
     this.started = true;
@@ -113,6 +123,7 @@ describe('TranscriptRecorder', () => {
 
     await recorder.stop('key');
     expect(isRecording('key')).toBe(false);
+    expect(transcriber.closed).toBe(false);
     transcriber.opened.wake();
     await starting;
     expect(transcriber.closed).toBe(true);
@@ -124,6 +135,26 @@ describe('TranscriptRecorder', () => {
     const { recorder, isRecording } = setup({ acquireError: new Error('denied') });
     await expect(recorder.start('key', 'transcript')).rejects.toThrow('denied');
     expect(isRecording('key')).toBe(false);
+  });
+
+  test('a stopped start that fails later leaves its replacement running', async ({ expect }) => {
+    const { recorder, tracks, created, isRecording } = setup();
+    const startingOld = recorder.start('key', 'transcript');
+    const oldTranscriber = await created.wait();
+    created.reset();
+    await recorder.stop('key');
+
+    const startingNew = recorder.start('key', 'transcript');
+    const newTranscriber = await created.wait();
+    newTranscriber.opened.wake();
+    await startingNew;
+
+    oldTranscriber.openError = new Error('connect failed');
+    oldTranscriber.opened.wake();
+    await expect(startingOld).rejects.toThrow('connect failed');
+    expect(isRecording('key')).toBe(true);
+    expect(newTranscriber.started).toBe(true);
+    expect(tracks[1].stopped).toBe(false);
   });
 
   test('segments are written to the transcript being recorded', async ({ expect }) => {
