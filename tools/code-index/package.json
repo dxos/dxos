@@ -26,6 +26,7 @@
   "dependencies": {
     "@codemirror/lang-markdown": "catalog:",
     "@codemirror/language-data": "catalog:",
+    "@codemirror/view": "catalog:",
     "@dxos/agent-code-mode": "workspace:*",
     "@dxos/agent-runtime": "workspace:*",
     "@dxos/ai": "workspace:*",

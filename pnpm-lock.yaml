@@ -29558,6 +29558,9 @@ importers:
       '@codemirror/language-data':
         specifier: 'catalog:'
         version: 6.5.2
+      '@codemirror/view':
+        specifier: 'catalog:'
+        version: 6.43.13
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../../packages/core/compute/agent-code-mode
