@@ -136,6 +136,37 @@ export type Options = {
  * The Apify Store as a {@link ServiceRegistry.ServiceRegistry}: one listing per actor, with a single `run` method
  * billed to the Apify account whose token the calling space holds.
  */
+const numberOf = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+/**
+ * What a finished run cost, in USD: the most of its stated usage, its charged events at their prices, and its primary
+ * event's price per dataset item. Usage and event counts trail the run's end by seconds, so at that moment they may
+ * hold only the start fee, while each item answered was charged as the primary event.
+ */
+export const runCost = (run: unknown, items: number): number | undefined => {
+  if (!isRecord(run)) {
+    return undefined;
+  }
+  const pricing = isRecord(run.pricingInfo) ? run.pricingInfo.pricingPerEvent : undefined;
+  const events = isRecord(pricing) && isRecord(pricing.actorChargeEvents) ? pricing.actorChargeEvents : {};
+  const counts = isRecord(run.chargedEventCounts) ? run.chargedEventCounts : {};
+  let charged = 0;
+  let perItem = 0;
+  for (const [name, event] of Object.entries(events)) {
+    if (isRecord(event)) {
+      charged += numberOf(counts[name]) * numberOf(event.eventPriceUsd);
+      if (event.isPrimaryEvent === true) {
+        perItem = numberOf(event.eventPriceUsd);
+      }
+    }
+  }
+  const usage = typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : undefined;
+  if (usage === undefined && charged === 0) {
+    return undefined;
+  }
+  return Math.max(usage ?? 0, charged, perItem * items);
+};
+
 export const make = ({ transport = defaultTransport, token }: Options): ServiceRegistry.ServiceRegistry => {
   const registryError = (cause: unknown) =>
     new ServiceRegistry.ServiceRegistryError({ message: 'The Apify Store did not answer.', cause });
@@ -176,13 +207,13 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
       }
       const target = new URL(`${APIFY_API_URL}/acts/${username}~${actorName}/run-sync-get-dataset-items`);
       const lastRun = new URL(`${APIFY_API_URL}/acts/${username}~${actorName}/runs/last`);
-      /** What the actor's latest run used, in USD. */
-      const lastRunCost = (apiKey: string) =>
+      /** What the actor's latest run cost, in USD, given the items it answered with. */
+      const lastRunCost = (apiKey: string, items: number) =>
         send(transport, lastRun, { method: 'GET', headers: { authorization: `Bearer ${apiKey}` } }, STORE_TIMEOUT).pipe(
           Effect.flatMap((response) => readJson(response, lastRun)),
           Effect.flatMap((body) => {
-            const usage = isRecord(body) && isRecord(body.data) ? body.data.usageTotalUsd : undefined;
-            return typeof usage === 'number' ? Effect.succeed(usage) : Effect.fail('The run stated no usage.');
+            const cost = runCost(isRecord(body) ? body.data : undefined, items);
+            return cost === undefined ? Effect.fail('The run stated no usage.') : Effect.succeed(cost);
           }),
         );
       return ServiceRegistry.client(info, (_method, payload) =>
@@ -213,7 +244,10 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
             return yield* Effect.fail(`Unreadable answer from ${target.host}.`);
           }
           // A synchronous run answers with its dataset alone, so what it used is read from the run afterwards.
-          yield* lastRunCost(apiKey).pipe(Effect.flatMap(Budget.reportCost), Effect.ignore);
+          yield* lastRunCost(apiKey, Array.isArray(body) ? body.length : 0).pipe(
+            Effect.flatMap(Budget.reportCost),
+            Effect.ignore,
+          );
           return body;
         }),
       );

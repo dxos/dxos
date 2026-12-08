@@ -5,21 +5,27 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
 import { describe, expect, test } from 'vitest';
 
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Budget from '@dxos/compute/Budget';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, Obj } from '@dxos/echo';
+import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { Task } from '@dxos/types';
 
 import { budgetState, toolCallLines, traceLedger } from './ledger.ts';
 
+/** Stands in for a chat: its feed is what an operation invoked for it names as its session. */
+const Conversation = Type.makeObject(DXN.make('com.example.type.conversation', '0.1.0'))(
+  Schema.Struct({ feed: Ref.Ref(Feed.Feed) }),
+);
+
 const TestLayer = Layer.empty.pipe(
   Layer.provideMerge(Trace.testTraceService()),
   Layer.provideMerge(FeedTraceSink.layerLiveWithDirectSink),
-  Layer.provideMerge(TestDatabaseLayer({ types: [Task.Task] })),
+  Layer.provideMerge(TestDatabaseLayer({ types: [Task.Task, Feed.Feed, Conversation] })),
 );
 
 /** A priced call as the metered broker writes it. */
@@ -69,6 +75,27 @@ describe('trace ledger', () => {
       expect(budget).toEqual({ limitUsd: 2 });
       expect(status.spentUsd).toBeCloseTo(0.51);
       expect(status.level).toBe('ok');
+    }).pipe(Effect.scoped, Effect.provide(TestLayer), Effect.timeout('20 seconds'), Effect.runPromise);
+  }, 30_000);
+
+  test('a chat’s spend includes calls made for its feed', async () => {
+    await Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make({ name: 'chat' }));
+      const chat = db.add(Obj.make(Conversation, { feed: Ref.make(feed) }));
+      yield* serviceCall({ service: 'apify/maps', costUsd: 0.04, toolCallId: 'tc-1', subject: Obj.getURI(chat) });
+      yield* serviceCall({ service: 'studio/video', costUsd: 0.06, toolCallId: 'tc-2', subject: Obj.getURI(feed) });
+      yield* FeedTraceSink.flush();
+      yield* Database.flush();
+
+      const registry = Registry.make();
+      const ledger = traceLedger(db);
+      const unmount = registry.mount(ledger);
+      yield* Effect.addFinalizer(() => Effect.sync(unmount));
+      while (registry.get(ledger).length < 2) {
+        yield* Effect.sleep('20 millis');
+      }
+      expect(registry.get(budgetState(chat, ledger)).status.spentUsd).toBeCloseTo(0.1);
     }).pipe(Effect.scoped, Effect.provide(TestLayer), Effect.timeout('20 seconds'), Effect.runPromise);
   }, 30_000);
 });

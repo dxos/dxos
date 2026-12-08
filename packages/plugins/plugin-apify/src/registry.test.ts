@@ -14,7 +14,7 @@ import { Filter } from '@dxos/echo';
 import { filterMatchValue } from '@dxos/echo/internal';
 import { SpaceId } from '@dxos/keys';
 
-import { MISSING_TOKEN, type TokenSource, make } from './registry.ts';
+import { MISSING_TOKEN, type TokenSource, make, runCost } from './registry.ts';
 import { type Transport } from './services/transport.ts';
 import store from './testing/store-google-maps.json';
 import { spaceToken } from './token.ts';
@@ -128,6 +128,28 @@ describe('Apify registry', () => {
       expect(new Headers(usage?.init.headers).get('authorization')).toEqual('Bearer apify-token');
     }),
   );
+
+  it('prices a run by the most of its usage, its charged events and its primary event per item', ({ expect }) => {
+    const pricingInfo = {
+      pricingPerEvent: {
+        actorChargeEvents: {
+          'place-scraped': { isPrimaryEvent: true, eventPriceUsd: 0.004 },
+          'apify-actor-start': { eventPriceUsd: 0.00005 },
+        },
+      },
+    };
+    // Just after the run ends, only the start fee is counted, though ten places were answered.
+    const early = { usageTotalUsd: 0.0002, chargedEventCounts: { 'apify-actor-start': 4 }, pricingInfo };
+    expect(runCost(early, 10)).toBeCloseTo(0.04);
+    const settled = {
+      usageTotalUsd: 0.0402,
+      chargedEventCounts: { 'place-scraped': 10, 'apify-actor-start': 4 },
+      pricingInfo,
+    };
+    expect(runCost(settled, 10)).toBeCloseTo(0.0402);
+    expect(runCost({ usageTotalUsd: 0.4 }, 3)).toBe(0.4);
+    expect(runCost({}, 3)).toBeUndefined();
+  });
 
   it.effect('fails a run with no token, saying how to add one, and sends nothing', () =>
     Effect.gen(function* () {
