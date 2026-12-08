@@ -119,7 +119,9 @@ describe('Tree', () => {
         "import { Box } from './Box.ts';",
         "import { thing } from './index.ts';",
         '',
-        'export const measure = (box: Box): number => box.width + thing;',
+        'const area = 0;',
+        '',
+        'export const measure = (box: Box): number => box.width + thing + area;',
         '',
       ].join('\n'),
     );
@@ -447,7 +449,10 @@ describe('Tree', () => {
     expect(summary(measure?.dependencies)).toEqual([
       [`sym:${symbol('Box.ts', 'Box')}`, 'Box', 'class', 'api', 'packages/lib/src/Box.ts'],
       [`sym:${symbol('named.ts', 'thing')}`, 'thing', 'variable', 'impl', 'packages/lib/src/named.ts'],
+      // A private declaration sorts after every exported one, though its name sorts first.
+      [`sym:${symbol('measure.ts', 'area')}`, 'area', 'variable', 'impl', 'packages/lib/src/measure.ts'],
     ]);
+    expect(measure?.dependencies.at(-1)?.node.exported).toBe(false);
     expect(measure?.dependants).toEqual([]);
     // The barrel's re-export of `thing` reaches it; it does not use it.
     const thing = await withTree((tree) => tree.relations(`sym:${symbol('named.ts', 'thing')}`));

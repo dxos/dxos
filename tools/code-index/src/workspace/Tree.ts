@@ -443,7 +443,13 @@ export const relationsOf = (
           path: row.path,
         }),
     )
-    .toSorted((left, right) => left.node.label.localeCompare(right.node.label) || left.path.localeCompare(right.path));
+    // Exported declarations first: a private one is a detail of its module, and the cap drops those before any other.
+    .toSorted(
+      (left, right) =>
+        Number(left.node.exported === false) - Number(right.node.exported === false) ||
+        left.node.label.localeCompare(right.node.label) ||
+        left.path.localeCompare(right.path),
+    );
   return { relations: relations.slice(0, MAX_RELATIONS), truncated: relations.length > MAX_RELATIONS };
 };
 
