@@ -42,7 +42,7 @@ const call = (index, method) =>
  * Plays a wait on a running script faster, since only the model's pause, a spinner and the run's timer move while it
  * runs; the trimmer shows the factor while it plays.
  */
-const fastForward = async (demo, wait, factor = 3) => {
+const fastForward = async (demo, wait, factor = 2) => {
   await demo.speed({ factor });
   try {
     await wait();
@@ -102,6 +102,7 @@ export const steps = [
       await fastForward(demo, () => visible(page, script(2, 'done')));
       await visible(page, call(2, 'dailyForecast'));
       await visible(page, '[data-testid="artifacts"] >> text=Forecast');
+      await demo.sleep({ ms: 1_000 });
       await reveal({ demo, page }, '[data-testid^="service-registry.modelcontextprotocol.io/"]');
     },
   },
@@ -113,6 +114,7 @@ export const steps = [
       await visible(page, call(3, 'province'));
       await visible(page, call(3, 'getLatest'));
       await hasText(page, '[data-testid="script-3-output"]', 'CAD on');
+      await demo.sleep({ ms: 1_000 });
     },
   },
   {
@@ -133,7 +135,7 @@ export const steps = [
         await visible(page, '[data-testid="artifacts"] >> text=Places nearby');
       }
       await reveal({ demo, page }, '[data-testid^="service-apify.com/"]');
-      await demo.sleep({ ms: 1_500 });
+      await demo.sleep({ ms: 3_000 });
     },
   },
   {
@@ -141,7 +143,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the teaser', subtitle: SUBTITLE });
       // The generator holds the call open while it renders; nothing on screen changes but the spinner.
-      await fastForward(demo, () => visible(page, script(teaserScript, 'done')), 8);
+      await fastForward(demo, () => visible(page, script(teaserScript, 'done')), 4);
       await visible(page, call(teaserScript, 'generate'));
       // The caption sits over the lower cards, where the generator's cost appears.
       await demo.clearCaption({});
@@ -157,7 +159,8 @@ export const steps = [
           undefined,
           { timeout: 30_000 },
         );
-        await demo.sleep({ ms: 3_000 });
+        // Long enough to watch the clip loop once or twice.
+        await demo.sleep({ ms: 6_000 });
       } else {
         await hasText(page, `[data-testid="script-${teaserScript}-output"]`, 'generate failed');
         if ((await page.locator('[data-testid="artifacts"] video').count()) !== 0) {
@@ -177,7 +180,7 @@ export const steps = [
         subtitle: 'real services, a scripted model',
         // Mid-page, so the registry bar above and the spend below stay in view.
         position: 'middle',
-        hold: 5_000,
+        hold: 10_000,
       });
     },
   },
