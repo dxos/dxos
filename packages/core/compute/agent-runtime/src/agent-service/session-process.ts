@@ -632,16 +632,26 @@ export const SessionProcess = (options: SessionProcessOptions) =>
 
         // The reader's prompts queued since the running turn began, which it takes up at its next step boundary. A
         // follow-up this process queued for itself waits for the turn to end, as it asked to.
-        const steer = Effect.map(sessionStore.loadQueued(feed), (queued) =>
-          queued.filter((message) => {
-            if (!isUserPrompt(message) || selfQueued.has(message.id) || ackedEntries.includes(message.id)) {
-              return false;
+        // Each prompt taken is recorded in `taken`, the running turn's, so once the turn ends it is acked like the
+        // turn's own prompt.
+        const steer = (taken: string[]) =>
+          Effect.gen(function* () {
+            const queued = yield* sessionStore.loadQueued(feed);
+            const prompts = queued.filter(
+              (message) => isUserPrompt(message) && !selfQueued.has(message.id) && !ackedEntries.includes(message.id),
+            );
+            for (const message of prompts) {
+              // Read back: the completion check need not wait for it any more.
+              unseenWriteIds.delete(message.id);
+              taken.push(message.id);
             }
-            // Read back: the completion check need not wait for it any more.
-            unseenWriteIds.delete(message.id);
-            return true;
-          }),
-        );
+            // The reader spoke, so the agent's self-wake budget starts over, as it does for a dequeued prompt; the turn
+            // saves it when it ends.
+            if (prompts.length > 0) {
+              selfWakes = 0;
+            }
+            return prompts;
+          });
 
         // One turn, answering a dequeued message or alarm (or a tool result, with none); in `thread` when it runs in a
         // light thread. Acks what it answered.
@@ -671,6 +681,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           // Lanes give every queued prompt a turn of its own, and a tenant's turn answers only what was addressed to
           // it, so only the process's own turn on main takes up what the reader queued while it runs.
           const steerable = threading === undefined && thread === undefined && tenant === undefined;
+          const steered: string[] = [];
           yield* (tenant?.producer ?? session)
             .runTurn({
               prompt,
@@ -689,7 +700,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
               model: tenant?.model ?? model,
               thread,
               delegation,
-              steer: steerable ? steer : undefined,
+              steer: steerable ? steer(steered) : undefined,
             })
             .pipe(
               withTurnStatus(chat),
@@ -726,6 +737,12 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             yield* sessionStore.ack(feed, dequeued);
             ackedEntries = [...ackedEntries, dequeued.id];
             yield* AckedEntriesCell.set(ackedEntries);
+          }
+          // The prompts it took up mid-turn are consumed too, and a lagging read must not hand them out again either.
+          if (steered.length > 0) {
+            ackedEntries = [...ackedEntries, ...steered];
+            yield* AckedEntriesCell.set(ackedEntries);
+            yield* SelfWakesCell.set(selfWakes);
           }
         });
 
