@@ -82,6 +82,9 @@ export class SheetModel extends Resource {
   /** The sheet's cell values as of the last sync, keyed by cell index, so a sync acts only on what changed since. */
   private _synced: Record<string, unknown> = {};
 
+  /** The sheet's rows and columns as of the last reset; the engine's cells are placed by them. */
+  private _axes = '';
+
   /**
    * The value this model last stored in each cell it wrote (`undefined` for a cell it deleted), keyed by cell index.
    * The engine already holds those cells in its own form, so the sync leaves them to it.
@@ -162,6 +165,11 @@ export class SheetModel extends Resource {
     invariant(this._node);
     const { hf } = this._node.graph;
     const sheetId = this._node.sheetId;
+    // A row or column that changed elsewhere moves cells and the formulas that refer to them, so the engine reloads.
+    if (this._axesKey() !== this._axes) {
+      this.reset();
+      return;
+    }
     const current = this._placedValues();
     for (const key of new Set([...Object.keys(this._synced), ...Object.keys(current)])) {
       const value = current[key];
@@ -201,6 +209,10 @@ export class SheetModel extends Resource {
     );
   }
 
+  private _axesKey(): string {
+    return `${this._sheet.columns.join(',')}|${this._sheet.rows.join(',')}`;
+  }
+
   /** A stored cell value as the engine holds it; `undefined` for a formula whose function binding is not loaded yet. */
   private _toNative(value: CellScalarValue): CellScalarValue | undefined {
     if (!isFormula(value)) {
@@ -220,6 +232,7 @@ export class SheetModel extends Resource {
     this._ownWrites.clear();
     this._cut = undefined;
     this._synced = this._placedValues();
+    this._axes = this._axesKey();
     this._node.graph.hf.clearSheet(this._node.sheetId);
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
       invariant(this._node);

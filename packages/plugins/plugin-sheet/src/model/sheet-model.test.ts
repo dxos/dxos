@@ -115,7 +115,7 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
-  test('opens over a cell whose row is not in the sheet, shows the rest, and shows it once the row returns', async () => {
+  test('opens over a cell whose row is not in the sheet, shows the rest, and places it and what refers to it once the row returns', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
     // The graph resets every model once its functions load; past that, only the sync can place the cell.
@@ -126,7 +126,10 @@ describe('SheetModel', () => {
     const sheet = Sheet.make({ rows: 5, columns: 5 });
     Obj.update(sheet, (sheet) => {
       sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))] = { value: 'kept' };
-      sheet.cells[`${sheet.columns[0]}@unknown`] = { value: 'orphan' };
+      sheet.cells[`${sheet.columns[0]}@unknown`] = { value: 21 };
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))] = {
+        value: `=${sheet.columns[0]}@unknown*2`,
+      };
     });
     const model = new SheetModel(graph, sheet);
     await model.open();
@@ -138,7 +141,8 @@ describe('SheetModel', () => {
     Obj.update(sheet, (sheet) => {
       sheet.rows.push('unknown');
     });
-    await expect.poll(() => model.getValue({ row, col: 0 })).toBe('orphan');
+    await expect.poll(() => model.getValue({ row, col: 0 })).toBe(21);
+    await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(42);
   });
 
   test('cut and paste moves a formula in the sheet, and it computes where it lands', async () => {
