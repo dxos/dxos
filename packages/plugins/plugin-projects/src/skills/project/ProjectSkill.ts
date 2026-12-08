@@ -94,7 +94,9 @@ export const make = (): Skill.Skill =>
       `To make a project with tasks, invoke \`${ProjectOperation.Create.meta.key}\` with \`{ name }\`: it returns ` +
       '`{ id, project }`, and that `project` is the new project, whose `taskSet` is what ' +
       `\`${TaskOperation.CreateTask.meta.key}\` takes, with \`{ taskSet, title }\` once per task. ` +
-      "Write a project's description into its `description` field.",
+      "Write a project's description into its `description` field. These keys and inputs are complete, so run " +
+      'them without a `search`. Print the `id` the create returns (an `echo://` reference): a later request ' +
+      'about the project resolves it by that `id`.',
     agentCanEnable: true,
     mcpPrompt: true,
     instructions: {
