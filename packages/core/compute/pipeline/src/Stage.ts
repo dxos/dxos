@@ -61,6 +61,35 @@ export const Reporter: Context.Reference<((metric: Metric) => Effect.Effect<void
   ((metric: Metric) => Effect.Effect<void>) | undefined
 >('@dxos/pipeline/Stage/Reporter', { defaultValue: () => undefined });
 
+/** Where one item stands in one stage. */
+export type ItemStatus = 'working' | 'success' | 'failed';
+
+/** What one stage did with one item: written as the item enters the stage and again as it leaves. */
+export type ItemEvent = {
+  /** The stage's id, as its pipeline names it. */
+  readonly stage: string;
+  /** The item's id, the same in every stage it passes through. */
+  readonly item: string;
+  /** What a person knows the item as, such as a message's subject. */
+  readonly title?: string;
+  readonly status: ItemStatus;
+  /** What the stage did, or why it failed. */
+  readonly detail?: string;
+};
+
+/**
+ * Told what each stage does with each item. A host that records runs (a script runtime writing to its trace) or
+ * shows them (a story) provides one; absent by default, so {@link report} costs nothing.
+ */
+export const ItemReporter: Context.Reference<((event: ItemEvent) => Effect.Effect<void>) | undefined> =
+  Context.Reference<((event: ItemEvent) => Effect.Effect<void>) | undefined>('@dxos/pipeline/Stage/ItemReporter', {
+    defaultValue: () => undefined,
+  });
+
+/** Says what a stage is doing with an item, for a host that shows each item's progress; a no-op where none is. */
+export const report = (event: ItemEvent): Effect.Effect<void> =>
+  Effect.flatMap(ItemReporter, (reporter) => (reporter === undefined ? Effect.void : reporter(event)));
+
 /** The enclosing stage's tally of created artifacts; absent outside a counted stage. */
 const Created: Context.Reference<{ count: number } | undefined> = Context.Reference<{ count: number } | undefined>(
   '@dxos/pipeline/Stage/Created',

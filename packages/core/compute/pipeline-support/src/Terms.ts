@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 const STOP_WORDS = new Set([
   'a',
   'an',
@@ -74,35 +76,23 @@ export const terms = (text: string): ReadonlySet<string> =>
       .map(singular),
   );
 
-/** A product a message can be about. */
+/** A subject a message can be about. */
 export type Topic = {
   readonly name: string;
   /** Other spellings; a plural `s` is matched without listing it. */
   readonly aliases?: readonly string[];
 };
 
-/** The Workers products the demo recognises. */
-export const TOPICS: readonly Topic[] = [
-  { name: 'Workers', aliases: ['Worker'] },
-  { name: 'Durable Objects', aliases: ['Durable Object'] },
-  { name: 'KV' },
-  { name: 'Cron Triggers', aliases: ['Cron Trigger', 'cron'] },
-  { name: 'Secrets', aliases: ['secret'] },
-  { name: 'R2' },
-  { name: 'D1' },
-  { name: 'Queues', aliases: ['Queue'] },
-  { name: 'Hyperdrive' },
-  { name: 'Logpush' },
-  { name: 'Wrangler' },
-];
+/** Names the topics a text mentions. */
+export type TopicsOf = (text: string) => string[];
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const matchers = TOPICS.map((topic) => ({
-  name: topic.name,
-  pattern: new RegExp(`\\b(?:${[topic.name, ...(topic.aliases ?? [])].map(escape).join('|')})s?\\b`, 'i'),
-}));
-
-/** The names of the topics a text mentions, in the order of {@link TOPICS}. */
-export const topicsOf = (text: string): string[] =>
-  matchers.filter(({ pattern }) => pattern.test(text)).map(({ name }) => name);
+/** A matcher for `topics`: the names of those a text mentions, in the order given. */
+export const matcher = (topics: readonly Topic[]): TopicsOf => {
+  const matchers = topics.map((topic) => ({
+    name: topic.name,
+    pattern: new RegExp(`\\b(?:${[topic.name, ...(topic.aliases ?? [])].map(escape).join('|')})s?\\b`, 'i'),
+  }));
+  return (text) => matchers.filter(({ pattern }) => pattern.test(text)).map(({ name }) => name);
+};

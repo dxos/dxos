@@ -1027,6 +1027,68 @@ test QA-9: Ask for a routine over the Inbox in Composer
     source. The agent's guidance shows a script of this shape as its example.
 ```
 
+```mdl
+test QA-10: Grow a support pipeline from its stages, one at a time, in the support story
+  desc: |
+    The agent builds a support inbox's pipeline from the stages of `@dxos/pipeline-support`, and the user grows
+    it a stage at a time: first the senders matched to people and organizations, then the facts, then a task for
+    each request. Each test reads only the mail that arrived since the last run, so new mail comes in between
+    the steps, and each message's card in the routine shows the stages it went through.
+  actors: human
+  covers: [F-10]
+  status: unverified        # driven by stories-assistant/autocue/support-pipeline.mjs
+  given:
+    - the story `stories/stories-assistant/chat/SupportPipeline` Default, opened in isolation mode, with no
+      messages, no pipeline, an empty Support task list and an empty chat bound to the mailbox and the list
+  steps:
+    - name: Mail arrives
+      do: Click "Send next message" three times.
+      expect: three messages in the Messages column; no pipeline yet
+    - name: Ask for a pipeline that matches the senders
+      do: Ask the chat for a pipeline over the support inbox that only matches each sender to a person and an
+        organization.
+      expect: the prompt in the chat
+    - name: The agent builds it and tests it
+      do: Wait for the agent to finish.
+      expect: the routine is tested; its script uses `Source.feed` with the ingest and entities stages; a card
+        per message shows both stages done; the people and organizations are in the Objects cell
+    - name: Add the facts stage
+      do: Send two more messages, then ask the chat to add the facts stage.
+      expect: the script gains `SupportStage.facts()`; the test reads only the two new messages, whose cards
+        show three stages; the Facts cell fills
+    - name: Add triage
+      do: Send two more messages, then ask the chat to file a task for each request in the Support list.
+      expect: the script gains `SupportStage.triage`; the new messages' cards show four stages; the Tasks cell
+        holds a task for each request they made
+  note: What the agent writes is model-behavioural; the checks read the routine's cards, the script's source
+    for each stage's call, and the cells, not the exact code.
+```
+
+```mdl
+test QA-11: Grow a support pipeline a stage at a time in Composer
+  desc: |
+    QA-10 in the app: the support stages are among the script modules Composer serves, and the agent builds the
+    pipeline over a mailbox a stage at a time from the companion chat.
+  actors: human
+  covers: [F-10]
+  status: unverified        # driven by composer-app/autocue/support-pipeline.mjs
+  given:
+    - an identity exists, with the assistant, inbox, script, routine and tasks plugins enabled
+    - a space with a mailbox of support mail and a task list
+  steps:
+    - name: Ask for a pipeline that matches the senders
+      do: Open the mailbox's companion chat and ask for a pipeline that only matches each sender to a person
+        and an organization.
+      expect: the routine is tested with the ingest and entities stages, a card per message
+    - name: Add the facts stage
+      do: Add mail, then ask the chat to add the facts stage.
+      expect: the new messages' cards show three stages
+    - name: Add triage
+      do: Add mail, then ask the chat to file a task for each request.
+      expect: the new messages' cards show four stages, and the task list holds the tasks
+  note: Shares QA-10's checks.
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -1538,7 +1600,15 @@ decision D-57: QA-4's setup has the mailbox's eight messages positioned in its f
 ```
 
 ```mdl
-decision D-58: convertToPipeline, a new operation of the Pipeline skill, makes a pipeline of a routine that already runs a Script: it sets the `pipeline` field and rewrites the trigger's spec to a feed trigger on the feed the subscription read from, or on `source` when given. The Routine, Script and Trigger objects are kept, and the trigger stays switched on or off as it was. It refuses a routine whose trigger is a timer, webhook, email or direct trigger.
+decision D-58: A pipeline keeps its own position in its feed (`Source.feed` of `@dxos/pipeline`) instead of taking the trigger's batch, and each stage reports every item it handles as a trace event that the routine shows as a card per item. QA-10 and QA-11 grow a support pipeline from the `@dxos/pipeline-support` stages a stage at a time.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-10, QA-10, QA-11]
+  why: A batch from the trigger breaks manual runs and cursor resets; the cards need their data from the run's trace.
+```
+
+```mdl
+decision D-59: convertToPipeline, a new operation of the Pipeline skill, makes a pipeline of a routine that already runs a Script: it sets the `pipeline` field and rewrites the trigger's spec to a feed trigger on the feed the subscription read from, or on `source` when given. The Routine, Script and Trigger objects are kept, and the trigger stays switched on or off as it was. It refuses a routine whose trigger is a timer, webhook, email or direct trigger.
   date: 2026-12-08
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1548,7 +1618,7 @@ decision D-58: convertToPipeline, a new operation of the Pipeline skill, makes a
 ```
 
 ```mdl
-decision D-59: The Pipeline skill has the script format as a `script-format.md` resource, and its instructions name it. The resource and writeScript's description read the same constant.
+decision D-60: The Pipeline skill has the script format as a `script-format.md` resource, and its instructions name it. The resource and writeScript's description read the same constant.
   date: 2026-12-08
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1558,7 +1628,7 @@ decision D-59: The Pipeline skill has the script format as a `script-format.md` 
 ```
 
 ```mdl
-decision D-60: testPipeline's answer has each stage's counts beside the output: id, kind, received, passed and created, in pipeline order. The script runner writes each stage's counts as an ephemeral `script.pipelineStage` event beside the durable `pipeline.stage` event, and the test reads the ephemeral ones from the process it spawned. runScript's answer is unchanged.
+decision D-61: testPipeline's answer has each stage's counts beside the output: id, kind, received, passed and created, in pipeline order. The script runner writes each stage's counts as an ephemeral `script.pipelineStage` event beside the durable `pipeline.stage` event, and the test reads the ephemeral ones from the process it spawned. runScript's answer is unchanged.
   date: 2026-12-08
   by: agent:claude-code
   for: user:dmaretskyi

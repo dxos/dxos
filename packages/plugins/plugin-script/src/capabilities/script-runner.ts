@@ -12,6 +12,8 @@ import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Service from '@dxos/compute/Service';
 import { Database } from '@dxos/echo';
 
+import { ScriptCapabilities } from '#types';
+
 /** The browser loads esbuild's WASM by URL, which Node has no use for (a CLI or an eval harness runs scripts too). */
 const loadRuntime = () =>
   typeof window === 'undefined' ? import('../runtime/node.ts') : import('../runtime/browser.ts');
@@ -37,8 +39,12 @@ const makeProvider = (capabilities: Capability.Service['Service']) =>
           const operations = yield* Capability.getOption(Capabilities.OperationHandlers).pipe(
             Effect.provideService(Capability.Service, capabilities),
           );
+          const added = yield* Capability.getAll(ScriptCapabilities.Modules).pipe(
+            Effect.provideService(Capability.Service, capabilities),
+          );
           return ModuleRunner.make({
-            modules: SCRIPT_MODULES,
+            // The plugin's own modules win, so an app cannot swap the `Effect` or `Operation` the runtime reads.
+            modules: { ...Object.fromEntries(added.flatMap((modules) => Object.entries(modules))), ...SCRIPT_MODULES },
             transpile,
             context,
             operations: Option.getOrUndefined(operations),

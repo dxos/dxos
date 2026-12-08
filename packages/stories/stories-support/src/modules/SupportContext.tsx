@@ -24,6 +24,7 @@ import { type Fact } from '@dxos/echo-memory';
 import { useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import { Support } from '@dxos/pipeline-support';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { useClient } from '@dxos/react-client';
@@ -35,7 +36,6 @@ import { EntityExtractor, Researcher, Responder } from '../contracts/index.ts';
 import { CORPUS, type CorpusMessage, Generator } from '../generators/index.ts';
 import { SupportPipeline } from '../pipeline/index.ts';
 import { SupportCapabilities } from '../plugins/index.ts';
-import { Support } from '../types/index.ts';
 
 export type SupportContextValue = {
   readonly space: Space;
@@ -72,6 +72,8 @@ export type SupportProviderProps = PropsWithChildren<{
    * stories where something else (e.g. a feed trigger) reacts to the mail.
    */
   pipeline?: boolean;
+  /** The stages the pipeline runs; all of them when absent. */
+  stages?: readonly Support.StageId[];
 }>;
 
 /** The story's space, resolved as the harness resolves the one it seeds. */
@@ -125,6 +127,7 @@ export const SupportProvider = ({
   interval = '2500 millis',
   corpus = CORPUS,
   pipeline = true,
+  stages = Support.STAGES,
 }: SupportProviderProps) => {
   const space = useStorySpace();
   const [mailbox] = useQuery(space?.db, Filter.type(Mailbox.Mailbox));
@@ -181,6 +184,7 @@ export const SupportProvider = ({
           responder: responder.provide(host),
         },
         putFacts: (found) => registry.forSpace(space.id).putFacts(found),
+        stages,
         onStage: (message, stage) =>
           setRuns((current) => current.map((run) => (run.message === message ? Support.withStage(run, stage) : run))),
         stageDelay,
@@ -191,7 +195,7 @@ export const SupportProvider = ({
       setReady(false);
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [pipeline, space, mailbox, taskSet, providers, registry, stageDelay]);
+  }, [pipeline, space, mailbox, taskSet, providers, registry, stages, stageDelay]);
 
   const step = useCallback(() => {
     // Checked before a message is taken, so a pipeline that is not running never costs the actor a message.
@@ -206,7 +210,7 @@ export const SupportProvider = ({
     const message = Generator.toMessage(entry);
     setSent((count) => count + 1);
     if (inputs) {
-      setRuns((current) => [Support.makeRun(message.id, entry.subject), ...current]);
+      setRuns((current) => [Support.makeRun(message.id, entry.subject, stages), ...current]);
     }
     void EffectEx.runPromise(
       Feed.append(feed, [message]).pipe(
@@ -215,7 +219,7 @@ export const SupportProvider = ({
       ),
     ).catch((error: unknown) => log.catch(error));
     return true;
-  }, [pipeline, generators, space, feed]);
+  }, [pipeline, generators, space, feed, stages]);
 
   // While playing, the generators send one message every interval until none is left.
   useEffect(() => {

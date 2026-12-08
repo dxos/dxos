@@ -23,8 +23,8 @@ export type Sink<Out, E = never, R = never> = (out: Out) => Effect.Effect<void, 
 export const SINK = 'sink';
 
 export type RunOptions<Out, E = never, R = never> = {
-  /** Terminal commit for the final stage output. */
-  readonly sink: Sink<Out, E, R>;
+  /** Terminal commit for the final stage output; a pipeline whose stages do their own writes leaves it out. */
+  readonly sink?: Sink<Out, E, R>;
   /** What the sink writes to (a task list, a sheet), as the run reports it; {@link SINK} when not given. */
   readonly name?: string;
   /** Pipeline-level overflow policy. Defaults to `suspend` (back pressure, never drop). */
@@ -38,31 +38,33 @@ export type RunOptions<Out, E = never, R = never> = {
  * completion. Cancellation is structural — interrupting the returned effect interrupts the stream
  * and all in-flight stage work; there are no daemon fibers to leak. Compose with `pipe`, chaining
  * `Stage` transforms ahead of it: `pipe(source, Stage.map(...), Stage.window(...), Pipeline.run({
- * sink }))`. Mirrors `Stream.runForEach`'s own shape: the sink's `E`/`R` (bound once, from `options`)
+ * sink }))`; with no `sink` the stream is only drained. Mirrors `Stream.runForEach`'s own shape: the sink's `E`/`R` (bound once, from `options`)
  * are kept independent of — and unioned with — the piped-in stream's own `E`/`R`, so the incoming
  * stream's generics aren't forced to unify with the sink's at the call site.
  */
 export const run: {
-  <Out, E2, R2>(
-    options: RunOptions<Out, E2, R2>,
+  <Out = unknown, E2 = never, R2 = never>(
+    options?: RunOptions<Out, E2, R2>,
   ): <E, R>(source: Stream.Stream<Out, E, R>) => Effect.Effect<void, E2 | E, R2 | R>;
-  <Out, E, R, E2, R2>(
+  <Out, E, R, E2 = never, R2 = never>(
     source: Stream.Stream<Out, E, R>,
-    options: RunOptions<Out, E2, R2>,
+    options?: RunOptions<Out, E2, R2>,
   ): Effect.Effect<void, E2 | E, R2 | R>;
-} = Function.dual(2, (source: Stream.Stream<any, any, any>, options: RunOptions<any, any, any>) =>
-  Stage.traced(
-    options.name ?? SINK,
-    'sink',
-    source.pipe(
-      Stream.buffer({
-        capacity: options.bufferSize ?? Stage.DEFAULT_BUFFER_SIZE,
-        strategy: options.overflow ?? 'suspend',
-      }),
-    ),
-    // Tapped rather than `runForEach`, so the sink is counted like a stage: what reached it and what it committed.
-    (self) => self.pipe(Stream.tap(options.sink)),
-  ).pipe(Stream.runDrain),
+} = Function.dual(
+  (args) => Stream.isStream(args[0]),
+  (source: Stream.Stream<any, any, any>, options: RunOptions<any, any, any> = {}) =>
+    Stage.traced(
+      options.name ?? SINK,
+      'sink',
+      source.pipe(
+        Stream.buffer({
+          capacity: options.bufferSize ?? Stage.DEFAULT_BUFFER_SIZE,
+          strategy: options.overflow ?? 'suspend',
+        }),
+      ),
+      // Tapped rather than `runForEach`, so the sink is counted like a stage: what reached it and what it committed.
+      (self) => self.pipe(Stream.tap(options.sink ?? (() => Effect.void))),
+    ).pipe(Stream.runDrain),
 );
 
 /**

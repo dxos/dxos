@@ -550,6 +550,25 @@ export const PipelineStage = EventType('pipeline.stage', {
 });
 
 /**
+ * What one stage of a pipeline did with one item: written as the item enters the stage and again as it leaves, so
+ * a reader shows each item's progress through the stages.
+ */
+export const PipelineItem = EventType('pipeline.item', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    stage: Schema.String,
+    /** The item's id, the same in every stage it passes through. */
+    item: Schema.String,
+    /** What a person knows the item as, such as a message's subject. */
+    title: Schema.optional(Schema.String),
+    status: Schema.Literals(['working', 'success', 'failed']),
+    /** What the stage did, or why it failed. */
+    detail: Schema.optional(Schema.String),
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Operation input. Emitted as an ephemeral event alongside {@link OperationStart}
  * so subscribers (such as the undo/redo history tracker) can observe the raw
  * input payload without persisting it to long-lived sinks.

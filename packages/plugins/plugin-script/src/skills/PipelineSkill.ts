@@ -8,7 +8,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
-import { COUNT_COMPANIES, COUNT_EMAILS_SHEET } from './examples/index.ts';
+import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX } from './examples/index.ts';
 import {
   ConvertToPipeline,
   CreatePipeline,
@@ -22,7 +22,7 @@ import {
 export { ConvertToPipeline, CreatePipeline, DeployPipeline, TestPipeline };
 
 /** A pipeline's script for stories and tests to seed as written; the agent is never shown it. */
-export { COUNT_COMPANIES, COUNT_EMAILS_SHEET };
+export { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX };
 
 const SKILL_KEY = 'org.dxos.skill.pipeline';
 
