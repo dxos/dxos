@@ -16,6 +16,7 @@ import React, {
 
 import { GridComponent } from '@dxos/react-ui-canvas';
 import * as Button from '@dxos/react-ui/Button';
+import { mx } from '@dxos/ui-theme';
 
 import type * as Protocol from '../../workspace/Protocol.ts';
 import { type Camera, fit, initialCamera, pan, reveal, zoomAt } from '../canvasCamera.ts';
@@ -61,7 +62,7 @@ const zoomFactor = (deltaY: number) => Math.exp(-deltaY / 300);
  * The cards as a canvas: one column per step of opening (a card opened from another sits to its right),
  * with a connector from each card to the one it was opened from. A camera pans and zooms over it:
  * pinch or ctrl+wheel zooms about the cursor, the wheel or a drag on the background pans, and a card
- * revealed out of view zooms the canvas out to fit.
+ * revealed out of view zooms the canvas out to fit. A card dragged by its header stays where it is put.
  */
 export const CanvasView = ({
   cards,
@@ -91,6 +92,9 @@ export const CanvasView = ({
   // Read by the measuring effect, which must not re-run (and re-measure) on every pan.
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
+  // How far each card has been dragged from where the layout puts it, in content coordinates.
+  const [moved, setMoved] = useState<ReadonlyMap<string, { x: number; y: number }>>(new Map());
+  const [lifted, setLifted] = useState<string>();
   const [paths, setPaths] = useState<readonly Path[]>([]);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -121,7 +125,7 @@ export const CanvasView = ({
       observer.observe(card);
     }
     return () => observer.disconnect();
-  }, [layout]);
+  }, [layout, moved]);
 
   // A card opened out of view zooms the canvas out to fit, then pans to it; once its code has loaded too.
   useEffect(() => {
@@ -170,20 +174,41 @@ export const CanvasView = ({
     return () => container.removeEventListener('wheel', handleWheel);
   }, [containerRef]);
 
-  const drag = useRef<{ x: number; y: number } | undefined>(undefined);
+  // A drag on the background pans; a drag on a card's header moves that card.
+  const drag = useRef<{ x: number; y: number; card?: string } | undefined>(undefined);
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('[data-canvas-card]'))) {
+    const target = event.target instanceof Element ? event.target : null;
+    const card = target?.closest('[data-canvas-card]');
+    const grip = card && target?.closest('[data-canvas-grip]') && !target?.closest('button, a, select, input');
+    if (event.button !== 0 || (card && !grip)) {
       return;
     }
+    const id = grip ? (card.getAttribute('data-canvas-card') ?? undefined) : undefined;
+    // A drag that moves something must not also select the text it passes over.
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY };
+    drag.current = { x: event.clientX, y: event.clientY, card: id };
+    if (id !== undefined) {
+      setLifted(id);
+    }
   }, []);
   const handlePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const from = drag.current;
-    if (from) {
-      drag.current = { x: event.clientX, y: event.clientY };
-      setCamera((current) => pan(current, event.clientX - from.x, event.clientY - from.y));
+    if (!from) {
+      return;
     }
+    drag.current = { ...from, x: event.clientX, y: event.clientY };
+    const [dx, dy] = [event.clientX - from.x, event.clientY - from.y];
+    const id = from.card;
+    if (id === undefined) {
+      setCamera((current) => pan(current, dx, dy));
+      return;
+    }
+    const scale = cameraRef.current.scale;
+    setMoved((current) => {
+      const offset = current.get(id) ?? { x: 0, y: 0 };
+      return new Map(current).set(id, { x: offset.x + dx / scale, y: offset.y + dy / scale });
+    });
   }, []);
   const handlePointerUp = useCallback(() => {
     drag.current = undefined;
@@ -250,10 +275,16 @@ export const CanvasView = ({
               <div key={index} className='flex w-[480px] shrink-0 flex-col gap-6'>
                 {column.map((id) => {
                   const node = byId.get(id);
+                  const offset = moved.get(id);
                   return node ? (
                     <div
                       key={id}
-                      className='bg-base-surface border-separator max-h-[480px] touch-auto overflow-auto rounded-md border shadow-sm'
+                      className={mx(
+                        'bg-base-surface border-separator relative max-h-[480px] touch-auto overflow-auto rounded-md border shadow-sm',
+                        '[&_[data-canvas-grip]]:cursor-grab [&_[data-canvas-grip]]:select-none',
+                        lifted === id && 'z-10',
+                      )}
+                      style={offset && { transform: `translate(${offset.x}px, ${offset.y}px)` }}
                       data-canvas-card={id}
                     >
                       {renderCard(node)}

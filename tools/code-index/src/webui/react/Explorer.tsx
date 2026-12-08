@@ -819,7 +819,8 @@ const SourceCard = ({
     <Card.Root border={false} data-testid='tree-card' data-card-id={node.id}>
       {peek && <PeekCard from={node.id} peek={peek} handle={peekHandle} onOpen={onOpen} />}
       {/* The card names its item as the tree row does: the same icon, so the two read as one thing. */}
-      <Card.Header>
+      {/* On the canvas the header is the card's handle: dragging it moves the card. */}
+      <Card.Header data-canvas-grip>
         <Card.Title classNames='flex min-w-0 items-center gap-2'>
           <span className='flex shrink-0' data-testid='tree-card-icon'>
             <RowIcon node={node} />
