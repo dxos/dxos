@@ -11,12 +11,14 @@ import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, Feed, Ref, Tag } from '@dxos/echo';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as SystemTags from '@dxos/plugin-inbox/SystemTags';
+import * as Kanban from '@dxos/plugin-kanban/Kanban';
+import * as KanbanConstants from '@dxos/plugin-kanban/KanbanConstants';
 import { TagIndex } from '@dxos/schema';
 import { type Actor, Message, Task, TaskSet } from '@dxos/types';
 
 //
-// A small inbox beside an empty "Follow-ups" task list: the pipeline demo asks the assistant for a
-// pipeline that files a task for each email that asks a question. Spec: `CONTENT.md`.
+// A small inbox beside an empty "Follow-ups" task list and an empty "Sales funnel" board: the pipeline demo asks the
+// assistant for a pipeline that files a task for each email that asks a question. Spec: `CONTENT.md`.
 //
 
 const reference = () => (process.env.NOW ? new Date(process.env.NOW) : new Date());
@@ -169,9 +171,42 @@ export const Tasks: SampleSpace.Partial<TasksResult> = SampleSpace.partial('foll
     }),
 });
 
-const partials = { inbox: Inbox, tasks: Tasks };
+/** The name of the board a funnel stage keeps organizations on. */
+export const FUNNEL = 'Sales funnel';
 
-/** An inbox and an empty task list for what the mail asks. */
+/** The funnel's columns, in board order; an items kanban titles each column by its key. */
+export const FUNNEL_STAGES = ['Lead', 'Qualified', 'Proposal', 'Won', 'Lost'] as const;
+
+export type FunnelResult = { kanban: Kanban.Kanban };
+
+/** An empty board: `Organization` has no stage field, so the arrangement alone places each card. */
+export const Funnel: SampleSpace.Partial<FunnelResult> = SampleSpace.partial('followUpsFunnel', {
+  schemas: [Kanban.Kanban],
+  run: () =>
+    Effect.gen(function* () {
+      const kanban = yield* Database.add(
+        Kanban.makeItems({
+          name: FUNNEL,
+          description: 'Where each company I work with stands.',
+          pivotField: '',
+          arrangement: {
+            order: [...FUNNEL_STAGES],
+            columns: {
+              // Hidden because a stage only adds an organization to a named column.
+              [KanbanConstants.UNCATEGORIZED_VALUE]: { ids: [], hidden: true },
+              ...Object.fromEntries(FUNNEL_STAGES.map((stage) => [stage, { ids: [] }])),
+            },
+          },
+        }),
+      );
+      yield* SampleSpace.collection('Sales', [Ref.make(kanban)]);
+      return { kanban };
+    }),
+});
+
+const partials = { funnel: Funnel, inbox: Inbox, tasks: Tasks };
+
+/** An inbox, an empty task list for what the mail asks, and an empty sales funnel. */
 export const make = (): SampleSpace.Definition<typeof partials, void> =>
   SampleSpace.make({
     space: { name: 'Follow-ups', icon: 'check-square-offset', hue: 'indigo' },
@@ -181,12 +216,13 @@ export const make = (): SampleSpace.Definition<typeof partials, void> =>
       Effect.gen(function* () {
         yield* partials.inbox();
         yield* partials.tasks();
+        yield* partials.funnel();
       }),
   });
 
 export const makeTemplate = (): AppCapabilities.SpaceTemplate =>
   SampleSpace.makeTemplate({
     id: 'org.dxos.plugin-debug.template.follow-ups',
-    description: 'An inbox and an empty Follow-ups task list that a pipeline files tasks into.',
+    description: 'An inbox, an empty Follow-ups task list that a pipeline files tasks into, and an empty Sales funnel.',
     definition: make(),
   });

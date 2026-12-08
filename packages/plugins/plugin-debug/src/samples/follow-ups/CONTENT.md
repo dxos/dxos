@@ -1,7 +1,8 @@
 # Follow-ups
 
-A small inbox beside an empty Follow-ups task list: the pipeline demo asks the assistant for a pipeline that files a
-task for each email that asks a question, tests it on the mail already there, then deploys it.
+A small inbox beside an empty Follow-ups task list and an empty Sales funnel board: the pipeline demo asks the assistant
+for a pipeline that files a task for each email that asks a question, tests it on the mail already there, then deploys
+it.
 
 - `Code`: `FollowUpsSpace.ts`, `FollowUpsSpace.test.ts`
 - `Requires`: none
@@ -44,12 +45,22 @@ skips the newsletter and the cold pitch.
 
 - One `TaskSet` named Follow-ups, with no tasks, in a `Collection` named Work.
 
+### Sales funnel
+
+- One `Kanban` named Sales funnel, built with `Kanban.makeItems` and no items, in a `Collection` named Sales.
+  `Organization` has no stage field (`status` has five fixed values), so `pivotField` is empty: the arrangement alone
+  places each card, and a stage that adds an organization adds its id to a column. Columns in order: Lead, Qualified,
+  Proposal, Won, Lost. The Uncategorized column is hidden.
+
 ## Flows
 
 1. Ask the assistant for a pipeline that files a task in Follow-ups for each email that asks a question. The agent
    builds it and tests it: the list holds 3 tasks. Deploy it, and a new email that asks a question adds a fourth
    (plugin-script `PLUGIN.mdl` QA-9, `autocue/pipeline.mjs`).
+2. Ask for a stage that keeps each contact's organization on the Sales funnel, in the column its mail suggests: Alice's
+   Lumen Labs and Bob's Northwind already work with the user, and Carol's Quanta Health is a new lead (plugin-script
+   `PLUGIN.mdl` QA-9).
 
 ## Checks
 
-- The archive holds 1 mailbox, 9 messages and 1 task set with no tasks.
+- The archive holds 1 mailbox, 9 messages, 1 task set with no tasks and 1 kanban with no items.

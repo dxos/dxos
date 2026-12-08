@@ -12,6 +12,7 @@ import { type ResearchSource, defaultResearchSources } from '#sources';
 import { CrmOperation } from '#types';
 
 import { CRM_SKILL_KEY as SKILL_KEY } from '../keys.ts';
+import { FUNNEL } from './resources/funnel.ts';
 import { RESEARCH } from './resources/research.ts';
 
 /**
@@ -40,6 +41,8 @@ const INSTRUCTIONS = trim`
   - Reply with a short summary and DXN references to the objects you created or updated.
   - Before writing a pipeline stage that keeps research documents for organizations, read this skill's
     \`research\` resource (Read skill with key \`${SKILL_KEY}\` and resource \`research\`).
+  - Before writing a pipeline stage that keeps organizations on a sales-funnel board, read this skill's \`funnel\`
+    resource (Read skill with key \`${SKILL_KEY}\` and resource \`funnel\`).
 `;
 
 /**
@@ -65,7 +68,7 @@ export const makeCrmSkill = (researchSources: ReadonlyArray<ResearchSource> = de
     instructions: Template.make({
       source: INSTRUCTIONS,
     }),
-    resources: { research: RESEARCH },
+    resources: { funnel: FUNNEL, research: RESEARCH },
   });
 
 export const key = SKILL_KEY;

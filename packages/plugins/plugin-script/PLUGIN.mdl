@@ -950,14 +950,16 @@ test QA-9: Ask for a routine over the Inbox in Composer
     QA-8's flow in the app, over the Follow-ups sample space: from the Inbox's companion chat the user asks for
     a routine, without saying pipeline, that files a task for each email that asks a question. The agent builds
     a pipeline and tests it, the tasks are in the list, the user opens the routine, sees its stages and its script, enables it,
-    a new email runs it, and Reset runs it from the beginning.
+    a new email runs it, and Reset runs it from the beginning. Then the user asks for one stage at a time:
+    contacts, summaries, reply drafts, research documents and a sales funnel.
   actors: human
   covers: [F-10]
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
   given:
-    - an identity exists, with the assistant, crm, inbox, script, routine and tasks plugins enabled
+    - an identity exists, with the assistant, crm, inbox, kanban, script, routine and tasks plugins enabled
     - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: a mailbox named after its
-      address, me@example.com, of 9 messages, 3 of which ask a question, and a Follow-ups task list with no tasks.
+      address, me@example.com, of 9 messages, 3 of which ask a question, a Follow-ups task list with no tasks,
+      and a Sales funnel kanban with no cards, its columns Lead, Qualified, Proposal, Won and Lost.
       The user corresponds with 3 senders, each at a company's domain (Lumen Labs, Northwind, Quanta Health): two
       replied to the user and the user wrote to the third. The other 2 are a newsletter and a cold pitch
   steps:
@@ -1035,6 +1037,16 @@ test QA-9: Ask for a routine over the Inbox in Composer
         its organization; the Pipeline tab's chain has the new stage after the contacts stage; Follow-ups still holds
         4 tasks; Lumenlabs, opened from Organizations under CRM, lists its research document among its related
         objects, and the document opens with Organizations › Lumenlabs in its heading
+    - name: Ask for a funnel stage
+      do: In the mailbox's companion chat, type "Add a stage that keeps the company of each contact who writes to me
+        on my Sales funnel, in the stage their mail suggests." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the funnel stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the Sales funnel holds 3 cards, Lumenlabs, Northwind and Quantahealth, each in one of its columns,
+        and none for the newsletter's or the cold pitch's company; the Pipeline tab's chain has the new stage after
+        the contacts stage; Follow-ups still holds 4 tasks; the Sales funnel, opened from the Sales collection and made
+        fullscreen, shows the three
   note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
     source. The agent's guidance shows a script of this shape as its example.
 ```
@@ -1628,6 +1640,15 @@ decision D-66: QA-9 adds a research stage after the drafts stage. For each conta
   for: user:wittjosiah
   affects: [QA-9]
   why: Keeping a research document for the sending organization is the fourth stage the user asked for. The user asked that the document be reached from its organization's related objects, with the path in the plank heading, rather than from a list of documents.
+```
+
+```mdl
+decision D-67: QA-9 adds a funnel stage after the research stage. The Follow-ups template now holds an empty Sales funnel kanban whose columns are the funnel's stages; for each contact who writes, the stage asks the model which column their company's mail suggests and adds the organization there, or moves it when the answer changes. The CRM skill's new `funnel` resource shows the stage. The demo ends on the board.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: Keeping a sales funnel for each organization on a kanban is the last stage the user asked for. `Organization` has no stage field, so the board's arrangement places each card, as the Fieldstone sample's Sales pipeline does.
 ```
 
 ---

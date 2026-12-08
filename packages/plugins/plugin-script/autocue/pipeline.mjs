@@ -8,9 +8,12 @@
  * Overview tab ends its settings with a Pipeline section: its state, how many items it has processed, its runs and its
  * outputs. Details switches to the Pipeline tab, the last run as a chain of cards flowing down, source to sink, with
  * what each stage took in and gave out. The Script tab holds the script the agent wrote. Enable switches it on, a new
- * email runs it with no one clicking anything, and Reset runs it over the Inbox from the beginning.
+ * email runs it with no one clicking anything, and Reset runs it over the Inbox from the beginning. Then the demo asks
+ * for one stage at a time and shows what each makes: contacts for the people the user writes to, a summary of each
+ * conversation with them, a reply draft for each question they wait on, a research document for each of their
+ * companies, and each company on the Sales funnel.
  *
- * @title Routines in Composer: ask, inspect, enable
+ * @title Routines in Composer: ask, inspect, enable, add stages
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
  *   (EDGE preview, which serves the assistant's model).
@@ -26,6 +29,7 @@ const PLUGINS = [
   'org.dxos.plugin.crm',
   'org.dxos.plugin.debug',
   'org.dxos.plugin.inbox',
+  'org.dxos.plugin.kanban',
   'org.dxos.plugin.script',
   'org.dxos.plugin.tasks',
 ];
@@ -146,7 +150,34 @@ const ADDED_STAGES = [
       await page.waitForTimeout(BEAT * 4);
     },
   },
+  {
+    name: 'funnel',
+    prompt:
+      'Add a stage that keeps the company of each contact who writes to me on my Sales funnel, in the stage their mail suggests.',
+    caption: "Each contact's company on the Sales funnel",
+    holds: async (page) => (await funnelCount(page)) === CORRESPONDENTS,
+    describe: async (page) =>
+      `The Sales funnel holds ${await funnelCount(page)} organizations, not the ${CORRESPONDENTS} contacts' companies.`,
+    // It needs the organization the contacts stage saves, so it runs after that stage.
+    order: (stages) => {
+      const funnel = stages.findIndex((id) => /funnel|sales|kanban/i.test(id));
+      const contacts = stages.findIndex((id) => /contact|correspondent/i.test(id));
+      return contacts >= 0 && funnel > contacts;
+    },
+    // Fullscreen, so all five columns fit on screen.
+    show: async ({ demo, page }) => {
+      await openTreeItem(demo, page, ['Collections'], 'Sales');
+      await demo.click({ selector: `${PLANK} :text-is("${FUNNEL}") >> nth=0`, label: FUNNEL });
+      await page.locator(`${PLANK} :text-is("Lumenlabs")`).first().waitFor({ timeout: 30_000 });
+      await demo.click({ selector: `${PLANK} button[aria-label="Fullscreen"] >> nth=0`, label: 'Fullscreen' });
+      await caption(demo, 'Each company in the stage its mail suggests');
+      await page.waitForTimeout(BEAT * 4);
+    },
+  },
 ];
+
+/** The board the funnel stage keeps organizations on, seeded empty with its stages as columns. */
+const FUNNEL = 'Sales funnel';
 
 /** The relation that links a research document to the organization it is about. */
 const PROFILE_OF = 'org.dxos.relation.plugin-crm.profileOf';
@@ -259,7 +290,38 @@ const draftCount = (page) =>
     { name: SPACE },
   );
 
+/** How many organizations the Sales funnel places in a column. */
+const funnelCount = (page) =>
+  page.evaluate(
+    async ({ name, board }) => {
+      try {
+        const { client, DXN, Filter } = globalThis.dxos;
+        const space = client.spaces.get().find((space) => space.properties?.name === name);
+        const kanbans = await space.db.query(Filter.type(DXN.make('org.dxos.type.kanban'))).run();
+        const funnel = kanbans.find((kanban) => kanban.name === board);
+        return new Set(
+          (funnel?.arrangement.order ?? []).flatMap((column) => funnel.arrangement.columns[column]?.ids ?? []),
+        ).size;
+      } catch {
+        return 0;
+      }
+    },
+    { name: SPACE, board: FUNNEL },
+  );
+
 /** The stages of the pipeline's last run, as the Pipeline tab's panel lists them: `id in out`. */
+/** The chain the Pipeline tab last showed, so a stage step can tell which card is new. */
+let shownStages = [];
+
+/** Centres a stage's card in the Pipeline tab: the chain runs down past the bottom of the plank. */
+const showStage = async (page, index) => {
+  await page
+    .locator(`${STAGES} [data-node-id="stage:${index}"]`)
+    .first()
+    .evaluate((card) => card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }));
+  await page.waitForTimeout(BEAT);
+};
+
 const stageIds = (page) =>
   page.evaluate(
     (selector) =>
@@ -552,6 +614,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.click({ selector: DETAILS, label: 'Details' });
       await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+      shownStages = await stageIds(page);
       await caption(demo, 'Each stage: what went in, what came out');
       await page.waitForTimeout(BEAT * 3);
     },
@@ -702,6 +765,11 @@ export const steps = [
         const stages = await stageIds(page);
         if (stage.order && !stage.order(stages)) {
           throw new Error(`The ${stage.name} stage is out of place in the chain: ${stages.join(' → ')}.`);
+        }
+        const added = shownStages.length > 0 ? stages.findIndex((id) => !shownStages.includes(id)) : -1;
+        shownStages = stages;
+        if (added >= 0) {
+          await showStage(page, added);
         }
         await caption(demo, stage.caption);
         // Re-reading the follow-ups is part of every stage: the list still holds its four tasks.
