@@ -11,20 +11,14 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Typography from '@dxos/react-ui/Typography';
 
-import {
-  type Artifact,
-  type ClipArtifact,
-  type ItineraryArtifact,
-  type ServiceView,
-  type TableArtifact,
-} from '../types.ts';
+import { type Artifact, type ClipArtifact, type ServiceView, type TableArtifact } from '../types.ts';
 
 export type ArtifactPanelProps = {
   artifacts: readonly Artifact[];
   services: readonly ServiceView[];
 };
 
-/** What the session produced: clips, the itinerary and data tables, newest first. */
+/** What the session's calls produced: clips and data tables, newest first. */
 export const ArtifactPanel = ({ artifacts, services }: ArtifactPanelProps) => {
   const sourceOf = (key?: string) => services.find((service) => service.key === key)?.title;
   return (
@@ -43,8 +37,6 @@ export const ArtifactPanel = ({ artifacts, services }: ArtifactPanelProps) => {
                 switch (artifact.kind) {
                   case 'clip':
                     return <ClipCard key={artifact.id} artifact={artifact} source={sourceOf(artifact.serviceKey)} />;
-                  case 'itinerary':
-                    return <ItineraryCard key={artifact.id} artifact={artifact} />;
                   case 'table':
                     return <TableCard key={artifact.id} artifact={artifact} source={sourceOf(artifact.serviceKey)} />;
                 }
@@ -62,9 +54,9 @@ const ClipCard = ({ artifact, source }: { artifact: ClipArtifact; source?: strin
     <Card.Poster>
       <video
         className='w-full aspect-video object-cover'
-        poster={artifact.poster}
         src={artifact.src}
-        controls={artifact.src !== undefined}
+        controls
+        autoPlay
         muted
         loop
         playsInline
@@ -81,34 +73,13 @@ const ClipCard = ({ artifact, source }: { artifact: ClipArtifact; source?: strin
     >
       <Typography.Text truncate>{artifact.title}</Typography.Text>
     </Card.Row>
-    <Card.Row>
-      <Typography.Text tone='muted' classNames='text-sm'>
-        {artifact.width}×{artifact.height}
-        {source && ` · ${source}`}
-      </Typography.Text>
-    </Card.Row>
-  </Card.Root>
-);
-
-const ItineraryCard = ({ artifact }: { artifact: ItineraryArtifact }) => (
-  <Card.Root data-testid={`artifact-${artifact.id}`}>
-    <Card.Row icon='ph--map-trifold--regular'>
-      <Typography.Text truncate>{artifact.title}</Typography.Text>
-    </Card.Row>
-    {artifact.days.map((day) => (
-      <Card.Section key={day.label} title={`${day.label} · ${day.weather}`}>
-        {day.items.map((item) => (
-          <Card.Row key={item} icon='ph--map-pin--regular'>
-            <Typography.Text classNames='text-sm'>{item}</Typography.Text>
-          </Card.Row>
-        ))}
-      </Card.Section>
-    ))}
-    <Card.Row>
-      <Typography.Text tone='muted' classNames='text-sm whitespace-normal'>
-        {artifact.notes.join(' ')}
-      </Typography.Text>
-    </Card.Row>
+    {source && (
+      <Card.Row>
+        <Typography.Text tone='muted' classNames='text-sm'>
+          {source}
+        </Typography.Text>
+      </Card.Row>
+    )}
   </Card.Root>
 );
 

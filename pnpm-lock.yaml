@@ -24088,6 +24088,12 @@ importers:
 
   packages/stories/stories-assistant:
     dependencies:
+      '@dxos/agent-code-mode':
+        specifier: workspace:*
+        version: link:../../core/compute/agent-code-mode
+      '@dxos/agent-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/agent-runtime
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../core/compute/ai
@@ -24133,15 +24139,30 @@ importers:
       '@dxos/plugin-agent':
         specifier: workspace:*
         version: link:../../plugins/plugin-agent
+      '@dxos/plugin-apify':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-apify
+      '@dxos/plugin-apis-guru':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-apis-guru
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../../plugins/plugin-assistant
+      '@dxos/plugin-cloudflare':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-cloudflare
+      '@dxos/plugin-cloudflare-ai':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-cloudflare-ai
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../../plugins/plugin-markdown
+      '@dxos/plugin-modelcontextprotocol':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-modelcontextprotocol
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../../plugins/plugin-presenter
@@ -25230,9 +25251,6 @@ importers:
       '@dxos/react-ui-list':
         specifier: workspace:*
         version: link:../../ui/react-ui-list
-      '@dxos/react-ui-syntax-highlighter':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/rpc':
         specifier: workspace:*
         version: link:../../core/mesh/rpc

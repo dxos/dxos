@@ -114,7 +114,7 @@ type ServiceRegistry
   fields:
     id: string            # the host of every listing and the prefix of every key, e.g. `apis.guru`
     name: string
-    size: { count: number, exact: boolean }   # a lower bound when not exact
+    size?: { count: number, exact: boolean }  # a lower bound when not exact; absent when it cannot be stated without reading the whole catalog
     search: (request, context) => ServiceInfo[]
     resolve: (listing, context) => Client     # one JSON method per listed method
 ```
@@ -557,7 +557,7 @@ feat F-9: Discovery
     when: code in code mode's worker sandbox lists, searches, queries or calls a service
     then: it reaches the process's broker on the host through the sandbox's `services`, `search` and
           `serviceCall` calls; a filter crosses as its AST, and a method name crosses as the registry
-          wrote it, spaces and braces included
+          lists it, in lowerCamelCase
 ```
 
 `Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
@@ -618,51 +618,74 @@ Changes to the API that are agreed but not designed in full.
 ```mdl
 test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a budget
   desc: |
-    The ServiceDiscovery story replays a recorded code-mode session. An agent with a $2 budget plans a
-    weekend in Victoria, BC from services it finds through one ServiceBroker, which fans each search
-    out to four registries that plugins contribute: APIs.guru, the MCP Registry, the Apify Store and
-    the services of Composer's enabled plugins [F-9.7, F-9.8]. Each script it runs is a card in the middle stack, each
-    service it touches is a card below it with its methods, calls and cost, and what it makes lands
+    The ServiceDiscovery story's Scripted session runs Composer's assistant on a scripted model. An agent with a $2
+    budget plans a weekend in Victoria, BC from services it finds through one ServiceBroker, which fans each search
+    out to the registries that plugins contribute: APIs.guru, the MCP Registry, the Apify Store and the services of
+    Composer's enabled plugins [F-9.7, F-9.8]. Only the model's words and programs are scripted, and each program reads
+    what the last one printed; every program runs through the real `eval` tool in code mode's worker sandbox, against
+    the real registries and services [F-9.10]. Each program is a card in the middle stack with a pill for each service
+    call it makes, each service it touches is a card below with its methods, calls and cost, and what it makes lands
     on the right.
   actors: human
   status: verified
   given:
-    - storybook serves `stories/stories-services/ServiceDiscovery` `Default`
+    - storybook serves `stories/stories-assistant/services/ServiceDiscovery` `Scripted` in isolation mode
   steps:
     - name: See the registries
-      do: Open the story, pause it and restart the session from the playback toolbar.
+      do: Open the story; the assistant starts on its own.
       expect: |
-        The registries bar shows APIs.guru 2,529, Apify Store 133,122, MCP Registry ≥ 2,962 and Composer Plugin Registry 29,
-        and the transcript opens on the request to plan a weekend in Victoria, BC for under $2.
-    - name: Geocode Victoria
-      do: Play until the first script finishes.
-      expect: Script 1, "Locate Victoria", is done, and the Geocoder REST API card counts one call of `GET /addresses.{outputFormat}`.
+        The registries bar shows APIs.guru, the MCP Registry, the Apify Store and the Composer Plugin Registry, each
+        with the size it states as the story opens and the MCP Registry with no count, and the chat opens on the
+        request to plan a weekend in Victoria, BC for under $2.
+    - name: Locate Victoria
+      do: Wait for the first script to finish.
+      expect: |
+        Script 1, "Locate Victoria", is done, prints the geocoder search across the registries and the position of
+        Victoria, and its `getAddresses` pill reads ok; the Geocoder REST API card counts one `getAddresses` call.
     - name: Find the weather across registries
-      do: Play until the forecast appears.
+      do: Wait for the forecast.
       expect: |
-        Script 2's search lists weather services from APIs.guru, the MCP Registry and the Apify Store; the Sidetrip
-        Weather card from the MCP Registry counts one `daily_forecast` call, and a Weekend forecast table appears.
+        Script 2's search lists weather services from APIs.guru, the MCP Registry and the Apify Store; its
+        `dailyForecast` pill reads ok, the Sidetrip Weather card from the MCP Registry counts one call, and a Forecast
+        table appears.
     - name: Look up holidays and the CAD rate
-      do: Play until the third script finishes.
-      expect: Script 3 prints no BC holiday this weekend and 1 USD = 1.42 CAD; the Canada Holidays API and ExchangeRate-API cards each count one call.
-    - name: Price an Apify scraper and be blocked for a token
-      do: Play until the fourth script fails.
+      do: Wait for the third script to finish.
+      expect: Script 3 prints the BC holidays that weekend, if any, and the day's USD to CAD rate, with `province` and `getLatest` pills that read ok.
+    - name: Price an Apify scraper and be refused for want of a token
+      do: Wait for the scraper run to be refused.
       expect: |
-        Script 4 lists Google Maps scrapers with their prices, chooses the free one and fails with "Add an Apify access
-        token to this space"; the Google Maps Scraper card from the Apify Store reads "1 call, 1 failed" with its `run`
-        call marked failed, and the spend is still $0.00.
+        Script 4 lists the Google Maps scrapers with their prices and runs the cheapest; its `run` pill reads failed,
+        in red, the script prints "Add an Apify access token to this space", and the spend is still $0.00.
     - name: Fall back to free places
-      do: Play until the places table appears.
-      expect: Script 5 calls the geocoder's `GET /occupants/near.{outputFormat}` for 8 attractions within 3 km, and a Places nearby table appears.
-    - name: Make the teaser
-      do: Play until the teaser clip appears.
-      expect: Script 6 picks P-Video, the Cloudflare AI plugin's generator at $0.02 a second, and the Victoria teaser card appears; the P-Video card costs $0.06.
-    - name: Read the itinerary and the spend
-      do: Play to the end of the session.
+      do: Wait for the places table.
+      expect: Script 5's `getOccupantsNear` pill reads ok, and a Places nearby table of attractions within 3 km appears.
+    - name: Make the teaser, or show why not
+      do: Wait for the teaser.
       expect: |
-        The Weekend in Victoria, BC itinerary appears, the last message reports six services from four registries, and
-        the budget reads "Spent $0.06 of $2.00".
-      note: The clip is a stand-in; its generation was refused for billing when the session was recorded, so its card shows a poster only.
+        Script 6 lists the video generators under $0.03 a second and calls the cheapest. With a Cloudflare account in
+        the space and credit on it, its `generate` pill reads ok with its cost, the clip appears on the right and the
+        spend rises by that cost; otherwise the pill reads failed, the script prints Cloudflare's refusal, and no clip
+        appears.
+    - name: Read the answer and the spend
+      do: Wait for the answer.
+      expect: The assistant's last message gives the weekend's forecast and nearby places, and says whether the teaser was made.
+```
+
+```mdl
+test QA-2: Plan the same weekend on a real model
+  desc: |
+    The Live session is the same story on the model the story's config reaches through the EDGE AI service, with no
+    script: the model writes its own programs against the same broker.
+  actors: human
+  status: untested
+  given:
+    - storybook serves `stories/stories-assistant/services/ServiceDiscovery` `Live`, with a signed-in EDGE AI service
+  steps:
+    - name: Run the session
+      do: Open the story and wait for the assistant to finish.
+      expect: |
+        Every program the model writes is a script card with a pill per service call, each service it touches is a
+        card below, and the spend stays within $2.
 ```
 
 ## Changelog
@@ -1341,4 +1364,59 @@ decision D-68: The demo names the services that enabled plugins register with th
   affects: [QA-1]
   why: Those services run wherever their plugin sends the call (the video generators on Cloudflare), so "Local" read as running on the machine; what they share is that an enabled Composer plugin provides them.
   rejected: Local, Installed.
+```
+
+```mdl
+decision D-69: The ServiceDiscovery demo is two stories on Composer's own assistant: Scripted, on a scripted model, and Live, on a real one. In Scripted only the model's words and programs are scripted, and every program runs through the real `eval` tool, broker, registries and services.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1, QA-2]
+  why: A replay of a recorded session looked faker than it was; the assistant and the services the viewer sees should be the ones that ran.
+  rejected: A recorded session replayed on a timer.
+```
+
+```mdl
+decision D-70: The stories have no play controls. The Scripted session runs on load, in real time.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Play, pause and restart made the session look staged.
+```
+
+```mdl
+decision D-71: The registries bar shows each registry's size as the registry states it when the story opens, and the Composer Plugin Registry's as the number of services the app's broker lists. A registry that states no size, such as the MCP Registry, shows no count.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [ServiceRegistry, QA-1]
+  why: A number with a bound read as fake, and the MCP Registry cannot state its size without reading every page.
+  rejected: A lower bound shown with ≥; an estimate sampled from the registry; a number written into the story.
+```
+
+```mdl
+decision D-72: Code mode's worker sandbox reaches the process's broker through three host calls, `services`, `search` and `serviceCall`. A filter crosses as its AST, and a method name crosses as the registry lists it, in lowerCamelCase, the name the returned contract has. Fills in [D-60].
+  date: 2026-12-08
+  by: user:dmaretskyi
+  supersedes: D-66
+  affects: [F-9.10]
+  why: A card and a script should name a method as the contract the script calls does; the registry keeps the source's own name in the listing's metadata for the call.
+  rejected: The source's own name, such as `GET /addresses.{outputFormat}`, which no script can write as a property access.
+```
+
+```mdl
+decision D-73: Under each script card, one pill per service call the script makes, shown as the call starts, with the service, the method, its status (pending, ok, or failed in red) and its cost when it is not free. A call is attributed to the `eval` run that made it through a broker instrumented per run.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Which program called which service is what the demo is about, and a pill per call shows it as it happens.
+```
+
+```mdl
+decision D-74: QA-1 follows the Scripted session live, and each step waits for the event that completes it: a script finishing, a call's pill settling, or an artifact appearing. The teaser step passes on a real clip or on Cloudflare's refusal shown as it came.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-67
+  affects: [QA-1]
+  why: The session runs on its own in real time, so a step can only wait for it; and whether a generation is billed depends on the account, not on the story.
+  rejected: A clip shown when the generation was refused.
 ```

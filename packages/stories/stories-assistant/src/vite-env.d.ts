@@ -7,6 +7,8 @@
 interface ImportMetaEnv {
   /** `<keyId>:<keySecret>` for the Higgsfield stories; absent ⇒ no credential seeded. */
   readonly VITE_HIGGSFIELD_CREDENTIALS: string | undefined;
+  /** A Cloudflare API token for the service-discovery stories' video generator; absent ⇒ the generator is refused. */
+  readonly VITE_CLOUDFLARE_API_TOKEN: string | undefined;
 }
 
 interface ImportMeta {
