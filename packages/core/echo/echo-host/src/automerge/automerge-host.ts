@@ -206,6 +206,8 @@ export class AutomergeHost extends Resource {
   private _repo!: HostRepo;
   private _backend!: SubductionBackend;
   private _syncPolicy!: DocumentSyncPolicy;
+  /** Spaces callers named for documents they fetch; holds only space roots and directories, so it is never evicted. */
+  readonly #spaceHints = new Map<string, SpaceId>();
   /** Kept across reopens, so the host stays one Subduction peer for the life of the instance. */
   #signer: NativeSigner | undefined = undefined;
 
@@ -1070,6 +1072,24 @@ export class AutomergeHost extends Resource {
   }
 
   /**
+   * Places a document no collection, loaded handle or credential places yet, so the sync policy accepts it from a
+   * peer while it is fetched: a v3 denial blocks receiving as well as sending.
+   */
+  assignDocumentToSpace(documentId: DocumentId, spaceId: SpaceId): void {
+    if (this.#spaceHints.get(documentId) === spaceId) {
+      return;
+    }
+    this.#spaceHints.set(documentId, spaceId);
+    if (!this.isOpen) {
+      return;
+    }
+    void this._syncPolicy
+      .reevaluate((entry) => entry.documentId === documentId && !entry.access)
+      .then((granted) => this._syncDocuments(granted))
+      .catch((err) => log.warn('failed to re-run sync decisions for a placed document', { documentId, err }));
+  }
+
+  /**
    * Re-runs the decisions that denied. A denial depends on what the host knows — the document's space, a peer's
    * collection — and stops the document moving in both directions, so it must be re-asked once that knowledge grows.
    */
@@ -1262,7 +1282,12 @@ export class AutomergeHost extends Resource {
     }
 
     const spaceKey = await this._getContainingSpaceForDocument(documentId);
-    return spaceKey ? createIdFromSpaceKey(spaceKey) : null;
+    if (spaceKey) {
+      return createIdFromSpaceKey(spaceKey);
+    }
+
+    // Last, so a caller's hint never moves a document out of a space that verified data places it in.
+    return this.#spaceHints.get(documentId) ?? null;
   }
 
   /**

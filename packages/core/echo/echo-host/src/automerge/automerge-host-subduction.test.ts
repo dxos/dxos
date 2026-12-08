@@ -848,6 +848,36 @@ describe('AutomergeHost with Subduction', () => {
       expect(unplacedLease.doc()?.text).to.be.undefined;
     });
 
+    test('a document placed in a space after a refusal is received from the peer', async ({ expect }) => {
+      const spaceKey = PublicKey.random();
+      const teleportBuilder = new TeleportBuilder();
+      onTestFinished(() => teleportBuilder.destroy());
+
+      const holderRt = createRuntime();
+      onTestFinished(() => holderRt.dispose());
+      const holder = await setupMeshAutomergeHost({ runtime: holderRt.runtime, spaceKey, teleportBuilder });
+      const root = await holder.host.createDoc({ text: 'minted-root' });
+      await holder.host.flush(Context.default());
+
+      const fetcherRt = createRuntime();
+      onTestFinished(() => fetcherRt.dispose());
+      const fetcher = await setupMeshAutomergeHost({
+        runtime: fetcherRt.runtime,
+        spaceLookup: () => undefined,
+        teleportBuilder,
+      });
+      await connectMeshPeers(teleportBuilder, holder, fetcher, spaceKey, /* authorized */ true);
+
+      const lease = fetcher.host.acquireDoc<{ text: string }>(root.documentId);
+      onTestFinished(() => lease[Symbol.dispose]());
+      await sleep(NO_TRAFFIC_WINDOW_MS);
+      expect(lease.doc()?.text).to.be.undefined;
+
+      fetcher.host.assignDocumentToSpace(root.documentId, await createIdFromSpaceKey(spaceKey));
+      await lease.waitUntilReady();
+      expect(lease.doc()?.text).toEqual('minted-root');
+    });
+
     // Two hosts in the same space, but neither side `authorizeDevice`s the other.
     // `MeshReplicatorConnection.shouldAdvertise` consults `_authorizedDevices`, which
     // is empty → the holder's sync policy denies → fetcher

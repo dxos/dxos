@@ -836,6 +836,7 @@ export class EchoHost extends Resource {
 
     // Local-only by default: a caller adopting a root it was merely told about must not block on the
     // network. A root edge minted exists nowhere else, so that caller opts in to fetching it.
+    this._automergeHost.assignDocumentToSpace(interpretAsDocumentId(spaceRootUrl), spaceId);
     using rootHandle = await this._automergeHost.loadDoc<SpaceRoot>(ctx, spaceRootUrl, { fetchFromNetwork, timeout });
     const root = rootHandle?.doc();
     invariant(root && isSpaceRoot(root), 'Space root document must load.');
@@ -905,6 +906,7 @@ export class EchoHost extends Resource {
    */
   async #assignRoot(ctx: Context, spaceId: SpaceId, url: AutomergeUrl): Promise<DatabaseRoot> {
     const documentId = interpretAsDocumentId(url);
+    this._automergeHost.assignDocumentToSpace(documentId, spaceId);
     const snapshot = this._spaceStateManager.getRootByDocumentId(documentId)
       ? undefined
       : await this.readDirectorySnapshot(documentId);
