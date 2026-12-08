@@ -21,6 +21,7 @@ const MESSAGES = '[data-testid="support.messages.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
 const PIPELINE = '[data-testid="routine.pipeline"]';
 const ITEM = '[data-testid="routine.pipeline.item"]';
+const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
 const FIRST =
   'Build a pipeline over the support inbox from the support stages. For now it should only match each sender to a person and an organization.';
 const FACTS = "Add the facts stage, so it reads each message's statements, questions and requests.";
@@ -39,8 +40,8 @@ const inThread = (text) =>
     (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(text),
   );
 
-/** Waits until the routine has `runs` tested runs and `count` cards show every one of `stages`. */
-const waitForTest = async (page, runs, stages, count) => {
+/** Waits until the routine has `runs` tested runs, opens its Pipeline tab, and waits for `count` cards with `stages`. */
+const waitForTest = async (demo, page, runs, stages, count) => {
   await page.waitForFunction(
     ({ pipeline, runs }) =>
       document.querySelector(pipeline)?.getAttribute('data-state') === 'tested' &&
@@ -48,6 +49,10 @@ const waitForTest = async (page, runs, stages, count) => {
     { pipeline: PIPELINE, runs },
     { timeout: AGENT_TIMEOUT, polling: 500 },
   );
+  // The routine opens on its Overview; the cards are on the Pipeline tab.
+  if ((await page.locator(ITEM).count()) === 0 && (await page.locator(PIPELINE_TAB).count()) > 0) {
+    await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+  }
   await page.waitForFunction(
     ({ item, stages, count }) =>
       [...document.querySelectorAll(item)].filter((card) =>
@@ -129,7 +134,7 @@ export const steps = [
     name: 'The agent builds it and tests it',
     run: async ({ demo, page }) => {
       await caption(demo, 'The agent writes the script and tests it');
-      await whileAgentWorks(demo, page, () => waitForTest(page, 1, ['ingest', 'entities'], 3));
+      await whileAgentWorks(demo, page, () => waitForTest(demo, page, 1, ['ingest', 'entities'], 3));
       await caption(demo, 'Each message, through ingest and entities');
       await page.waitForTimeout(BEAT * 3);
     },
@@ -140,7 +145,7 @@ export const steps = [
       await caption(demo, 'More mail, and a second stage');
       await sendMessages(demo, page, 5);
       await ask(demo, page, FACTS);
-      await whileAgentWorks(demo, page, () => waitForTest(page, 2, ['ingest', 'entities', 'facts'], 2));
+      await whileAgentWorks(demo, page, () => waitForTest(demo, page, 2, ['ingest', 'entities', 'facts'], 2));
       await caption(demo, 'Only the new mail runs, now through facts');
       await page.waitForTimeout(BEAT * 3);
     },
@@ -151,7 +156,7 @@ export const steps = [
       await caption(demo, 'More mail, and triage');
       await sendMessages(demo, page, 7);
       await ask(demo, page, TRIAGE);
-      await whileAgentWorks(demo, page, () => waitForTest(page, 3, ['ingest', 'entities', 'facts', 'triage'], 2));
+      await whileAgentWorks(demo, page, () => waitForTest(demo, page, 3, ['ingest', 'entities', 'facts', 'triage'], 2));
       await caption(demo, 'Four stages: people, facts and tasks');
       await page.waitForTimeout(BEAT * 6);
     },
