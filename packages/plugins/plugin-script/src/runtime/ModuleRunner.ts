@@ -17,6 +17,7 @@ import type { build as esbuildBuild } from 'esbuild-wasm';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import * as Echo from '@dxos/echo';
 import {
@@ -232,7 +233,16 @@ const runModule = Effect.fnUntraced(function* (
     Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
-  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
+  // The services the script declares beyond its database and its process's own come from the process's broker, as an
+  // operation's do: without them a service it reads optionally is silently absent.
+  const provided = new Set<string>([Echo.Database.Service.key, ServiceBroker.ServiceBroker.key]);
+  const declared = (exported.services ?? []).filter((tag) => !provided.has(tag.key));
+  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.scoped(
+    Effect.gen(function* () {
+      const services = yield* ServiceBroker.resolveAll(declared, {});
+      return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(services));
+    }),
+  );
   const output = yield* program;
   return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
     Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),

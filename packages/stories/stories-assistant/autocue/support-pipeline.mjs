@@ -21,6 +21,7 @@ const MESSAGES = '[data-testid="support.messages.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
 const PIPELINE = '[data-testid="routine.pipeline"]';
 const ITEM = '[data-testid="routine.pipeline.item"]';
+const PANEL = '[data-testid="routine.pipeline.panel"]';
 const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
 const FIRST =
   'Build a pipeline over the support inbox from the support stages. For now it should only match each sender to a person and an organization.';
@@ -42,11 +43,17 @@ const inThread = (text) =>
 
 /** Waits until the routine has `runs` tested runs, opens its Pipeline tab, and waits for `count` cards with `stages`. */
 const waitForTest = async (demo, page, runs, stages, count) => {
+  // The Overview carries the state; once the Pipeline tab is open only its panel is there, with the same counts.
   await page.waitForFunction(
-    ({ pipeline, runs }) =>
-      document.querySelector(pipeline)?.getAttribute('data-state') === 'tested' &&
-      Number(document.querySelector(pipeline)?.getAttribute('data-runs')) >= runs,
-    { pipeline: PIPELINE, runs },
+    ({ pipeline, panel, runs }) => {
+      const overview = document.querySelector(pipeline);
+      const element = overview ?? document.querySelector(panel);
+      return (
+        (overview === null || overview.getAttribute('data-state') === 'tested') &&
+        Number(element?.getAttribute('data-runs')) >= runs
+      );
+    },
+    { pipeline: PIPELINE, panel: PANEL, runs },
     { timeout: AGENT_TIMEOUT, polling: 500 },
   );
   // The routine opens on its Overview; the cards are on the Pipeline tab.
