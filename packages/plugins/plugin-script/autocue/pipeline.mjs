@@ -22,7 +22,13 @@ const SPACE = 'Follow-ups';
 /** The mailbox, named after its account's address as a synced mailbox is. */
 const MAILBOX = 'me@example.com';
 const TEMPLATE = 'org.dxos.plugin-debug.template.follow-ups';
-const PLUGINS = ['org.dxos.plugin.debug', 'org.dxos.plugin.script', 'org.dxos.plugin.inbox', 'org.dxos.plugin.tasks'];
+const PLUGINS = [
+  'org.dxos.plugin.crm',
+  'org.dxos.plugin.debug',
+  'org.dxos.plugin.inbox',
+  'org.dxos.plugin.script',
+  'org.dxos.plugin.tasks',
+];
 const PROMPT = 'Make a routine that files a task in my Follow-ups list for each email here that asks a question.';
 const AGENT_TIMEOUT = 420_000;
 /** The tasks the nine seeded emails ask for. */
@@ -39,6 +45,8 @@ const BEAT = 1_200;
  * The senders the user corresponds with, one organization each. The newsletter and the cold pitch get neither.
  */
 const CORRESPONDENTS = 3;
+/** The emails the user received from those three: Alice's three, Bob's two and Carol's one. */
+const CONTACT_EMAILS = 6;
 
 /**
  * The stages the demo asks the agent to add to the routine, one at a time after the first test. Each says what the
@@ -54,6 +62,25 @@ const ADDED_STAGES = [
       (await countOf(page, 'org.dxos.type.organization')) === CORRESPONDENTS,
     describe: async (page) =>
       `The space holds ${await countOf(page, 'org.dxos.type.person')} people and ${await countOf(page, 'org.dxos.type.organization')} organizations, not ${CORRESPONDENTS} of each.`,
+    show: async ({ demo, page }) => {
+      await openPeople(demo, page);
+      await caption(demo, 'Alice, Bob and Carol, each with their company');
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'summaries',
+    prompt: 'Add a stage that writes a short summary of each email from my contacts.',
+    caption: 'A summary of each email from a contact',
+    holds: async (page) => (await summaryCount(page)) === CONTACT_EMAILS,
+    describe: async (page) =>
+      `The mailbox holds ${await summaryCount(page)} summaries, not one for each of the ${CONTACT_EMAILS} emails from contacts.`,
+    // A contact's card lists their recent mail by its summary.
+    show: async ({ demo, page }) => {
+      await openPeople(demo, page);
+      await caption(demo, "Each contact's recent mail, read as its summary");
+      await page.waitForTimeout(BEAT * 4);
+    },
   },
 ];
 
@@ -118,6 +145,32 @@ const countOf = (page, typename) =>
       }
     },
     { name: SPACE, typename },
+  );
+
+/** How many messages the mailbox holds a summary for: annotations in its `annotations` feed. */
+const summaryCount = (page) =>
+  page.evaluate(
+    async ({ name }) => {
+      try {
+        const { client, DXN, Filter, Query } = globalThis.dxos;
+        const space = client.spaces.get().find((space) => space.properties?.name === name);
+        const [mailbox] = await space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
+        const feed = await mailbox.annotations?.load();
+        if (!feed) {
+          return 0;
+        }
+        const annotations = await space.db
+          .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
+          .run();
+        const summarized = annotations
+          .filter((annotation) => annotation.blocks?.some((block) => block.disposition === 'summary'))
+          .map((annotation) => annotation.parentMessage);
+        return new Set(summarized).size;
+      } catch {
+        return 0;
+      }
+    },
+    { name: SPACE },
   );
 
 /** The stages of the pipeline's last run, as the Pipeline tab's panel lists them: `id in out`. */
@@ -206,6 +259,12 @@ const invokeWhenReady = async (page, key, input) => {
       await page.waitForTimeout(1_000);
     }
   }
+};
+
+/** Opens CRM's People: a card per contact, with their company and their recent mail. */
+const openPeople = async (demo, page) => {
+  await openTreeItem(demo, page, [], 'People');
+  await page.locator(`${PLANK} :text("Alice Park")`).first().waitFor({ timeout: 30_000 });
 };
 
 /** Clicks a navtree item, expanding each ancestor first while the item is not yet visible. */
@@ -458,6 +517,10 @@ export const steps = [
         // Re-reading the follow-ups is part of every stage: the list still holds its three tasks.
         await waitForTasks(page, TASKS);
         await page.waitForTimeout(BEAT * 3);
+        if (stage.show) {
+          await stage.show({ demo, page });
+          await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
+        }
       },
     },
   ]),

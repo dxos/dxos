@@ -71,6 +71,40 @@ export const DraftEmail = Operation.make({
 }).pipe(Operation.visible);
 
 /**
+ * Saves a summary of one message where the app shows it: an annotation on the mailbox, which the message view and
+ * the contact's related mail read. A message keeps its first summary unless `replace` is set.
+ */
+export const AddSummary = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.inbox.addSummary'),
+    name: 'Add summary',
+    description:
+      "Saves a summary of one message, shown with the message and in its sender's related mail. Summaries are " +
+      "Messages in the mailbox's `annotations` feed whose `parentMessage` is the summarized message's id; read them " +
+      'first to skip messages already summarized rather than writing a summary that is not saved.',
+    icon: 'ph--text-align-left--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    mailbox: Ref.Ref(Mailbox.Mailbox).annotate({
+      description: 'Mailbox the message is in.',
+    }),
+    message: Schema.String.annotate({
+      description: "The summarized message's id.",
+    }),
+    text: Schema.String.annotate({
+      description: 'The summary: a sentence or two of plain text.',
+    }),
+    replace: Schema.optional(Schema.Boolean).annotate({
+      description: 'Save it even when the message already has a summary; the newest one is shown.',
+    }),
+  }),
+  output: Schema.Struct({
+    added: Schema.Boolean.annotate({ description: 'False when the message already had a summary.' }),
+  }),
+});
+
+/**
  * Replies to a message and sends the reply through the mailbox's mail provider. Declares the
  * send-email permission, so an agent is asked before it sends anything.
  */

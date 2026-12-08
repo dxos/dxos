@@ -30,6 +30,7 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
     agentCanEnable: true,
     tools: Skill.toolDefinitions({
       operations: [
+        InboxOperation.AddSummary,
         InboxOperation.ClassifyEmail,
         InboxOperation.DraftEmail,
         InboxOperation.ReadEmail,

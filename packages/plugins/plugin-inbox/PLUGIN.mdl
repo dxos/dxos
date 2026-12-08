@@ -565,7 +565,7 @@ runnables, disabled by default, surfaced in the automations companion.
 ## Skills
 
 - **Inbox** (`org.dxos.skill.inbox`, agent-enableable; attached to Mailbox via SkillsAnnotation) —
-  mailbox management: ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
+  mailbox management: AddSummary, ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
   resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
   machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
   saves them with `deriveCorrespondents` and `buildContactGraph`.
@@ -812,6 +812,14 @@ decision D-1: The Inbox skill carries a `contacts` resource that points an agent
   by: agent:claude-code
   for: user:wittjosiah
   why: The user wants a contacts stage to use judgment (no newsletters, no unsolicited inbound) and to reuse the rules the app already has, found through a skill resource rather than listed as an operation.
+```
+
+```mdl
+decision D-2: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The summaries stage of the routine demo needs to save what the model writes; the existing summarize pass does its own generation and batching, which a pipeline stage does for itself.
 ```
 
 ## Appendix: Extension Definitions

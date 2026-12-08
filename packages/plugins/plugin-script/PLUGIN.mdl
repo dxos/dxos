@@ -955,7 +955,7 @@ test QA-9: Ask for a routine over the Inbox in Composer
   covers: [F-10]
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
   given:
-    - an identity exists, with the assistant, inbox, script, routine and tasks plugins enabled
+    - an identity exists, with the assistant, crm, inbox, script, routine and tasks plugins enabled
     - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: a mailbox named after its
       address, me@example.com, of 9 messages, 3 of which ask a question, and a Follow-ups task list with no tasks.
       The user corresponds with 3 senders, each at a company's domain (Lumen Labs, Northwind, Quanta Health): two
@@ -991,7 +991,17 @@ test QA-9: Ask for a routine over the Inbox in Composer
     - name: The agent adds the contacts stage
       do: Wait for the agent to finish, then open the routine's Pipeline tab.
       expect: the space holds 3 people and 3 organizations, one for each correspondent and their company, and none
-        for the newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 3 tasks
+        for the newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 3 tasks;
+        People, under CRM, lists Alice, Bob and Carol, each with their company
+    - name: Ask for a summaries stage
+      do: In the mailbox's companion chat, type "Add a stage that writes a short summary of each email from my
+        contacts." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the summaries stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the mailbox holds a summary for each of the 6 emails from Alice, Bob and Carol, and none for the
+        newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 3 tasks; in
+        People, each contact's recent mail reads as its summary
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: the switch is on and the source card reads 9/9 processed; Follow-ups still holds 3 tasks
@@ -1543,6 +1553,15 @@ decision D-60: QA-9's contacts stage saves only the people the user corresponds 
   for: user:wittjosiah
   affects: [QA-9]
   why: The user asked for judgment in the contacts stage (no spam or unsolicited inbound) from the code the app already has, and chose the strict gate over one that only skips machines.
+```
+
+```mdl
+decision D-61: QA-9's second added stage summarizes each email from a contact. The script asks the language model through its declared AiService and saves each summary with plugin-inbox's `inbox.addSummary`, which writes the mailbox annotation the message view shows and keeps a message to its first summary. After each added stage the demo opens CRM's People, where the contacts and their summarized mail show what the stage made; the flow enables the CRM plugin for it.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user listed summarizing the email as a stage; a summary saved where the app already shows one is visible without new UI, and gating on contacts keeps model calls to mail that matters.
 ```
 
 ---
