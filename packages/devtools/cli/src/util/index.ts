@@ -3,6 +3,7 @@
 //
 
 export * from './skills.ts';
+export * from './space-broker.ts';
 export * from './bundle-describer.ts';
 export * from './code-mode.ts';
 export * from './log-buffer.ts';

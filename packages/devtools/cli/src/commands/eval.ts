@@ -34,12 +34,19 @@ import { ClientService } from '@dxos/client';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Entity, Obj } from '@dxos/echo';
 
 import { CliError } from '../util/errors.ts';
-import { chatLayer, operationHandlers, skillRegistry, toolkits, types, workerSandbox } from '../util/index.ts';
+import {
+  chatLayer,
+  operationHandlers,
+  skillRegistry,
+  spaceBrokerLayer,
+  toolkits,
+  types,
+  workerSandbox,
+} from '../util/index.ts';
 import { dedupeOperations } from './mcp/local-server.ts';
 
 /** Keyed by the name each dialect reports in traces, so the flag names the dialect the same way. */
@@ -162,10 +169,12 @@ export const evaluateCommand = Command.make(
     'Run a program against a space in the code-mode dialect agents use for their eval tool, and print its output.',
   ),
   Command.provide(({ spaceId }) =>
-    Layer.unwrap(Effect.map(contributedHandlers, (functions) => chatLayer({ provider: 'edge', spaceId, functions }))),
+    Layer.unwrap(
+      Effect.map(contributedHandlers, (functions) =>
+        Layer.provideMerge(spaceBrokerLayer, chatLayer({ provider: 'edge', spaceId, functions })),
+      ),
+    ),
   ),
-  // A handler that discovers a service (a price source) reads the app's broker, where plugins register theirs.
-  Command.provide(() => Layer.effect(ServiceBroker.ServiceBroker, Capability.get(Capabilities.ServiceBroker))),
   Command.provideEffectDiscard(() => withTypes(...types)),
 );
 
