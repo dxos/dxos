@@ -62,6 +62,7 @@ const SUITE_GLYPHS: Record<string, Glyph> = {
   story: { icon: 'ph--book-open--regular', className: 'text-[#c2185b] dark:text-[#f06292]' },
   describe: { icon: 'ph--list-checks--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
   test: { icon: 'ph--flask--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
+  block: { icon: 'ph--brackets-curly--regular', className: 'text-[#8250df] dark:text-[#d2a8ff]' },
 };
 
 /** A package's Stories and Tests groups are no folder on disk; each reads as what it holds. */

@@ -40,6 +40,9 @@ export const STORY_FILE = 'stf:';
 export const TEST_FILE = 'tsf:';
 /** A group or test in a test file: the file's IRI, then its place among its siblings at each depth (`2.0`). */
 export const TEST_CASE = 'tst:';
+/** A Deus spec (`.mdl`), as a branch onto its blocks; and one of its blocks, by the block's IRI. */
+export const SPEC_FILE = 'spec:';
+export const SPEC_BLOCK = 'blk:';
 
 export const DEUS = `PREFIX deus: <${Ontology.PREFIX}>`;
 
@@ -81,6 +84,128 @@ SELECT ?file ?path ?entryOf WHERE {
   ${NOT_TEST}
   OPTIONAL { ?pkg deus:entry ?file ; deus:packagePath ?entryOf }
 }`;
+
+// Prose and specs: what the tree lists beside the code, wherever they sit.
+const DOCS_QUERY = `${DEUS}
+SELECT ?file ?path ?language WHERE {
+  VALUES ?language { "markdown" "mdl" }
+  ?file deus:path ?path ; deus:language ?language .
+}`;
+
+// Every block of each spec, with the block it sits in, if any: a block's row needs to know whether it has children.
+const blocksQuery = (files: readonly string[]) => `${DEUS}
+SELECT ?file ?block ?type ?name ?blockId ?line ?parent WHERE {
+  VALUES ?file { ${values(files)} }
+  ?file deus:declaresBlock ?block .
+  ?block deus:blockType ?type ; deus:line ?line .
+  OPTIONAL { ?block deus:name ?name }
+  OPTIONAL { ?block deus:blockId ?blockId }
+  OPTIONAL { ?block deus:partOf ?parent }
+}`;
+
+const blockFilesQuery = (blocks: readonly string[]) => `${DEUS}
+SELECT DISTINCT ?file WHERE {
+  VALUES ?block { ${values(blocks)} }
+  ?file deus:declaresBlock ?block .
+}`;
+
+const blockQuery = (block: string) => `${DEUS}
+SELECT ?file ?path ?type ?name ?blockId ?line ?body ?packageName WHERE {
+  ?file deus:declaresBlock <${block}> ; deus:path ?path .
+  <${block}> deus:blockType ?type ; deus:line ?line ; deus:body ?body .
+  OPTIONAL { <${block}> deus:name ?name }
+  OPTIONAL { <${block}> deus:blockId ?blockId }
+  OPTIONAL { ?file deus:inPackage ?pkg . ?pkg deus:name ?packageName }
+} LIMIT 1`;
+
+/** The last line of the block whose header is `start`: its body is every line indented past the header, blanks between. */
+export const blockEnd = (lines: readonly string[], start: number): number => {
+  const indent = /^\s*/.exec(lines[start] ?? '')?.[0].length ?? 0;
+  let end = start;
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.trim().length === 0) {
+      continue;
+    }
+    if ((/^\s*/.exec(line)?.[0].length ?? 0) <= indent) {
+      break;
+    }
+    end = index;
+  }
+  return end;
+};
+
+/** What a file's card calls it: prose and specs are no modules. */
+const fileKind = (path: string): string =>
+  /\.mdx?$/.test(path) ? 'markdown' : path.endsWith('.mdl') ? 'spec' : 'module';
+
+/** A README first, then the rest by name: where a reader starts. */
+const byReadme = (left: Protocol.TreeNode, right: Protocol.TreeNode): number =>
+  Number(/^readme\b/i.test(right.label)) - Number(/^readme\b/i.test(left.label)) || byLabel(left, right);
+
+/** A doc file's row: a spec is a branch onto its blocks; Markdown is a leaf whose card is the file. */
+const docNode = (row: Store.Binding): Protocol.TreeNode =>
+  new Protocol.TreeNode({
+    id: `${row.language === 'mdl' ? SPEC_FILE : MODULE}${row.file}`,
+    label: row.path.split('/').at(-1) ?? row.path,
+    kind: 'file',
+    branch: row.language === 'mdl',
+  });
+
+/** How a block reads in the tree: its type, then what it names (`feature F-1`, `type Document`). */
+const blockLabel = (row: Store.Binding): string => {
+  const head = row.blockId === undefined ? row.type : `${row.type} ${row.blockId}`;
+  return row.name === undefined ? head : row.blockId === undefined ? `${head} ${row.name}` : `${head}: ${row.name}`;
+};
+
+const blockNode = (row: Store.Binding, branch: boolean): Protocol.TreeNode =>
+  new Protocol.TreeNode({
+    id: `${SPEC_BLOCK}${row.block}`,
+    label: blockLabel(row),
+    kind: 'symbol',
+    branch,
+    detail: 'block',
+  });
+
+/** Each requested spec's top-level blocks, and each requested block's own, in the order the file has them. */
+export const specChildren = (
+  rows: readonly Store.Binding[],
+  ids: readonly string[],
+): Map<string, Protocol.TreeNode[]> => {
+  const blocks = new Map(rows.map((row) => [row.block, row]));
+  const parents = new Set(rows.flatMap((row) => (row.parent === undefined ? [] : [row.parent])));
+  const ordered = [...blocks.values()].toSorted((left, right) => Number(left.line) - Number(right.line));
+  return new Map(
+    ids.map((id) => {
+      const spec = id.startsWith(SPEC_FILE) ? id.slice(SPEC_FILE.length) : undefined;
+      const block = id.startsWith(SPEC_BLOCK) ? id.slice(SPEC_BLOCK.length) : undefined;
+      const nodes = ordered
+        .filter((row) => (spec === undefined ? row.parent === block : row.file === spec && row.parent === undefined))
+        .map((row) => blockNode(row, parents.has(row.block)));
+      return [id, nodes];
+    }),
+  );
+};
+
+/** The doc files directly in `dir`, and the subdirectories (not in `skip`) that hold any further down. */
+export const docsIn = (rows: readonly Store.Binding[], dir: string, skip: ReadonlySet<string> = new Set()) => {
+  const prefix = dir === '' ? '' : `${dir}/`;
+  const files: Protocol.TreeNode[] = [];
+  const subdirs = new Set<string>();
+  for (const row of rows) {
+    if (!row.path.startsWith(prefix)) {
+      continue;
+    }
+    const rest = row.path.slice(prefix.length);
+    const slash = rest.indexOf('/');
+    if (slash < 0) {
+      files.push(docNode(row));
+    } else if (!skip.has(rest.slice(0, slash))) {
+      subdirs.add(rest.slice(0, slash));
+    }
+  }
+  return { files: files.toSorted(byReadme), subdirs: [...subdirs].toSorted() };
+};
 
 const hasSourcesQuery = (pkg: Package) => `${DEUS}
 ASK {
@@ -842,7 +967,12 @@ export const make = (store: Store.Api, root: string) =>
     });
 
     /** Directories and packages directly under `dir` (`''` for the repository root). */
-    const listing = (packages: readonly Package[], dir: string): Protocol.TreeNode[] => {
+    const listing = (
+      packages: readonly Package[],
+      dir: string,
+      docs: readonly Store.Binding[] = [],
+      skip: ReadonlySet<string> = new Set(),
+    ): Protocol.TreeNode[] => {
       const prefix = dir === '' ? '' : `${dir}/`;
       const byPath = new Map(packages.map((pkg) => [pkg.path, pkg]));
       const names = new Set<string>();
@@ -851,22 +981,32 @@ export const make = (store: Store.Api, root: string) =>
           names.add(pkg.path.slice(prefix.length).split('/')[0]);
         }
       }
-      return [...names]
-        .map((name) => {
-          const path = `${prefix}${name}`;
-          const pkg = byPath.get(path);
-          return pkg
-            ? new Protocol.TreeNode({
-                id: `${PACKAGE}${pkg.iri}`,
-                label: pkg.name,
-                kind: 'package',
-                branch: true,
-                detail: name,
-              })
-            : new Protocol.TreeNode({ id: `${DIR}${path}`, label: name, kind: 'dir', branch: true });
-        })
-        .toSorted(byLabel);
+      // Docs outside any package's code (a `docs/` folder, a README at the root) reach the tree through their directory.
+      const inDir = docsIn(docs, dir, skip);
+      for (const name of inDir.subdirs) {
+        names.add(name);
+      }
+      return [
+        ...[...names]
+          .map((name) => {
+            const path = `${prefix}${name}`;
+            const pkg = byPath.get(path);
+            return pkg
+              ? new Protocol.TreeNode({
+                  id: `${PACKAGE}${pkg.iri}`,
+                  label: pkg.name,
+                  kind: 'package',
+                  branch: true,
+                  detail: name,
+                })
+              : new Protocol.TreeNode({ id: `${DIR}${path}`, label: name, kind: 'dir', branch: true });
+          })
+          .toSorted(byLabel),
+        ...inDir.files,
+      ];
     };
+
+    const docList = store.select(DOCS_QUERY);
 
     const packageList = store
       .select(PACKAGES)
@@ -877,7 +1017,11 @@ export const make = (store: Store.Api, root: string) =>
      * plain file tree, so modules no entry reaches (a service behind an app's bootstrap) have a
      * place too; then any packages nested in it.
      */
-    const packageChildren = (packages: readonly Package[], requested: readonly Package[]) =>
+    const packageChildren = (
+      packages: readonly Package[],
+      requested: readonly Package[],
+      docs: readonly Store.Binding[],
+    ) =>
       Effect.gen(function* () {
         const rows = requested.length > 0 ? yield* store.select(entriesQuery(requested.map((pkg) => pkg.iri))) : [];
         const suites = requested.length > 0 ? yield* store.select(suitesQuery(requested.map((pkg) => pkg.iri))) : [];
@@ -940,7 +1084,12 @@ export const make = (store: Store.Api, root: string) =>
                     ]
                   : []),
               ];
-              result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...groups, ...listing(packages, pkg.path)]);
+              result.set(`${PACKAGE}${pkg.iri}`, [
+                ...entries,
+                ...sources,
+                ...groups,
+                ...listing(packages, pkg.path, docs, new Set(['src'])),
+              ]);
             }),
           { concurrency: 8, discard: true },
         );
@@ -1026,13 +1175,14 @@ export const make = (store: Store.Api, root: string) =>
       });
 
     /** A `src` folder's subfolders, then its modules, each a branch onto its exports. */
-    const folderChildren = (folders: readonly string[]) =>
+    const folderChildren = (folders: readonly string[], docs: readonly Store.Binding[]) =>
       Effect.forEach(
         folders,
         (folder) =>
           Effect.gen(function* () {
             const rows = yield* store.select(sourceFilesQuery(folder));
-            const subfolders = new Set<string>();
+            const inFolder = docsIn(docs, folder);
+            const subfolders = new Set<string>(inFolder.subdirs);
             const modules = new Map<string, Protocol.TreeNode>();
             for (const row of rows) {
               const rest = row.path.slice(folder.length + 1);
@@ -1070,6 +1220,7 @@ export const make = (store: Store.Api, root: string) =>
                   }),
               ),
               ...modules.values(),
+              ...inFolder.files,
             ].toSorted(
               // Folders before files, as a file explorer lists them; both are branches, so `byLabel` alone cannot tell.
               (left, right) => Number(right.kind === 'folder') - Number(left.kind === 'folder') || byLabel(left, right),
@@ -1106,6 +1257,23 @@ export const make = (store: Store.Api, root: string) =>
         return new Map(rows.map((row) => [`${SYMBOL}${row.symbol}`, modules.get(`${MODULE}${row.target}`) ?? []]));
       });
 
+    /** A spec's blocks, and a block's nested ones, from one query over every spec they are in. */
+    const blockChildren = (ids: readonly string[]) =>
+      Effect.gen(function* () {
+        const specs = ids.filter((id) => id.startsWith(SPEC_FILE) || id.startsWith(SPEC_BLOCK));
+        const blocks = specs.filter((id) => id.startsWith(SPEC_BLOCK)).map((id) => id.slice(SPEC_BLOCK.length));
+        const owners =
+          blocks.filter(isIndexIri).length > 0 ? yield* store.select(blockFilesQuery(blocks.filter(isIndexIri))) : [];
+        const files = [
+          ...new Set([
+            ...specs.filter((id) => id.startsWith(SPEC_FILE)).map((id) => id.slice(SPEC_FILE.length)),
+            ...owners.map((row) => row.file),
+          ]),
+        ].filter(isIndexIri);
+        const rows = files.length > 0 ? yield* store.select(blocksQuery(files)) : [];
+        return specChildren(rows, specs);
+      });
+
     /**
      * The children of each id.
      */
@@ -1139,8 +1307,13 @@ export const make = (store: Store.Api, root: string) =>
         ];
         const packageIris = tail(PACKAGE).filter(isIndexIri);
         const packages = dirs.length > 0 || packageIris.length > 0 ? yield* packageList : [];
+        const wantsDocs = dirs.length > 0 || packageIris.length > 0 || unique.some((id) => id.startsWith(FOLDER));
+        const docs = wantsDocs ? yield* docList : [];
+        // A package below the directory lists its own docs, so the directory leaves them to it.
         for (const dir of dirs) {
-          found.set(dir === '' ? `${REPO}${name}` : `${DIR}${dir}`, listing(packages, dir));
+          const below = packages.filter((pkg) => dir === '' || pkg.path.startsWith(`${dir}/`));
+          const outside = docs.filter((row) => !below.some((pkg) => row.path.startsWith(`${pkg.path}/`)));
+          found.set(dir === '' ? `${REPO}${name}` : `${DIR}${dir}`, listing(packages, dir, outside));
         }
 
         const requested = packages.filter((pkg) => packageIris.includes(pkg.iri));
@@ -1150,17 +1323,18 @@ export const make = (store: Store.Api, root: string) =>
           (path) =>
             path.length > 0 && !path.split('/').includes('..') && ![...path].some((char) => char.charCodeAt(0) < 0x20),
         );
-        const [byPackage, byFolder, byModule, byNamespace, bySuite] = yield* Effect.all(
+        const [byPackage, byFolder, byModule, byNamespace, bySuite, byBlock] = yield* Effect.all(
           [
-            packageChildren(packages, requested),
-            folderChildren(folders),
+            packageChildren(packages, requested, docs),
+            folderChildren(folders, docs),
             moduleChildren(tail(MODULE).filter(isIndexIri)),
             symbolChildren(tail(SYMBOL).filter(isIndexIri)),
             suiteChildren(unique),
+            blockChildren(unique),
           ],
           { concurrency: 'unbounded' },
         );
-        for (const map of [byPackage, byFolder, byModule, byNamespace, bySuite]) {
+        for (const map of [byPackage, byFolder, byModule, byNamespace, bySuite, byBlock]) {
           for (const [id, nodes] of map) {
             found.set(id, nodes);
           }
@@ -1344,8 +1518,34 @@ export const make = (store: Store.Api, root: string) =>
           });
         }
 
-        // A story module and a test file show as the module they are.
-        const isModule = id.startsWith(MODULE) || id.startsWith(STORY_FILE) || id.startsWith(TEST_FILE);
+        if (id.startsWith(SPEC_BLOCK)) {
+          const block = id.slice(SPEC_BLOCK.length);
+          if (!isIndexIri(block)) {
+            return undefined;
+          }
+          const [row] = yield* store.select(blockQuery(block));
+          if (!row) {
+            return undefined;
+          }
+          const lines = (yield* readLines(row.path)) ?? [];
+          const first = Number(row.line) - 1;
+          const end = blockEnd(lines, first);
+          const last = Math.min(end, first + MAX_LINES - 1);
+          return new Protocol.TreeSource({
+            id,
+            title: blockLabel(row),
+            subtitle: 'block',
+            packageName: row.packageName,
+            path: row.path,
+            line: first + 1,
+            code: dedent(lines.slice(first, last + 1)).join('\n'),
+            truncated: end > last,
+          });
+        }
+
+        // A story module, a test file and a spec show as the file they are.
+        const isModule =
+          id.startsWith(MODULE) || id.startsWith(STORY_FILE) || id.startsWith(TEST_FILE) || id.startsWith(SPEC_FILE);
         if (isModule || id.startsWith(PACKAGE)) {
           const iri = id.slice(isModule ? id.indexOf(':') + 1 : PACKAGE.length);
           if (!isIndexIri(iri)) {
@@ -1374,7 +1574,7 @@ export const make = (store: Store.Api, root: string) =>
           return new Protocol.TreeSource({
             id,
             title: isModule ? (row.path.split('/').at(-1) ?? row.path) : (row.name ?? row.path),
-            subtitle: isModule ? 'module' : 'package',
+            subtitle: isModule ? fileKind(row.path) : 'package',
             packageName: isModule ? row.packageName : row.name,
             path,
             line: 1,

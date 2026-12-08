@@ -63,6 +63,17 @@ describe('glyphs', () => {
     expect(glyphOf(declaration('component'))?.icon).toBe('ph--atom--regular');
   });
 
+  test('a spec block has a glyph of its own', ({ expect }) => {
+    const block = new Protocol.TreeNode({
+      id: 'blk:x',
+      label: 'feature F-1',
+      kind: 'symbol',
+      branch: true,
+      detail: 'block',
+    });
+    expect(glyphOf(block)?.icon).toBe('ph--brackets-curly--regular');
+  });
+
   test('a type alias and an interface share a glyph', ({ expect }) => {
     const declaration = (detail: string) =>
       new Protocol.TreeNode({ id: `sym:${detail}`, label: detail, kind: 'symbol', branch: false, detail });

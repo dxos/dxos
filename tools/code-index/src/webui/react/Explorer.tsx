@@ -42,7 +42,7 @@ import { expandPaths, expandsInTree } from '../expand.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine } from '../lineDiff.ts';
-import { MDL } from '../mdl.ts';
+import { MDL, MDL_BLOCK } from '../mdl.ts';
 import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
@@ -716,7 +716,13 @@ const SourceCard = ({
               mode === 'signature' && source.signature !== undefined ? (
                 <LineCode code={source.signature} language={MDL} wrap={wrap} testId='tree-card-signature' />
               ) : (
-                <LineCode code={source.code} language={MDL} line={source.line} wrap={wrap} testId='tree-card-code' />
+                <LineCode
+                  code={source.code}
+                  language={source.subtitle === 'block' ? MDL_BLOCK : MDL}
+                  line={source.line}
+                  wrap={wrap}
+                  testId='tree-card-code'
+                />
               )
             ) : mode === 'signature' && source.signature !== undefined ? (
               <SyntaxHighlighter

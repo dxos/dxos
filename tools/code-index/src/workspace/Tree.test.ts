@@ -171,6 +171,31 @@ describe('Tree', () => {
     // A route segment, the kind of folder name a path filter of word characters would refuse.
     await mkdir(join(root, 'packages', 'app', 'src', 'routes', '[id]'), { recursive: true });
     await writeFile(join(root, 'packages', 'app', 'src', 'routes', '[id]', 'page.ts'), 'export const page = 1;\n');
+    // Prose and specs sit beside the code: at the root, in a package, in its `docs/`, and in its `src`.
+    await writeFile(join(root, 'README.md'), '# Fixture\n');
+    await writeFile(join(root, 'packages', 'app', 'README.md'), '# App\n');
+    await writeFile(join(root, 'packages', 'app', 'CHANGES.md'), '# Changes\n');
+    await writeFile(
+      join(root, 'packages', 'app', 'PLUGIN.mdl'),
+      [
+        '---',
+        'id: org.fixture.app',
+        '---',
+        '',
+        '# App',
+        '',
+        '```mdl',
+        'feature F1: Run the app',
+        '  req F1.1: run returns one',
+        '',
+        'feature F2: Sandbox',
+        '```',
+        '',
+      ].join('\n'),
+    );
+    await mkdir(join(root, 'packages', 'app', 'docs'), { recursive: true });
+    await writeFile(join(root, 'packages', 'app', 'docs', 'GUIDE.md'), '# Guide\n');
+    await writeFile(join(root, 'packages', 'app', 'src', 'services', 'NOTES.md'), '# Notes\n');
     await git(root, 'init', '--quiet');
     await git(root, 'remote', 'add', 'origin', 'git@github.com:fixture/repo.git');
     // The bundled rules derive `publishedBy` and `packagePublic`, which the tree and search read.
@@ -218,12 +243,46 @@ describe('Tree', () => {
 
   test('the root holds the GitHub repository, and directories lead to the package', async ({ expect }) => {
     expect(await childrenOf(Protocol.TREE_ROOT)).toEqual(['fixture/repo']);
-    expect(await childrenOf('repo:fixture/repo')).toEqual(['packages']);
+    expect(await childrenOf('repo:fixture/repo')).toEqual(['packages', 'README.md']);
     const [packages] = await withTree((tree) => tree.children(['dir:packages']));
     expect(packages.children).toEqual([
       expect.objectContaining({ label: '@fixture/app', kind: 'package', detail: 'app' }),
       expect.objectContaining({ id: `pkg:${pkg}`, label: '@fixture/lib', kind: 'package', detail: 'lib' }),
     ]);
+  });
+
+  test('READMEs, Markdown and specs are listed where they sit, a README first, and a spec opens onto its blocks', async ({
+    expect,
+  }) => {
+    const app = Ontology.packageIri('@fixture/app').value;
+    const [appChildren] = await withTree((tree) => tree.children([`pkg:${app}`]));
+    expect(appChildren.children.map((node) => [node.label, node.kind, node.branch])).toEqual([
+      ['src', 'folder', true],
+      ['docs', 'dir', true],
+      ['README.md', 'file', false],
+      ['PLUGIN.mdl', 'file', true],
+      ['CHANGES.md', 'file', false],
+    ]);
+    expect(await childrenOf('dir:packages/app/docs')).toEqual(['GUIDE.md']);
+    expect(await childrenOf('src:packages/app/src/services')).toEqual(['Sandbox.ts', 'NOTES.md']);
+
+    const spec = appChildren.children.find((node) => node.label === 'PLUGIN.mdl');
+    const [blocks] = await withTree((tree) => tree.children([spec?.id ?? '']));
+    expect(blocks.children.map((node) => [node.label, node.branch, node.detail])).toEqual([
+      ['feature F1: Run the app', true, 'block'],
+      ['feature F2: Sandbox', false, 'block'],
+    ]);
+    const [nested] = await withTree((tree) => tree.children([blocks.children[0].id]));
+    expect(nested.children.map((node) => node.label)).toEqual(['req F1.1: run returns one']);
+
+    const card = await withTree((tree) => tree.source(blocks.children[0].id));
+    expect(card).toMatchObject({ subtitle: 'block', path: 'packages/app/PLUGIN.mdl', line: 8 });
+    expect(card?.code).toBe('feature F1: Run the app\n  req F1.1: run returns one');
+    const readme = appChildren.children.find((node) => node.label === 'README.md');
+    expect(await withTree((tree) => tree.source(readme?.id ?? ''))).toMatchObject({
+      subtitle: 'markdown',
+      code: '# App\n',
+    });
   });
 
   test("a package's entries are named as module files, the root one first and marked, then its src and suites", async ({
@@ -258,14 +317,14 @@ describe('Tree', () => {
 
   test("a package's src is a file tree of its modules, folders first and tests left out", async ({ expect }) => {
     const app = Ontology.packageIri('@fixture/app').value;
-    expect(await childrenOf(`pkg:${app}`)).toEqual(['src']);
+    expect((await childrenOf(`pkg:${app}`)).slice(0, 1)).toEqual(['src']);
     const [src] = await withTree((tree) => tree.children(['src:packages/app/src']));
     expect(src.children.map((node) => [node.label, node.kind])).toEqual([
       ['routes', 'folder'],
       ['services', 'folder'],
       ['main.ts', 'file'],
     ]);
-    expect(await childrenOf('src:packages/app/src/services')).toEqual(['Sandbox.ts']);
+    expect(await childrenOf('src:packages/app/src/services')).toEqual(['Sandbox.ts', 'NOTES.md']);
     expect(await childrenOf(`mod:${appFile('services/Sandbox.ts')}`)).toEqual(['SandboxService', 'secret']);
     expect(await childrenOf('src:packages/app/src/routes')).toEqual(['[id]']);
     expect(await childrenOf('src:packages/app/src/routes/[id]')).toEqual(['page.ts']);

@@ -11,6 +11,8 @@ import { highlightLines } from '@dxos/ui-editor';
 
 /** The language `languageOf` gives an `.mdl` spec. */
 export const MDL = 'mdl';
+/** One block cut out of a spec: all of it is Deus, with no fence around it to say so. */
+export const MDL_BLOCK = 'mdl-block';
 
 const support = markdown({ codeLanguages: languages });
 
@@ -79,4 +81,8 @@ export const highlightCard = (
   language: string,
   highlighter: Highlighter,
 ): Promise<DocumentFragment[] | undefined> =>
-  language === MDL ? highlightMdl(code, highlighter) : highlightLines(code, language, undefined, highlighter);
+  language === MDL
+    ? highlightMdl(code, highlighter)
+    : language === MDL_BLOCK
+      ? highlightMdl(`\`\`\`mdl\n${code}\n\`\`\``, highlighter).then((lines) => lines?.slice(1, -1))
+      : highlightLines(code, language, undefined, highlighter);
