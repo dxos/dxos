@@ -311,7 +311,18 @@ export const make = (store: Store.Api, root: string, search: Searcher) =>
           ? (yield* store.select(fileByPathQuery(relativeCandidates(path, binding.specifier))))[0]?.file
           : (yield* store.select(moduleFileQuery(Ontology.moduleIri(binding.specifier).value)))[0]?.file;
         if (file === undefined) {
-          return binding.specifier.startsWith('.') ? undefined : null;
+          // A package outside the index is read from its own type declarations, on demand.
+          return binding.specifier.startsWith('.')
+            ? undefined
+            : new Protocol.TreeNode({
+                id: Tree.externalId(
+                  `${Ontology.moduleIri(binding.specifier).value}#${escapeFragment([binding.imported, ...chain.slice(1)].filter((part) => part !== '*').join('.'))}`,
+                  path,
+                ),
+                label: chain.join('.'),
+                kind: 'symbol',
+                branch: false,
+              });
         }
         if (binding.imported === '*') {
           return yield* descend(file, chain.slice(1));

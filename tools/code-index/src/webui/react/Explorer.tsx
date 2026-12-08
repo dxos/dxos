@@ -534,14 +534,15 @@ const RelationList = ({
         {title} · {relations.length}
       </div>
       {shown.map(({ node, via, path }) => {
-        // A package's export outside the index has no code here to open: listed, so the list is whole, but inert.
+        // A package's export outside the index opens from its type declarations; it stays muted, as no part of the repo.
         const external = node.id.startsWith(Protocol.EXTERNAL);
-        const Row = external ? 'div' : 'button';
         return (
-          <Row
+          <button
             key={node.id}
-            {...(external ? { title: `${path}: outside the index` } : { type: 'button', onClick: () => onOpen(node) })}
-            className={`flex min-w-0 items-center gap-2 px-2 py-0.5 text-start text-sm ${external ? 'text-fg-muted' : 'hover:bg-hover-surface'}`}
+            type='button'
+            onClick={() => onOpen(node)}
+            title={external ? `${path}: from node_modules` : undefined}
+            className={`hover:bg-hover-surface flex min-w-0 items-center gap-2 px-2 py-0.5 text-start text-sm ${external ? 'text-fg-muted' : ''}`}
             data-testid='tree-relation'
             data-via={via}
             data-external={external || undefined}
@@ -559,7 +560,7 @@ const RelationList = ({
                 API
               </span>
             )}
-          </Row>
+          </button>
         );
       })}
       {relations.length > shown.length && (

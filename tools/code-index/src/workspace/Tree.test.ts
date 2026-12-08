@@ -171,6 +171,17 @@ describe('Tree', () => {
     // A route segment, the kind of folder name a path filter of word characters would refuse.
     await mkdir(join(root, 'packages', 'app', 'src', 'routes', '[id]'), { recursive: true });
     await writeFile(join(root, 'packages', 'app', 'src', 'routes', '[id]', 'page.ts'), 'export const page = 1;\n');
+    // A library the index leaves out, read only when a card asks for one of its declarations.
+    await writeFile(join(root, '.gitignore'), 'node_modules\n');
+    await mkdir(join(root, 'node_modules', 'effect', 'dist'), { recursive: true });
+    await writeFile(
+      join(root, 'node_modules', 'effect', 'package.json'),
+      JSON.stringify({ name: 'effect', version: '3.0.0', exports: { './*': { types: './dist/*.d.ts' } } }),
+    );
+    await writeFile(
+      join(root, 'node_modules', 'effect', 'dist', 'Function.d.ts'),
+      '\n/** Pipes a value. */\nexport declare function pipe<A>(a: A): A;\n',
+    );
     // Prose and specs sit beside the code: at the root, in a package, in its `docs/`, and in its `src`.
     await writeFile(join(root, 'README.md'), '# Fixture\n');
     await writeFile(join(root, 'packages', 'app', 'README.md'), '# App\n');
@@ -532,9 +543,25 @@ describe('Tree', () => {
       [`sym:${symbol('named.ts', 'thing')}`, 'thing', 'variable', 'impl', 'packages/lib/src/named.ts'],
       // A private declaration sorts after every exported one, though its name sorts first.
       [`sym:${symbol('measure.ts', 'area')}`, 'area', 'variable', 'impl', 'packages/lib/src/measure.ts'],
-      // A package outside the index is listed last, by the name it is imported as; it has no card to open.
-      [`ext:${Ontology.MODULE_BASE}effect/Function#pipe`, 'pipe', undefined, 'impl', 'effect/Function'],
+      // A package outside the index is listed last, by the name it is imported as, with the file that imports it.
+      [
+        `ext:${Ontology.MODULE_BASE}effect/Function#pipe|packages/lib/src/measure.ts`,
+        'pipe',
+        undefined,
+        'impl',
+        'effect/Function',
+      ],
     ]);
+    // Its card is the library's own declaration, read from the package's types in node_modules.
+    const pipe = await withTree((tree) => tree.source(measure?.dependencies.at(-1)?.node.id ?? ''));
+    expect(pipe).toMatchObject({
+      title: 'pipe',
+      subtitle: 'function',
+      packageName: 'effect@3.0.0',
+      path: 'node_modules/effect/dist/Function.d.ts',
+      line: 2,
+      code: '/** Pipes a value. */\nexport declare function pipe<A>(a: A): A;',
+    });
     expect(measure?.dependencies.at(-2)?.node.exported).toBe(false);
     // A test is no declaration, but it is a reader: it follows the declarations that use this one.
     expect(summary(measure?.dependants)).toEqual([
@@ -572,10 +599,12 @@ describe('Tree', () => {
     expect(await usesOf(`tst:${testFile}|0.1`)).toEqual([
       `sym:${symbol('Box.ts', 'Box')}`,
       `sym:${symbol('measure.ts', 'measure')}`,
-      `ext:${Ontology.MODULE_BASE}vitest#expect`,
+      `ext:${Ontology.MODULE_BASE}vitest#expect|packages/lib/src/Box.test.ts`,
     ]);
     // The runner's `expect` is a package export outside the index; `describe` and `test` declare, and use nothing.
-    expect(await usesOf(`tst:${testFile}|0.0`)).toEqual([`ext:${Ontology.MODULE_BASE}vitest#expect`]);
+    expect(await usesOf(`tst:${testFile}|0.0`)).toEqual([
+      `ext:${Ontology.MODULE_BASE}vitest#expect|packages/lib/src/Box.test.ts`,
+    ]);
     expect(await usesOf(`tsf:${testFile}`)).toEqual(await usesOf(`tst:${testFile}|0.1`));
     expect(await withTree((tree) => tree.relations(`tst:${testFile}|9`))).toBeUndefined();
   });

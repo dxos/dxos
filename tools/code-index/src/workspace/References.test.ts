@@ -122,8 +122,10 @@ describe('References', () => {
     );
   });
 
-  test('an external name resolves to nothing rather than to a declaration that shares it', async ({ expect }) => {
-    expect(await resolve(symbol('use.ts', 'run'), 'Effect.succeed')).toBeUndefined();
+  test("an external name resolves to the library's export, not to a declaration that shares it", async ({ expect }) => {
+    expect(await resolve(symbol('use.ts', 'run'), 'Effect.succeed')).toEqual(
+      `ext:${Ontology.moduleIri('effect/Effect').value}#succeed|packages/lib/src/use.ts`,
+    );
   });
 
   test('a module card and a comparison card resolve through the file', async ({ expect }) => {

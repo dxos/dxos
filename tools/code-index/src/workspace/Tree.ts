@@ -7,12 +7,13 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { readFile } from 'node:fs/promises';
-import { basename, join, normalize } from 'node:path';
+import { basename, dirname, join, normalize } from 'node:path';
 import { parseSync } from 'oxc-parser';
 
 import * as Ontology from '../Ontology.ts';
 import type * as Store from '../Store.ts';
 import * as Git from './Git.ts';
+import * as Library from './Library.ts';
 import * as Protocol from './Protocol.ts';
 
 /**
@@ -717,11 +718,40 @@ SELECT ?ref WHERE {
   FILTER NOT EXISTS { ?ref deus:resolvesTo ?real }
 }`;
 
+/** An export outside the index, with the file that imports it: which `node_modules` it is read from depends on that. */
+export const externalId = (moduleIri: string, from: string): string => `${Protocol.EXTERNAL}${moduleIri}|${from}`;
+
+/** The specifier, dotted name and importing file an `ext:` id carries. */
+export const parseExternalId = (
+  id: string,
+): { readonly specifier: string; readonly chain: string[]; readonly from: string } | undefined => {
+  const body = id.startsWith(Protocol.EXTERNAL) ? id.slice(Protocol.EXTERNAL.length) : '';
+  const bar = body.lastIndexOf('|');
+  const iri = bar < 0 ? body : body.slice(0, bar);
+  if (!iri.startsWith(Ontology.MODULE_BASE) || bar < 0) {
+    return undefined;
+  }
+  const [module, name] = iri.slice(Ontology.MODULE_BASE.length).split('#');
+  const decode = (text: string) => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  };
+  const from = body.slice(bar + 1);
+  // An empty name is the module itself, as a namespace import names it.
+  if (!module || name === undefined || from.split('/').includes('..')) {
+    return undefined;
+  }
+  return { specifier: decode(module), chain: name === '' ? [] : decode(name).split('.'), from };
+};
+
 /**
  * Relations for references outside the index, one per export, named as imported (`within`,
  * `userEvent.click`) with the package as their path; after the indexed ones, by package, then name.
  */
-export const externalsOf = (rows: readonly Store.Binding[]): Protocol.Relation[] => {
+export const externalsOf = (rows: readonly Store.Binding[], from: string): Protocol.Relation[] => {
   const byIri = new Map<string, boolean>();
   for (const row of rows) {
     byIri.set(row.ref, (byIri.get(row.ref) ?? false) || row.edge === Ontology.apiDependsOn.value);
@@ -742,7 +772,7 @@ export const externalsOf = (rows: readonly Store.Binding[]): Protocol.Relation[]
       return [
         new Protocol.Relation({
           node: new Protocol.TreeNode({
-            id: `${Protocol.EXTERNAL}${iri}`,
+            id: externalId(iri, from),
             label: decode(name),
             kind: 'symbol',
             branch: false,
@@ -1518,6 +1548,35 @@ export const make = (store: Store.Api, root: string) =>
           });
         }
 
+        const external = parseExternalId(id);
+        if (external) {
+          const found = yield* Library.find(external.specifier, external.chain, dirname(join(root, external.from)));
+          if (!found) {
+            return undefined;
+          }
+          const lines = found.code.split('\n');
+          const lineOf = (offset: number) => found.code.slice(0, offset).split('\n').length - 1;
+          const parts = found.spans.map((span) => {
+            const declared = lineOf(span.start);
+            const first = commentStart(lines, declared);
+            const end = lineOf(span.end);
+            const last = Math.min(end, first + MAX_LINES - 1);
+            return { first, code: dedent(lines.slice(first, last + 1)).join('\n'), truncated: end > last };
+          });
+          const [head] = parts;
+          return new Protocol.TreeSource({
+            id,
+            title: external.chain.length === 0 ? external.specifier : external.chain.join('.'),
+            subtitle:
+              found.spans.length === 0 ? 'module' : [...new Set(found.spans.map((span) => span.kind))].join(' + '),
+            packageName: found.packageName,
+            path: Library.displayPath(root, found.file),
+            line: (head?.first ?? 0) + 1,
+            code: head ? parts.map((part) => part.code).join('\n\n') : lines.slice(0, MAX_LINES).join('\n'),
+            truncated: head ? parts.some((part) => part.truncated) : lines.length > MAX_LINES,
+          });
+        }
+
         if (id.startsWith(SPEC_BLOCK)) {
           const block = id.slice(SPEC_BLOCK.length);
           if (!isIndexIri(block)) {
@@ -1608,7 +1667,10 @@ export const make = (store: Store.Api, root: string) =>
             packageRefs.length === 0 ? Effect.succeed([]) : store.select(unresolvedQuery(packageRefs)),
           ]);
           const dependencies = relationsOf(uses, file);
-          const outside = externalsOf(unresolved.map((row) => ({ ...row, edge: Ontology.implDependsOn.value })));
+          const outside = externalsOf(
+            unresolved.map((row) => ({ ...row, edge: Ontology.implDependsOn.value })),
+            row.path,
+          );
           const room = Math.max(0, MAX_RELATIONS - dependencies.relations.length);
           return new Protocol.TreeRelations({
             dependencies: [...dependencies.relations, ...outside.slice(0, room)],
@@ -1640,7 +1702,7 @@ export const make = (store: Store.Api, root: string) =>
           .toSorted((left, right) => left.path.localeCompare(right.path))
           .flatMap((row) => testUsers(row.file, row.path, parseFacts(Ontology.TestFact, row.tests), names));
         const room = Math.max(0, MAX_RELATIONS - dependants.relations.length);
-        const outside = externalsOf(externals);
+        const outside = externalsOf(externals, pathOfSymbol(symbol) ?? '');
         const outsideRoom = Math.max(0, MAX_RELATIONS - dependencies.relations.length);
         return new Protocol.TreeRelations({
           dependencies: [...dependencies.relations, ...outside.slice(0, outsideRoom)],
