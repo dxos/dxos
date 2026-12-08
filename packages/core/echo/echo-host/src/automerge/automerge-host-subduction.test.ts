@@ -806,6 +806,48 @@ describe('AutomergeHost with Subduction', () => {
         .toEqual('mesh-authorized');
     });
 
+    // An invitee has no loaded root and no collection naming it: only the root-document lookup places the root in
+    // its space, and a v3 denial blocks both directions, so without the lookup the invitee refuses the holder.
+    test('an invitee receives the space root only when it can place the root by id', async ({ expect }) => {
+      const spaceKey = PublicKey.random();
+      const teleportBuilder = new TeleportBuilder();
+      onTestFinished(() => teleportBuilder.destroy());
+
+      const holderRt = createRuntime();
+      onTestFinished(() => holderRt.dispose());
+      const holder = await setupMeshAutomergeHost({ runtime: holderRt.runtime, spaceKey, teleportBuilder });
+      const root = await holder.host.createDoc({ text: 'space-root' });
+      await holder.host.flush(Context.default());
+
+      const placedRt = createRuntime();
+      onTestFinished(() => placedRt.dispose());
+      const placed = await setupMeshAutomergeHost({
+        runtime: placedRt.runtime,
+        spaceLookup: (documentId) => (documentId === root.documentId ? spaceKey : undefined),
+        teleportBuilder,
+      });
+      const unplacedRt = createRuntime();
+      onTestFinished(() => unplacedRt.dispose());
+      const unplaced = await setupMeshAutomergeHost({
+        runtime: unplacedRt.runtime,
+        spaceLookup: () => undefined,
+        teleportBuilder,
+      });
+
+      await connectMeshPeers(teleportBuilder, holder, placed, spaceKey, /* authorized */ true);
+      await connectMeshPeers(teleportBuilder, holder, unplaced, spaceKey, /* authorized */ true);
+
+      const unplacedLease = unplaced.host.acquireDoc<{ text: string }>(root.documentId);
+      onTestFinished(() => unplacedLease[Symbol.dispose]());
+      const placedDoc = await placed.host.loadDoc<{ text: string }>(Context.default(), root.documentId, {
+        timeout: 3_000,
+      });
+      expect(placedDoc?.doc()?.text).toEqual('space-root');
+
+      await sleep(NO_TRAFFIC_WINDOW_MS);
+      expect(unplacedLease.doc()?.text).to.be.undefined;
+    });
+
     // Two hosts in the same space, but neither side `authorizeDevice`s the other.
     // `MeshReplicatorConnection.shouldAdvertise` consults `_authorizedDevices`, which
     // is empty → the holder's sync policy denies → fetcher
