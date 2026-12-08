@@ -122,7 +122,9 @@ export const steps = [
             return identity
               ? {
                   identityDid: identity.did,
-                  identityKey: [...identity.identityKey.data].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+                  identityKey: [...identity.identityKey.data]
+                    .map((byte) => byte.toString(16).padStart(2, '0'))
+                    .join(''),
                   edgeUrl: client.config.values.runtime?.services?.edge?.url,
                 }
               : null;
