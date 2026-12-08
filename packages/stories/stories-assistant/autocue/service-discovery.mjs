@@ -17,7 +17,8 @@
  * @app storybook via `DX_STORIES=stories/stories-assistant VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`,
  *   started with `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN` in its environment for the real run and teaser
  *   (without them both calls fail, and say why), story `stories-stories-assistant-services-servicediscovery--scripted`
- *   in isolation mode, driver `--ready 'text=Plan a weekend in Victoria' --settle 800`
+ *   in isolation mode, driver `--ready 'text=Plan a weekend in Victoria' --settle 800 --action-timeout 30000` (a cold
+ *   preview takes longer than the default 5 s to load, and the boot is cut only after a load that succeeds)
  */
 
 const SUBTITLE = 'from stories-services/SPEC.mdl QA-1';
@@ -36,6 +37,19 @@ const script = (index, status) => `[data-testid="script-${index}"][data-status="
 /** The call pill under script `index` for `method`, once it has answered or failed. */
 const call = (index, method) =>
   `[data-testid="script-${index}-calls"] [data-testid="call"]:not([data-status="pending"]):has-text("${method}")`;
+
+/**
+ * Plays a wait on a running script faster, since only the model's pause, a spinner and the run's timer move while it
+ * runs; the trimmer shows the factor while it plays.
+ */
+const fastForward = async (demo, wait, factor = 3) => {
+  await demo.speed({ factor });
+  try {
+    await wait();
+  } finally {
+    await demo.speed({ factor: 1 });
+  }
+};
 
 const hasText = async (page, selector, text) => {
   const content = await page.locator(selector).first().textContent({ timeout: 5_000 });
@@ -75,7 +89,7 @@ export const steps = [
     name: 'Locate Victoria',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the first script to finish', subtitle: SUBTITLE });
-      await visible(page, script(1, 'done'));
+      await fastForward(demo, () => visible(page, script(1, 'done')));
       await visible(page, call(1, 'getAddresses'));
       await hasText(page, '[data-testid="script-1-output"]', 'is at 48.');
       await reveal({ demo, page }, '[data-testid="service-apis.guru/gov.bc.ca:geocoder"]');
@@ -85,7 +99,7 @@ export const steps = [
     name: 'Find the weather across registries',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the forecast', subtitle: SUBTITLE });
-      await visible(page, script(2, 'done'));
+      await fastForward(demo, () => visible(page, script(2, 'done')));
       await visible(page, call(2, 'dailyForecast'));
       await visible(page, '[data-testid="artifacts"] >> text=Forecast');
       await reveal({ demo, page }, '[data-testid^="service-registry.modelcontextprotocol.io/"]');
@@ -95,7 +109,7 @@ export const steps = [
     name: 'Look up holidays and the CAD rate',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the third script to finish', subtitle: SUBTITLE });
-      await visible(page, script(3, 'done'));
+      await fastForward(demo, () => visible(page, script(3, 'done')));
       await visible(page, call(3, 'province'));
       await visible(page, call(3, 'getLatest'));
       await hasText(page, '[data-testid="script-3-output"]', 'CAD on');
@@ -105,7 +119,7 @@ export const steps = [
     name: 'Run the cheapest Apify scraper for ten attractions',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the Apify run', subtitle: SUBTITLE });
-      await visible(page, script(4, 'done'));
+      await fastForward(demo, () => visible(page, script(4, 'done')));
       await visible(page, call(4, 'run'));
       const status = await page.locator(call(4, 'run')).first().getAttribute('data-status');
       if (status === 'ok') {
@@ -115,7 +129,7 @@ export const steps = [
         // Without a token the run fails before it is sent, and the free BC geocoder stands in.
         teaserScript = 6;
         await hasText(page, '[data-testid="script-4-output"]', 'run failed');
-        await visible(page, script(5, 'done'), SESSION_TIMEOUT);
+        await fastForward(demo, () => visible(page, script(5, 'done')));
         await visible(page, '[data-testid="artifacts"] >> text=Places nearby');
       }
       await reveal({ demo, page }, '[data-testid^="service-apify.com/"]');
@@ -127,9 +141,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the teaser', subtitle: SUBTITLE });
       // The generator holds the call open while it renders; nothing on screen changes but the spinner.
-      await demo.speed({ factor: 4 });
-      await visible(page, script(teaserScript, 'done'));
-      await demo.speed({ factor: 1 });
+      await fastForward(demo, () => visible(page, script(teaserScript, 'done')), 8);
       await visible(page, call(teaserScript, 'generate'));
       // The caption sits over the lower cards, where the generator's cost appears.
       await demo.clearCaption({});
