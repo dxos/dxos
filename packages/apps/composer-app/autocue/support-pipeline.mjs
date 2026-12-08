@@ -55,6 +55,7 @@ const ITEM = '[data-testid="routine.pipeline.item"]';
 const PLANK = '[data-testid="deck.plank"]';
 const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
 const COMPANION = '[data-testid="deck.companion"]';
+const ACTIVITY = '[data-testid="assistant.chat-activity"]';
 const PROMPT_INPUT = `${COMPANION} [data-testid="assistant.prompt"] .cm-content`;
 const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
 
@@ -143,16 +144,23 @@ const taskCount = (page) =>
     }
   }, SPACE);
 
-/** Waits for the companion to stop working: its busy line cycles through these words. */
-const waitForAgent = (page) =>
-  page.waitForFunction(
-    (companion) =>
-      [...document.querySelectorAll(companion)].every(
-        (element) => !/Generating|Contacting|Calling tool|Thinking…/.test(element.textContent ?? ''),
-      ),
-    COMPANION,
-    { timeout: AGENT_TIMEOUT, polling: 1_000 },
+/** Waits for the agent to finish its turn: its activity line unmounts when idle, and stays gone between tool calls. */
+const waitForAgent = async (page) => {
+  await page.evaluate(() => void (globalThis.__agentIdle = { since: undefined }));
+  await page.waitForFunction(
+    (activity) => {
+      const state = (globalThis.__agentIdle ??= { since: undefined });
+      if (document.querySelector(activity)) {
+        state.since = undefined;
+        return false;
+      }
+      state.since ??= Date.now();
+      return Date.now() - state.since > 4_000;
+    },
+    ACTIVITY,
+    { timeout: AGENT_TIMEOUT, polling: 500 },
   );
+};
 
 /** Opens the Inbox's assistant, then types and sends a prompt. */
 const ask = async (demo, page, prompt) => {
