@@ -91,10 +91,10 @@ export const make = (): Skill.Skill =>
       // skill and searches for the operations before it can make a project.
       'An agent running on EDGE (e.g. answering in Discord) works in its own space: skip the space binding and ' +
       '`whoami`, which does not run there, and pass no `spaceId`. A local session keeps both. ' +
-      `To make a project with tasks, invoke \`${ProjectOperation.Create.meta.key}\` with \`{ name }\`, then ` +
-      `\`${TaskOperation.CreateTask.meta.key}\` with \`{ taskSet, title }\` once per task, where \`taskSet\` is the ` +
-      `returned \`project.taskSet\`; set the project's description with \`${SpaceOperation.UpdateObject.meta.key}\` ` +
-      'and `{ object: <the project>, properties: { description } }`.',
+      `To make a project with tasks, invoke \`${ProjectOperation.Create.meta.key}\` with \`{ name }\`: it returns ` +
+      '`{ id, project }`, and that `project` is the new project, whose `taskSet` is what ' +
+      `\`${TaskOperation.CreateTask.meta.key}\` takes, with \`{ taskSet, title }\` once per task. ` +
+      "Write a project's description into its `description` field.",
     agentCanEnable: true,
     mcpPrompt: true,
     instructions: {
