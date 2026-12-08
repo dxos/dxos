@@ -102,7 +102,7 @@ const CallView = () => {
   );
 };
 
-const CallTranscriptionView = () => {
+const TranscriptionView = () => {
   const space = useMeetingSpace();
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
   const callManager = Hooks.useCapabilities(CallsCapabilities.Manager)[0];
@@ -347,7 +347,7 @@ export const Default: Story = {
 };
 
 export const Transcription: Story = {
-  render: () => <CallTranscriptionView />,
+  render: () => <TranscriptionView />,
 };
 
 export const SharedMeeting: Story = {
