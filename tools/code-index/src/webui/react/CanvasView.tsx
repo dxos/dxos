@@ -4,6 +4,8 @@
 
 import React, { type ReactNode, type RefObject, useLayoutEffect, useMemo, useState } from 'react';
 
+import { GridComponent } from '@dxos/react-ui-canvas';
+
 import type * as Protocol from '../../workspace/Protocol.ts';
 import { layoutCanvas } from '../canvasLayout.ts';
 
@@ -45,6 +47,8 @@ export const CanvasView = ({
   );
   const [paths, setPaths] = useState<readonly Path[]>([]);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // The grid is drawn in screen space, so it is shifted by the scroll to stay fixed to the cards.
+  const [scroll, setScroll] = useState({ x: 0, y: 0 });
 
   // Cards load their code after they mount, so the connectors are measured again whenever any card resizes.
   useLayoutEffect(() => {
@@ -74,41 +78,49 @@ export const CanvasView = ({
   }, [layout, containerRef]);
 
   return (
-    <div ref={containerRef} className='relative dx-grow overflow-auto' data-testid='tree-canvas'>
-      <svg
-        className='pointer-events-none absolute top-0 left-0 text-fg-muted'
-        width={size.width}
-        height={size.height}
-        aria-hidden
+    <div className='relative dx-grow overflow-hidden'>
+      <GridComponent variant='dots' showAxes={false} offset={{ x: -scroll.x, y: -scroll.y }} />
+      <div
+        ref={containerRef}
+        className='absolute inset-0 overflow-auto'
+        data-testid='tree-canvas'
+        onScroll={(event) => setScroll({ x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop })}
       >
-        {paths.map((path) => (
-          <path
-            key={path.key}
-            d={path.d}
-            fill='none'
-            stroke='currentColor'
-            strokeWidth={1.5}
-            data-testid='tree-canvas-edge'
-          />
-        ))}
-      </svg>
-      <div className='relative flex w-max items-start gap-16 p-4'>
-        {layout.columns.map((column, index) => (
-          <div key={index} className='flex w-[480px] shrink-0 flex-col gap-6'>
-            {column.map((id) => {
-              const node = byId.get(id);
-              return node ? (
-                <div
-                  key={id}
-                  className='bg-base-surface border-separator max-h-[480px] overflow-auto rounded-md border shadow-sm'
-                  data-canvas-card={id}
-                >
-                  {renderCard(node)}
-                </div>
-              ) : null;
-            })}
-          </div>
-        ))}
+        <svg
+          className='pointer-events-none absolute top-0 left-0 text-fg-muted'
+          width={size.width}
+          height={size.height}
+          aria-hidden
+        >
+          {paths.map((path) => (
+            <path
+              key={path.key}
+              d={path.d}
+              fill='none'
+              stroke='currentColor'
+              strokeWidth={1.5}
+              data-testid='tree-canvas-edge'
+            />
+          ))}
+        </svg>
+        <div className='relative flex w-max items-start gap-16 p-4'>
+          {layout.columns.map((column, index) => (
+            <div key={index} className='flex w-[480px] shrink-0 flex-col gap-6'>
+              {column.map((id) => {
+                const node = byId.get(id);
+                return node ? (
+                  <div
+                    key={id}
+                    className='bg-base-surface border-separator max-h-[480px] overflow-auto rounded-md border shadow-sm'
+                    data-canvas-card={id}
+                  >
+                    {renderCard(node)}
+                  </div>
+                ) : null;
+              })}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

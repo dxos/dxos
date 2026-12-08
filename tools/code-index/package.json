@@ -44,6 +44,7 @@
     "@dxos/plugin-illustrator": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-assistant": "workspace:*",
+    "@dxos/react-ui-canvas": "workspace:*",
     "@dxos/react-ui-chat": "workspace:*",
     "@dxos/react-ui-feed": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",

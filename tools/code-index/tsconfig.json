@@ -70,6 +70,9 @@
       "path": "../../packages/ui/react-ui-assistant"
     },
     {
+      "path": "../../packages/ui/react-ui-canvas"
+    },
+    {
       "path": "../../packages/ui/react-ui-chat"
     },
     {

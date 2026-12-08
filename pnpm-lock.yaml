@@ -29612,6 +29612,9 @@ importers:
       '@dxos/react-ui-assistant':
         specifier: workspace:*
         version: link:../../packages/ui/react-ui-assistant
+      '@dxos/react-ui-canvas':
+        specifier: workspace:*
+        version: link:../../packages/ui/react-ui-canvas
       '@dxos/react-ui-chat':
         specifier: workspace:*
         version: link:../../packages/ui/react-ui-chat
