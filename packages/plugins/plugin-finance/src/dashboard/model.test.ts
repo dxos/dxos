@@ -7,8 +7,8 @@ import { describe, test } from 'vitest';
 import { makeSamplePortfolio } from '../testing/sample.ts';
 import {
   type DashboardInput,
-  type LotInfo,
   DEFAULT_VIEW,
+  type LotInfo,
   type PriceInput,
   type TransactionInfo,
   buildDashboard,
