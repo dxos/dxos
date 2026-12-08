@@ -98,7 +98,7 @@ export const ServicesPanel = ({
               service={service}
               registry={registry}
               credential={credential}
-              credentialSource={service.registry}
+              credentialSource={registry?.credential}
               compact={compact}
               onClose={() => onSelect(undefined)}
             />

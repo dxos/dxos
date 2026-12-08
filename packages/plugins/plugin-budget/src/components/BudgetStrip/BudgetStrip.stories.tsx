@@ -58,7 +58,8 @@ export const SetBudget: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByTestId('budget.strip'));
     const body = within(document.body);
-    const limit = await body.findByTestId('budget.editor.limit');
+    // The test id marks the number field's root; typing goes to the input inside it.
+    const limit = within(await body.findByTestId('budget.editor.limit')).getByRole('spinbutton');
     await userEvent.clear(limit);
     await userEvent.type(limit, '10');
     await userEvent.click(body.getByTestId('budget.editor.save'));

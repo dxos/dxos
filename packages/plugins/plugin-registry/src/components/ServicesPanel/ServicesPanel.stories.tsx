@@ -13,7 +13,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import { useCredential, useRegistryRows, useServiceSearch } from '../../hooks/useServices.ts';
-import { groupResults, needsCredential } from '../../services.ts';
+import { credentialSourceOf, groupResults } from '../../services.ts';
 import {
   type MockBrokerOptions,
   type MockRegistryOptions,
@@ -53,7 +53,7 @@ const DefaultStory = ({ query: initialQuery = '', selected: initialSelected, fai
   const credential = useCredential({
     broker,
     space: SPACE,
-    source: service && needsCredential(service) ? service.registry : undefined,
+    source: service && credentialSourceOf(service, registries),
   });
 
   return (

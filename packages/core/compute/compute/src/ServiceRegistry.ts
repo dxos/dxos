@@ -56,6 +56,8 @@ export interface ServiceRegistry {
   /** Stable id, e.g. `apis.guru`; the `host` of every listing it returns and the prefix of each key. */
   readonly id: string;
   readonly name: string;
+  /** The `AccessToken` source a call reads its token from in the space; absent for a registry that reads none. */
+  readonly credential?: string;
   /** How many services the registry holds; absent when the registry cannot say without reading all of it. */
   readonly size?: Effect.Effect<Size, ServiceRegistryError>;
   /** One page of listings matching the request. */

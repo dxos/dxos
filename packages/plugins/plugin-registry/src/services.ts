@@ -23,6 +23,8 @@ export type RegistryRow = {
   readonly plugin?: string;
   /** Why its size could not be read. */
   readonly error?: string;
+  /** The `AccessToken` source its calls read a token from; absent for a registry that reads none. */
+  readonly credential?: string;
 };
 
 /** One method of a listing, with what its listing metadata says about it. */
@@ -65,6 +67,16 @@ export type CredentialState = 'checking' | 'present' | 'missing';
 
 /** Whether a call to the listing needs a credential the space must hold. */
 export const needsCredential = (service: ServiceView): boolean => service.auth !== undefined && service.auth !== 'none';
+
+/**
+ * The `AccessToken` source to check for a listing: only a registry that reads a credential when it calls has one, so a
+ * listing whose upstream API wants a key the registry never reads makes no claim about the space's tokens.
+ */
+export const credentialSourceOf = (
+  service: ServiceView,
+  registries: readonly Pick<RegistryRow, 'id' | 'credential'>[],
+): string | undefined =>
+  needsCredential(service) ? registries.find((registry) => registry.id === service.registry)?.credential : undefined;
 
 /**
  * The search result grouped by source, in the order of `registries`: a listing belongs to the registry whose id is its

@@ -220,12 +220,14 @@ const mockRegistry = (
   listings: readonly ServiceBroker.ServiceInfo[],
   size: ServiceRegistry.Size | undefined,
   { failing = [], latency = 0 }: MockRegistryOptions,
+  credential?: string,
 ): ServiceRegistry.ServiceRegistry => {
   const down = failing.includes(id);
   const error = new ServiceRegistry.ServiceRegistryError({ message: `The ${name} catalog did not answer.` });
   return {
     id,
     name,
+    ...(credential !== undefined ? { credential } : {}),
     ...(size !== undefined ? { size: down ? Effect.fail(error) : Effect.succeed(size) } : {}),
     search: (request) =>
       down
@@ -254,7 +256,8 @@ export const mockRegistries = (options: MockRegistryOptions = {}): RegistrySourc
     plugin: { name: 'Model Context Protocol', icon: 'ph--plugs-connected--regular', hue: 'violet' },
   },
   {
-    registry: mockRegistry(APIFY, 'Apify Store', apify, { count: 18_342, exact: true }, options),
+    // Apify is the one registry that reads a token from the space when it calls.
+    registry: mockRegistry(APIFY, 'Apify Store', apify, { count: 18_342, exact: true }, options, APIFY),
     // Apify's own manifest names `ph--spider--regular`, which the Phosphor set lacks.
     plugin: { name: 'Apify', icon: 'ph--storefront--regular', hue: 'green' },
   },

@@ -22,7 +22,7 @@ export type ServiceDetailProps = {
   registry?: RegistryRow;
   /** Whether the space holds the credential a call needs; read only for a listing that needs one. */
   credential?: CredentialState;
-  /** The `AccessToken` source the credential is looked up under. */
+  /** The `AccessToken` source the credential is looked up under; without one no credential state is shown. */
   credentialSource?: string;
   compact?: boolean;
   onClose?: () => void;
@@ -104,7 +104,7 @@ export const ServiceDetail = Util.composable<HTMLDivElement, ServiceDetailProps>
             <Icon.Icon icon={needsCredential(service) ? 'ph--key--regular' : 'ph--lock-open--regular'} size='sm' />
             <Typography.Text>{authLabel(service.auth, t)}</Typography.Text>
           </Layout.Flex>
-          {needsCredential(service) && credential && (
+          {needsCredential(service) && credential && credentialSource && (
             <Layout.Flex align='center' gap='sm' data-testid='services.detail.credential' data-state={credential}>
               <Icon.Icon
                 icon={
@@ -124,7 +124,7 @@ export const ServiceDetail = Util.composable<HTMLDivElement, ServiceDetailProps>
                 size='sm'
               />
               <Typography.Text tone={credential === 'checking' ? 'muted' : undefined}>
-                {t(`services.credential.${credential}.message`, { source: credentialSource ?? service.registry })}
+                {t(`services.credential.${credential}.message`, { source: credentialSource })}
               </Typography.Text>
             </Layout.Flex>
           )}

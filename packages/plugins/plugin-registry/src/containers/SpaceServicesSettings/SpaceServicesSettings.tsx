@@ -16,7 +16,7 @@ import { ServicesPanel } from '#components';
 
 import { type RegistrySource, useCredential, useRegistryRows, useServiceSearch } from '../../hooks/index.ts';
 import { RegistryNamespace } from '../../namespace.ts';
-import { groupResults, needsCredential } from '../../services.ts';
+import { credentialSourceOf, groupResults } from '../../services.ts';
 
 /**
  * The services a space's agents can reach, and a search over them.
@@ -55,11 +55,10 @@ const ServicesSettings = ({ space }: { space: Space }) => {
   const { searching, result } = useServiceSearch({ broker, space: space.id, text: query });
   const groups = useMemo(() => (result ? groupResults(result, registries) : undefined), [result, registries]);
   const service = groups?.flatMap((group) => group.services).find((candidate) => candidate.key === selected);
-  // A registry reads the token it calls with from the space's credentials under its own id.
   const credential = useCredential({
     broker,
     space: space.id,
-    source: service && needsCredential(service) ? service.registry : undefined,
+    source: service && credentialSourceOf(service, registries),
   });
 
   return (

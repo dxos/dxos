@@ -67,7 +67,9 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const badges = await canvas.findAllByTestId('budget.cost-badge');
     // The free database call shows no badge.
-    await expect(badges.map((badge) => badge.textContent)).toEqual(['$1.45', '$0.25', '$0.0015']);
+    await expect(
+      (await canvas.findAllByTestId('budget.cost-badge.amount')).map((amount) => amount.textContent),
+    ).toEqual(['$1.45', '$0.25', '$0.0015']);
     await userEvent.hover(badges[0]);
     await waitFor(() => expect(within(document.body).getByText('mock/video')).toBeVisible());
   },

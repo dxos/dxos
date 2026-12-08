@@ -122,8 +122,10 @@ feat F-1: The Services page of a space's settings
     (an optional one marked `?`) and summary where the listing describes them, every pricing field it states, how it
     authenticates, a link to its listing, and its categories. On a phone the detail replaces the results.
 
-  req F-1.10: For a listing that needs a credential, the detail says whether the space holds an access token under the
-    id of the registry that listed it, read through the `CredentialsService` the service broker provides for the space.
+  req F-1.10: For a listing that needs a credential and comes from a registry that reads one when it calls, the detail
+    says whether the space holds an access token under the `AccessToken` source that registry states
+    (`ServiceRegistry.credential`), read through the `CredentialsService` the service broker provides for the space. A
+    listing from a registry that states no source shows how it authenticates and makes no claim about the space's tokens.
 ```
 
 ## Changelog
@@ -199,4 +201,15 @@ decision D-8: The plugin page and the service detail share one set of Detail par
   for: user:dmaretskyi
   affects: [Detail, ServiceDetail, RegistryCard, ServicesPanel]
   why: The two pages are the same kind of catalog, so they read and change alike; a grouped list keeps each result's registry visible without a column for it.
+```
+
+```mdl
+decision D-9: The credential check asks for the `AccessToken` source a registry states it reads (`ServiceRegistry.credential`), and a registry that states none gets no check. Supersedes the "under the registry's id" of [D-7].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-7
+  affects: [F-1.10, ServiceDetail]
+  why: Only Apify reads a token from the space (under `apify.com`); APIs.guru lists APIs whose upstream wants a key it never reads, so looking up an `apis.guru` token reported a missing token no one could add.
+  rejected: Hard-coding which registry ids read a token in the page, which would drift from the registries themselves.
 ```

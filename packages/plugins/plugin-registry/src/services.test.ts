@@ -4,9 +4,10 @@
 
 import { describe, test } from 'vitest';
 
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
-import { COMPOSER_REGISTRY_ID, groupResults, needsCredential } from './services.ts';
+import { COMPOSER_REGISTRY_ID, credentialSourceOf, groupResults, needsCredential, toServiceView } from './services.ts';
 import { mockBroker, mockRegistries } from './testing/services.ts';
 
 const rows = (sources: ReturnType<typeof mockRegistries>) => [
@@ -94,5 +95,33 @@ describe('toServiceView', () => {
     const groups = await search('weather scraper');
     const apify = groups.find((group) => group.registry === 'apify.com');
     expect(apify?.services[0].price).toBe('Free');
+  });
+});
+
+describe('credentialSourceOf', () => {
+  const registries = mockRegistries().map(({ registry }) => ({ id: registry.id, credential: registry.credential }));
+
+  test('checks the token a registry that reads one calls with', async ({ expect }) => {
+    const [apify] = await search('google maps');
+    expect(credentialSourceOf(apify.services[0], registries)).toBe('apify.com');
+  });
+
+  test('makes no claim for a key an upstream API wants that its registry never reads', ({ expect }) => {
+    const service = toServiceView(
+      ServiceRegistry.listing({
+        registry: 'apis.guru',
+        name: 'googleapis.com:maps',
+        methods: ['geocode'],
+        metadata: { title: 'Google Maps', description: 'Geocoding.', source: 'apis.guru', auth: 'apiKey' },
+      }),
+      'apis.guru',
+    );
+    expect(needsCredential(service)).toBe(true);
+    expect(credentialSourceOf(service, registries)).toBeUndefined();
+  });
+
+  test('checks nothing for a listing that needs no credential', async ({ expect }) => {
+    const [guru] = await search('weather.gov');
+    expect(credentialSourceOf(guru.services[0], registries)).toBeUndefined();
   });
 });

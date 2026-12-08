@@ -31,12 +31,15 @@ export const CostBadge = ({ lines, classNames }: CostBadgeProps) => {
   return (
     <Tooltip.Trigger asChild content={<CostBreakdown lines={lines} />}>
       <span
-        className={mx('shrink-0 text-xs text-fg-muted tabular-nums', classNames)}
+        // Inherits the row title's size and colour so the cost reads as part of the title line, as the run's other suffixes do.
+        className={mx('shrink-0 inline-flex gap-2 tabular-nums', classNames)}
         data-testid='budget.cost-badge'
         // A hover target inside a row's trigger: focusable for the tooltip, but not a second button.
         tabIndex={-1}
       >
-        {formatUsd(total)}
+        {/* Spaced by the same gap as the row puts before it, so the dot sits centred between title and cost. */}
+        <span aria-hidden>·</span>
+        <span data-testid='budget.cost-badge.amount'>{formatUsd(total)}</span>
       </span>
     </Tooltip.Trigger>
   );

@@ -89,6 +89,7 @@ export const useRegistryRows = ({
         id: registry.id,
         name: registry.name,
         site: registry.id,
+        ...(registry.credential !== undefined ? { credential: registry.credential } : {}),
         icon: plugin?.icon ?? 'ph--books--regular',
         ...(plugin?.hue !== undefined ? { hue: plugin.hue } : {}),
         ...(plugin !== undefined ? { plugin: plugin.name } : {}),

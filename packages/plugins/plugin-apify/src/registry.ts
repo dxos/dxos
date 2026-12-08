@@ -203,5 +203,5 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
       );
     });
 
-  return { id: REGISTRY_ID, name: 'Apify', size, search, resolve };
+  return { id: REGISTRY_ID, name: 'Apify', credential: APIFY_SOURCE, size, search, resolve };
 };
