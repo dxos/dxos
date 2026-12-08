@@ -3,6 +3,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import './sqlite.ts';
+
 import * as BunRuntime from '@effect/platform-bun/BunRuntime';
 import * as BunServices from '@effect/platform-bun/BunServices';
 import * as Cause from 'effect/Cause';
