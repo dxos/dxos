@@ -37,6 +37,7 @@ const TASKS = 3;
 const NEW_EMAIL = {
   sender: { name: 'Carol Diaz', email: 'carol@quantahealth.example' },
   subject: 'Lunch on Thursday',
+  threadId: 'thread-lunch',
   text: 'Are you free for lunch on Thursday?',
 };
 const BEAT = 1_200;
@@ -45,8 +46,11 @@ const BEAT = 1_200;
  * The senders the user corresponds with, one organization each. The newsletter and the cold pitch get neither.
  */
 const CORRESPONDENTS = 3;
-/** The emails the user received from those three: Alice's three, Bob's two and Carol's one. */
-const CONTACT_EMAILS = 6;
+/**
+ * The conversations a contact writes in by the time the stages are added: Alice's launch checklist and slides, Bob's
+ * invoice, and Carol's coffee and lunch. The intro to Carol is the user's own message, so it has no summary.
+ */
+const CONTACT_THREADS = 5;
 
 /**
  * The stages the demo asks the agent to add to the routine, one at a time after the first test. Each says what the
@@ -70,15 +74,17 @@ const ADDED_STAGES = [
   },
   {
     name: 'summaries',
-    prompt: 'Add a stage that writes a short summary of each email from my contacts.',
-    caption: 'A summary of each email from a contact',
-    holds: async (page) => (await summaryCount(page)) === CONTACT_EMAILS,
+    prompt: 'Add a stage that summarizes each of my email conversations with contacts.',
+    caption: 'A summary of each conversation with a contact',
+    holds: async (page) => (await summaryCount(page)) === CONTACT_THREADS,
     describe: async (page) =>
-      `The mailbox holds ${await summaryCount(page)} summaries, not one for each of the ${CONTACT_EMAILS} emails from contacts.`,
-    // A contact's card lists their recent mail by its summary.
+      `The mailbox holds ${await summaryCount(page)} summaries, not one for each of the ${CONTACT_THREADS} conversations with contacts.`,
+    // Alice's launch checklist is a thread of two, which opens on one summary of both.
     show: async ({ demo, page }) => {
-      await openPeople(demo, page);
-      await caption(demo, "Each contact's recent mail, read as its summary");
+      await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
+      await demo.click({ selector: `${INBOX_CARD}:has-text("Launch checklist")`, label: 'Launch checklist' });
+      await page.locator(SUMMARY).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'A thread with a contact opens on its summary');
       await page.waitForTimeout(BEAT * 4);
     },
   },
@@ -94,6 +100,8 @@ const SCRIPT_TAB = '[data-testid="routine.tab.script"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const PLANK = '[data-testid="deck.plank"]';
+/** A summary where a conversation shows one: above the thread, and in place of a collapsed message. */
+const SUMMARY = ':is([data-testid="conversation.summary"], [data-testid="message.summary"])';
 const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
 /** One per task in an open task list. */
 const TASK_ROW = `${PLANK} [data-testid="taskList.item.status"]`;
@@ -339,7 +347,6 @@ const openPipeline = async (demo, page) => {
   if (!name) {
     throw new Error('The agent made no pipeline.');
   }
-  await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
   await openTreeItem(demo, page, ['Routines'], name);
   await page.locator(PIPELINE).first().waitFor({ timeout: 30_000 });
 };
@@ -438,7 +445,6 @@ export const steps = [
     narration: 'The test filed a task in the Follow-ups list for each email that asks a question.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Three tasks, one for each question');
-      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
       await openFollowUps(demo, page, TASKS);
       await waitForTasks(page, TASKS);
       await page.waitForTimeout(BEAT * 2);
@@ -482,48 +488,6 @@ export const steps = [
       await page.waitForTimeout(BEAT * 3);
     },
   },
-  ...ADDED_STAGES.flatMap((stage) => [
-    {
-      name: `Ask for a ${stage.name} stage`,
-      narration: `Back in the Inbox's chat, ask for one more stage: ${stage.prompt}`,
-      done: ({ page }) => stage.holds(page),
-      run: async ({ demo, page }) => {
-        await caption(demo, `Ask for one more stage: ${stage.name}`);
-        await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
-        await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
-        await askAssistant(demo, page, stage.prompt);
-      },
-    },
-    {
-      name: `The agent adds the ${stage.name} stage`,
-      narration: `The agent rewrites the script with the new stage and tests it again. ${stage.caption}.`,
-      run: async ({ demo, page }) => {
-        await caption(demo, 'The agent adds the stage and tests the routine again');
-        await demo.speed({ factor: 8 });
-        await waitUntil(
-          page,
-          () => stage.holds(page),
-          () => stage.describe(page),
-          AGENT_TIMEOUT,
-        );
-        await waitForAgentIdle(page);
-        await demo.speed({ factor: 1 });
-        await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
-        // The routine reopens on the tab it was left on, so go to its Pipeline tab rather than its Overview.
-        await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
-        await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
-        await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
-        await caption(demo, stage.caption);
-        // Re-reading the follow-ups is part of every stage: the list still holds its three tasks.
-        await waitForTasks(page, TASKS);
-        await page.waitForTimeout(BEAT * 3);
-        if (stage.show) {
-          await stage.show({ demo, page });
-          await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
-        }
-      },
-    },
-  ]),
   {
     name: 'Enable the routine',
     narration:
@@ -578,6 +542,7 @@ export const steps = [
           const message = Obj.make(Obj.getType(existing), {
             created: new Date().toISOString(),
             sender: email.sender,
+            threadId: email.threadId,
             blocks: [{ _tag: 'text', text: email.text }],
             properties: { subject: email.subject, to: 'me@example.com' },
           });
@@ -613,4 +578,42 @@ export const steps = [
       await page.waitForTimeout(BEAT * 4);
     },
   },
+  ...ADDED_STAGES.flatMap((stage) => [
+    {
+      name: `Ask for a ${stage.name} stage`,
+      narration: `Back in the mailbox's chat, ask for one more stage: ${stage.prompt}`,
+      done: ({ page }) => stage.holds(page),
+      run: async ({ demo, page }) => {
+        await caption(demo, `Ask for one more stage: ${stage.name}`);
+        await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
+        await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
+        await askAssistant(demo, page, stage.prompt);
+      },
+    },
+    {
+      name: `The agent adds the ${stage.name} stage`,
+      narration: `The agent rewrites the script with the new stage and tests it again. ${stage.caption}.`,
+      run: async ({ demo, page }) => {
+        await caption(demo, 'The agent adds the stage and tests the routine again');
+        await demo.speed({ factor: 8 });
+        await waitUntil(
+          page,
+          () => stage.holds(page),
+          () => stage.describe(page),
+          AGENT_TIMEOUT,
+        );
+        await waitForAgentIdle(page);
+        await demo.speed({ factor: 1 });
+        // The routine reopens on the tab it was left on, so go to its Pipeline tab rather than its Overview.
+        await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
+        await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+        await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+        await caption(demo, stage.caption);
+        // Re-reading the follow-ups is part of every stage: the list still holds its four tasks.
+        await waitForTasks(page, TASKS + 1);
+        await page.waitForTimeout(BEAT * 3);
+        await stage.show({ demo, page });
+      },
+    },
+  ]),
 ];

@@ -79,7 +79,8 @@ export const AddSummary = Operation.make({
     key: DXN.make('org.dxos.operation.inbox.addSummary'),
     name: 'Add summary',
     description:
-      "Saves a summary of one message, shown with the message and in its sender's related mail. Summaries are " +
+      "Saves a summary under one message, shown with it and in its sender's related mail; a conversation's summary " +
+      'goes under its newest message, and the thread opens on it. Summaries are ' +
       "Messages in the mailbox's `annotations` feed whose `parentMessage` is the summarized message's id; read them " +
       'first to skip messages already summarized rather than writing a summary that is not saved.',
     icon: 'ph--text-align-left--regular',

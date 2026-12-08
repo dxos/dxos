@@ -45,6 +45,8 @@ export type EmailSeed = {
   from: Actor.Actor;
   /** Defaults to the user; a message to anyone else is one the user sent. */
   to?: Actor.Actor;
+  /** Shared by a message and its replies, as a synced thread id is. */
+  thread: string;
   subject: string;
   body: string;
   minutesAgo: number;
@@ -53,28 +55,61 @@ export type EmailSeed = {
 
 /** Nine messages, three of which ask a question; the last is one the user sent. */
 export const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
-  { from: alice, subject: 'Launch checklist', body: 'Here is the checklist for Thursday.', minutesAgo: 20 },
-  { from: bob, subject: 'Invoice #1042', body: 'Can you approve the October invoice by Friday?', minutesAgo: 45 },
-  { from: alice, subject: 'Re: Launch checklist', body: 'One more item: the press note.', minutesAgo: 70 },
+  {
+    from: alice,
+    thread: 'launch',
+    subject: 'Re: Launch checklist',
+    body: 'One more item: the press note.',
+    minutesAgo: 20,
+  },
+  { from: bob, thread: 'invoice', subject: 'Re: Invoice #1042', body: 'Paid, thanks!', minutesAgo: 30 },
+  {
+    from: bob,
+    thread: 'invoice',
+    subject: 'Invoice #1042',
+    body: 'Can you approve the October invoice by Friday?',
+    minutesAgo: 45,
+  },
+  {
+    from: alice,
+    thread: 'launch',
+    subject: 'Launch checklist',
+    body: 'Here is the checklist for Thursday.',
+    minutesAgo: 70,
+  },
   {
     from: newsletter,
+    thread: 'cloud',
     subject: 'This week in cloud',
     body: 'Five launches worth a look this week.',
     minutesAgo: 90,
     listUnsubscribe: '<https://cloudweekly.example/unsubscribe>',
   },
-  { from: carol, subject: 'Coffee next week', body: 'Are you free on Tuesday morning?', minutesAgo: 110 },
+  {
+    from: carol,
+    thread: 'coffee',
+    subject: 'Coffee next week',
+    body: 'Are you free on Tuesday morning?',
+    minutesAgo: 110,
+  },
   {
     from: dan,
+    thread: 'leads',
     subject: 'More qualified leads',
     body: 'We help sales teams double their qualified leads in a quarter. Happy to send a short case study.',
     minutesAgo: 140,
   },
-  { from: bob, subject: 'Re: Invoice #1042', body: 'Paid, thanks!', minutesAgo: 160 },
-  { from: alice, subject: 'Slides for the board', body: 'Could you review the draft slides?', minutesAgo: 230 },
+  {
+    from: alice,
+    thread: 'slides',
+    subject: 'Slides for the board',
+    body: 'Could you review the draft slides?',
+    minutesAgo: 230,
+  },
   {
     from: me,
     to: carol,
+    thread: 'intro',
     subject: 'Quanta Health intro',
     body: "Good to meet you at the summit. Let's find a time to talk next week.",
     minutesAgo: 300,
@@ -101,6 +136,7 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('foll
         Message.make({
           created: new Date(now - seed.minutesAgo * 60_000).toISOString(),
           sender: seed.from,
+          threadId: `thread-${seed.thread}`,
           blocks: [{ _tag: 'text', text: seed.body }],
           properties: {
             subject: seed.subject,

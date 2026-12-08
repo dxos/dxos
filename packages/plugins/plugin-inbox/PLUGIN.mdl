@@ -568,7 +568,9 @@ runnables, disabled by default, surfaced in the automations companion.
   mailbox management: AddSummary, ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
   resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
   machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
-  saves them with `deriveCorrespondents` and `buildContactGraph`.
+  saves them with `deriveCorrespondents` and `buildContactGraph`. Its `summaries` resource shows a stage that
+  summarizes each conversation a contact writes in with `groupThreads` and `threadSummaryPrompt`, and saves the result
+  under the thread's newest message with AddSummary.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -820,6 +822,14 @@ decision D-2: `inbox.addSummary` saves one message's summary as an annotation on
   by: agent:claude-code
   for: user:wittjosiah
   why: The summaries stage of the routine demo needs to save what the model writes; the existing summarize pass does its own generation and batching, which a pipeline stage does for itself.
+```
+
+```mdl
+decision D-3: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with `threadSummaryPrompt`. That prompt and `groupThreads`/`threadSubject` move from the mailbox summarizer into `@dxos/extractor-lib`, which the summarizer now imports, so a script writes summaries the same way the app does.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: An agent left to write its own prompt sent the body alone and got headings, invented facts and a chat reply back as summaries. The user wants a stage to reuse the app's existing code through a skill resource.
 ```
 
 ## Appendix: Extension Definitions

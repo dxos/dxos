@@ -984,24 +984,6 @@ test QA-9: Ask for a routine over the Inbox in Composer
     - name: Open its script
       do: Click the Script tab.
       expect: the script the agent wrote, in the script editor
-    - name: Ask for a contacts stage
-      do: Open the mailbox and, in its companion chat, type "Add a stage that saves the people I work with as
-        contacts, with an organization for each one's company." and send it.
-      expect: the prompt in the chat
-    - name: The agent adds the contacts stage
-      do: Wait for the agent to finish, then open the routine's Pipeline tab.
-      expect: the space holds 3 people and 3 organizations, one for each correspondent and their company, and none
-        for the newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 3 tasks;
-        People, under CRM, lists Alice, Bob and Carol, each with their company
-    - name: Ask for a summaries stage
-      do: In the mailbox's companion chat, type "Add a stage that writes a short summary of each email from my
-        contacts." and send it.
-      expect: the prompt in the chat
-    - name: The agent adds the summaries stage
-      do: Wait for the agent to finish, then open the routine's Pipeline tab.
-      expect: the mailbox holds a summary for each of the 6 emails from Alice, Bob and Carol, and none for the
-        newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 3 tasks; in
-        People, each contact's recent mail reads as its summary
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: the switch is on and the source card reads 9/9 processed; Follow-ups still holds 3 tasks
@@ -1014,6 +996,25 @@ test QA-9: Ask for a routine over the Inbox in Composer
     - name: The list follows
       do: Open Follow-ups.
       expect: 4 tasks, none filed twice
+    - name: Ask for a contacts stage
+      do: In the mailbox's companion chat, still open, type "Add a stage that saves the people I work with as
+        contacts, with an organization for each one's company." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the contacts stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the space holds 3 people and 3 organizations, one for each correspondent and their company, and none
+        for the newsletter or the cold pitch; the Pipeline tab's chain has the new stage; Follow-ups still holds 4 tasks;
+        People, under CRM, lists Alice, Bob and Carol, each with their company
+    - name: Ask for a summaries stage
+      do: In the mailbox's companion chat, type "Add a stage that summarizes each of my email conversations with
+        contacts." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the summaries stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the mailbox holds one summary for each of the 5 conversations Alice, Bob and Carol write in, and none
+        for the newsletter, the cold pitch or the user's own intro; each reads as plain sentences about the mail, with
+        no heading or reply to the user; the Pipeline tab's chain has the new stage; Follow-ups still holds 4 tasks;
+        Alice's Launch checklist thread opens on one summary of both its messages
   note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
     source. The agent's guidance shows a script of this shape as its example.
 ```
@@ -1562,6 +1563,24 @@ decision D-61: QA-9's second added stage summarizes each email from a contact. T
   for: user:wittjosiah
   affects: [QA-9]
   why: The user listed summarizing the email as a stage; a summary saved where the app already shows one is visible without new UI, and gating on contacts keeps model calls to mail that matters.
+```
+
+```mdl
+decision D-62: QA-9 runs the original routine first (build, test, inspect, enable, a new email, reset) and adds the stages after it, with the routine live. The mailbox's chat stays open from one request to the next. After the summaries stage the demo opens a thread from a contact, which shows the summaries themselves.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user found the take's order odd (Enable and Reset belong with the routine's first version, not after the added stages), asked why the chat closed and reopened at every return to the mailbox, and wanted the summaries stage to show summaries rather than contacts.
+```
+
+```mdl
+decision D-63: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: In the reordered take the agent's own prompt (the body alone, no instructions) gave summaries with headings, an invented manager and a chat reply ("I don't see an email"), and with no thread ids every message opened as one thread. The user asked earlier that a stage reuse the app's existing code through a skill resource rather than rewrite it.
 ```
 
 ---

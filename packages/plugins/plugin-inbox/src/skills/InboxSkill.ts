@@ -12,6 +12,7 @@ import { trim } from '@dxos/util';
 import { InboxOperation, Mailbox } from '#types';
 
 import { CONTACTS } from './resources/contacts.ts';
+import { SUMMARIES } from './resources/summaries.ts';
 
 export const key = Mailbox.SKILL_KEY;
 
@@ -80,8 +81,13 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
         read this skill's \`contacts\` resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`contacts\`).
         It says which senders qualify and which library functions decide it.
 
+        # Summaries
+        Before writing summaries of email (a pipeline stage that summarizes messages), read this skill's \`summaries\`
+        resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`summaries\`). It names the prompt to use
+        and where a summary is saved so the mailbox shows it.
+
         Note: Sending emails is handled by the "Inbox (Send)" skill.
       `,
     }),
-    resources: { contacts: CONTACTS },
+    resources: { contacts: CONTACTS, summaries: SUMMARIES },
   });
