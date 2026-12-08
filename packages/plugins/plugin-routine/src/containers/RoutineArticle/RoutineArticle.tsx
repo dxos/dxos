@@ -2,21 +2,27 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { filterReadyFeedItems, resetFeedCursor } from '@dxos/compute-runtime';
+import { filterReadyFeedItems } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
+import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, type Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
+import { EID } from '@dxos/keys';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -85,7 +91,19 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     ).finally(() => registry.set(runningAtom, false));
   }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
-  const handleDeploy = useCallback(() => {
+  const handleDeploy = useCallback(async () => {
+    // A remote trigger runs on EDGE, which invokes only a deployed function: publish the action first, and stay
+    // paused if that fails.
+    if (!deployed && db && routine.triggers.some((ref) => ref.target?.remote === true)) {
+      const result = await invokePromise(
+        RoutineOperation.PublishRoutine,
+        { routine: Ref.make(subject) },
+        { spaceId: db.spaceId, notify: { error: ['publish-error.message', { ns: RoutineNamespace.key }] } },
+      );
+      if (result?.error) {
+        return;
+      }
+    }
     for (const ref of routine.triggers) {
       const target = ref.target;
       if (target) {
@@ -94,16 +112,16 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         });
       }
     }
-  }, [routine.triggers, deployed]);
+  }, [invokePromise, db, subject, routine.triggers, deployed]);
 
   // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
+  // Rewound where it runs: the EDGE dispatcher keeps a remote trigger's position, not the trigger object.
   const resettable = trigger?.spec?.kind === 'feed';
   const handleReset = useCallback(() => {
-    const target = routine.triggers.at(0)?.target;
-    if (target) {
-      resetFeedCursor(target);
+    if (db) {
+      void invokePromise(RoutineOperation.ResetRoutine, { routine: Ref.make(subject) }, { spaceId: db.spaceId });
     }
-  }, [routine.triggers]);
+  }, [invokePromise, db, subject]);
 
   const menuActions = useArticleMenuActions({
     readonly,
@@ -163,15 +181,20 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
   const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
   const [source] = useObject(script?.source);
   const runs = useRoutineRuns(db, routine);
-  const pending = usePendingItems(db, routine);
+  const [trigger] = useObject(routine.triggers.at(0));
+  const remote = useRemoteTriggerState(trigger?.remote === true ? routine.triggers.at(0)?.target : undefined);
+  const pending = usePendingItems(db, routine, remote);
 
-  // The newest run that has ended: one still running says nothing yet about whether the script works.
+  // The newest run that has ended: one still running says nothing yet about whether the script works. A run on EDGE
+  // that failed before it reported a run of its own (it could not start, say) is known only from EDGE's status.
   const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
+  const remoteError = remote?.lastResult && failureMessage(remote.lastResult);
+  const lastRun = last?.status === 'success' || last?.status === 'failure' ? last.status : undefined;
   const state = pipelineState({
     // A script is built once it has source; any other action is built by being set.
     built: script ? (source?.content ?? '').trim().length > 0 : routine.spec !== undefined,
     deployed,
-    lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
+    lastRun: remoteError ? 'failure' : lastRun,
   });
   const outputs = useMemo(() => committed(runs), [runs]);
   // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
@@ -190,7 +213,7 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
     <PipelinePanel
       state={state}
       stages={last?.stages ?? staged?.stages}
-      error={last?.error}
+      error={remoteError ?? last?.error}
       runs={runs.length}
       source={pending?.label}
       sourceIcon={sourceIcon?.icon}
@@ -226,8 +249,50 @@ type PendingItems = {
   readonly source?: Obj.Unknown;
 };
 
-/** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
-const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
+const NO_TRIGGER_STATES = Atom.make((): readonly Trigger.State[] => []);
+
+/**
+ * A trigger's state on the EDGE dispatcher, which a remote trigger runs on: its position in its feed and its last
+ * result. Undefined for no trigger, and until the dispatcher's status is first read.
+ */
+const useRemoteTriggerState = (trigger: Trigger.Trigger | undefined): Trigger.State | undefined => {
+  const spaceId = trigger ? Obj.getDatabase(trigger)?.spaceId : undefined;
+  const [manager, setManager] = useState<Trigger.Manager>();
+  const resolveManager = Hooks.useSpaceCallback(spaceId, [Trigger.ManagerService], () =>
+    Effect.gen(function* () {
+      return yield* Trigger.ManagerService;
+    }),
+  );
+  useEffect(() => {
+    if (spaceId) {
+      resolveManager().then(setManager, () => setManager(undefined));
+    }
+  }, [resolveManager, spaceId]);
+  const states = useAtomValue(manager?.triggers ?? NO_TRIGGER_STATES);
+  // The dispatcher names a trigger by a space-relative reference, so it is matched by id.
+  return states.find(
+    (state) => state.environment === 'edge' && EID.getEntityId(EID.parse(state.trigger.uri)) === trigger?.id,
+  );
+};
+
+/** What a failed run reports, as one line; undefined for a run that succeeded. */
+const failureMessage = (exit: Exit.Exit<unknown>): string | undefined => {
+  if (Exit.isSuccess(exit)) {
+    return undefined;
+  }
+  const error = Cause.squash(exit.cause);
+  return error instanceof Error ? error.message : String(error);
+};
+
+/**
+ * How far a feed trigger's cursor is through its feed. Undefined for other triggers. A remote trigger's cursor is the
+ * EDGE dispatcher's, which the trigger object does not carry.
+ */
+const usePendingItems = (
+  db: Database.Database,
+  routine: Routine.Routine,
+  remote: Trigger.State | undefined,
+): PendingItems | undefined => {
   const [trigger] = useObject(routine.triggers.at(0));
   const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
   // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
@@ -258,14 +323,15 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     if (!spec) {
       return undefined;
     }
-    const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
+    const position = trigger?.remote === true ? remote?.feedCursor : stored;
+    const cursor = position !== undefined && position !== Feed.START ? Feed.Cursor.make(position) : undefined;
     return {
       source: feed ? sourceOf(feed) : undefined,
       label,
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
-  }, [spec, label, items, stored, positioned]);
+  }, [spec, label, items, stored, positioned, trigger?.remote, remote?.feedCursor]);
 };
 
 //
@@ -278,7 +344,7 @@ type ArticleMenuActionsOptions = {
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
   /** Set for a pipeline: Run reads Run now, Enable switches its trigger, and Reset rewinds it to its feed's start. */
-  pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
+  pipeline?: { deployed: boolean; handleDeploy: () => Promise<void>; handleReset?: () => void };
 };
 
 const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipeline }: ArticleMenuActionsOptions) => {
@@ -314,7 +380,7 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
             disposition: 'toolbar',
             testId: 'routine.toolbar.deploy',
           },
-          () => handleDeploy(),
+          () => void handleDeploy(),
         )
         .action(
           'reset',

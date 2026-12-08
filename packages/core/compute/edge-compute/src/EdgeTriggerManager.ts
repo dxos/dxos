@@ -74,6 +74,7 @@ const toState = (status: EdgeTriggerStatus): Trigger.State => ({
   environment: 'edge',
   nextExecution: status.nextExecutionTimestamp !== undefined ? new Date(status.nextExecutionTimestamp) : undefined,
   cooldownUntil: status.cooldownUntilTimestamp !== undefined ? new Date(status.cooldownUntilTimestamp) : undefined,
+  feedCursor: status.feedCursor,
   lastResult: toExit(status.lastResult),
 });
 

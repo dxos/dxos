@@ -36,8 +36,9 @@ export default FileFollowUps.pipe(
       const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
 
       // 2. Process the items with a pipeline: each stage one step, the sink the one place that writes.
-      // 3. Skip what an earlier run already did: a follow-up already in the list is not filed again.
-      const listed = new Set(TaskSet.resolveTasks(followUps).map((task) => task.title));
+      // 3. Skip what an earlier run already did: a follow-up already in the list is not filed again. Loaded, not
+      // resolved: a run on EDGE starts with no task in memory, and resolveTasks would read the list as empty.
+      const listed = new Set((yield* TaskSet.loadTasks(followUps)).map((task) => task.title));
       const filed: string[] = [];
       yield* Stream.fromIterable(messages).pipe(
         Stage.filter('asks-a-question', (message: Message.Message) => Message.extractText(message).includes('?')),

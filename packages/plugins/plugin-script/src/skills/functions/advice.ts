@@ -9,6 +9,9 @@ const loopsOverFeed = (source: string): boolean => /\bFeed\.query\(/.test(source
 const looksUpByDxn = (source: string): boolean =>
   /\bDatabase\.resolve\(\s*(URI\.make\(\s*)?['"`]dxn:/.test(source) || /\bFilter\.type\(\s*DXN\.make\(/.test(source);
 
+/** A reference read without loading it first, which a run on EDGE (where nothing is loaded yet) reads as missing. */
+const readsUnloadedRefs = (source: string): boolean => /\.resolve(Tasks|Milestones)\(/.test(source);
+
 /**
  * Advice on a script WriteScript just wrote, for the agent to read before it runs it: where it is not written the
  * recommended way. It is advice, not a rejection, since the user may have asked for exactly that; undefined when there
@@ -31,6 +34,15 @@ export const adviseScript = (source: string): string | undefined => {
             'This script looks up a type or operation by DXN while it runs. Import it instead, at the top of the module:',
             "`import Task from 'dxn:<typename>' with { type: 'dx-type' };` or",
             "`import SetRange from 'dxn:<operation key>' with { type: 'dx-operation' };`.",
+          ].join(' '),
+        ]
+      : []),
+    ...(readsUnloadedRefs(source)
+      ? [
+          [
+            'This script reads a task list with resolveTasks (or resolveMilestones), which returns only the entries already',
+            'in memory. A deployed run on EDGE starts with none loaded, reads the list as empty and repeats work an earlier',
+            'run did. Use `yield* TaskSet.loadTasks(taskSet)` (or loadMilestones) instead.',
           ].join(' '),
         ]
       : []),

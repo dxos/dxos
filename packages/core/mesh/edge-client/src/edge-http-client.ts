@@ -168,6 +168,8 @@ export type EdgeTriggerStatus = {
   nextExecutionTimestamp?: number;
   /** Cooldown expiry after a failure (epoch ms). */
   cooldownUntilTimestamp?: number;
+  /** A feed trigger's position in its feed: the cursor of the last item delivered, `''` before the first. */
+  feedCursor?: string;
   /** Outcome of the most recent invocation on the edge. */
   lastResult?: {
     status: 'success' | 'failure';
