@@ -304,7 +304,10 @@ export type UpdateOptions = CommonOptions & {
 
 /** The line the update stage records for a question nobody could answer from the documents. */
 export const openQuestion = (question: string, { sender, created }: Support.Item): string =>
-  `- ${question} (${sender.name ?? sender.email ?? 'unknown'}, ${created.slice(0, 10)})`;
+  `- ${oneLine(question)} (${oneLine(sender.name ?? sender.email ?? 'unknown')}, ${created.slice(0, 10)})`;
+
+// A line break in a question would start a new paragraph or heading outside the open-question list.
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /**
  * Document update: records each question the documents could not answer in the document about its topic, so the

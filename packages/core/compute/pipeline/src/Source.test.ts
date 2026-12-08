@@ -79,6 +79,15 @@ describe('Source.feed', () => {
     expect((await run()).names).toEqual(['ada', 'ben']);
   });
 
+  test('a reset with no name moves every pipeline back', async ({ expect }) => {
+    await append('ada');
+    await run('first');
+    await run('second');
+    await Source.reset(feed).pipe(Effect.provide(Database.layer(db)), Effect.runPromise);
+    expect((await run('first')).names).toEqual(['ada']);
+    expect((await run('second')).names).toEqual(['ada']);
+  });
+
   test('a failed run leaves the position where it was', async ({ expect }) => {
     await append('ada');
     await expect(run('names', true)).rejects.toThrow();

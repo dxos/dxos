@@ -27,11 +27,11 @@ export type FactSource = Pick<Support.Item, 'key' | 'text' | 'source' | 'created
 
 const EXTRACTOR = { id: 'org.dxos.pipeline.support', model: 'recorded', version: '1' };
 
-/** An entity key for a name: lowercased words joined by hyphens. */
+/** An entity key for a name: lowercased words, in any script, joined by hyphens. */
 export const slug = (name: string): string =>
   name
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-|-$/g, '');
 
 /** The sender's entity key: the `mailto:` IRI a Person's address also yields, or the name where there is no address. */

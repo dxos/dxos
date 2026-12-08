@@ -46,12 +46,17 @@ export const cursor = (feed: Feed.Feed, name: string): Feed.Cursor =>
     Option.getOrElse(() => Feed.START),
   );
 
-/** Moves the named pipeline back to the start of the feed, so its next run reads every item again. */
-export const reset = (feed: Feed.Feed, name: string): Effect.Effect<void, never, Database.Service> =>
+/**
+ * Moves the named pipeline back to the start of the feed, so its next run reads every item again; with no name, every
+ * pipeline that holds a position in the feed.
+ */
+export const reset = (feed: Feed.Feed, name?: string): Effect.Effect<void, never, Database.Service> =>
   Effect.andThen(
     Effect.sync(() =>
       Annotation.update(feed, CursorsAnnotation, (cursors) => {
-        cursors[name] = Feed.START;
+        for (const key of name === undefined ? Object.keys(cursors) : [name]) {
+          cursors[key] = Feed.START;
+        }
       }),
     ),
     Database.flush(),

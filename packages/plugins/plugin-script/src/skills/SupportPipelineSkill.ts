@@ -53,7 +53,7 @@ export const make = (): Skill.Skill =>
 
         Build what the user asks for and no more: when they ask for the first stages only, write only those, and add a
         stage when they ask for it. Keep the same \`Source.feed\` name when you change the script, so it carries on
-        from its position. A test reads only the mail that arrived since the last run, so a test with no new mail
+        from its position, and give a new pipeline a name of its own: two pipelines with one name share a position. A test reads only the mail that arrived since the last run, so a test with no new mail
         reads nothing; say so rather than changing the script.
 
         This is the whole pipeline, with every stage:

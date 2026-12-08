@@ -3,6 +3,7 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import React, { type ReactNode, useCallback, useContext, useMemo } from 'react';
@@ -14,8 +15,10 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
-import { type Database, Obj, Ref } from '@dxos/echo';
+import { Database, Obj, Ref } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { Source } from '@dxos/pipeline';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -129,10 +132,16 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const resettable = trigger?.spec?.kind === 'feed';
   const handleReset = useCallback(() => {
     const target = routine.triggers.at(0)?.target;
-    if (target) {
-      resetFeedCursor(target);
+    if (!target) {
+      return;
     }
-  }, [routine.triggers]);
+    resetFeedCursor(target);
+    // A script that reads through `Source.feed` keeps its own position on the feed, which the trigger's cursor does not move.
+    const feed = target.spec?.kind === 'feed' ? target.spec.feed?.target : undefined;
+    if (feed && db) {
+      void Source.reset(feed).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+    }
+  }, [routine.triggers, db]);
 
   const menuActions = useArticleMenuActions({
     tabs,

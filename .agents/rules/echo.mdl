@@ -201,7 +201,7 @@ rule echo-memory-is-the-fact-store: Facts and RDF go through @dxos/echo-memory's
   files:
     - packages/**/src/**/*.ts
     - packages/**/src/**/*.tsx
-  grep: (?i)\b(fact|triple|rdf|quad)s?\b
+  grep: \b([Ff]act|[Tt]riple|RDF|rdf|[Qq]uad)s?\b
   unit: file
   context: diff
   system-one: on
