@@ -55,7 +55,10 @@ export const make = (): Skill.Skill =>
            Stage.created(count)), which shows the user how many artifacts that stage made.
            Name each stage for what it does ('asks-a-question', not 'step1'). The script runs
            again on every new item, so a second run must give the same result: replace what the last run wrote in one
-           write (a sheet's whole table in one setRange), or skip what it already did.
+           write (a sheet's whole table in one setRange), or skip what it already did. An enabled pipeline may run
+           on EDGE, whose database loads an object only when asked: load a ref before you read it (Database.load,
+           or ref.tryLoad() for one that may be gone), never read ref.target or a helper that resolves refs
+           synchronously.
         4. Call TestPipeline. It runs the script over everything the feed holds now and returns what the script
            printed, so have the script print how many items it read and wrote. If it fails, or the numbers are not
            what the request implies, fix the script and test again.

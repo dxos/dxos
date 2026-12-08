@@ -157,6 +157,17 @@ const openTreeItem = async (demo, page, ancestors, label) => {
     ) {
       await demo.click({ selector: `${TREE_ITEM(ancestor)} >> nth=0`, label: ancestor });
       await page.waitForTimeout(400);
+      // A click on a branch's label selects it without always expanding it; the tree's own key does.
+      if (
+        !(await page
+          .locator(item)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
+        await page.keyboard.press('ArrowRight');
+        await page.waitForTimeout(400);
+      }
     }
   }
   await demo.click({ selector: `${item} >> nth=0`, label });

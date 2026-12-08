@@ -37,7 +37,9 @@ export default FileFollowUps.pipe(
 
       // 2. Process the items with a pipeline: each stage one step, the sink the one place that writes.
       // 3. Skip what an earlier run already did: a follow-up already in the list is not filed again.
-      const listed = new Set(TaskSet.resolveTasks(followUps).map((task) => task.title));
+      // Load each task: on EDGE the script's database holds only what it asked for, so a ref is not resolved yet.
+      const tasks = yield* Effect.forEach(followUps.tasks, (ref) => Effect.promise(() => ref.tryLoad()));
+      const listed = new Set(tasks.map((task) => task?.title));
       const filed: string[] = [];
       yield* Stream.fromIterable(messages).pipe(
         Stage.filter('asks-a-question', (message: Message.Message) => Message.extractText(message).includes('?')),
