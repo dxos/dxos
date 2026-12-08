@@ -5,7 +5,7 @@
 /**
  * An agent with a $2 budget plans a weekend in Victoria, BC from services it was never written against. It finds each
  * one through a single ServiceBroker, which searches four registries that plugins contribute: APIs.guru, the MCP
- * Registry, the Apify Store and the space's own services. Scripts stack up in the middle, the services they touched
+ * Registry, the Apify Store and the Composer Plugin Registry. Scripts stack up in the middle, the services they touched
  * show their methods, calls and cost below, and the forecast, places, teaser and itinerary land on the right. An Apify
  * scraper chosen by price is refused for want of a token and costs nothing; a free source takes its place.
  *
@@ -171,7 +171,7 @@ export const steps = [
   },
   {
     name: 'Make the teaser',
-    narration: 'The teaser comes from the space’s own video generator, at two cents a second.',
+    narration: 'The teaser comes from a video generator in the Composer Plugin Registry, at two cents a second.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the teaser clip appears', subtitle: SUBTITLE });
       await playTo({ demo, page }, 73);

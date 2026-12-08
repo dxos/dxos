@@ -73,7 +73,7 @@ describe('scenario', () => {
       'apis.guru',
       'apify.com',
       'registry.modelcontextprotocol.io',
-      'local',
+      'composer',
     ]);
     expect(state.scripts.map((script) => script.status)).toEqual(['done', 'done', 'done', 'failed', 'done', 'done']);
     const apify = state.services.find((service) => service.registry === 'apify.com');

@@ -5,7 +5,7 @@
 import { type DemoEvent, type ServiceListing } from './types.ts';
 
 // Recorded from a `dx eval` run on 2026-12-08: six scripts against a space whose broker composed APIs.guru, the MCP
-// registry, the Apify Store and the space's own services. Keys, methods, script sources and output lines are that
+// registry, the Apify Store and the services of Composer's enabled plugins. Keys, methods, script sources and output lines are that
 // run's, trimmed; registry counts are each registry's `size` at the time. The clip is a stand-in: Cloudflare refused
 // the real generation for billing (code 2021), so its artifact is a placeholder and its cost is 3 s at the chosen
 // generator's listed $0.02 / s.
@@ -25,7 +25,7 @@ export const REGISTRIES = {
     count: 2_962,
     exact: false,
   },
-  local: { id: 'local', name: 'Local', site: 'this space', count: 29, exact: true },
+  composer: { id: 'composer', name: 'Composer Plugin Registry', site: 'enabled plugins', count: 29, exact: true },
 } as const;
 
 /** Its definition declares an optional key; every call in the run was made without one. */
@@ -94,7 +94,7 @@ const scraper: ServiceListing = {
 
 const video: ServiceListing = {
   key: 'org.dxos.service.studio.videoGenerator#pruna/p-video',
-  registry: 'local',
+  registry: 'composer',
   title: 'P-Video (Pruna AI)',
   description: 'Text-to-video on Cloudflare AI, provided in this space by plugin-cloudflare-ai.',
   methods: ['generate'],
@@ -209,7 +209,7 @@ const makeScenario = (): DemoEvent[] => {
     { type: 'registry-sized', at: after(120), registry: { ...REGISTRIES.apisGuru } },
     { type: 'registry-sized', at: after(120), registry: { ...REGISTRIES.apify } },
     { type: 'registry-sized', at: after(120), registry: { ...REGISTRIES.mcp } },
-    { type: 'registry-sized', at: after(120), registry: { ...REGISTRIES.local } },
+    { type: 'registry-sized', at: after(120), registry: { ...REGISTRIES.composer } },
     { type: 'message', at: after(600), id: 'm1', role: 'user', text: PROMPT },
     {
       type: 'message',
@@ -387,7 +387,7 @@ const makeScenario = (): DemoEvent[] => {
       at: after(1_000),
       id: 'm6',
       role: 'assistant',
-      text: 'Now the teaser. The space’s own Cloudflare video generators are listed with a price per second; I will take the cheapest under $0.05 a second.',
+      text: 'Now the teaser. The Cloudflare AI plugin’s video generators are in the Composer Plugin Registry with a price per second; I will take the cheapest under $0.05 a second.',
     },
 
     // 6. The teaser clip from the local video generator (a stand-in: see the note at the top).

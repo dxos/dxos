@@ -15,7 +15,7 @@ const REGISTRY_ICONS: Record<string, string> = {
   'apis.guru': 'ph--brackets-curly--regular',
   'apify.com': 'ph--storefront--regular',
   'registry.modelcontextprotocol.io': 'ph--plugs-connected--regular',
-  'local': 'ph--house-line--regular',
+  'composer': 'ph--puzzle-piece--regular',
 };
 
 export const registryIcon = (id: string): string => REGISTRY_ICONS[id] ?? 'ph--books--regular';

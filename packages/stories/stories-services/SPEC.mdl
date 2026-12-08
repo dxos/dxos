@@ -621,7 +621,7 @@ test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a bud
     The ServiceDiscovery story replays a recorded code-mode session. An agent with a $2 budget plans a
     weekend in Victoria, BC from services it finds through one ServiceBroker, which fans each search
     out to four registries that plugins contribute: APIs.guru, the MCP Registry, the Apify Store and
-    the space's own services [F-9.7, F-9.8]. Each script it runs is a card in the middle stack, each
+    the services of Composer's enabled plugins [F-9.7, F-9.8]. Each script it runs is a card in the middle stack, each
     service it touches is a card below it with its methods, calls and cost, and what it makes lands
     on the right.
   actors: human
@@ -632,7 +632,7 @@ test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a bud
     - name: See the registries
       do: Open the story, pause it and restart the session from the playback toolbar.
       expect: |
-        The registries bar shows APIs.guru 2,529, Apify Store 133,122, MCP Registry ≥ 2,962 and Local 29,
+        The registries bar shows APIs.guru 2,529, Apify Store 133,122, MCP Registry ≥ 2,962 and Composer Plugin Registry 29,
         and the transcript opens on the request to plan a weekend in Victoria, BC for under $2.
     - name: Geocode Victoria
       do: Play until the first script finishes.
@@ -656,7 +656,7 @@ test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a bud
       expect: Script 5 calls the geocoder's `GET /occupants/near.{outputFormat}` for 8 attractions within 3 km, and a Places nearby table appears.
     - name: Make the teaser
       do: Play until the teaser clip appears.
-      expect: Script 6 picks P-Video, the space's own generator at $0.02 a second, and the Victoria teaser card appears; the P-Video card costs $0.06.
+      expect: Script 6 picks P-Video, the Cloudflare AI plugin's generator at $0.02 a second, and the Victoria teaser card appears; the P-Video card costs $0.06.
     - name: Read the itinerary and the spend
       do: Play to the end of the session.
       expect: |
@@ -1332,4 +1332,13 @@ decision D-67: QA-1 walks the ServiceDiscovery story's recorded session in eight
   affects: [QA-1]
   why: The story replays on a timer, so a step is judged only once its phase's last event has rendered, and the Apify refusal is its own step because a blocked call that costs nothing is what the budget shows.
   rejected: One step that plays the whole session, which could not tell a phase that never rendered from one that did.
+```
+
+```mdl
+decision D-68: The demo names the services that enabled plugins register with the app's runtime the Composer Plugin Registry, not Local.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Those services run wherever their plugin sends the call (the video generators on Cloudflare), so "Local" read as running on the machine; what they share is that an enabled Composer plugin provides them.
+  rejected: Local, Installed.
 ```
