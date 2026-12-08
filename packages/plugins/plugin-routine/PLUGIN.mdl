@@ -190,6 +190,16 @@ component PipelinePanel
 ```
 
 ```mdl
+component PipelineItems
+  desc: |
+    What the routine article's Items tab shows when the routine is a pipeline: one card per item its runs reported on,
+    newest run first, titled by the item, with a row per stage and the status the item last had in it. The rows come
+    from the per-item events the stages write to the run's trace. Presentational.
+  props:
+    items: { id: string, title?: string, stages: { id: string, status: string, detail?: string }[] }[]
+```
+
+```mdl
 component PipelineSummary
   desc: |
     The routine form's last section when the routine is a pipeline: the source and sink it runs between
@@ -407,17 +417,21 @@ feat F-7: Pipeline State
 
 ```mdl
 feat F-8: Article Tabs
-  uses: [PipelinePanel]
+  uses: [PipelinePanel, PipelineItems]
 
   req F-8.1: The routine article's toolbar leads with its tabs, and its actions follow at the far end. Overview,
-             the routine's form, is always there; Pipeline is there when the routine is a pipeline (F-7.1); Script
-             is there when the routine's action is a script.
+             the routine's form, is always there; Pipeline and Items are there when the routine is a pipeline (F-7.1);
+             Script is there when the routine's action is a script.
   req F-8.2:
     when: the Script tab is selected
     then: the script's editor shows in the tab as a section, without the script's own toolbar, so the script
           can be read and edited without leaving the routine
   req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
-             Pipeline after the routine stops being a pipeline, reads as Overview.
+             Pipeline or Items after the routine stops being a pipeline, reads as Overview.
+  req F-8.4:
+    when: the Items tab is selected
+    then: the tab shows PipelineItems, one card per item the runs reported on, or a line saying there are none yet;
+          the Pipeline tab shows only the chain of stages
 ```
 
 ## Acceptance
@@ -674,6 +688,14 @@ decision D-13: The Script tab renders the script in the Section role, which show
   by: user:wittjosiah
   affects: [F-8.2]
   why: The user did not want the script's toolbar under the routine's, and chose the Section role over new wiring.
+```
+
+```mdl
+decision D-14: The per-item cards move out from under the Pipeline tab's chain of stages into an Items tab of their own, after Pipeline, shown for a pipeline only. Revises [D-11].
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-8.1, F-8.3, F-8.4, PipelineItems, PipelinePanel]
+  why: The user wanted the cards in a separate tab, so the chain and the cards each get the full height.
 ```
 
 ## Appendix: Extension Definitions

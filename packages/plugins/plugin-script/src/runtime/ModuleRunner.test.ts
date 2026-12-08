@@ -30,8 +30,10 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { Text } from '@dxos/schema';
-import { Message, Task, TaskSet } from '@dxos/types';
+import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 import {
   COUNT_COMPANIES,
@@ -39,6 +41,7 @@ import {
   COUNT_EMAILS_SHEET,
   FILE_FOLLOW_UPS,
   FILE_FOLLOW_UPS_LIST,
+  SUPPORT_INBOX,
 } from '../skills/examples/index.ts';
 import {
   CreatePipeline,
@@ -94,14 +97,15 @@ const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('c
 const transpile = ModuleRunner.makeTranspile(build);
 
 /** The runner over the test database and handler set, as the app's per-space service provider builds it. */
-const runnerLayer = Layer.effect(
-  ScriptRunner.Service,
-  Effect.gen(function* () {
-    const context = yield* Effect.context<Database.Service>();
-    const operations = yield* OperationHandlerSet.OperationHandlerProvider;
-    return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context, operations });
-  }),
-);
+const runnerLayer = (modules: Readonly<Record<string, ModuleRunner.ModuleLoader>>) =>
+  Layer.effect(
+    ScriptRunner.Service,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<Database.Service>();
+      const operations = yield* OperationHandlerSet.OperationHandlerProvider;
+      return ModuleRunner.make({ modules, transpile, context, operations });
+    }),
+  );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
 // Every trace message the runs of a test wrote, so a test can read what each pipeline stage reported.
@@ -116,7 +120,16 @@ const takeStages = (): (string | number)[][] =>
     // A stage's created count follows its in and out only where the stage reported one.
     .map((stage) => [stage.id, stage.in, stage.out, ...(stage.created !== undefined ? [stage.created] : [])]);
 
-const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
+/** The item events written since the last call, as `[item, stage, status]`. */
+const takeItems = (): string[][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) =>
+      Trace.isOfType(Trace.PipelineItem, event) ? [[event.data.item, event.data.stage, event.data.status]] : [],
+    );
+
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make(), modules = SCRIPT_MODULES) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -124,10 +137,13 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service, Greeter)),
-    Layer.provide(runnerLayer),
+    Layer.provide(
+      ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service, Greeter, MemoryService.MemoryService),
+    ),
+    Layer.provide(runnerLayer(modules)),
     Layer.provide(Layer.succeed(Greeter, { greet: (name: string) => `hello ${name}` })),
     Layer.provide(KeyValueStore.layerMemory),
+    Layer.provideMerge(MemorySqlite.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Layer.succeed(Trace.TraceSink, { write: (message) => traced.push(message) })),
@@ -730,6 +746,55 @@ console.log('unreachable');`),
         expect(followUps.tasks).toHaveLength(2);
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
+    ),
+  );
+
+  it.effect(
+    'runs the support stages over the mail past its own position, and reports each message in each stage',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const support = yield* Database.add(TaskSet.make({ name: 'Support' }));
+        const ada = message('ada@lumen.example', 'Please reset my password.');
+        yield* Feed.append(feed, [ada]);
+        yield* Database.flush({ indexes: true });
+
+        traced.splice(0);
+        const first = yield* run(SUPPORT_INBOX);
+        expect(first.error).toBeUndefined();
+        const statuses = takeItems().filter(([item]) => item === ada.id);
+        // Each stage says it is working on the message and then that it is done.
+        expect(statuses.filter(([, , status]) => status === 'success').map(([, stage]) => stage)).toEqual([
+          'ingest',
+          'entities',
+          'facts',
+          'triage',
+        ]);
+        expect(support.tasks).toHaveLength(1);
+        // The facts stage stores what it read in the space's memory, which the script lists in its services.
+        const memory = yield* MemoryService.MemoryService;
+        expect((yield* memory.query(MemoryQuery.facts())).length).toBeGreaterThan(0);
+        expect(
+          (yield* Database.query(Filter.type(Person.Person)).run).map((person) => person.emails?.[0]?.value),
+        ).toEqual(['ada@lumen.example']);
+
+        // A second run reads only what arrived since: the first message is not filed again.
+        const ben = message('ben@lumen.example', 'Can you add a seat to our plan?');
+        yield* Feed.append(feed, [ben]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(SUPPORT_INBOX);
+        expect(second.error).toBeUndefined();
+        expect(new Set(takeItems().map(([item]) => item))).toEqual(new Set([ben.id]));
+        expect(support.tasks).toHaveLength(2);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          OperationHandlerSet.make(),
+          { ...SCRIPT_MODULES, '@dxos/pipeline-support': () => import('@dxos/pipeline-support') },
+        ),
+      ),
     ),
   );
 

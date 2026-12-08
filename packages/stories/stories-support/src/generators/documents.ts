@@ -2,8 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Support } from '../types/index.ts';
-
 /** A canonical document as the demo seeds it: a title and headed sections. */
 export type CanonicalDocument = {
   readonly title: string;
@@ -89,22 +87,3 @@ export const CANONICAL_DOCUMENTS: readonly CanonicalDocument[] = [
 /** A canonical document as the markdown stored in the space. */
 export const toMarkdown = ({ title, sections }: CanonicalDocument): string =>
   [`# ${title}`, ...sections.map(({ heading, text }) => `## ${heading}\n\n${text}`)].join('\n\n');
-
-/** The headed sections of a markdown document; text before the first `##` heading belongs to no passage. */
-export const passagesOf = ({
-  document,
-  title,
-  content,
-}: {
-  document: string;
-  title: string;
-  content: string;
-}): Support.Passage[] =>
-  content
-    .split(/^## /m)
-    .slice(1)
-    .map((section) => {
-      const [heading = '', ...body] = section.split('\n');
-      return { document, title, heading: heading.trim(), text: body.join(' ').replace(/\s+/g, ' ').trim() };
-    })
-    .filter((passage) => passage.text.length > 0);

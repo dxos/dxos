@@ -5,13 +5,12 @@
 import * as Effect from 'effect/Effect';
 
 import { Filter, Obj } from '@dxos/echo';
+import { Confidence, Documents, type Support } from '@dxos/pipeline-support';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 
 import { Contract, Researcher } from '../contracts/index.ts';
-import { passagesOf } from '../generators/documents.ts';
+import { topicsOf } from '../generators/topics.ts';
 import { type SupportCapabilities } from '../plugins/index.ts';
-import { type Support } from '../types/index.ts';
-import { findEvidence } from './confidence.ts';
 
 export type ResearchOptions = {
   /** Questions the search fails for, so a story can show a failed stage. */
@@ -40,7 +39,7 @@ export const loadPassages: (
       catch: (cause) => failure('Could not read a document.', cause),
     });
     passages.push(
-      ...passagesOf({
+      ...Documents.passagesOf({
         document: Obj.getURI(document),
         title: document.name ?? '',
         content: text.content,
@@ -60,6 +59,6 @@ export const makeResearcher = (
       if (failOn?.(question)) {
         return yield* Effect.fail(failure('The document search timed out.'));
       }
-      return findEvidence({ question, context }, yield* loadPassages(db));
+      return Confidence.findEvidence({ question, context }, yield* loadPassages(db), topicsOf);
     }),
 });
