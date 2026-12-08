@@ -97,9 +97,9 @@ describe('Alien Labs inbox and CRM', () => {
     const personByEmail = new Map(people.map((person) => [person.emails?.[0]?.value, person]));
     const extractedIds = new Set(EXTRACTED.map((key) => result.people[key].id));
 
-    // 188 messages in 103 threads, oldest at −60d and newest on the reference date.
+    // 188 messages in 103 threads, oldest at −60d and newest on the reference date, and 12 summaries.
     const messages = ofType(feedEntries, 'type.message:').filter((message) => message.properties?.subject);
-    expect(countOf('type.message:')).toBe(203);
+    expect(countOf('type.message:')).toBe(200);
     expect(messages).toHaveLength(188);
     expect(new Set(messages.map((message) => message.threadId)).size).toBe(103);
     const created = messages.map((message) => message.created!).sort();
@@ -176,6 +176,17 @@ describe('Alien Labs inbox and CRM', () => {
       expect(summary.length, message.properties?.subject).toBeGreaterThan(400);
       expect(summary, message.properties?.subject).toMatch(/^- /m);
       expect(summary, message.properties?.subject).toContain('**Suggested next actions**');
+    }
+
+    // Every summary links at least one object, and every object it links is in the space.
+    const objectIds = new Set(archive.objects.map((object) => object.id));
+    expect(summaryOf.size).toBe(12);
+    for (const summary of summaryOf.values()) {
+      const linked = [...(summary ?? '').matchAll(/\]\(echo:\/\/\/(\w+)\)/g)].map(([, id]) => id);
+      expect(linked.length, summary).toBeGreaterThan(0);
+      for (const id of linked) {
+        expect(objectIds.has(id), id).toBe(true);
+      }
     }
 
     // Senders in the space link to their contact; automated senders link to none.
