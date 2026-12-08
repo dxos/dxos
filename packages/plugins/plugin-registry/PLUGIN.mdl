@@ -34,6 +34,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `feat`      | `org.dxos.mdl.feat@1.0`      |
 | `component` | `org.dxos.mdl.component@1.0` |
 | `decision`  | `org.dxos.mdl.decision@1.0`  |
+| `test`      | `org.dxos.mdl.test@1.0`      |
 
 ## Components
 
@@ -147,6 +148,49 @@ feat F-1: The Services page of a space's settings
 
   req F-1.12: Pressing a registry's chip narrows the results to the listings that registry holds; pressing it again shows
     every source's results.
+```
+
+## QA
+
+```mdl
+test QA-1: Find a paid service on the Services page, then let a budgeted agent discover and call it
+  desc: |
+    The service-discovery journey in Composer: the Services page shows the registries the space reaches and finds a
+    Google Maps scraper across them, then the assistant, on a real model in code mode with a $2 budget on its chat,
+    plans a weekend in Victoria, BC by discovering services through the broker, runs the Apify scraper and makes a
+    3-second teaser on a Cloudflare video model. Recorded as the autocue demo
+    `packages/apps/composer-app/autocue/service-discovery.mjs`. Spends real money: about $0.05 on Apify and $0.06 on
+    Cloudflare per run.
+  actors: human
+  covers: [F-1.1, F-1.2, F-1.3, F-1.5, F-1.7, F-1.9, F-1.10]
+  status: unverified
+  given:
+    - an identity exists
+    - space: the default space "My Space" is open and SPACE_READY
+    - plugin-apify, plugin-apis-guru, plugin-modelcontextprotocol, plugin-cloudflare-ai and plugin-budget are enabled
+    - the space holds access tokens with source "apify.com" and "cloudflare.com"
+    - the assistant's Code mode (experimental) setting is on, and the chat model is a remote Claude model
+  steps:
+    - name: Open the Services page
+      do: Open the space's Settings › Services.
+      expect: a chip per registry (Apify, APIs.guru, MCP Registry, Composer Plugin Registry), each sized except the MCP Registry
+    - name: Search every registry
+      do: Type "google maps" in the search box.
+      expect: cards from Apify, APIs.guru and the MCP Registry, each tagged with its registry, Apify's with a price
+    - name: Open the scraper
+      do: Select the card "Google Maps Scraper" (apify.com/compass/crawler-google-places).
+      expect: its detail lists `run()`, its pricing, and "This space holds a apify.com access token."
+    - name: Budget the chat
+      do: On Home, click Set budget by the prompt, enter 2 and Save.
+      expect: the budget strip reads $0.00 of $2.00
+      note: NO `invoke` — the budget is an annotation the strip's editor writes.
+    - name: Ask for the weekend
+      do: |
+        Send "Plan a weekend in Victoria, BC for me. Find what you need through the service broker, spend under $2,
+        and make a 3-second teaser clip if one fits the budget. Cap any scraper run at 10 places."
+      expect: |
+        the agent's programs call `ServiceBroker.search`, run an Apify Google Maps scraper and a video generator; each
+        tool row that made a paid call shows its cost, and the budget strip shows the total under $2
 ```
 
 ## Changelog
@@ -279,4 +323,13 @@ decision D-14: A listing with no `title` is titled by its `name`, and one that s
   for: user:dmaretskyi
   affects: [F-1.7, ServiceCard]
   why: The app's own providers state their metadata as their contract defines it; a video generator states `name` and `pricePerSecond`, so its card otherwise showed only its key and no price.
+```
+
+```mdl
+decision D-15: QA-1 walks the Services page into a budgeted agent run, the journey the Composer service-discovery demo records. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.5, F-1.9, F-1.10]
+  why: The user asked for the service-discovery demo recorded in Composer, and a committed autocue flow binds a `.mdl` test; the page is only worth showing as the step before an agent spends against a budget.
 ```
