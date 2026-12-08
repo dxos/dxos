@@ -107,6 +107,16 @@ const storeUrl = (options: { readonly search?: string; readonly limit: number })
   return url;
 };
 
+/** The body as JSON; `undefined` for one that is not, such as a proxy's HTML error page. */
+const parseJson = (text: string): Schema.Json | undefined => {
+  try {
+    const parsed: Schema.Json = text === '' ? null : JSON.parse(text);
+    return parsed;
+  } catch {
+    return undefined;
+  }
+};
+
 /** The error a run reports, Apify's own message where it gave one. */
 const runFailure = (status: number, body: unknown): string => {
   const error = isRecord(body) && isRecord(body.error) ? body.error : undefined;
@@ -184,11 +194,11 @@ export const make = ({ transport = defaultTransport, token }: Options): ServiceR
             RUN_TIMEOUT,
           );
           const text = yield* Effect.tryPromise(() => response.text());
-          const body = yield* Effect.try((): Schema.Json => {
-            const parsed: Schema.Json = text === '' ? null : JSON.parse(text);
-            return parsed;
-          });
-          return response.ok ? body : yield* Effect.fail(runFailure(response.status, body));
+          const body = parseJson(text);
+          if (!response.ok) {
+            return yield* Effect.fail(runFailure(response.status, body));
+          }
+          return body === undefined ? yield* Effect.fail(`Unreadable answer from ${target.host}.`) : body;
         }),
       );
     });

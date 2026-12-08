@@ -22,7 +22,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** The store as recorded, and a fake run endpoint: no test reaches Apify, since a real run is billed. */
-const stub = (run: (init: RequestInit) => Response = () => json([{ title: 'Cafe' }])) => {
+// A synchronous run answers 201 Created with the dataset's items.
+const stub = (run: (init: RequestInit) => Response = () => json([{ title: 'Cafe' }], 201)) => {
   const sent: { readonly url: URL; readonly init: RequestInit }[] = [];
   const transport: Transport = async (url, init) => {
     sent.push({ url, init });
@@ -132,6 +133,17 @@ describe('Apify registry', () => {
       const client = yield* Effect.scoped(registry.resolve(hit, {}));
       const exit = yield* Effect.exit(client.run({}));
       expect(Exit.isFailure(exit) && String(exit.cause)).toContain('Apify answered 402: Monthly limit reached');
+    }),
+  );
+
+  it.effect('fails a run whose answer is not JSON with its status', () =>
+    Effect.gen(function* () {
+      const { transport } = stub(() => new Response('<html>Bad gateway</html>', { status: 502 }));
+      const registry = make({ transport, token: () => Effect.succeed('apify-token') });
+      const [hit] = yield* registry.search({ key: 'apify.com/vortex_data/google-maps' }, {});
+      const client = yield* Effect.scoped(registry.resolve(hit, {}));
+      const exit = yield* Effect.exit(client.run({}));
+      expect(Exit.isFailure(exit) && String(exit.cause)).toContain('Apify answered 502.');
     }),
   );
 });
