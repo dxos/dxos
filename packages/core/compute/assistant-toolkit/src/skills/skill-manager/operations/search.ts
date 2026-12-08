@@ -3,11 +3,12 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import { type TypeDescription, describeTypes, renderFields } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, type Entity, Filter, Obj, Query, Ref, Registry, Scope, Type } from '@dxos/echo';
+import { Annotation, Database, type Entity, Filter, Obj, Query, Ref, Registry, Scope, Type } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
 import {
@@ -101,9 +102,22 @@ export default Search.pipe(
           const candidate = operations.get(entity.id);
           if (candidate !== undefined) {
             const { key, name, description, skill, tool, input, enabled } = brief(yield* withInput(candidate));
+            const hiddenInCodeMode = Option.isSome(
+              Annotation.get(candidate.record, Operation.HiddenInCodeModeAnnotation),
+            );
             hits.push({
               score: score + namedBy(terms, key, name, tool),
-              hit: { kind: 'operation', key, name, description, skill, tool, input, enabled },
+              hit: {
+                kind: 'operation',
+                key,
+                name,
+                description,
+                skill,
+                tool,
+                input,
+                enabled,
+                ...(hiddenInCodeMode ? { hiddenInCodeMode } : {}),
+              },
             });
           }
         }

@@ -19,18 +19,23 @@ export const operations: readonly Operation.Definition.Any[] = [
 
 const tool = Skill.toolName;
 
+/** plugin-space's operation that turns an object into a Composer URL, named by key: this plugin does not depend on it. */
+const GET_OBJECT_LINK = 'dxn:org.dxos.operation.space.getObjectLink';
+
 export const key = DiscordChannel.SKILL_KEY;
 
 export const make = (): Skill.Skill =>
   Skill.make({
     key,
     name: 'Discord',
-    // Code mode puts only the description in the prompt, so it carries the one rule every Discord turn needs.
+    // Code mode puts only the description in the prompt, so it carries the rules every Discord turn needs.
     description:
       'Acts in Discord: replies in a channel or thread, sends direct messages, reacts to messages. ' +
       'Text you only write is never posted: answer a Discord message with ' +
       `\`${DiscordAgentOperation.Reply.meta.key}\`, setting its \`channel\` (a string) to the header's \`thread\` ` +
-      "(or to the header's `channel` when it names no thread) and its `text` to your reply.",
+      "(or to the header's `channel` when it names no thread) and its `text` to your reply. " +
+      `An \`echo://\` reference does not open in Discord: link an object by the Composer URL \`${GET_OBJECT_LINK}\` ` +
+      'gives (enable `org.dxos.skill.database` for it).',
     tools: Skill.toolDefinitions({ operations }),
     instructions: Template.make({
       source: trim`
@@ -57,7 +62,4 @@ export const make = (): Skill.Skill =>
         same text twice, and when you were not addressed, do nothing.
       `,
     }),
-    // Search lists only the operations of skills an agent has or may enable. The bot refuses an agent that serves
-    // no Discord channel, so enabling it grants nothing an unbound agent could use.
-    agentCanEnable: true,
   });

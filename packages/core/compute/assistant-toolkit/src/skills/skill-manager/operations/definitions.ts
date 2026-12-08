@@ -89,6 +89,10 @@ const SearchHit = Schema.Struct({
       'since its skills and operations are absent until the user enables it.',
   }),
   agentCanEnable: Schema.optional(Schema.Boolean),
+  hiddenInCodeMode: Schema.optional(Schema.Boolean).annotate({
+    description:
+      'An operation that code which reads and changes objects itself cannot call (`Operation.hiddenInCodeMode`).',
+  }),
 });
 
 export interface SearchHit extends Schema.Schema.Type<typeof SearchHit> {}
@@ -108,7 +112,9 @@ export const Search = Operation.make({
     limit: Schema.optional(Schema.Number).annotate({ description: 'Hits at most; 10 by default.' }),
   }),
   output: Schema.Array(SearchHit),
-  services: [Registry.Service, Database.Service],
+  // A host gives an operation only the services it declares (EDGE does): without the agent's, search cannot tell
+  // which skills the conversation has enabled.
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
 });
 
 export const ReadSkill = Operation.make({
