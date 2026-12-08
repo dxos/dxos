@@ -3,8 +3,7 @@
 //
 
 import * as AiError from 'effect/ai/AiError';
-import * as LanguageModel from 'effect/ai/LanguageModel';
-import type * as Response from 'effect/ai/Response';
+import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
@@ -14,90 +13,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { EVAL_TOOL_NAME } from '@dxos/agent-code-mode';
+import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
+import * as CodeIndex from './CodeIndex.ts';
+import * as CodeIndexSkill from './CodeIndexSkill.ts';
 import * as Log from './Log.ts';
-import * as Sandbox from './Sandbox.ts';
 
-/** A reply's parts as a provider streams them: each text block as start, word-sized deltas, end. */
-const toStream = (reply: readonly Response.PartEncoded[]): Response.StreamPartEncoded[] =>
-  reply.flatMap((part, index): Response.StreamPartEncoded[] => {
-    const id = `part-${index}`;
-    switch (part.type) {
-      case 'text':
-        return [
-          { type: 'text-start', id },
-          ...(part.text.match(/\S+\s*/g) ?? []).map((delta) => ({ type: 'text-delta' as const, id, delta })),
-          { type: 'text-end', id },
-        ];
-      case 'reasoning':
-        return [
-          { type: 'reasoning-start', id },
-          { type: 'reasoning-delta', id, delta: part.text },
-          { type: 'reasoning-end', id },
-        ];
-      case 'tool-call':
-        return [part];
-      default:
-        return [];
-    }
+const { text, toolCall } = ScriptedLanguageModel;
+
+/** Every request the model was sent, so a test can read what the assistant was told. */
+type Requests = ScriptedLanguageModel.ScriptedRequest[];
+
+/** A scripted model that records each request it answers. */
+const scripted = (turns: readonly ScriptedLanguageModel.ScriptedTurn[]) => {
+  const requests: Requests = [];
+  const layer = ScriptedLanguageModel.layer((request, index) => {
+    requests.push(request);
+    return turns[Math.min(index, turns.length - 1)];
   });
-
-/** A model that answers each step with the next scripted reply, streamed, or with a failure. */
-const scripted = (
-  replies: readonly (Response.PartEncoded[] | AiError.AiError)[],
-): { layer: Layer.Layer<LanguageModel.LanguageModel>; prompts: string[] } => {
-  const prompts: string[] = [];
-  let step = 0;
-  const next = (options: { readonly prompt: { readonly content: unknown } }) => {
-    prompts.push(JSON.stringify(options.prompt.content));
-    return replies[Math.min(step++, replies.length - 1)];
-  };
-  const layer = Layer.effect(
-    LanguageModel.LanguageModel,
-    LanguageModel.make({
-      generateText: (options) =>
-        Effect.suspend(() => {
-          const reply = next(options);
-          return reply instanceof AiError.AiError ? Effect.fail(reply) : Effect.succeed(reply);
-        }),
-      streamText: (options) =>
-        Stream.suspend(() => {
-          const reply = next(options);
-          return reply instanceof AiError.AiError ? Stream.fail(reply) : Stream.fromIterable(toStream(reply));
-        }),
-    }),
-  );
-  return { layer, prompts };
+  return { layer, requests };
 };
 
-const unparseable = new AiError.AiError({
-  module: 'test',
-  method: 'generateText',
-  reason: new AiError.InvalidOutputError({ description: "error parsing tool call: raw='{ code: `return 1` }'" }),
-});
+const evalCall = (code: string, id: string) => toolCall(EVAL_TOOL_NAME, { code }, id);
 
-/** gpt-oss's other habit: a call to a tool it was never given. */
-const unknownTool: Response.PartEncoded[] = [
-  { type: 'reasoning', text: 'Let me look.' },
-  { type: 'tool-call', id: 'call_1', name: 'python', params: { code: 'print(1)' }, providerExecuted: false },
-];
-
-const done: Response.PartEncoded[] = [{ type: 'text', text: 'Done.' }];
-
-const exec = (id: string, code: string): Response.PartEncoded => ({
-  type: 'tool-call',
-  id,
-  name: 'exec',
-  params: { code },
-  providerExecuted: false,
-});
-
-const sandbox = Layer.succeed(Sandbox.Sandbox, {
-  run: () => Effect.succeed({ ok: true, output: '', presented: [] }),
-});
-
+/**
+ * These run Composer's real code-mode turn over the real log, store and services; only the model is
+ * scripted, since what is under test is what the turn does with its replies.
+ */
 describe('Agent', () => {
   let dir: string;
 
@@ -109,67 +55,130 @@ describe('Agent', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const run = (projectId: string, model: Layer.Layer<LanguageModel.LanguageModel>) =>
+  const stack = (model: Layer.Layer<LanguageModel.LanguageModel>) => {
+    const store = Store.layer(dir);
+    const log = Log.layer(dir);
+    return Agent.layer.pipe(
+      Layer.provideMerge(Layer.mergeAll(store, log, model, CodeIndex.indexLayer.pipe(Layer.provide(store)))),
+    );
+  };
+
+  const run = (projectId: string, model: Layer.Layer<LanguageModel.LanguageModel>, prompt = 'show me the layers') =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const agent = yield* Agent.Agent;
         const log = yield* Log.Log;
-        yield* log.createProject({ id: projectId });
-        const outcome = yield* agent.turn({ projectId, text: 'show me app-framework' }).pipe(Effect.result);
+        yield* log.createProject({ id: projectId }).pipe(Effect.ignore);
+        const outcome = yield* agent.turn({ projectId, text: prompt }).pipe(Effect.result);
         const events = (yield* log.read(projectId)).map((entry) => entry.event);
-        return { outcome, events };
-      }).pipe(
-        Effect.provide(Agent.layer.pipe(Layer.provideMerge(Layer.mergeAll(sandbox, model, Log.layer(dir))))),
-        Effect.scoped,
-      ),
+        const stored = yield* log.getValue(projectId, 'answer');
+        return { outcome, events, stored };
+      }).pipe(Effect.provide(stack(model)), Effect.scoped),
     );
 
-  test('a malformed tool call is reported to the model and the turn carries on', async () => {
-    const model = scripted([unparseable, unknownTool, done]);
-    const { outcome, events } = await run('recovers', model.layer);
+  test('the model is told about the services and the code index skill', async () => {
+    const model = scripted([{ parts: [text('Nothing to show.')] }]);
+    const { outcome } = await run('prompt', model.layer);
 
     expect(outcome._tag).toBe('Success');
-    const tags = events.map((event) => event._tag);
-    // The answer's deltas were compacted into it once it settled.
-    expect(tags).toEqual(['UserMessage', 'StepRetried', 'StepRetried', 'AssistantMessage', 'TurnEnded']);
-    // The retry is a correction: the model is told what was wrong with its last reply.
-    expect(model.prompts[1]).toContain('error parsing tool call');
-    expect(model.prompts[2]).toContain('not a valid `exec` call');
+    const [request] = model.requests;
+    expect(request.tools).toEqual([EVAL_TOOL_NAME]);
+    expect(request.system).toContain('const Rdf: Service<');
+    expect(request.system).toContain(CodeIndexSkill.KEY);
+    // The skill is bound, so the prompt names it with its description.
+    expect(request.system).toContain('Search and query this repository');
   });
 
-  test('the turn fails, with the reason, once the model keeps getting it wrong', async () => {
-    const model = scripted([unparseable]);
-    const { outcome, events } = await run('gives-up', model.layer);
+  test("the model's code reaches the services with `yield*`, and its display reaches the canvas", async () => {
+    const code = [
+      'const rdf = yield* CodeIndex.Rdf;',
+      'const storage = yield* CodeIndex.Storage;',
+      'const display = yield* CodeIndex.Display;',
+      "const found = yield* rdf.ask('ASK { ?s ?p ?o }');",
+      "yield* storage.set('answer', { found });",
+      "yield* display.markdown('# Layers', 'Answer');",
+      "yield* print('stored', found);",
+    ].join('\n');
+    const model = scripted([
+      { parts: [text('Let me look.'), evalCall(code, 'call-1')] },
+      { parts: [text('Shown on the canvas.')] },
+    ]);
+    const { outcome, events, stored } = await run('services', model.layer);
+
+    expect(outcome._tag).toBe('Success');
+    expect(JSON.parse(stored ?? 'null')).toEqual({ found: false });
+    expect(events.map((event) => event._tag)).toEqual([
+      'UserMessage',
+      'AssistantMessage',
+      'ToolCall',
+      'Presented',
+      'ToolResult',
+      'AssistantMessage',
+      'TurnEnded',
+    ]);
+    const call = events.find((event) => event._tag === 'ToolCall');
+    expect(call?._tag === 'ToolCall' && call.code).toBe(code);
+    const presented = events.find((event) => event._tag === 'Presented');
+    expect(presented).toMatchObject({ kind: 'markdown', title: 'Answer', content: '# Layers', callId: 'call-1' });
+    const result = events.find((event) => event._tag === 'ToolResult');
+    expect(result).toMatchObject({ callId: 'call-1', ok: true });
+    expect(result?._tag === 'ToolResult' && result.output).toContain('stored false');
+  });
+
+  test('a failing service call fails the code, and the model is told why', async () => {
+    const model = scripted([
+      {
+        parts: [evalCall("const display = yield* CodeIndex.Display;\nyield* display.diagram('not a diagram {');", 'c')],
+      },
+      { parts: [text('That diagram did not read.')] },
+    ]);
+    const { outcome, events } = await run('fails-code', model.layer);
+
+    expect(outcome._tag).toBe('Success');
+    const result = events.find((event) => event._tag === 'ToolResult');
+    expect(result).toMatchObject({ callId: 'c', ok: false });
+    expect(events.some((event) => event._tag === 'Presented')).toBe(false);
+  });
+
+  test('a reply with inline code links settles as one message', async () => {
+    const reply =
+      'Defined in <reference ref="sym:x">Obj</reference>, beside <reference ref="mod:y">Obj.ts</reference>.';
+    const { events } = await run('links', scripted([{ parts: [text(reply)] }]).layer);
+
+    expect(events.filter((event) => event._tag === 'AssistantMessage')).toMatchObject([{ text: reply }]);
+    expect(events.some((event) => event._tag === 'AssistantDelta')).toBe(false);
+  });
+
+  test('a model failure fails the turn, with the reason recorded', async () => {
+    const model = scripted([
+      {
+        fail: new AiError.AiError({
+          module: 'test',
+          method: 'streamText',
+          reason: new AiError.UnknownError({ description: 'HTTP 500: model not found' }),
+        }),
+      },
+    ]);
+    const { outcome, events } = await run('model-fails', model.layer);
 
     expect(outcome._tag).toBe('Failure');
-    expect(events.filter((event) => event._tag === 'StepRetried')).toHaveLength(Agent.MAX_MALFORMED);
-    const failed = events.at(-1);
-    expect(failed?._tag).toBe('TurnFailed');
-    expect(failed?._tag === 'TurnFailed' && failed.message).toContain('error parsing tool call');
+    expect(events.at(0)?._tag).toBe('UserMessage');
+    expect(events.at(-1)?._tag).toBe('TurnFailed');
   });
 
-  test('any other model failure still fails the turn at once', async () => {
-    const model = scripted([
-      new AiError.AiError({
-        module: 'test',
-        method: 'generateText',
-        reason: new AiError.UnknownError({ description: 'HTTP 500: model not found' }),
-      }),
-    ]);
-    const { outcome, events } = await run('fails', model.layer);
+  test('a project resumed in a new process carries its earlier prose into the prompt', async () => {
+    await run('resumes', scripted([{ parts: [text('The answer is forty-two.')] }]).layer, 'what is the answer?');
+    const second = scripted([{ parts: [text('Still forty-two.')] }]);
+    const { events } = await run('resumes', second.layer, 'and now?');
 
-    expect(outcome._tag).toBe('Failure');
-    expect(events.map((event) => event._tag)).toEqual(['UserMessage', 'TurnFailed']);
+    expect(second.requests[0].text).toContain('what is the answer?');
+    expect(second.requests[0].text).toContain('The answer is forty-two.');
+    expect(events.filter((event) => event._tag === 'UserMessage')).toHaveLength(2);
   });
 
-  test('a turn streams its prose as deltas, settled in place around the runs it makes', async () => {
-    const model = scripted([
-      [{ type: 'text', text: 'Let me look it up.' }, exec('call_1', 'return 42;')],
-      [{ type: 'text', text: 'The answer is 42.' }],
-    ]);
-
-    // Tails the log while the turn runs, as a browser does, to see the deltas before compaction.
-    const seen = await EffectEx.runPromise(
+  test('prose streams to the log as deltas before it settles', async () => {
+    const model = scripted([{ parts: [text('A streamed answer in several words.')] }]);
+    const live = await EffectEx.runPromise(
       Effect.gen(function* () {
         const agent = yield* Agent.Agent;
         const log = yield* Log.Log;
@@ -179,28 +188,13 @@ describe('Agent', () => {
           Stream.runCollect,
           Effect.forkScoped,
         );
-        yield* agent.turn({ projectId: 'streams', text: 'what is the answer?' });
-        const live = (yield* Fiber.join(tail)).map((entry) => entry.event);
-        const stored = (yield* log.read('streams')).map((entry) => entry.event);
-        return { live, stored };
-      }).pipe(
-        Effect.provide(Agent.layer.pipe(Layer.provideMerge(Layer.mergeAll(sandbox, model.layer, Log.layer(dir))))),
-        Effect.scoped,
-      ),
+        yield* agent.turn({ projectId: 'streams', text: 'stream it' });
+        return (yield* Fiber.join(tail)).map((entry) => entry.event);
+      }).pipe(Effect.provide(stack(model.layer)), Effect.scoped),
     );
 
-    const deltas = seen.live.flatMap((event) => (event._tag === 'AssistantDelta' ? [event.delta] : []));
-    expect(deltas).toEqual(['Let ', 'me ', 'look ', 'it ', 'up.', 'The ', 'answer ', 'is ', '42.']);
-    expect(seen.stored.map((event) => event._tag)).toEqual([
-      'UserMessage',
-      'AssistantMessage',
-      'ToolCall',
-      'ToolResult',
-      'AssistantMessage',
-      'TurnEnded',
-    ]);
-    // The second step's prompt carries the first step's call and its result back to the model.
-    expect(model.prompts[1]).toContain('return 42;');
-    expect(model.prompts[1]).toContain('tool-result');
+    const deltas = live.flatMap((event) => (event._tag === 'AssistantDelta' ? [event.delta] : []));
+    expect(deltas.join('')).toBe('A streamed answer in several words.');
+    expect(live.some((event) => event._tag === 'AssistantMessage')).toBe(true);
   });
 });

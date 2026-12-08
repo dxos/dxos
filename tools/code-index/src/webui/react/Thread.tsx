@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { type MouseEvent, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { I18nProvider } from 'react-aria-components';
 
 import { ChatThread } from '@dxos/react-ui-assistant';
@@ -14,6 +14,7 @@ import * as Theme from '@dxos/react-ui/Theme';
 import { type ContentBlock, Message } from '@dxos/types';
 
 import type * as Fold from '../../workspace/Fold.ts';
+import { linkTarget, requestOpen } from '../openCode.ts';
 
 /**
  * The chat, as Composer's assistant renders it: `ChatThread` over a `FeedModel`, with the
@@ -29,8 +30,8 @@ import type * as Fold from '../../workspace/Fold.ts';
 const AGENT = { role: 'assistant' as const, name: 'code-index' };
 const USER = { role: 'user' as const, name: 'You' };
 
-/** The one tool the agent has; every run is a sandbox `exec`. */
-const TOOL_NAME = 'exec';
+/** The one tool the agent has: code mode's `eval` (`EVAL_TOOL_NAME`, not imported so the page does not bundle code mode). */
+const TOOL_NAME = 'eval';
 
 export type ThreadIslandProps = {
   readonly items: readonly Fold.Item[];
@@ -125,11 +126,21 @@ const Transcript = ({ items, busy, onSend }: ThreadIslandProps) => {
     [onSend],
   );
 
+  // A code link in a reply names a tree id; the click opens it in the tree instead of the anchor's own preview.
+  const handleClick = useCallback((event: MouseEvent) => {
+    const id = linkTarget(event.target);
+    if (id !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      requestOpen(id);
+    }
+  }, []);
+
   return (
     // `thinking` shows the agent's reasoning and tool blocks rather than the answer alone, which is
     // the view this workspace wants: the point is watching it query the graph.
     <ChatThread.Root model={model} viewType='thinking'>
-      <div className='flex flex-col dx-grow overflow-hidden'>
+      <div className='flex flex-col dx-grow overflow-hidden' onClickCapture={handleClick}>
         <div className='dx-expand relative'>
           <ChatThread.Viewport classNames='dx-cover' />
         </div>

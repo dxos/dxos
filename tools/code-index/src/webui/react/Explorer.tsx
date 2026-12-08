@@ -45,6 +45,7 @@ import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine } from '../lineDiff.ts';
 import { MDL, MDL_BLOCK } from '../mdl.ts';
+import { onOpenRequest } from '../openCode.ts';
 import { type Peek } from '../peek.ts';
 import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
@@ -1398,6 +1399,33 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       });
     },
     [model, registry, push],
+  );
+
+  // A code link from the thread names a tree id: open that node, or its nearest shown ancestor, and reveal it.
+  useEffect(
+    () =>
+      onOpenRequest((id) => {
+        const token = ++selection.current;
+        onActivate();
+        void api.treeLocate(id).then(async (located) => {
+          const target = located?.at(-1);
+          if (!located || target === undefined || token !== selection.current) {
+            return;
+          }
+          const parent = located.at(-2) ?? Protocol.TREE_ROOT;
+          const [listing] = await api.treeChildren([parent]);
+          const node = listing?.children.find((child) => child.id === target);
+          if (!node || token !== selection.current) {
+            return;
+          }
+          push(node);
+          await model.ensureLoaded(registry, [Protocol.TREE_ROOT, ...located.slice(0, -1)]);
+          const path = [TREE_ID, ...located];
+          registry.set(model.currentAtom, pathKey(path));
+          treeRef.current?.reveal(path);
+        });
+      }),
+    [model, registry, push, onActivate],
   );
 
   // A directory has no code of its own, so activating one opens it instead of adding a card.

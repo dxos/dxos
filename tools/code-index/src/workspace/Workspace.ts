@@ -11,23 +11,25 @@ import * as SystemOne from '../design/SystemOne.ts';
 import * as Lock from '../mcp/Lock.ts';
 import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
+import * as CodeIndex from './CodeIndex.ts';
 import * as Log from './Log.ts';
 import * as Models from './Models.ts';
 import * as Review from './Review.ts';
-import * as Sandbox from './Sandbox.ts';
 import * as Telemetry from './Telemetry.ts';
 import * as Titles from './Titles.ts';
 
 /**
  * One layer for everything the chat surface needs: the code index to query, the project log to
- * append to, the sandbox that runs the agent's code, and the model driving it. The CLI and the
+ * append to, the code index services the agent's code runs against, and the model driving it. The CLI and the
  * webserver build the same stack, so a session behaves identically whichever one opened it.
  */
 
 export type Services =
   | Store.Store
   | Log.Log
-  | Sandbox.Sandbox
+  | CodeIndex.Rdf
+  | CodeIndex.Symbols
+  | CodeIndex.DesignService
   | Agent.Agent
   | Titles.Titles
   | LanguageModel.LanguageModel;
@@ -42,9 +44,9 @@ export const layer = (options: {
   const models = Models.layer(options.model);
   // The small model, for side work that does not drive the chat; one instance, shared.
   const explorer = Models.layer(Models.explorer(options.model));
-  // System One scores the sandbox's design questions when a key is present; the baseline otherwise.
-  // The sandbox's design questions explore with the small model, not the one driving the chat.
-  const sandbox = Sandbox.layer.pipe(
+  // System One scores the design questions when a key is present; the baseline otherwise.
+  // The design questions explore with the small model, not the one driving the chat.
+  const index = CodeIndex.indexLayer.pipe(
     Layer.provide(Layer.mergeAll(stores, SystemOne.available() ? SystemOne.layer : SystemOne.refusing, explorer)),
   );
   // Turns are reviewed only when the result can be reported; the small model judges them.
@@ -57,8 +59,8 @@ export const layer = (options: {
   return Layer.mergeAll(
     stores,
     models,
-    sandbox,
-    Agent.layer.pipe(Layer.provide(Layer.mergeAll(stores, sandbox, models, reviewer))),
+    index,
+    Agent.layer.pipe(Layer.provide(Layer.mergeAll(stores, index, models, reviewer))),
     Titles.layer.pipe(Layer.provide(explorer)),
   );
 };

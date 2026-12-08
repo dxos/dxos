@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { interpreter } from '../internal/bun.ts';
 import * as Ontology from '../Ontology.ts';
-import * as Sandbox from '../workspace/Sandbox.ts';
 import { indexFixture, writeFixture } from './fixture.ts';
 
 /**
@@ -89,7 +89,7 @@ const start = (bun: string, root: string) => {
   return { child, lines, messages, request, notify, exited, stderr: () => stderr };
 };
 
-const bun = Sandbox.interpreter();
+const bun = interpreter();
 
 describe.skipIf(bun === undefined)('code-index mcp over stdio', () => {
   let root: string;

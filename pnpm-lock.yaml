@@ -28786,9 +28786,27 @@ importers:
       '@codemirror/language-data':
         specifier: 'catalog:'
         version: 6.5.2
+      '@dxos/agent-code-mode':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/agent-code-mode
+      '@dxos/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/agent-runtime
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../packages/core/compute/ai
+      '@dxos/assistant':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/assistant
+      '@dxos/assistant-toolkit':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/assistant-toolkit
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/compute
+      '@dxos/compute-runtime':
+        specifier: workspace:*
+        version: link:../../packages/core/compute/compute-runtime
       '@dxos/deus':
         specifier: workspace:*
         version: link:../../packages/reflect/deus
@@ -28798,9 +28816,15 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../packages/core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../packages/core/echo/echo-client
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../packages/common/effect
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../packages/common/keys
       '@dxos/node-std':
         specifier: workspace:*
         version: link:../../packages/common/node-std

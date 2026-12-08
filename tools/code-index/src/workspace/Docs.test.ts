@@ -4,34 +4,37 @@
 
 import { describe, expect, test } from 'vitest';
 
-import * as Agent from './Agent.ts';
+import { EffectDialect } from '@dxos/agent-code-mode';
+
+import * as CodeIndexSkill from './CodeIndexSkill.ts';
 import * as Docs from './Docs.ts';
 
 /**
- * The agent's whole contract is the prompt and the tool description, and both are assembled from
- * the `.d.ts` the sandbox is written against. These assert that join: a capability the sandbox has
- * but the docs never mention is a capability the model will not use.
+ * The agent's contract with the services is the declarations and the skill's instructions. These
+ * assert that join: a method the services have but the docs never mention is one the model will not use.
  */
 describe('Docs', () => {
-  test('the declarations name every surface the bridge implements', () => {
+  test('the declarations name every service and every method the services implement', () => {
     const api = Docs.api();
-    expect(api).toContain('declare const rdf');
-    expect(api).toContain('declare const storage');
-    expect(api).toContain('declare const display');
-    expect(api).toContain('declare const symbols');
-    expect(api).toContain('declare const print');
+    for (const service of ['Rdf', 'Symbols', 'Design', 'Display', 'Storage']) {
+      expect(api).toContain(`const ${service}: Service<`);
+    }
+    for (const call of ['query(', 'ask(', 'prefixes:', 'vocabulary:', 'declarations(', 'usages(', 'subgraph(']) {
+      expect(api).toContain(call);
+    }
     for (const call of [
-      'query',
-      'ask',
-      'prefixes',
-      'vocabulary',
-      'diagram',
-      'table',
-      'clear',
-      'declarations',
-      'usages',
+      'markdown(',
+      'diagram(',
+      'table(',
+      'json(',
+      'text(',
+      'graph(',
+      'clear:',
+      'get(',
+      'set(',
+      'keys:',
     ]) {
-      expect(api).toContain(`${call}(`);
+      expect(api).toContain(call);
     }
   });
 
@@ -41,15 +44,19 @@ describe('Docs', () => {
     expect(api).toContain('Persistent, per-project key/value memory');
   });
 
-  test('the system prompt states the rule the whole design rests on', () => {
-    const prompt = Docs.systemPrompt();
-    expect(prompt).toMatch(/only what you publish through the `display` API/);
-    // The examples are in the prompt because a local model writes far better SPARQL with them.
-    expect(prompt).toContain('PREFIX deus:');
+  test('the skill states the rule the whole design rests on, with examples written as Effect code', () => {
+    const instructions = CodeIndexSkill.instructions();
+    expect(instructions).toMatch(/only what you publish through `CodeIndex.Display`/);
+    // The examples are in the instructions because a local model writes far better SPARQL with them.
+    expect(instructions).toContain('PREFIX deus:');
+    expect(instructions).toContain('yield* CodeIndex.Rdf');
+    expect(instructions).not.toContain('await ');
   });
 
-  test("the tool's description carries the API, so its schema alone is enough to write code", () => {
-    expect(Agent.ExecTool.name).toEqual('exec');
-    expect(Agent.ExecTool.description).toContain('declare const rdf');
+  test("the dialect's instructions carry the declarations after Composer's own reference", () => {
+    const prompt = CodeIndexSkill.dialectInstructions({ operations: [] });
+    expect(prompt.startsWith(EffectDialect.instructions({ operations: [] }))).toBe(true);
+    expect(prompt).toContain('const Rdf: Service<');
+    expect(prompt).toContain(`DOCS['skills/${CodeIndexSkill.KEY}.md']`);
   });
 });

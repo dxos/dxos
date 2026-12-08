@@ -19,16 +19,40 @@
       "path": "../../packages/common/effect"
     },
     {
+      "path": "../../packages/common/keys"
+    },
+    {
       "path": "../../packages/common/node-std"
     },
     {
       "path": "../../packages/common/sql-sqlite"
     },
     {
+      "path": "../../packages/core/compute/agent-code-mode"
+    },
+    {
+      "path": "../../packages/core/compute/agent-runtime"
+    },
+    {
       "path": "../../packages/core/compute/ai"
     },
     {
+      "path": "../../packages/core/compute/assistant"
+    },
+    {
+      "path": "../../packages/core/compute/assistant-toolkit"
+    },
+    {
+      "path": "../../packages/core/compute/compute"
+    },
+    {
+      "path": "../../packages/core/compute/compute-runtime"
+    },
+    {
       "path": "../../packages/core/echo/echo"
+    },
+    {
+      "path": "../../packages/core/echo/echo-client"
     },
     {
       "path": "../../packages/plugins/plugin-illustrator"

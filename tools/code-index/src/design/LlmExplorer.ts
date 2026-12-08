@@ -10,14 +10,13 @@ import { createHash } from 'node:crypto';
 import * as Ontology from '../Ontology.ts';
 import * as Store from '../Store.ts';
 import * as Agent from '../workspace/Agent.ts';
-import * as Docs from '../workspace/Docs.ts';
 import * as Log from '../workspace/Log.ts';
 import * as Explore from './Explore.ts';
 import * as Graph from './Graph.ts';
 
 /**
  * The LLM explorer: one workspace-agent turn with a recall-oriented system prompt. The model uses
- * the same sandbox as the chat (SPARQL over the index) to pick seed files and the relations worth
+ * the same services as the chat (SPARQL over the index) to pick seed files and the relations worth
  * walking, and leaves its choice in project storage; the walk and the cards are the deterministic
  * explorer's, so an evaluation of the two compares judgement, not plumbing.
  */
@@ -33,11 +32,7 @@ export const systemPrompt = (): string =>
     "answering a developer's question with a small architecture diagram. Favour RECALL: include anything",
     'plausibly relevant — a later stage prunes. You show nothing to the user.',
     '',
-    'Your one tool, `exec`, runs TypeScript with these globals:',
-    '',
-    '```ts',
-    Docs.api(),
-    '```',
+    'Your `eval` code reaches the index through the `CodeIndex` services declared in your instructions.',
     '',
     'Files are `https://dxos.org/deus/file/<repo path>`; a symbol is its file IRI plus `#<name>`. Useful',
     'predicates: `deus:path`, `deus:declares` (file → symbol), `deus:name`, `deus:doc`, `deus:canonicalName`',
@@ -48,20 +43,22 @@ export const systemPrompt = (): string =>
     "`FILTER(CONTAINS(LCASE(?name), 'runtime'))`.",
     '',
     'Example — exported declarations whose name mentions a word, with their files:',
-    '```ts',
-    'const rows = await rdf.query(`PREFIX deus: <https://dxos.org/vocab/deus#>',
+    '```js',
+    'const rdf = yield* CodeIndex.Rdf;',
+    'const rows = yield* rdf.query(`PREFIX deus: <https://dxos.org/vocab/deus#>',
     '  SELECT ?file ?name WHERE { ?file deus:declares ?s . ?s deus:exported true ; deus:name ?name .',
     "    FILTER(CONTAINS(LCASE(?name), 'agent')) } LIMIT 50`);",
-    'print(rows);',
+    'yield* print(rows);',
     '```',
     '',
     'The relations a later walk can follow from your seeds:',
     RELATION_LIST,
     '',
     'Work in a few steps: search names, docs and paths for the concepts in the question; look at what you',
-    'find; then FINISH with one exec that records your choice, exactly like this:',
-    '```ts',
-    `await storage.set('${RESULT_KEY}', {`,
+    'find; then FINISH with one eval that records your choice, exactly like this:',
+    '```js',
+    'const storage = yield* CodeIndex.Storage;',
+    `yield* storage.set('${RESULT_KEY}', {`,
     "  seeds: [{ iri: 'https://dxos.org/deus/file/packages/…/X.ts', why: 'declares the X service' }],",
     "  relations: ['imports', 'providesService'],",
     '  hops: 2,',
