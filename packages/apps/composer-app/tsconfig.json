@@ -181,6 +181,9 @@
       "path": "../../plugins/plugin-cloudflare"
     },
     {
+      "path": "../../plugins/plugin-cloudflare-ai"
+    },
+    {
       "path": "../../plugins/plugin-cloudflare-os"
     },
     {

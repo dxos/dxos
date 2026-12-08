@@ -112,7 +112,7 @@ export interface Contract<Key extends string, S extends Shape>
 /** The metadata a provider of a contract states, as the contract's schemas type it. */
 export type Metadata<C> = C extends { readonly shape: infer S }
   ? S extends { readonly metadata: infer Fields extends Readonly<Record<string, Wire>> }
-    ? { readonly [K in keyof Fields]: TypeOf<Fields[K]> }
+    ? Schema.Struct.Type<Fields>
     : undefined
   : never;
 
