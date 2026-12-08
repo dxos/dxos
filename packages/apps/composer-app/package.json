@@ -78,6 +78,7 @@
     "@dxos/plugin-board": "workspace:*",
     "@dxos/plugin-bookmarks": "workspace:*",
     "@dxos/plugin-brain": "workspace:*",
+    "@dxos/plugin-budget": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-canvas": "workspace:*",
     "@dxos/plugin-chess": "workspace:*",

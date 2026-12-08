@@ -2716,6 +2716,9 @@ importers:
       '@dxos/plugin-brain':
         specifier: workspace:*
         version: link:../../plugins/plugin-brain
+      '@dxos/plugin-budget':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-budget
       '@dxos/plugin-calls':
         specifier: workspace:*
         version: link:../../plugins/plugin-calls

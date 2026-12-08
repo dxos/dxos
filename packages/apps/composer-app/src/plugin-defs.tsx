@@ -21,6 +21,7 @@ import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
 import * as BookmarksPlugin from '@dxos/plugin-bookmarks/BookmarksPlugin';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as BudgetPlugin from '@dxos/plugin-budget/BudgetPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ChessComPlugin from '@dxos/plugin-chess-com/ChessComPlugin';
@@ -277,6 +278,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
+    BudgetPlugin.make(),
     CallsPlugin.make(),
     CanvasPlugin.make(),
     ChessPlugin.make(),

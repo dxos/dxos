@@ -169,6 +169,9 @@
       "path": "../../plugins/plugin-brain"
     },
     {
+      "path": "../../plugins/plugin-budget"
+    },
+    {
       "path": "../../plugins/plugin-calls"
     },
     {
