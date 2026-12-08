@@ -189,11 +189,13 @@ export class SheetModel extends Resource {
    * here reaches the engine as a new cell once its row or column returns.
    */
   private _placedValues(): Record<string, unknown> {
+    const columns = new Set(this._sheet.columns);
+    const rows = new Set(this._sheet.rows);
     return Object.fromEntries(
       Object.entries(this._sheet.cells)
         .filter(([key]) => {
-          const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
-          return col >= 0 && row >= 0;
+          const [column, row] = key.split('@');
+          return columns.has(column) && rows.has(row);
         })
         .map(([key, { value }]) => [key, value]),
     );

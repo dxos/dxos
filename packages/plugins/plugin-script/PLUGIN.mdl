@@ -755,7 +755,8 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
     - an identity exists
     - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
     - space: a space made from the Northwind Sales template, whose Sales mailbox holds one message
-      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya
+      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya, all eight positioned in the
+      mailbox's feed
     - sheet: an empty sheet named "Email counts" in the space
   steps:
     - name: Open the Sales inbox
@@ -1496,6 +1497,15 @@ decision D-56: QA-4's Enable step expects what the Pipeline tab shows, the switc
   for: user:wittjosiah
   affects: [QA-4]
   why: A review of the PR pointed out that the step ends on the Pipeline tab, where the live state is not shown, so "reads live" had nothing on screen to check.
+```
+
+```mdl
+decision D-57: QA-4's setup has the mailbox's eight messages positioned in its feed, and its demo waits for the source card to count all eight before it checks that none is pending. Refines [D-56].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: The source card counts only positioned messages, so before positioning it reads 0/0 and "none pending" holds with nothing processed.
 ```
 
 ---

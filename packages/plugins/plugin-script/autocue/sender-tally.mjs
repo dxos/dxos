@@ -33,6 +33,8 @@ const PLUGINS = [
 // Asks for a routine without naming a pipeline, and leaves enabling it to the user, as QA-9 does.
 const PROMPT = 'Make a routine that counts the emails from each sender into the Email counts sheet.';
 const AGENT_TIMEOUT = 300_000;
+/** The messages in the mailbox's feed before the demo delivers more. */
+const INBOX_SIZE = 8;
 const BEAT = 1_200;
 
 /** Mail that arrives during the take, as a sync would deliver it. */
@@ -278,37 +280,35 @@ const ask = async (demo, page, prompt) => {
   await page.keyboard.press('Enter');
 };
 
-/** Waits until no companion shows the agent at work. */
-const waitForAgent = (page) =>
-  page.waitForFunction(
-    ({ companion, busy }) =>
-      [...document.querySelectorAll(companion)].every((element) => !new RegExp(busy).test(element.textContent ?? '')),
-    { companion: COMPANION, busy: BUSY.source },
-    { timeout: AGENT_TIMEOUT, polling: 1_000 },
-  );
+/** In the page: true once no companion shows the agent at work. */
+const agentIdle = ({ companion, busy }) =>
+  [...document.querySelectorAll(companion)].every((element) => !new RegExp(busy).test(element.textContent ?? ''));
+const AGENT_IDLE_ARGS = { companion: COMPANION, busy: BUSY.source };
 
 /**
- * Waits until the mailbox's row in the sidebar carries no assistant star: animated while the agent works, amber once
- * it has finished and its reply is unread. The open chat marks its reply read, so the demo stays on it until then.
+ * In the page: true once the mailbox's row in the sidebar carries no assistant star. The star is animated while the
+ * agent works and amber once it has finished and its reply is unread.
  */
-const waitForRead = (page) =>
-  page.waitForFunction(
-    ({ sidebar, label }) => {
-      const glyphSelector = '[data-scope="attention-glyph"][data-part="root"]';
-      const text = [...document.querySelectorAll(`${sidebar} *`)].find(
-        (element) => element.children.length === 0 && element.textContent?.trim() === label,
-      );
-      // The row is the nearest element around the label that holds a glyph.
-      let row = text?.parentElement;
-      while (row && !row.querySelector(glyphSelector)) {
-        row = row.parentElement;
-      }
-      const glyph = row?.querySelector(glyphSelector);
-      return Boolean(glyph) && glyph.getAttribute('data-mark') !== 'star';
-    },
-    { sidebar: '[data-testid="deck.sidebar"]', label: MAILBOX },
-    { timeout: 60_000, polling: 500 },
+const mailboxRead = ({ sidebar, label }) => {
+  const glyphSelector = '[data-scope="attention-glyph"][data-part="root"]';
+  const text = [...document.querySelectorAll(`${sidebar} *`)].find(
+    (element) => element.children.length === 0 && element.textContent?.trim() === label,
   );
+  // The row is the nearest element around the label that holds a glyph.
+  let row = text?.parentElement;
+  while (row && !row.querySelector(glyphSelector)) {
+    row = row.parentElement;
+  }
+  const glyph = row?.querySelector(glyphSelector);
+  return Boolean(glyph) && glyph.getAttribute('data-mark') !== 'star';
+};
+const MAILBOX_READ_ARGS = { sidebar: '[data-testid="deck.sidebar"]', label: MAILBOX };
+
+const waitForAgent = (page) =>
+  page.waitForFunction(agentIdle, AGENT_IDLE_ARGS, { timeout: AGENT_TIMEOUT, polling: 1_000 });
+
+/** The open chat marks the agent's reply read, so the demo stays on it until the mailbox's star clears. */
+const waitForRead = (page) => page.waitForFunction(mailboxRead, MAILBOX_READ_ARGS, { timeout: 60_000, polling: 500 });
 
 /**
  * Scrolls the open script to its first stage and centres it. The editor renders only the lines in view, so it scrolls
@@ -479,10 +479,13 @@ export const steps = [
     name: 'The agent builds a pipeline and tests it',
     narration:
       "The agent builds the routine as a pipeline: a script that runs the mailbox's feed through named stages. It tests it on the mail already in the inbox, and leaves enabling it to you.",
-    // Later steps change the counts, so a replay takes either set as the build having finished.
+    // Later steps change the counts, so a replay takes either set as the build having finished. The build is done
+    // only once the agent is idle and its reply read, so a replay mid-reply still keeps the chat open.
     done: async ({ page }) =>
       (await pipelineName(page)) !== null &&
-      ((await hasCounts(page, FIRST_COUNTS)) || (await hasCounts(page, SECOND_COUNTS))),
+      ((await hasCounts(page, FIRST_COUNTS)) || (await hasCounts(page, SECOND_COUNTS))) &&
+      (await page.evaluate(agentIdle, AGENT_IDLE_ARGS)) &&
+      (await page.evaluate(mailboxRead, MAILBOX_READ_ARGS)),
     run: async ({ demo, page }) => {
       await caption(demo, 'The agent builds a pipeline and tests it on the inbox');
       await demo.speed({ factor: 8 });
@@ -572,6 +575,8 @@ export const steps = [
       await caption(demo, 'Switch on Enable', { position: 'bottom' });
       await demo.click({ selector: ENABLE, label: 'Enable' });
       await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
+      // The card counts only positioned messages, so it reads 0/0 until the feed's eight are positioned.
+      await waitForPipeline(page, 'total', { equals: INBOX_SIZE });
       await waitForPipeline(page, 'pending', { equals: 0 });
       await caption(demo, 'On: every email in the inbox processed', { position: 'bottom', hold: 3_000 });
       await page.waitForTimeout(BEAT * 2);
