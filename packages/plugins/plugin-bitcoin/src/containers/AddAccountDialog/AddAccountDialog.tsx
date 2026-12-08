@@ -26,14 +26,17 @@ const AddAccountForm = Schema.Struct({
     Schema.check(
       Schema.makeFilter((value: string) => {
         const addresses = Bitcoin.parseAddresses(value);
-        const invalid = addresses.filter((address) => !Bitcoin.isAddress(address));
+        const invalid = addresses.filter((address) => !Bitcoin.isWatchable(address));
         if (addresses.length === 0) {
           return 'Enter at least one address.';
         }
         return invalid.length === 0 || `Not a Bitcoin address: ${invalid.join(', ')}`;
       }),
     ),
-    Schema.annotate({ title: 'Addresses', description: 'Public addresses (1…, 3…, bc1…), one per line.' }),
+    Schema.annotate({
+      title: 'Addresses',
+      description: 'Public addresses (1…, 3…, bc1…) or a wallet’s xpub, ypub or zpub, one per line.',
+    }),
   ),
 });
 

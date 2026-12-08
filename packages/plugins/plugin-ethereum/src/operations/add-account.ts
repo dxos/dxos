@@ -46,9 +46,8 @@ const handler: Operation.WithHandler<typeof EthereumOperation.AddAccount> = Ethe
         // An account moved to another portfolio keeps its identity rather than forking.
         { acrossPortfolios: true },
       );
-      if (created) {
-        yield* ensureDailySync(portfolio);
-      }
+      // Also for an account found rather than created: one made another way may lack the trigger that syncs it.
+      yield* ensureDailySync(portfolio);
       return { account: Ref.make(account), created };
     }),
   ),

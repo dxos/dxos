@@ -4,3 +4,4 @@
 
 export * from './esplora.ts';
 export * from './movements.ts';
+export * from './xpub.ts';

@@ -83,8 +83,9 @@ const decodeTransaction = Schema.decodeUnknownSync(Schema.fromJsonString(Bitcoin
  * bitcoin is a holding valued by its price, not money in the portfolio's currency. Returns how many rows were new.
  */
 export const materializeAccount = Effect.fn('materializeAccount')(function* (account: Finance.Account) {
-  const own = new Set(account.addresses ?? []);
   const raws = yield* Ledger.items(account, Bitcoin.RawTransaction);
+  // An extended key's addresses are not listed on the account; each stored transaction names the one it was read for.
+  const own = new Set([...(account.addresses ?? []), ...raws.map((raw) => raw.address)]);
   const movements = raws.flatMap((raw) => movementsOf(decodeTransaction(raw.json), own));
   if (movements.length === 0) {
     return 0;

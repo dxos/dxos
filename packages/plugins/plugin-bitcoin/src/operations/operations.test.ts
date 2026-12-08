@@ -110,6 +110,39 @@ describe('AddAccount', () => {
   );
 
   it.effect(
+    "takes a wallet's extended public key, and schedules the sync of an account made without one",
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const portfolio = yield* addPortfolio();
+        const zpub =
+          'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs';
+        // Made by hand, as an import would: the right chain and key, but no trigger.
+        const made = yield* Database.add(
+          Finance.makeAccount({
+            [Obj.Parent]: portfolio,
+            name: 'Ledger',
+            institution: 'Bitcoin',
+            kind: 'crypto',
+            chain: 'bitcoin',
+            addresses: [zpub],
+          }),
+        );
+        expect(yield* Database.query(Filter.type(Trigger.Trigger)).run).toHaveLength(0);
+
+        const added = yield* Operation.invoke(BitcoinOperation.AddAccount, {
+          portfolio: Ref.make(portfolio),
+          addresses: [zpub],
+        });
+        expect(added.created).toBe(false);
+        expect(Ledger.targetId(added.account)).toBe(made.id);
+        expect(yield* Database.query(Filter.type(Trigger.Trigger)).run).toHaveLength(1);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'refuses what is not a Bitcoin address',
     Effect.fnUntraced(
       function* ({ expect }) {
@@ -119,6 +152,49 @@ describe('AddAccount', () => {
           addresses: [HAL, '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'],
         }).pipe(Effect.exit);
         expect(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '').toMatch(/Not a Bitcoin address: 0xd8dA/);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+});
+
+describe('materializeAccount', () => {
+  it.effect(
+    'reads a transaction as its own when it was stored for an address the account does not list',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const portfolio = yield* addPortfolio();
+        // An extended key's derived addresses are never listed on the account; HAL here stands for one of them.
+        const account = yield* Database.add(
+          Finance.makeAccount({
+            [Obj.Parent]: portfolio,
+            name: 'Ledger',
+            institution: 'Bitcoin',
+            kind: 'crypto',
+            chain: 'bitcoin',
+            addresses: [
+              'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs',
+            ],
+          }),
+        );
+        yield* recordSnapshot(account, recordedSnapshot([HAL]));
+        const listed = yield* Database.add(
+          Finance.makeAccount({
+            [Obj.Parent]: portfolio,
+            name: 'Hal',
+            institution: 'Bitcoin',
+            kind: 'crypto',
+            chain: 'bitcoin',
+            addresses: [HAL],
+          }),
+        );
+        yield* recordSnapshot(listed, recordedSnapshot([HAL]));
+        const quantities = (rows: readonly Finance.Transaction[]) =>
+          rows.map((row) => row.quantity ?? 0).sort((left, right) => left - right);
+        const derived = yield* Ledger.items(account, Finance.Transaction);
+        expect(derived.length).toBeGreaterThan(0);
+        expect(quantities(derived)).toEqual(quantities(yield* Ledger.items(listed, Finance.Transaction)));
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

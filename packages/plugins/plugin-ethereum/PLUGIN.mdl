@@ -180,7 +180,7 @@ op AddAccount
   key: org.dxos.operation.ethereum.addAccount
   desc: |
     Adds a watch-only Ethereum account to a portfolio from its public addresses and creates the portfolio's daily sync
-    trigger if it has none. Syncs nothing itself.
+    trigger if it has none, also when the account already exists. Syncs nothing itself.
   input:
     portfolio: Ref<Finance.Portfolio>
     name?: string                # default "Ethereum"
@@ -247,7 +247,7 @@ feat F-2: Sync
   req F-2.3:
     desc: Pending transactions are not read; they are recorded once a block includes them.
   req F-2.4:
-    when: op:AddAccount creates the first Ethereum account of a portfolio
+    when: op:AddAccount adds or finds an Ethereum account of a portfolio that has no daily sync trigger
     then: |
       a timer trigger on cron 45 6 * * * (06:45 UTC), parented to the portfolio with its serialized
       op:SyncAccounts, runs the sync with the portfolio as input; the local timer fires only while the app is open
@@ -468,6 +468,16 @@ decision D-10: "Add Ethereum account" is a toolbar action on every portfolio tha
   for: user:dmaretskyi
   affects: [AddAccountDialog, PortfolioToolbarActions, F-1.1, F-2.4]
   why: It matches plugin-bitcoin, so both chains are added the same way; a quarter hour after its sync keeps the two from running together.
+```
+
+```mdl
+decision D-11: op:AddAccount ensures the portfolio's daily sync trigger also when the account already exists. Amends [D-10].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AddAccount, F-2.4]
+  why: Accounts created by an import rather than the dialog had no trigger and never synced; re-adding one is how its trigger is restored, the same as plugin-bitcoin D-10.
+  rejected: A separate operation to schedule the sync, which an assistant would have to know to call.
 ```
 
 ## Appendix: Extension Definitions
