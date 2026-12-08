@@ -23,24 +23,62 @@ const reference = () => (process.env.NOW ? new Date(process.env.NOW) : new Date(
 
 const person = (name: string, email: string): Actor.Actor => ({ role: 'user', name, email });
 
-// Each sender writes from a company's domain, so a pipeline that extracts contacts finds three organizations.
+/** The user's own address; the mailbox is named after it, as a synced account's mailbox is. */
+export const MAILBOX_ADDRESS = 'me@example.com';
+
+const me = person('Me', MAILBOX_ADDRESS);
+
+// Each sender writes from a company's domain. The user corresponds with the first three (two replied, one was written
+// to), so a contacts stage saves them and skips the newsletter and the cold pitch.
 
 export const PEOPLE: ReadonlyArray<Actor.Actor> = [
   person('Alice Park', 'alice@lumenlabs.example'),
   person('Bob Okafor', 'bob@northwind.example'),
   person('Carol Diaz', 'carol@quantahealth.example'),
+  person('Dan Reyes', 'dan@growthloop.example'),
+  person('Cloud Weekly', 'news@cloudweekly.example'),
 ];
 
-const [alice, bob, carol] = PEOPLE;
+const [alice, bob, carol, dan, newsletter] = PEOPLE;
 
-/** Six messages, three of which ask a question. */
-export const EMAIL_SEEDS: ReadonlyArray<{ from: Actor.Actor; subject: string; body: string; minutesAgo: number }> = [
+export type EmailSeed = {
+  from: Actor.Actor;
+  /** Defaults to the user; a message to anyone else is one the user sent. */
+  to?: Actor.Actor;
+  subject: string;
+  body: string;
+  minutesAgo: number;
+  listUnsubscribe?: string;
+};
+
+/** Nine messages, three of which ask a question; the last is one the user sent. */
+export const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
   { from: alice, subject: 'Launch checklist', body: 'Here is the checklist for Thursday.', minutesAgo: 20 },
   { from: bob, subject: 'Invoice #1042', body: 'Can you approve the October invoice by Friday?', minutesAgo: 45 },
   { from: alice, subject: 'Re: Launch checklist', body: 'One more item: the press note.', minutesAgo: 70 },
+  {
+    from: newsletter,
+    subject: 'This week in cloud',
+    body: 'Five launches worth a look this week.',
+    minutesAgo: 90,
+    listUnsubscribe: '<https://cloudweekly.example/unsubscribe>',
+  },
   { from: carol, subject: 'Coffee next week', body: 'Are you free on Tuesday morning?', minutesAgo: 110 },
+  {
+    from: dan,
+    subject: 'More qualified leads',
+    body: 'We help sales teams double their qualified leads in a quarter. Happy to send a short case study.',
+    minutesAgo: 140,
+  },
   { from: bob, subject: 'Re: Invoice #1042', body: 'Paid, thanks!', minutesAgo: 160 },
   { from: alice, subject: 'Slides for the board', body: 'Could you review the draft slides?', minutesAgo: 230 },
+  {
+    from: me,
+    to: carol,
+    subject: 'Quanta Health intro',
+    body: "Good to meet you at the summit. Let's find a time to talk next week.",
+    minutesAgo: 300,
+  },
 ];
 
 /** The name of the task list the pipeline files into. */
@@ -52,7 +90,7 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('foll
   schemas: [Feed.Feed, Mailbox.Mailbox, Message.Message, Tag.Tag, TagIndex.TagIndex],
   run: () =>
     Effect.gen(function* () {
-      const mailbox = yield* Database.add(Mailbox.make({ name: 'Inbox' }));
+      const mailbox = yield* Database.add(Mailbox.make({ name: MAILBOX_ADDRESS }));
       const feed = mailbox.feed.target;
       const index = mailbox.tags.target;
       if (!feed || !index) {
@@ -64,12 +102,17 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('foll
           created: new Date(now - seed.minutesAgo * 60_000).toISOString(),
           sender: seed.from,
           blocks: [{ _tag: 'text', text: seed.body }],
-          properties: { subject: seed.subject, to: 'me@example.com' },
+          properties: {
+            subject: seed.subject,
+            to: (seed.to ?? me).email,
+            ...(seed.listUnsubscribe ? { listUnsubscribe: seed.listUnsubscribe } : {}),
+          },
         }),
       );
-      // The mailbox's Inbox view lists only messages that carry the inbox tag, as synced mail does.
+      // The mailbox's Inbox view lists only messages that carry the inbox tag, as synced mail does; sent mail has none.
+      const received = messages.filter((message) => message.sender?.email !== MAILBOX_ADDRESS);
       yield* SampleSpace.tagBatch(
-        messages.map((message) => ({ object: message, key: 'inbox' })),
+        received.map((message) => ({ object: message, key: 'inbox' })),
         { index, resolve: (db) => SystemTags.findOrCreateSystemTag(db, 'inbox') },
       );
       yield* SampleSpace.appendToFeed(feed, messages);

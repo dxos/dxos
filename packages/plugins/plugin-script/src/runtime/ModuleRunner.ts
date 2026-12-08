@@ -12,11 +12,13 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import * as Echo from '@dxos/echo';
 import {
@@ -226,8 +228,17 @@ const runModule = Effect.fnUntraced(function* (
     Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
-  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
-  const output = yield* program;
+  // The services the script declares, as an operation does; what its process does not already hold (the AI
+  // service) comes from the process's broker, for the length of the run.
+  const held = yield* Effect.context<HandlerServices>();
+  const wanted = exported.services.filter((tag) => Option.isNone(Context.getOption(held, tag)));
+  const program: Effect.Effect<unknown, unknown, HandlerServices | Scope.Scope> = Effect.gen(function* () {
+    const declared = yield* ServiceBroker.resolveAll(wanted, {}).pipe(
+      Effect.mapError((error) => new ModuleError({ message: `The script needs a service: ${errorText(error)}` })),
+    );
+    return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(declared));
+  });
+  const output = yield* Effect.scoped(program);
   return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
     Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),
   );

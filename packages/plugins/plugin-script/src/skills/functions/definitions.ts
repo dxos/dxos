@@ -171,11 +171,15 @@ const SCRIPT_FORMAT = [
   - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
     reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
+  - To ask the language model (to summarize an email, draft a reply), declare \`AiService.AiService\` in \`services\`
+    beside \`Database.Service\`, as an operation does, and provide a model to \`LanguageModel.generateText\`
+    (\`import { AiService } from '@dxos/ai'\`, \`import * as LanguageModel from 'effect/ai/LanguageModel'\`):
+    \`const { text } = yield* LanguageModel.generateText({ prompt }).pipe(Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)));\`
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
-    effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
+    effect/Console, effect/Layer, effect/ai/LanguageModel), @dxos/ai, @dxos/compute/Operation, @dxos/echo,
+    @dxos/extractor-lib, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email, @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`

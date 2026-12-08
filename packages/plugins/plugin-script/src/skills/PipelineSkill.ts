@@ -68,8 +68,10 @@ export const make = (): Skill.Skill =>
         user sees the chain as the pipeline. A stage that does its own work on the way (saves a contact, writes a
         summary) is a Stage.map that does it, ends with Stage.created(), and passes the item on; put it before the
         filters that narrow the items, so it sees every item. A stage sees its items before the sink does, so a
-        stage that makes one object per key (a contact per sender) keeps its own record of the keys it has made,
-        filled as it makes them, rather than reading what the sink writes.
+        stage that makes one object per key (a document per organization) keeps its own record of the keys it has
+        made, filled as it makes them, rather than reading what the sink writes. When another skill has instructions
+        or a resource for the stage's work (the Inbox skill's for saving contacts), read them and use the functions
+        they name rather than writing your own rules.
         Call DeployPipeline only when the user asks you to enable or disable one.
       `,
     }),

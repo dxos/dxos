@@ -7,28 +7,36 @@ task for each email that asks a question, tests it on the mail already there, th
 - `Requires`: none
 - `Optional`: none
 - `Provides`: none
-- `Clock`: mail from −230m to −20m
+- `Clock`: mail from −300m to −20m
 - `Used by`: `org.dxos.plugin-debug.template.follow-ups`
 
 ## Contents
 
 ### Mail
 
-One `Mailbox` named Inbox; its feed holds 6 `Message.Message`s, each sender an `Actor` with an email and each
-tagged `inbox`, so the mailbox's Inbox view lists them as it does synced mail. Three of the bodies ask a question,
-marked below.
+One `Mailbox` named after its account, me@example.com; its feed holds 9 `Message.Message`s, each sender an `Actor`
+with an email. The 8 received messages are tagged `inbox`, so the mailbox's Inbox view lists them as it does synced
+mail; the one the user sent is not. Three of the bodies ask a question, marked below.
 
-| Key                 | From       | Subject              | Body                                           | Asks | Sent  |
-| ------------------- | ---------- | -------------------- | ---------------------------------------------- | ---- | ----- |
-| `launchChecklist`   | Alice Park | Launch checklist     | Here is the checklist for Thursday.            | no   | −20m  |
-| `invoice`           | Bob Okafor | Invoice #1042        | Can you approve the October invoice by Friday? | yes  | −45m  |
-| `launchChecklistRe` | Alice Park | Re: Launch checklist | One more item: the press note.                 | no   | −70m  |
-| `coffee`            | Carol Diaz | Coffee next week     | Are you free on Tuesday morning?               | yes  | −110m |
-| `invoiceRe`         | Bob Okafor | Re: Invoice #1042    | Paid, thanks!                                  | no   | −160m |
-| `boardSlides`       | Alice Park | Slides for the board | Could you review the draft slides?             | yes  | −230m |
+| Key                 | From        | To    | Subject              | Body                                                   | Asks | Sent  |
+| ------------------- | ----------- | ----- | -------------------- | ------------------------------------------------------ | ---- | ----- |
+| `launchChecklist`   | Alice Park  | me    | Launch checklist     | Here is the checklist for Thursday.                    | no   | −20m  |
+| `invoice`           | Bob Okafor  | me    | Invoice #1042        | Can you approve the October invoice by Friday?         | yes  | −45m  |
+| `launchChecklistRe` | Alice Park  | me    | Re: Launch checklist | One more item: the press note.                         | no   | −70m  |
+| `newsletter`        | Cloud Weekly | me   | This week in cloud   | Five launches worth a look this week.                  | no   | −90m  |
+| `coffee`            | Carol Diaz  | me    | Coffee next week     | Are you free on Tuesday morning?                       | yes  | −110m |
+| `pitch`             | Dan Reyes   | me    | More qualified leads | We help sales teams double their qualified leads. ...  | no   | −140m |
+| `invoiceRe`         | Bob Okafor  | me    | Re: Invoice #1042    | Paid, thanks!                                          | no   | −160m |
+| `boardSlides`       | Alice Park  | me    | Slides for the board | Could you review the draft slides?                     | yes  | −230m |
+| `intro`             | me          | Carol | Quanta Health intro  | Good to meet you at the summit. Let's talk next week.  | no   | −300m |
 
 Addresses, one company domain each: alice@lumenlabs.example (Lumen Labs), bob@northwind.example (Northwind),
-carol@quantahealth.example (Quanta Health).
+carol@quantahealth.example (Quanta Health), dan@growthloop.example (Growthloop), news@cloudweekly.example (Cloud
+Weekly, with a `List-Unsubscribe` header).
+
+The user corresponds with Alice, Bob and Carol: Alice and Bob replied to the user, and the user wrote to Carol. So a
+contacts stage that uses the contact rules (plugin-inbox's Inbox skill, `contacts` resource) saves those three and
+skips the newsletter and the cold pitch.
 
 ### Tasks
 
@@ -42,4 +50,4 @@ carol@quantahealth.example (Quanta Health).
 
 ## Checks
 
-- The archive holds 1 mailbox, 6 messages and 1 task set with no tasks.
+- The archive holds 1 mailbox, 9 messages and 1 task set with no tasks.

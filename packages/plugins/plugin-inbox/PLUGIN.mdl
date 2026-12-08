@@ -565,7 +565,10 @@ runnables, disabled by default, surfaced in the automations companion.
 ## Skills
 
 - **Inbox** (`org.dxos.skill.inbox`, agent-enableable; attached to Mailbox via SkillsAnnotation) —
-  mailbox management: ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage.
+  mailbox management: ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
+  resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
+  machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
+  saves them with `deriveCorrespondents` and `buildContactGraph`.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -798,6 +801,18 @@ test QA-2: Create a draft calendar event and save it to Google
 ```
 
 ---
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
+
+```mdl
+decision D-1: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The user wants a contacts stage to use judgment (no newsletters, no unsolicited inbound) and to reuse the rules the app already has, found through a skill resource rather than listed as an operation.
+```
 
 ## Appendix: Extension Definitions
 

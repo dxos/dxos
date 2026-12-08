@@ -487,6 +487,37 @@ export default Operation.make({
   );
 
   it.effect(
+    'provides the services a script declares, as an operation declares them',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+const Greeter = Context.Service('com.example/Greeter');
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.greetDeclared') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+  services: [Greeter],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const greeter = yield* Greeter;
+      return greeter.greet('declared');
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('hello declared');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
     'fails the script, naming the service, when the broker serves no such service',
     Effect.fnUntraced(function* () {
       const result = yield* run(`

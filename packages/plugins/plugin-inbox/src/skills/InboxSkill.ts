@@ -11,6 +11,8 @@ import { trim } from '@dxos/util';
 
 import { InboxOperation, Mailbox } from '#types';
 
+import { CONTACTS } from './resources/contacts.ts';
+
 export const key = Mailbox.SKILL_KEY;
 
 export type InboxSkillOptions = {
@@ -72,7 +74,13 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
         # Email extraction
         Parse confirmation emails (e.g., flight bookings or hotel reservations) into structured objects.
 
+        # Contacts
+        Before saving senders as contacts (a pipeline stage that extracts people and organizations from email),
+        read this skill's \`contacts\` resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`contacts\`).
+        It says which senders qualify and which library functions decide it.
+
         Note: Sending emails is handled by the "Inbox (Send)" skill.
       `,
     }),
+    resources: { contacts: CONTACTS },
   });

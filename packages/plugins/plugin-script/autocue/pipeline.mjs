@@ -19,11 +19,13 @@
 
 const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-9';
 const SPACE = 'Follow-ups';
+/** The mailbox, named after its account's address as a synced mailbox is. */
+const MAILBOX = 'me@example.com';
 const TEMPLATE = 'org.dxos.plugin-debug.template.follow-ups';
 const PLUGINS = ['org.dxos.plugin.debug', 'org.dxos.plugin.script', 'org.dxos.plugin.inbox', 'org.dxos.plugin.tasks'];
 const PROMPT = 'Make a routine that files a task in my Follow-ups list for each email here that asks a question.';
 const AGENT_TIMEOUT = 420_000;
-/** The tasks the six seeded emails ask for. */
+/** The tasks the nine seeded emails ask for. */
 const TASKS = 3;
 /** The email the demo delivers while the pipeline is live, which asks one more. */
 const NEW_EMAIL = {
@@ -33,8 +35,10 @@ const NEW_EMAIL = {
 };
 const BEAT = 1_200;
 
-/** The three senders' companies, one organization each. */
-const SENDERS = 3;
+/**
+ * The senders the user corresponds with, one organization each. The newsletter and the cold pitch get neither.
+ */
+const CORRESPONDENTS = 3;
 
 /**
  * The stages the demo asks the agent to add to the routine, one at a time after the first test. Each says what the
@@ -43,14 +47,13 @@ const SENDERS = 3;
 const ADDED_STAGES = [
   {
     name: 'contacts',
-    prompt:
-      'Add a stage that saves each sender as a contact, with an organization for the company their address is at.',
-    caption: 'A contact and an organization for each sender',
+    prompt: "Add a stage that saves the people I work with as contacts, with an organization for each one's company.",
+    caption: 'Contacts for the people you write to; no newsletter, no cold pitch',
     holds: async (page) =>
-      (await countOf(page, 'org.dxos.type.person')) === SENDERS &&
-      (await countOf(page, 'org.dxos.type.organization')) === SENDERS,
+      (await countOf(page, 'org.dxos.type.person')) === CORRESPONDENTS &&
+      (await countOf(page, 'org.dxos.type.organization')) === CORRESPONDENTS,
     describe: async (page) =>
-      `The space holds ${await countOf(page, 'org.dxos.type.person')} people and ${await countOf(page, 'org.dxos.type.organization')} organizations, not ${SENDERS} of each.`,
+      `The space holds ${await countOf(page, 'org.dxos.type.person')} people and ${await countOf(page, 'org.dxos.type.organization')} organizations, not ${CORRESPONDENTS} of each.`,
   },
 ];
 
@@ -337,13 +340,13 @@ export const steps = [
   },
   {
     name: 'Open the Inbox',
-    narration: 'The space holds an Inbox with six emails, three of which ask a question, and an empty Follow-ups list.',
+    narration: 'The space holds a mailbox of nine emails, three of which ask a question, and an empty Follow-ups list.',
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
       await demo.title({ value: 'Routines', subtitle: 'Ask, inspect, enable', hold: 3_600 });
-      await caption(demo, 'An Inbox of six emails; three ask a question');
-      await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
+      await caption(demo, 'A mailbox of nine emails; three ask a question');
+      await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
       await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(BEAT * 2);
     },
@@ -394,7 +397,7 @@ export const steps = [
       if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
         throw new Error('The pipeline shows no stages: the script ran no @dxos/pipeline stage.');
       }
-      await caption(demo, '0/6 processed: a test does not move the pipeline along');
+      await caption(demo, '0/9 processed: a test does not move the pipeline along');
       await page.waitForTimeout(BEAT * 3);
     },
   },
@@ -427,7 +430,7 @@ export const steps = [
       done: ({ page }) => stage.holds(page),
       run: async ({ demo, page }) => {
         await caption(demo, `Ask for one more stage: ${stage.name}`);
-        await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
+        await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
         await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
         await askAssistant(demo, page, stage.prompt);
       },
@@ -470,7 +473,7 @@ export const steps = [
       await demo.click({ selector: DEPLOY, label: 'Enable' });
       await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });
-      await caption(demo, 'Live: 6/6 processed');
+      await caption(demo, 'Live: 9/9 processed');
       await page.waitForTimeout(BEAT * 2);
     },
   },

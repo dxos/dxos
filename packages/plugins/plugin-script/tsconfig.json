@@ -59,6 +59,9 @@
       "path": "../../core/compute/edge-compute"
     },
     {
+      "path": "../../core/compute/extractor-lib"
+    },
+    {
       "path": "../../core/compute/link"
     },
     {

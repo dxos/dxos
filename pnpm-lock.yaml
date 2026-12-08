@@ -18874,6 +18874,9 @@ importers:
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
+      '@dxos/extractor-lib':
+        specifier: workspace:*
+        version: link:../../core/compute/extractor-lib
       '@dxos/halo':
         specifier: workspace:*
         version: link:../../core/halo/halo
