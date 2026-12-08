@@ -359,6 +359,45 @@ describe('ServiceBroker.query', () => {
       expect(yield* (yield* found[0]).shout('hi')).toEqual('HI');
     }),
   );
+
+  it.effect('finds providers by key alone, filters their listed metadata, and calls them by method name', () =>
+    Effect.gen(function* () {
+      const local = yield* makeQuoteMesh;
+      const listed = yield* ServiceBroker.list.pipe(Effect.provideService(ServiceBroker.ServiceBroker, local.broker));
+      expect(listed.filter(({ contract }) => contract === Quote.key).map(({ key }) => key)).toEqual([
+        Service.instanceKey(Quote.key, 'crypto'),
+        Service.instanceKey(Quote.key, 'stocks'),
+      ]);
+      const found = yield* ServiceBroker.query(Quote.key, Filter.props({ costPerCall: Filter.lte(5) })).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(found.map(({ id, host, metadata }) => [id, host, metadata.markets])).toEqual([
+        ['crypto', 'local', ['crypto']],
+        ['stocks', 'edge', ['stock', 'etf']],
+      ]);
+      // One by reference in this host, one over rpc, neither through a contract the caller holds.
+      const answers: unknown[] = [];
+      for (const instance of found) {
+        const client = yield* instance;
+        answers.push(yield* client.quote('BTC'));
+      }
+      expect(answers).toEqual(['BTC by crypto', 'BTC by stocks']);
+      // Each provider decodes the JSON by its own contract, in either host.
+      for (const instance of found) {
+        const client = yield* instance;
+        expect(yield* Effect.flip(client.quote(42))).toBeInstanceOf(Service.CallError);
+      }
+
+      const free = yield* ServiceBroker.query(Quote.key, Filter.props({ costPerCall: Filter.lte(0) })).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(free.map(({ id }) => id)).toEqual(['stocks']);
+      const none = yield* ServiceBroker.query('org.dxos.test.unknown').pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(none).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe('ServiceBroker.describe', () => {

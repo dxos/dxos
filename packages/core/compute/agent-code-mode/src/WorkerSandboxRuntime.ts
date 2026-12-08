@@ -11,8 +11,11 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as RpcClient from 'effect/rpc/RpcClient';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, JsonSchema, Type } from '@dxos/echo';
 import { EchoClient } from '@dxos/echo-client';
@@ -161,6 +164,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
 
     const runtime = Context.make(Database.Service, { db }).pipe(
       Context.add(Operation.Service, forwardOperations(invokeDefinition)),
+      Context.add(ServiceBroker.ServiceBroker, forwardServices(client)),
     );
 
     const dialect = DIALECTS[init.dialect];
@@ -289,6 +293,44 @@ const forwardOperations = (
       (error: unknown) => ({ error: error instanceof Error ? error : new Error(describe(error)) }),
     ),
 });
+
+/**
+ * The process's service broker as the worker reaches it: its listing, and the services `ServiceBroker.query` found by
+ * key, each called by method name on the host. A contract the code was written against cannot be, since the worker
+ * holds no contract's schemas.
+ */
+const forwardServices = (client: SandboxClient): ServiceBroker.ServiceBroker => {
+  const list = client['Sandbox.services']().pipe(Effect.orDie);
+  return ServiceBroker.make(
+    <I, S>(requested: Context.Key<I, S>) => {
+      const tag = requested;
+      if (!Service.isDynamic(tag)) {
+        return Effect.fail(
+          new ServiceBroker.ServiceNotAvailableError(tag.key, {
+            message: `Only a service found with ServiceBroker.query('<key>') can be called in the sandbox, not ${tag.key}.`,
+          }),
+        );
+      }
+      const call = (method: string) => (payload: unknown) =>
+        client['Sandbox.serviceCall']({ key: tag.key, method, payload: toWire(payload) ?? null }).pipe(
+          Effect.orDie,
+          Effect.flatMap((outcome) =>
+            outcome._tag === 'Ok'
+              ? Effect.succeed(outcome.value)
+              : Effect.fail(
+                  new Service.CallError({ message: outcome.message, context: { key: tag.key, member: method } }),
+                ),
+          ),
+        );
+      const methods = Object.fromEntries(Object.keys(tag.shape.methods).map((method) => [method, call(method)]));
+      // Looked up by the requested tag, so the client comes back as the type that tag names.
+      return Effect.fromOption(
+        Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, methods]])), requested),
+      ).pipe(Effect.mapError(() => new ServiceBroker.ServiceNotAvailableError(tag.key)));
+    },
+    { services: { get: list, changes: Stream.fromEffect(list) } },
+  );
+};
 
 /**
  * A tool call's input as it crosses the thread: its JSON form, which is what the host's tool path

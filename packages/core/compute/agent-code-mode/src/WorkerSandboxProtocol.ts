@@ -7,6 +7,7 @@ import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 
 import { ClientServicesRpcs } from '@dxos/client-protocol';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type { JsonSchema } from '@dxos/echo';
 
 import { Attachment } from './attachments.ts';
@@ -97,6 +98,18 @@ export const SandboxHostRpcs = RpcGroup.make(
   Rpc.make('Sandbox.resolveType', {
     payload: Schema.Struct({ uri: Schema.String }),
     success: Schema.NullOr(Schema.Any),
+  }),
+  // What the process's service broker lists, so the code finds a service by key; empty where the host has no broker.
+  Rpc.make('Sandbox.services', {
+    success: Schema.Array(ServiceBroker.ServiceInfo),
+  }),
+  // A method of a listed service, called by name with JSON through the process's broker; the service's failure is data.
+  Rpc.make('Sandbox.serviceCall', {
+    payload: Schema.Struct({ key: Schema.String, method: Schema.String, payload: Schema.Json }),
+    success: Schema.Union([
+      Schema.Struct({ _tag: Schema.Literal('Ok'), value: Schema.Json }),
+      Schema.Struct({ _tag: Schema.Literal('Error'), message: Schema.String }),
+    ]),
   }),
 );
 

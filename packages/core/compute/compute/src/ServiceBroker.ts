@@ -232,6 +232,14 @@ export const get = <Tag extends Context.Key<any, any>>(
   tag: Tag,
 ): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker> => resolve(tag, {});
 
+/**
+ * Every service the {@link ServiceBroker} in context lists, in every host it reaches: where code that knows no key
+ * starts, before it {@link query}s one by its key.
+ */
+export const list: Effect.Effect<readonly ServiceInfo[], never, ServiceBroker> = ServiceBroker.use(
+  (broker) => broker.services.get,
+);
+
 class InstanceImpl<C extends Service.AnyTag & Service.AnyContract>
   extends Effectable.Class<Context.Service.Shape<C>, ServiceNotAvailableError, Scope.Scope>
   implements Service.Instance<C>
@@ -267,17 +275,34 @@ export type MetadataFilter<C> = Filter.Filter<{
 }>;
 
 /**
- * The providers of `contract` the {@link ServiceBroker} in context reaches, in every host, that
- * satisfy the contract's version and whose metadata matches `filter`. The filter is data, so a
- * broker can forward it to another host.
+ * The providers the {@link ServiceBroker} in context reaches, in every host, whose metadata matches `filter`. The
+ * filter is data, so a broker can forward it to another host.
+ *
+ * Given a contract, the providers that satisfy its version, typed by it. Given a contract's key, every provider of
+ * that key, each with a {@link Service.Dynamic} contract rebuilt from its listing: code that discovers services at
+ * run time calls them by method name with plain values.
  *
  * @example
  * ```ts
  * const [source] = yield* ServiceBroker.query(PriceSource, Filter.props({ assetClasses: Filter.contains('crypto') }));
- * const prices = yield* (yield* source).history({ symbol: 'BTC', since });
+ * const client = yield* source;
+ * const prices = yield* client.history({ symbol: 'BTC', since });
  * ```
  */
-export const query = <C extends Service.AnyTag & Service.AnyContract>(
+export const query: {
+  <C extends Service.AnyTag & Service.AnyContract>(
+    contract: C,
+    filter?: MetadataFilter<C>,
+  ): Effect.Effect<readonly Service.Instance<C>[], never, ServiceBroker>;
+  (key: string, filter?: Filter.Any): Effect.Effect<readonly Service.Instance<Service.Dynamic>[], never, ServiceBroker>;
+} = (
+  target: (Service.AnyTag & Service.AnyContract) | string,
+  filter?: Filter.Any,
+  // Each overload's instances are typed by its own contract, which one implementation can only return untyped.
+): Effect.Effect<readonly Service.Instance<any>[], never, ServiceBroker> =>
+  typeof target === 'string' ? queryKey(target, filter) : queryContract(target, filter);
+
+const queryContract = <C extends Service.AnyTag & Service.AnyContract>(
   contract: C,
   filter?: MetadataFilter<C>,
 ): Effect.Effect<readonly Service.Instance<C>[], never, ServiceBroker> =>
@@ -295,6 +320,31 @@ export const query = <C extends Service.AnyTag & Service.AnyContract>(
       return [new InstanceImpl(contract, info, metadata, broker.resolve(tagOf(contract, info), {}))];
     });
   });
+
+const queryKey = (
+  key: string,
+  filter?: Filter.Any,
+): Effect.Effect<readonly Service.Instance<Service.Dynamic>[], never, ServiceBroker> =>
+  Effect.gen(function* () {
+    const broker = yield* ServiceBroker;
+    const services = yield* broker.services.get;
+    return services.flatMap((info): Service.Instance<Service.Dynamic>[] => {
+      if ((info.key !== key && info.contract !== key) || info.kind !== 'contract') {
+        return [];
+      }
+      // Matched as listed: with no contract in hand there is no schema to decode the metadata by.
+      const metadata = isRecord(info.metadata) ? info.metadata : {};
+      if (filter && !filterMatchValue(filter.ast, metadata)) {
+        return [];
+      }
+      // Keyed as listed, so an instance resolves under its own key and a sole provider under the contract's.
+      const contract = Service.dynamic({ key: info.key, version: info.version, methods: info.methods });
+      return [new InstanceImpl(contract, info, metadata, broker.resolve(contract, {}))];
+    });
+  });
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * A broker that resolves every request under `context`, whatever context the request names.

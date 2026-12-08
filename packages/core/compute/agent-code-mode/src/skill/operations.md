@@ -39,16 +39,33 @@ if (exit._tag === 'Failure') {
 
 Most of what an operation does to a single object is a line of `Obj` / `Database` code. Prefer that.
 
-## Services no operation exposes
+## Services
 
-A service the workspace provides but no operation wraps is resolved by its key through the process's
-service broker. Name the service with a tag, and resolve it:
+A service the workspace provides but no operation wraps is reached through the process's service
+broker. You need no definition of it: list what is there, find the providers of a key, choose one by
+what it states about itself (its `metadata`), and call its methods by name with plain JSON.
 
 ```js
-const Clock = Context.Service('com.example/Clock');
-const clock = yield* ServiceBroker.get(Clock);
-yield* print(clock.now());
+const services = yield* ServiceBroker.list;
+yield* print(services.map((service) => [service.contract ?? service.key, service.id, service.methods, service.metadata]));
 ```
 
-The broker resolves under this conversation's own space and identity. A key no provider serves fails
-with `ServiceNotAvailableError`; prefer an operation when one does the job, since it checks permissions.
+```js
+const generators = yield* ServiceBroker.query(
+  'org.dxos.service.studio.videoGenerator',
+  Filter.props({ pricePerSecond: Filter.lte(0.03) }),
+);
+const cheapest = generators.toSorted((a, b) => a.metadata.pricePerSecond - b.metadata.pricePerSecond)[0];
+const generator = yield* cheapest;
+const clip = yield* generator.generate({ prompt: 'A paper boat on a pond', duration: 3 });
+```
+
+- `ServiceBroker.query(key, filter?)` takes a contract's key (every provider of it) or one provider's
+  own key, and an optional `Filter.props` over the listed metadata. An empty array means none matched.
+- `yield*` a found provider once to get its client; each method takes one JSON payload and returns
+  JSON. A method that streams its result cannot be called this way.
+- A payload the provider rejects, or a failure of the service, fails the call with
+  `ServiceCallError`; contain it with `Effect.exit` as above. A service may cost money: read its
+  metadata before you call it, and call it once.
+- The broker resolves under this conversation's own space and identity. Prefer an operation when one
+  does the job, since it checks permissions.

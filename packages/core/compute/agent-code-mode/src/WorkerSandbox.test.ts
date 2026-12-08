@@ -5,12 +5,15 @@
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
+import { ServiceRuntime } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -204,6 +207,31 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
   };
 };
 
+/** A contract the code in the worker holds no definition of: it finds the providers by key and calls them by name. */
+const VideoGenerator = Service.make('com.example.service.videoGenerator', {
+  version: '0.1.0',
+  metadata: { pricePerSecond: Schema.Number },
+  methods: {
+    generate: {
+      payload: Schema.Struct({ prompt: Schema.String, duration: Schema.Number }),
+      success: Schema.Struct({ url: Schema.String }),
+    },
+  },
+  properties: {},
+  events: {},
+});
+
+const generatorProvider = (id: string, pricePerSecond: number) =>
+  Service.provide(VideoGenerator, {
+    id,
+    lifecycle: 'application',
+    metadata: { pricePerSecond },
+    make: () =>
+      Layer.succeed(VideoGenerator, {
+        generate: ({ prompt, duration }) => Effect.succeed({ url: `${id}://${duration}s/${prompt.length}` }),
+      }),
+  });
+
 describe('worker sandbox', () => {
   test('reads and writes the host database from another thread', async () => {
     const { db, run } = await setup();
@@ -321,6 +349,26 @@ describe('worker sandbox', () => {
     const output = await run(`print(await describe(await ops.lookup({ id: '${task.id}' })));`);
     expect(output).toMatch(new RegExp(`^${TASK_TYPENAME} ${task.id}`));
     expect(output).toContain('  title: "Write the docs"');
+  }, 60_000);
+
+  test("finds a service by key, filters it by metadata and calls it through the process's broker", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const services = yield* ServiceBroker.list;
+      const generators = yield* ServiceBroker.query(
+        '${VideoGenerator.key}',
+        Filter.props({ pricePerSecond: Filter.lte(0.03) }),
+      );
+      const cheapest = generators.toSorted((a, b) => a.metadata.pricePerSecond - b.metadata.pricePerSecond)[0];
+      const generator = yield* cheapest;
+      const clip = yield* generator.generate({ prompt: 'A paper boat on a pond', duration: 3 });
+      const refused = yield* Effect.flip(generator.generate({ prompt: 3 }));
+      yield* print(services.length, generators.map((found) => found.id).join(','), clip.url, refused._tag);
+    `,
+    );
+    expect(output).toEqual('3 cheap,cheaper cheaper://3s/22 ServiceCallError');
   }, 60_000);
 
   test('reports a throw in the worker as a failed tool call rather than failing the turn', async () => {
@@ -641,7 +689,16 @@ const setup = async () => {
     echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
   });
 
-  const { manager, dispose } = await makeProcessManager();
+  const services = new ServiceRuntime.ServiceRuntime({
+    hostId: 'test',
+    providers: [
+      generatorProvider('cheap', 0.02),
+      generatorProvider('cheaper', 0.01),
+      generatorProvider('premium', 0.1),
+    ],
+  });
+  onTestFinished(() => EffectEx.runPromise(services.destroy()));
+  const { manager, dispose } = await makeProcessManager(services.broker);
 
   onTestFinished(dispose);
 

@@ -15,8 +15,9 @@ import { OpaqueToolkit } from '@dxos/ai';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { type Database } from '@dxos/echo';
+import { Database } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import { ContentBlock } from '@dxos/types';
 
@@ -168,17 +169,29 @@ const runAsProcess = Effect.fnUntraced(function* (
   });
   // The turn's own dialect under its name, since a producer may hand the model a variant of it (extra bindings).
   // Run without the child process's services, so the code's operations stay the turn's: invoked through its
-  // operation service, with the conversation and grants the turn holds.
-  const runner = Runner.make({
-    ...options,
-    dialects: { [dialect]: options.dialect },
-    toolCallId,
-    onEvaluated: evaluation.set,
-  });
+  // operation service, with the conversation and grants the turn holds. Its broker is the exception, bound to
+  // the process so the code reaches services only as that process may.
+  const runner = (runtime?: ScriptRunner.Runtime) =>
+    Runner.make({
+      ...options,
+      runtime:
+        runtime === undefined
+          ? options.runtime
+          : Context.add(
+              options.runtime,
+              ServiceBroker.ServiceBroker,
+              Context.get(runtime.context, ServiceBroker.ServiceBroker),
+            ),
+      dialects: { [dialect]: options.dialect },
+      toolCallId,
+      onEvaluated: evaluation.set,
+    });
   const parentThread = yield* Trace.CurrentThread;
   const handle = yield* Context.get(options.runtime, Process.ManagerService)
     .spawn(script, {
       name: EVAL_TOOL_NAME,
+      // The code's database's space, which a space's services resolve under when no parent process passes one down.
+      environment: { space: Context.get(options.runtime, Database.Service).db.spaceId },
       traceMeta: {
         ...(toolCallId !== undefined ? { toolCallId } : {}),
         ...(parentThread !== undefined ? { parentThread } : {}),
@@ -186,7 +199,7 @@ const runAsProcess = Effect.fnUntraced(function* (
     })
     .pipe(
       // The process's backend for this one spawn: the turn's sandbox and operations, which no runtime-wide backend holds.
-      ScriptRunner.withRunner({ run: (request) => runner.run(request) }),
+      ScriptRunner.withRunner({ run: (request, runtime) => runner(runtime).run(request) }),
     );
   const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
     work: handle.submitInput(undefined),

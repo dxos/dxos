@@ -9,6 +9,8 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import type * as Schema from 'effect/Schema';
 import type * as WorkerThreads from 'node:worker_threads';
 
 import {
@@ -19,6 +21,8 @@ import {
   makeHandlersFromRpc,
 } from '@dxos/client-protocol';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, JsonSchema, Type } from '@dxos/echo';
 import type { EchoClient } from '@dxos/echo-client';
@@ -177,6 +181,8 @@ export const make = (options: Options): Sandbox.Sandbox => ({
               workingSet === undefined ? Effect.void : Effect.promise(() => workingSet.put(report)),
             'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
             'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
+            'Sandbox.services': () => listServices(context),
+            'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
             'Sandbox.complete': ({ value, failure, heads }) =>
               Effect.sync(() => {
                 written = heads;
@@ -335,6 +341,48 @@ const invokeDefinition = (
     ),
   );
 };
+
+/** The broker of the script's process, which the runner merges into the runtime; absent where nothing bound one. */
+const brokerOf = (context: BindingsContext) => Context.getOption(context.runtime, ServiceBroker.ServiceBroker);
+
+/** The answer to the worker's `Sandbox.services`. */
+const listServices = (context: BindingsContext) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed([]),
+    onSome: (broker) => broker.services.get,
+  });
+
+/**
+ * The answer to the worker's `Sandbox.serviceCall`: the service resolved through the process's broker by the contract
+ * its listing rebuilds, so its provider decodes the payload by its own schemas in whichever host it runs.
+ */
+const callService = (context: BindingsContext, key: string, method: string, payload: Schema.Json) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ _tag: 'Error' as const, message: 'No services are reachable from this sandbox.' }),
+    onSome: (broker) =>
+      Effect.gen(function* () {
+        const services = yield* broker.services.get;
+        const info = services.find((candidate) => candidate.key === key && candidate.kind === 'contract');
+        if (info === undefined) {
+          return { _tag: 'Error' as const, message: `No service is listed under ${key}.` };
+        }
+        if (!info.methods.includes(method)) {
+          return {
+            _tag: 'Error' as const,
+            message: `${key} has no method ${method}; it has ${info.methods.join(', ')}.`,
+          };
+        }
+        const client = yield* broker.resolve(
+          Service.dynamic({ key: info.key, version: info.version, methods: info.methods }),
+          {},
+        );
+        const value = yield* client[method](payload);
+        return { _tag: 'Ok' as const, value };
+      }).pipe(
+        Effect.scoped,
+        Effect.catch((error) => Effect.succeed({ _tag: 'Error' as const, message: describe(error) })),
+      ),
+  });
 
 /** The answer to the worker's `Sandbox.lookupOperation`: what its stand-in definition carries. */
 const lookupOperation = (context: BindingsContext, key: string) =>

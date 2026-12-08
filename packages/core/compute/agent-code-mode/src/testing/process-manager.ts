@@ -22,9 +22,12 @@ import * as Trace from '@dxos/compute/Trace';
 
 /**
  * A real process manager for a test that calls the `eval` tool outside an agent: each call spawns its
- * script through it. The code's own operations come from the toolkit, so the manager serves none.
+ * script through it. The code's own operations come from the toolkit, so the manager serves none; its
+ * processes reach the services of `broker`, none by default.
  */
-export const makeProcessManager = async (): Promise<{
+export const makeProcessManager = async (
+  broker: ServiceBroker.ServiceBroker = ServiceBroker.empty,
+): Promise<{
   readonly manager: Process.Manager;
   readonly dispose: () => Promise<void>;
 }> => {
@@ -37,7 +40,7 @@ export const makeProcessManager = async (): Promise<{
       ),
       Layer.provideMerge(RemoteProcessManager.layerNoop),
       Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-      Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty)),
+      Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, broker)),
       Layer.provide(KeyValueStore.layerMemory),
       Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.make())),
       Layer.provideMerge(Registry.layer),

@@ -85,6 +85,8 @@ export interface AnyContract {
   readonly metadata?: Wire;
   /** The key of the contract this one is an {@link instance} of; absent on a contract itself. */
   readonly contract?: string;
+  /** Set on a {@link Dynamic} contract, whose clients call every method by its JSON rpc. */
+  readonly dynamic?: true;
 }
 
 declare const RequirementTypeId: unique symbol;
@@ -137,10 +139,17 @@ export interface Instance<C extends AnyTag & AnyContract> extends Effect.Effect<
 /** An error as it crosses the wire; the classes above do not survive encoding. */
 const WireError = Schema.Struct({ message: Schema.String });
 
-type Member = 'call' | 'get' | 'watch' | 'on';
+type Member = 'call' | 'json' | 'get' | 'watch' | 'on';
 
 /** The rpc tag of a contract member. A contract is identified by its key string, never by object identity. */
 export const tag = (key: string, member: Member, name: string): string => `${key}/${member}/${name}`;
+
+/**
+ * The rpc that calls a method with its payload and result as JSON. The binary wire is directed by schema, so only a
+ * consumer holding the contract's own schemas can call the typed rpc; one holding just the key calls this one.
+ */
+const jsonRpc = (key: string, name: string) =>
+  Rpc.make(tag(key, 'json', name), { payload: Schema.Json, success: Schema.Json, error: WireError });
 
 /** The prefix a host's router serves a contract under. */
 export const prefix = (key: string): string => `${key}/`;
@@ -161,6 +170,7 @@ export const make = <const Key extends string, const S extends Shape>(
         error: WireError,
         stream: method.stream === true,
       }),
+      jsonRpc(key, name),
     );
   }
   for (const [name, schema] of Object.entries(spec.properties)) {
@@ -203,6 +213,59 @@ export const instance = <S extends Shape>(
   Object.assign(make<string, S>(instanceKey(contract.key, id), { version: contract.version, ...contract.shape }), {
     contract: contract.key,
   });
+
+/** A contract as a broker lists it to a consumer holding no definition of it: methods by name, every value JSON. */
+export type DynamicShape = {
+  readonly methods: Readonly<
+    Record<string, { readonly payload: typeof Schema.Json; readonly success: typeof Schema.Json }>
+  >;
+  readonly properties: Readonly<Record<never, Wire>>;
+  readonly events: Readonly<Record<never, Wire>>;
+  /** Read as listed: with no contract in hand there is no schema to decode a provider's metadata by. */
+  readonly metadata: Readonly<Record<string, typeof Schema.Unknown>>;
+};
+
+/** A contract named only by its key, as code that discovers services at run time reaches them. */
+export type Dynamic = Contract<string, DynamicShape>;
+
+/**
+ * Rebuilds a contract from what a broker lists of it, so code can call a service it was not written against. Each
+ * method takes and returns JSON, which the provider decodes and encodes with its own contract's schemas, in any host.
+ * A streaming method fails when called this way.
+ */
+export const dynamic = (listing: {
+  readonly key: string;
+  readonly version?: string;
+  readonly methods: readonly string[];
+}): Dynamic => {
+  const methods = Object.fromEntries(
+    listing.methods.map((name) => [name, { payload: Schema.Json, success: Schema.Json }]),
+  );
+  const rpcs: Rpc.Any[] = listing.methods.map((name) => jsonRpc(listing.key, name));
+  return Object.assign(Context.Service<Requirement<string>, Client<DynamicShape>>(listing.key), {
+    key: listing.key,
+    version: listing.version ?? '0.0.0',
+    shape: { methods, properties: {}, events: {}, metadata: {} },
+    group: RpcGroup.make(...rpcs),
+    dynamic: true as const,
+  });
+};
+
+/** Whether a tag is a {@link Dynamic} contract, which a host resolves through the provider of its key. */
+export const isDynamic = (tag: AnyTag): tag is Dynamic => isContract(tag) && 'dynamic' in tag && tag.dynamic === true;
+
+/**
+ * The client of `dynamic` for a provider in the same host: calls go through the same JSON handlers another host's
+ * would, so a dynamic consumer sees one behaviour wherever the provider is.
+ */
+export const toDynamicClient = (
+  dynamic: Dynamic,
+  contract: AnyContract,
+  implementation: Implementation,
+): Client<DynamicShape> => {
+  const handlers = toHandlers(contract, implementation);
+  return toStub(dynamic, (rpc, payload) => handlers[rpc]?.(payload) ?? Effect.fail(toWire(`no method ${rpc}`)));
+};
 
 /**
  * Whether a provider at `provided` satisfies a consumer built against `wanted`: the same major
@@ -362,13 +425,26 @@ export const toHandlers = (contract: AnyContract, implementation: Implementation
   const handlers: Record<string, WireHandler> = {};
   for (const [name, method] of Object.entries(contract.shape.methods)) {
     const member = implementation[name];
+    const invoke = (payload: unknown): unknown => (typeof member === 'function' ? member(payload) : undefined);
     handlers[tag(contract.key, 'call', name)] = (payload) => {
-      const result = typeof member === 'function' ? member(payload) : undefined;
+      const result = invoke(payload);
       if (method.stream === true) {
         return Stream.isStream(result) ? Stream.mapError(result, toWire) : Stream.fail(toWire('not a stream'));
       }
       return Effect.isEffect(result) ? Effect.mapError(result, toWire) : Effect.fail(toWire('not an effect'));
     };
+    handlers[tag(contract.key, 'json', name)] = (payload) =>
+      method.stream === true
+        ? Effect.fail(toWire(`${name} streams its result, which a JSON call cannot carry`))
+        : Effect.gen(function* () {
+            const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(method.payload))(payload);
+            const result = invoke(decoded);
+            if (!Effect.isEffect(result)) {
+              return yield* Effect.fail(toWire('not an effect'));
+            }
+            const value = yield* result;
+            return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(method.success))(value);
+          }).pipe(Effect.mapError(toWire));
   }
   for (const name of Object.keys(contract.shape.properties)) {
     const member = implementation[name];
@@ -411,9 +487,11 @@ export const toStubMembers = (contract: AnyContract, call: WireCall): Record<str
   const client: Record<string, unknown> = {};
   for (const [name, method] of Object.entries(contract.shape.methods)) {
     client[name] =
-      method.stream === true
-        ? (payload: unknown) => stream('call', name, payload)
-        : (payload: unknown) => effect('call', name, payload);
+      contract.dynamic === true
+        ? (payload: unknown) => effect('json', name, payload)
+        : method.stream === true
+          ? (payload: unknown) => stream('call', name, payload)
+          : (payload: unknown) => effect('call', name, payload);
   }
   for (const name of Object.keys(contract.shape.properties)) {
     const property: Property<unknown> = {
