@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, test } from 'vitest';
@@ -67,5 +67,17 @@ describe('createResolver', () => {
   test('a fallback whose source module is absent stays unresolved', ({ expect }) => {
     expect(resolve('plugin/src/plugin.ts', '#meta')).toBeUndefined();
     expect(resolve('plugin/src/plugin.ts', '#nowhere')).toBeUndefined();
+  });
+
+  test('under a symlinked root, a resolved path stays under the root as given', ({ expect }) => {
+    const link = join(mkdtempSync(join(tmpdir(), 'code-index-resolver-link-')), 'root');
+    symlinkSync(root, link);
+    try {
+      expect(createResolver(link)('plugin/src/plugin.ts', '#components')).toEqual(
+        join(link, 'plugin/src/components/index.ts'),
+      );
+    } finally {
+      rmSync(dirname(link), { recursive: true, force: true });
+    }
   });
 });

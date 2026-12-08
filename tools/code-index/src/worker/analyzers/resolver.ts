@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { ResolverFactory } from 'oxc-resolver';
 
 import type { Resolve } from './common.ts';
@@ -107,8 +107,19 @@ export const createResolver = (root: string): Resolve => {
     tsconfig: 'auto',
   });
   const fallback = createSourceImportsFallback();
+  const base = resolvePath(root);
+  // oxc follows symlinks, so under a symlinked root (`/var` → `/private/var` on macOS) it answers with
+  // paths outside `root` that callers would take for external; resolved lazily as `root` may not exist yet.
+  let canonicalBase: string | undefined;
+  const underRoot = (path: string): string => {
+    canonicalBase ??= existsSync(base) ? realpathSync(base) : base;
+    return canonicalBase !== base && (path === canonicalBase || path.startsWith(canonicalBase + sep))
+      ? join(base, relative(canonicalBase, path))
+      : path;
+  };
   return (fromFile, specifier) => {
     const absolute = resolvePath(root, fromFile);
-    return factory.resolveFileSync(absolute, specifier).path ?? fallback(absolute, specifier);
+    const resolved = factory.resolveFileSync(absolute, specifier).path;
+    return resolved === undefined ? fallback(absolute, specifier) : underRoot(resolved);
   };
 };
