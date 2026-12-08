@@ -4,8 +4,9 @@
 
 import { describe, test } from 'vitest';
 
-import { createNestedSimpleTree, createObjectsTree } from '../testing/index.ts';
+import { createFractalTree, createNestedSimpleTree, createObjectsTree } from '../testing/index.ts';
 import {
+  MAX_VIEW_TREE_ROWS,
   type ViewTreeItem,
   buildViewTree,
   canRestack,
@@ -47,6 +48,24 @@ describe('buildViewTree', () => {
     expect(new Set(rows.map((item) => item.id)).size).toBe(rows.length);
     // Badge is defined but placed nowhere, so it is no row of the views tree.
     expect(rows.some((item) => item.label === 'Badge')).toBe(false);
+  });
+
+  test('views that place each other on many paths stop at the row budget, the levels nearest the root whole', ({
+    expect,
+  }) => {
+    // Every view on the fourth level places A1 to A4 again, so a walk guarded only on its own path is exponential.
+    const tree = createFractalTree(4);
+    const view = buildViewTree(Object.fromEntries(tree.views.map((scene) => [scene.id, scene])), tree.root);
+    const levels: ViewTreeItem[][] = [view.children];
+    while (levels[levels.length - 1].length > 0) {
+      levels.push(levels[levels.length - 1].flatMap((item) => item.children));
+    }
+    const rows = levels.flat();
+    // A layout's rows are made whole, so the budget is passed by at most one layout's four.
+    expect(rows.length).toBeGreaterThanOrEqual(MAX_VIEW_TREE_ROWS);
+    expect(rows.length).toBeLessThan(MAX_VIEW_TREE_ROWS + 4);
+    expect(levels.slice(0, 5).map((level) => level.length)).toEqual([4, 16, 64, 256, 1024]);
+    expect(levels[3].every((item) => item.label === item.path[item.path.length - 1])).toBe(true);
   });
 
   test('restackZ moves an element just before or after a sibling, nodes among nodes', ({ expect }) => {

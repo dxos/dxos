@@ -84,11 +84,46 @@ const endLabel = (scenes: RenderLists2D, scene: RenderList2D, end: Endpoint): st
 /** Elements from the one drawn last, which is on top, to the one drawn first. */
 const frontFirst = <T extends { id: string; z?: string }>(elements: readonly T[]): T[] => sortByZ(elements).reverse();
 
+/** The most rows a views tree is built with; past it, rows further from the root list no children. */
+export const MAX_VIEW_TREE_ROWS = 2_000;
+
+/** A row's children, made when the walk reaches them: `rows` may defer children of its own with `defer`. */
+export type TreeExpansion = {
+  into: ViewTreeItem[];
+  rows: (defer: (expansion: TreeExpansion) => void) => ViewTreeItem[];
+};
+
+/**
+ * Makes rows breadth first until `budget` is spent, so the rows nearest the root are made first. A drawing whose
+ * views place each other on many paths (a view on the last level placing the first ones again) has exponentially
+ * many rows, which a cycle guard on one path does not prevent.
+ */
+export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): void => {
+  const queue = [root];
+  let made = 0;
+  for (let index = 0; index < queue.length && made < budget; index++) {
+    const { into, rows } = queue[index];
+    const items = rows((expansion) => queue.push(expansion));
+    made += items.length;
+    into.push(...items);
+  }
+};
+
+/** An empty list of children that `rows` fills when the walk reaches it, or that stays empty without them. */
+export const deferred = (
+  defer: (expansion: TreeExpansion) => void,
+  rows: TreeExpansion['rows'] | undefined,
+): ViewTreeItem[] => {
+  const into: ViewTreeItem[] = [];
+  rows && defer({ into, rows });
+  return into;
+};
+
 /**
  * The views tree under `root` (VIEWS.md §4, decision 3): each View's nodes front first, then its links (a link
  * lives in its container, as its endpoints may change); a frame is the View it opens, with that View's contents as its
  * children; an instance shows its object's contents, read-only. A scene reached twice on one branch is not expanded
- * again, so a cycle cannot recurse.
+ * again, so a cycle cannot recurse; rows past `MAX_VIEW_TREE_ROWS` list no children.
  */
 export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem => {
   const contents = (
@@ -97,6 +132,7 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
     prefix: string,
     object: ViewPlace | undefined,
     seen: Set<ViewId>,
+    defer: (expansion: TreeExpansion) => void,
   ): ViewTreeItem[] => {
     const readonly = object !== undefined;
     const inObject = object ? { readonly, object } : {};
@@ -115,16 +151,20 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           label: textOf(node) ?? child?.name ?? 'View',
           type: node.kind,
           ...inObject,
-          children:
+          children: deferred(
+            defer,
             child && !seen.has(child.id)
-              ? contents(
-                  child,
-                  childPath,
-                  `${id}/`,
-                  object && { ...object, path: [...object.path, node.scene] },
-                  new Set([...seen, child.id]),
-                )
-              : [],
+              ? (next) =>
+                  contents(
+                    child,
+                    childPath,
+                    `${id}/`,
+                    object && { ...object, path: [...object.path, node.scene] },
+                    new Set([...seen, child.id]),
+                    next,
+                  )
+              : undefined,
+          ),
         };
       }
       if (isInstanceNode(node)) {
@@ -138,16 +178,20 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           label: definition?.name ?? node.composite,
           type: node.kind,
           ...inObject,
-          children:
+          children: deferred(
+            defer,
             definition && !seen.has(definition.id)
-              ? contents(
-                  definition,
-                  path,
-                  `${id}/`,
-                  { path: [definition.id], isolate: definition.id },
-                  new Set([...seen, definition.id]),
-                )
-              : [],
+              ? (next) =>
+                  contents(
+                    definition,
+                    path,
+                    `${id}/`,
+                    { path: [definition.id], isolate: definition.id },
+                    new Set([...seen, definition.id]),
+                    next,
+                  )
+              : undefined,
+          ),
         };
       }
       return {
@@ -176,13 +220,11 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
     return [...nodes, ...links];
   };
   const scene = scenes[root];
-  return {
-    id: root,
-    kind: 'view',
-    path: [root],
-    label: scene?.name ?? root,
-    children: scene ? contents(scene, [root], '', undefined, new Set([root])) : [],
-  };
+  const children: ViewTreeItem[] = [];
+  if (scene) {
+    expandTree({ into: children, rows: (defer) => contents(scene, [root], '', undefined, new Set([root]), defer) });
+  }
+  return { id: root, kind: 'view', path: [root], label: scene?.name ?? root, children };
 };
 
 /**
