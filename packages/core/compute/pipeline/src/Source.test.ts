@@ -3,10 +3,11 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
-import { Database, Feed, Filter, Obj } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { TestSchema } from '@dxos/echo/testing';
@@ -14,6 +15,8 @@ import { TestSchema } from '@dxos/echo/testing';
 import * as Pipeline from './Pipeline.ts';
 import * as Source from './Source.ts';
 import * as Stage from './Stage.ts';
+
+const Inbox = Type.makeObject(DXN.make('com.example.type.inbox', '0.1.0'))(Schema.Struct({ feed: Ref.Ref(Feed.Feed) }));
 
 describe('Source.feed', () => {
   let builder: EchoTestBuilder;
@@ -23,11 +26,12 @@ describe('Source.feed', () => {
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
     const peer = await builder.createPeer({
-      types: [Feed.Feed, TestSchema.Person, TestSchema.Organization],
+      types: [Feed.Feed, Inbox, TestSchema.Person, TestSchema.Organization],
       assignQueuePositions: true,
     });
     db = await peer.createDatabase();
     feed = db.add(Feed.make({ name: 'people' }));
+    db.add(Obj.make(Inbox, { feed: Ref.make(feed) }));
     await db.flush();
   });
 
@@ -92,6 +96,19 @@ describe('Source.feed', () => {
     expect(first.names).toEqual(['ada', 'ben']);
     expect(first.read).toBe(2);
     expect((await run()).names).toEqual([]);
+  });
+
+  test('reads the feed a reference traversal finds', async ({ expect }) => {
+    await append('ada');
+    let read = 0;
+    const result = await Source.feed(Query.type(Inbox).reference('feed'), { name: 'by-query' }, (items) =>
+      items.pipe(
+        Stage.map('count', () => Effect.sync(() => void read++)),
+        Pipeline.run(),
+      ),
+    ).pipe(Effect.provide(Database.layer(db)), Effect.runPromise);
+    expect(read).toBe(1);
+    expect(Source.cursor(feed, 'by-query')).toBe(result.cursor);
   });
 
   test('pages through a feed longer than one page', async ({ expect }) => {

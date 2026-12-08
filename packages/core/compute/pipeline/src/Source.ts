@@ -62,14 +62,26 @@ export const reset = (feed: Feed.Feed, name: string): Effect.Effect<void, never,
  * item read. A run that fails leaves the position where it was, so the next run reads the same items again; a run
  * that finds nothing new runs the pipeline over an empty stream, so its stages still report.
  *
+ * `source` is the feed, or a query for it (e.g. `Query.type(Mailbox).reference('feed')`), resolved to its first match.
+ *
  * Ignores the batch a feed trigger hands its script: a run by hand and a reset trigger read the same way.
  */
 export const feed = <F extends Filter.Any, E, R>(
-  feed: Feed.Feed,
+  source: Feed.Feed | Query.Query<Feed.Feed>,
   { name, filter, pageSize = DEFAULT_PAGE_SIZE }: FeedOptions<F>,
   pipeline: (items: Stream.Stream<Filter.Type<F>>) => Effect.Effect<void, E, R>,
 ): Effect.Effect<FeedResult, E, R | Database.Service> =>
   Effect.gen(function* () {
+    const feed = Query.is(source)
+      ? yield* Database.query(source).first.pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.die(new Error(`No feed matches the query for pipeline '${name}'.`)),
+              onSome: Effect.succeed,
+            }),
+          ),
+        )
+      : source;
     const start = cursor(feed, name);
     const items: Filter.Type<F>[] = [];
     let last = start;
