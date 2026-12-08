@@ -1688,6 +1688,8 @@ export class EntityManager implements IDatabaseBinding {
       : (opts?.fromHeads ?? {});
 
     const members = await this._collectSubtree(rootCore);
+    // The root links a member only once the host has created its document, so a pending one is not inline.
+    await Promise.all(members.map((member) => this._pendingDocumentCreations.get(member.id)));
     // Validate the whole subtree up front, before importing any documents: a member failing the
     // check mid-loop would otherwise leave already-imported branch docs orphaned in the repo. Fork
     // only from main — the source doc is the member's current core doc, so a subtree switched to
