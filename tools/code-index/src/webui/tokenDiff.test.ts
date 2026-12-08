@@ -20,10 +20,18 @@ describe('semanticDiff', () => {
   test('a changed line marks the tokens that changed, not the whole line', ({ expect }) => {
     expect(render('const add = (a, b) => a + b;', 'const add = (a, b) => b + a;')).toEqual([
       // Swapped operands align on one of them: `b` is kept, and `a +` moves round it.
-      '- const add = (a, b) => [a] [+] b;',
-      '+ const add = (a, b) => b [+] [a];',
+      '- const add = (a, b) => [a +] b;',
+      '+ const add = (a, b) => b [+ a];',
     ]);
-    expect(render('f(a, b);', 'f(a, b, c = 0);')).toEqual(['- f(a, b);', '+ f(a, b[,] [c] [=] [0]);']);
+    expect(render('f(a, b);', 'f(a, b, c = 0);')).toEqual(['- f(a, b);', '+ f(a, b[, c = 0]);']);
+  });
+
+  test('changed tokens with only whitespace between them are one mark; a kept token splits them', ({ expect }) => {
+    expect(render('call(one, two);', 'call(uno,   dos);')).toEqual([
+      '- call([one], [two]);',
+      '+ call([uno],   [dos]);',
+    ]);
+    expect(render('x = a;', 'x = new   Thing(a);')).toEqual(['- x = a;', '+ x = [new   Thing(]a[)];']);
   });
 
   test('a run that only re-lays its tokens is no change, and shows as the head has it', ({ expect }) => {

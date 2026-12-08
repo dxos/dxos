@@ -155,18 +155,33 @@ export const semanticDiff = (before: string, after: string): SemanticLine[] => {
     return lines;
   }
   const { removed, added } = unmatched(leftTokens, rightTokens);
-  const marksOf = (changed: readonly Token[], all: readonly Token[]) => {
+  const marksOf = (changed: readonly Token[], all: readonly Token[], text: readonly string[]) => {
     const byLine = new Map<number, [number, number][]>();
     for (const token of changed) {
-      byLine.set(token.line, [...(byLine.get(token.line) ?? []), [token.from, token.to]]);
+      const marks = byLine.get(token.line) ?? [];
+      const last = marks.at(-1);
+      // Changed tokens with only whitespace between them are one mark, so the emphasis reads as a run, not a stutter.
+      if (last && /^\s*$/.test(text[token.line].slice(last[1], token.from))) {
+        last[1] = token.to;
+      } else {
+        marks.push([token.from, token.to]);
+      }
+      byLine.set(token.line, marks);
     }
     // A line whose every token changed is marked by its background alone; emphasis is for a part of one.
     const counts = new Map<number, number>();
     for (const token of all) {
       counts.set(token.line, (counts.get(token.line) ?? 0) + 1);
     }
-    return new Map([...byLine].filter(([line, marks]) => marks.length < (counts.get(line) ?? 0)));
+    const changedCounts = new Map<number, number>();
+    for (const token of changed) {
+      changedCounts.set(token.line, (changedCounts.get(token.line) ?? 0) + 1);
+    }
+    return new Map([...byLine].filter(([line]) => (changedCounts.get(line) ?? 0) < (counts.get(line) ?? 0)));
   };
-  const marks = { before: marksOf(removed, leftTokens), after: marksOf(added, rightTokens) };
+  const marks = {
+    before: marksOf(removed, leftTokens, beforeLines),
+    after: marksOf(added, rightTokens, afterLines),
+  };
   return lines.map((line) => (line.op === ' ' ? line : { ...line, marks: marks[line.side].get(line.index) ?? [] }));
 };
