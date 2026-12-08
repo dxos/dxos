@@ -16,7 +16,7 @@ export const DRAFTS = trim`
 
   - Draft a reply to a conversation, not to each message: only when its newest message is from a contact (a person
     the space already has) and asks the user something. A thread the sender has since settled ("Paid, thanks!") needs
-    no reply.
+    no reply, even though its earlier message asked.
   - \`replyPrompt({ thread, sender })\` gives the model the conversation and asks for the reply body alone, grounded in
     the thread, with no subject line or placeholders.
   - Save it with the Draft email operation, passing the message answered as \`replyTo\`: the draft then joins the
@@ -24,7 +24,9 @@ export const DRAFTS = trim`
   - A draft is not sent. Skip a message that already has one: drafts are Messages in the space (not the mailbox feed)
     whose \`parentMessage\` is the answered message's id.
 
-  A stage that drafts replies, for a pipeline over the mailbox's messages:
+  A reply is follow-up work: put the stage after the filter that keeps the emails asking the user something (a
+  routine that files follow-ups already has one), so it drafts only for those and does not test for a question
+  itself. A stage that drafts replies, placed after that filter:
 
   \`\`\`js
   import DraftEmail from 'dxn:org.dxos.operation.inbox.draftEmail' with { type: 'dx-operation' };
@@ -48,8 +50,7 @@ export const DRAFTS = trim`
     Effect.gen(function* () {
       const thread = threads.get(message.id);
       const fromContact = contacts.has(normalizeEmail(message.sender?.email) ?? '');
-      const asks = Message.extractText(message).includes('?');
-      if (threadSubject(thread).id !== message.id || !fromContact || !asks || drafted.has(message.id)) {
+      if (threadSubject(thread).id !== message.id || !fromContact || drafted.has(message.id)) {
         return message;
       }
       const { text } = yield* LanguageModel.generateText({

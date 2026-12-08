@@ -98,6 +98,12 @@ const ADDED_STAGES = [
     prompt: 'Add a stage that drafts a reply to each email from a contact that asks me something.',
     caption: 'A reply draft for each question a contact is waiting on',
     holds: async (page) => (await draftCount(page)) === OPEN_QUESTIONS,
+    // A reply is follow-up work, so its stage comes right after the filter that keeps the emails that ask something.
+    order: (stages) => {
+      const draft = stages.findIndex((id) => /draft|repl/i.test(id));
+      const asks = stages.findIndex((id) => /question|ask/i.test(id));
+      return asks >= 0 && draft === asks + 1;
+    },
     describe: async (page) =>
       `The space holds ${await draftCount(page)} reply drafts, not one for each of the ${OPEN_QUESTIONS} open questions.`,
     // Carol's lunch email arrived while the routine was live; its thread now ends in a draft that answers it.
@@ -114,6 +120,7 @@ const ADDED_STAGES = [
     },
   },
 ];
+
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
 /** The Pipeline tab's panel, which carries the same counts as the Overview's section. */
@@ -663,6 +670,10 @@ export const steps = [
         await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
         await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
         await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+        const stages = await stageIds(page);
+        if (stage.order && !stage.order(stages)) {
+          throw new Error(`The ${stage.name} stage is out of place in the chain: ${stages.join(' → ')}.`);
+        }
         await caption(demo, stage.caption);
         // Re-reading the follow-ups is part of every stage: the list still holds its four tasks.
         await waitForTasks(page, TASKS + 1);

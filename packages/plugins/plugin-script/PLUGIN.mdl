@@ -1022,7 +1022,8 @@ test QA-9: Ask for a routine over the Inbox in Composer
     - name: The agent adds the drafts stage
       do: Wait for the agent to finish, then open the routine's Pipeline tab.
       expect: the space holds 3 reply drafts, one each for Alice's slides and Carol's coffee and lunch questions, and
-        none for Bob's invoice, which he settled; nothing is sent; the Pipeline tab's chain has the new stage;
+        none for Bob's invoice, which he settled; nothing is sent; the Pipeline tab's chain has the new stage right
+        after the filter that keeps the emails asking something;
         Carol's Lunch on Thursday thread ends in a draft that answers her, addressed to her with a Re: subject
   note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
     source. The agent's guidance shows a script of this shape as its example.
@@ -1599,6 +1600,15 @@ decision D-64: QA-9 adds a drafts stage after the summaries stage. It drafts a r
   for: user:wittjosiah
   affects: [QA-9]
   why: Drafting responses is the third stage the user asked for, and each stage reuses the app's code through a skill resource and shows what it made on camera.
+```
+
+```mdl
+decision D-65: The drafts stage sits right after the routine's question filter, not with the contacts and summaries stages before the filters: a reply is follow-up work for the emails that filter keeps. The Pipeline skill places a stage by the items it acts on, and QA-9 checks the order.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user saw the drafts stage before the filters in the recording and pointed out that a reply belongs after them, on the emails that need a follow-up. The skill had told the agent to put every stage that does its own work before the filters.
 ```
 
 ---
