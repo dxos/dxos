@@ -12,7 +12,7 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { type ContentBlock } from '@dxos/types';
 import { type WidgetProps, getXmlTextChild } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
-import { safeParseJson } from '@dxos/util';
+import { parsePartialJson, safeParseJson } from '@dxos/util';
 
 import { BACKGROUND_TOOL } from '../renderer.ts';
 import { translationKey } from '../translations.ts';
@@ -121,7 +121,8 @@ const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           active: true,
           title: callTitle(block),
           icon: block.displayIcon ?? block.operationIcon ?? TOOL_ICON,
-          input: safeParseJson(block.input) ?? (block.input || undefined),
+          // Parsed as a prefix: a call still streaming has unterminated JSON, and its `code` should read as code already.
+          input: parsePartialJson(block.input) ?? (block.input || undefined),
         };
         if (existing !== undefined) {
           entries[existing] = { ...entries[existing], ...entry };

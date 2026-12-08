@@ -5,6 +5,8 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
+import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
 import { Database, DXN, Hypergraph, Obj, Ref } from '@dxos/echo';
@@ -140,8 +142,9 @@ const SCRIPT_FORMAT = [
   1. Read the feed with \`Feed.query(feed, filter).run\`.
   2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
      drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
-  3. Make a second run give the same result: replace what the last run wrote (a sheet's whole table), or skip what it
-     already did (a task already filed).
+  3. Make a second run give the same result: replace what the last run wrote, or skip what it already did (a task
+     already filed). Replace a sheet's table with one \`setRange\` call that also writes \`''\` over the rows the last run
+     wrote and this one does not; clearing in a separate call first shows the sheet empty in between.
   This script files a task for each message that asks a question:
   `,
   `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
@@ -155,26 +158,24 @@ const SCRIPT_FORMAT = [
   - The key is a DXN whose last segment is camelCase (\`com.example.operation.countTasks\`, never hyphens).
   - Declare \`services: [Database.Service]\` to read or write the space; the handler returns an \`Effect\`.
   - Input defaults to \`{}\` when the user runs the script with no input, so give every input field a default or make it optional.
-  - Read objects of a built-in type with \`yield* Database.query(Filter.type(DXN.make('<typename>'))).run\`.
-  - A type stored in the space (e.g. one a table made) is not found by \`Filter.type(DXN.make(...))\`: import its type
-    entity by DXN with an import attribute, then filter by it:
-    \`import Contact from 'dxn:<typename>' with { type: 'dx-type' };\`
-    \`const contacts = yield* Database.query(Filter.type(Contact)).run;\`
-  - An operation stored in the space imports the same way, as its \`Operation.Definition\` (its \`meta\`, \`input\` and
-    \`output\` schemas): \`import AddNumbers from 'dxn:<operation key>' with { type: 'dx-operation' };\`.
-    The \`with { type: ... }\` attribute is required on every \`dxn:\` import; the run fails if the space holds no match.
+  - Import every type and operation the script uses by DXN, with an import attribute: the app's built-in ones and the
+    ones stored in the space alike. Never look them up at run time with \`Database.resolve\` or \`DXN.make\`.
+    \`import Task from 'dxn:org.dxos.type.task' with { type: 'dx-type' };\`
+    \`import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };\`
+    The \`with { type: 'dx-type' | 'dx-operation' }\` attribute is required on every \`dxn:\` import; the run fails if
+    no type or operation has that DXN. A type is the value to query, create and check with:
+    \`const tasks = yield* Database.query(Filter.type(Task)).run;\`
+    \`const task = yield* Database.add(Obj.make(Task, { title: 'Call back' }));\`
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
-  - Run any of the app's operations by the key its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`),
-    without importing it: resolve it, then invoke it in the script's space:
-    \`const SetRange = yield* Database.resolve('dxn:org.dxos.operation.sheet.setRange');\`
+  - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
+    reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
-    Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
     effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types, and \`dxn:\` imports of the space's types and operations. No network access is implied; no other
+    @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`
@@ -186,12 +187,13 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name). ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
-    script: Ref.Ref(Script.Script).annotate({
-      description: 'The Script object to write into (the one open beside the chat, or one found by query).',
+    script: Schema.optional(Ref.Ref(Script.Script)).annotate({
+      description:
+        'The Script object to write into (the one open beside the chat, or one found by query). Omit it to create a new Script.',
     }),
     source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
@@ -203,6 +205,14 @@ export const WriteScript = Operation.make({
     }),
   }),
   services: [Database.Service],
+});
+
+/** One run as the agent reads it. */
+const RunResult = Schema.Struct({
+  output: Schema.String.annotate({
+    description: 'What the script printed, then what it returned; when it failed, the error is the last line.',
+  }),
+  error: Schema.optional(Schema.String).annotate({ description: 'Why the script failed; absent when it ran.' }),
 });
 
 export const RunScript = Operation.make({
@@ -218,8 +228,8 @@ export const RunScript = Operation.make({
     script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
-  output: Operation.ScriptResult,
-  services: [Database.Service],
+  output: RunResult,
+  services: [Database.Service, Process.ManagerService],
 });
 
 export const AutomateScript = Operation.make({
@@ -241,6 +251,74 @@ export const AutomateScript = Operation.make({
   }),
   output: Schema.Struct({
     routine: Schema.String.annotate({ description: 'URI of the routine that was created.' }),
+  }),
+  services: [Database.Service],
+});
+
+export const CreatePipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.createPipeline'),
+    name: 'Create pipeline',
+    description:
+      'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
+      'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
+      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask.',
+    icon: 'ph--flow-arrow--regular',
+  },
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'Name of the pipeline, a few words.' }),
+    source: Ref.Ref(Obj.Unknown).annotate({
+      description: 'The feed the pipeline reads, or an object that has one (a Mailbox, whose feed holds its messages).',
+    }),
+    description: Schema.optional(Schema.String).annotate({
+      description: 'What the pipeline does, in a sentence the user would recognise as their request.',
+    }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({ description: 'URI of the pipeline (a Routine). Pass it to TestPipeline.' }),
+    script: Schema.String.annotate({ description: "URI of the pipeline's Script. Pass it to WriteScript." }),
+  }),
+  services: [Database.Service],
+});
+
+export const TestPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.runPipelineTest'),
+    name: 'Test pipeline',
+    description:
+      "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
+      "Returns what the script printed; each stage's counts go to the pipeline's page, where the user reads them. " +
+      'Have the script print what you need to judge the run (how many items it read and how many it wrote). When it fails, fix the source with WriteScript and test again.',
+    icon: 'ph--flask--regular',
+  },
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The pipeline: the Routine object CreatePipeline returned.',
+    }),
+  }),
+  output: RunScript.output,
+  services: [Database.Service, Process.ManagerService],
+});
+
+export const DeployPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.deployPipeline'),
+    name: 'Deploy pipeline',
+    description:
+      'Deploys a pipeline, so its script runs by itself on every new item in its feed; or pauses a deployed one. ' +
+      'Deploy only a pipeline whose last test passed, and only when the user asks.',
+    icon: 'ph--rocket-launch--regular',
+  },
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The pipeline: the Routine object CreatePipeline returned.',
+    }),
+    enabled: Schema.optional(Schema.Boolean).annotate({
+      description: 'False pauses the pipeline. Defaults to true.',
+    }),
+  }),
+  output: Schema.Struct({
+    deployed: Schema.Boolean.annotate({ description: 'Whether the pipeline now runs on new items.' }),
   }),
   services: [Database.Service],
 });

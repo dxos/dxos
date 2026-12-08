@@ -29,7 +29,7 @@ const handler: Operation.WithHandler<typeof FinanceOperation.ImportStatement> = 
   Operation.withHandler(
     Effect.fn(function* ({ portfolio: portfolioRef, account: accountName, content }) {
       const portfolio = yield* Database.load(portfolioRef);
-      const feed = yield* Database.load(portfolio.feed);
+      yield* Ledger.migratePortfolio(portfolio);
       const { rows, errors } = parseStatement(content);
       const currency = portfolio.baseCurrency ?? 'USD';
 
@@ -42,9 +42,9 @@ const handler: Operation.WithHandler<typeof FinanceOperation.ImportStatement> = 
 
       let added = 0;
       for (const [name, group] of groups) {
-        const account = name ? yield* accountNamed(name, portfolio) : undefined;
+        // Every row lives in an account's feed, so rows that name no account go to the unassigned one.
+        const account = name ? yield* accountNamed(name, portfolio) : yield* Ledger.unassignedAccount(portfolio);
         added += yield* recordTransactions({
-          feed,
           account,
           // One source for every file: row ids hash the row's content, so a renamed copy of a file dedupes too.
           source: STATEMENT_SOURCE,

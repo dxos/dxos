@@ -1063,9 +1063,10 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
     return (
       <div
         {...Util.composableProps(props, {
-          // A size container, so the page can be fitted to the space at its own ratio; a fitted grid sets the size.
+          // A size container, so the page can be fitted to the space at its own ratio; a fitted grid sets the size,
+          // which is never squeezed to its container's: one wider than its host is scrolled by the host.
           classNames: fitted
-            ? 'relative w-fit max-w-full'
+            ? 'relative w-max'
             : // With the page's margins, kept in step with `PAGE_INSET`.
               'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
         })}
@@ -1163,20 +1164,14 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
     <div
       ref={setPage}
       className={mx(
-        'group/grid-page w-fit max-w-full',
+        'group/grid-page w-max',
         // Rulers that come and go lie over what is around the grid, so that nothing moves as they do. The grid's
         // outer line is drawn a pixel outside it, and is cut off where it is flush with what scrolls.
         rulers === 'always' ? (offers('tracks') ? 'ps-6 pt-6' : 'ps-4 pt-4') : 'ps-px pt-px',
       )}
     >
-      <div className='relative w-fit max-w-full'>
-        <GridView.Root
-          grid={tracks}
-          rem={rem}
-          classNames='w-fit max-w-full'
-          data-testid='grid-editor.fitted'
-          ref={setElement}
-        >
+      <div className='relative w-max'>
+        <GridView.Root grid={tracks} rem={rem} classNames='w-max' data-testid='grid-editor.fitted' ref={setElement}>
           {grid.cells.map((cell) => (
             <GridView.Cell
               key={cell.id}

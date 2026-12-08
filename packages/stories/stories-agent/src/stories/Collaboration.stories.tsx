@@ -56,6 +56,12 @@ export const TestMarkdown: Story = {
       await grid.seek(ms);
     }
 
+    // Actors wait in scene time, so a step that slipped past the scripted end only runs if time keeps moving.
+    const lastReply = 'iOS is in review';
+    for (let extra = 500; grid && extra <= 30_000 && !canvasElement.textContent?.includes(lastReply); extra += 500) {
+      await grid.seek(grid.total + extra);
+    }
+
     await waitFor(
       async () => {
         // The actors' article editors, not the comment composers, which are editors too.
@@ -69,7 +75,7 @@ export const TestMarkdown: Story = {
         }
         // Ben's answers reach the comments panels.
         await expect(canvasElement.textContent).toContain('Design partners first');
-        await expect(canvasElement.textContent).toContain('iOS is in review');
+        await expect(canvasElement.textContent).toContain(lastReply);
       },
       { timeout: 10_000 },
     );

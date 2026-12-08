@@ -8,19 +8,24 @@ import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Result from 'effect/Result';
+import * as Exit from 'effect/Exit';
 import * as Schema from 'effect/Schema';
 
 import { OpaqueToolkit } from '@dxos/ai';
+import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
-import type { Database } from '@dxos/echo';
-import { log } from '@dxos/log';
-import type { ContentBlock } from '@dxos/types';
+import * as Process from '@dxos/compute/Process';
+import * as Trace from '@dxos/compute/Trace';
+import { type Database } from '@dxos/echo';
+import { DXN } from '@dxos/keys';
+import { ContentBlock } from '@dxos/types';
 
+import { type Attachment, resolveAttachment } from './attachments.ts';
 import { camelCase } from './dialect-plain.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
-import { formatPrinted } from './format.ts';
-import * as Sandbox from './Sandbox.ts';
+import { DEFAULT_MAX_OUTPUT, makePrinter } from './printer.ts';
+import * as Runner from './Runner.ts';
+import type * as Sandbox from './Sandbox.ts';
 
 /**
  * Said after every result the model reads: a model that reads a program's output as a live session writes its next
@@ -32,11 +37,28 @@ export const STATE_TRAILER =
 
 const withStateTrailer = (output: string): string => `${output}\n\n${STATE_TRAILER}`;
 
+/**
+ * What the model is shown for a successful call: the printed text, then any files and images the code printed, which
+ * a `ContentBlockResult` carries to the model as content it reads rather than as text.
+ */
+export type EvalResult = string | ContentBlock.ContentBlockResult;
+
+/** One evaluation's output: the printed text, and the files and images the code printed. */
+export type EvaluationOutput = {
+  readonly output: string;
+  readonly attachments: readonly Attachment[];
+};
+
+/** The tool result for an evaluation's output: plain text, unless the code printed a file or an image. */
+export const toEvalResult = ({ output, attachments }: EvaluationOutput): EvalResult =>
+  attachments.length === 0
+    ? withStateTrailer(output)
+    : ContentBlock.ContentBlockResult.make({
+        content: [ContentBlock.Text.make({ text: withStateTrailer(output) }), ...attachments],
+      });
+
 /** The single tool a code-mode agent carries. */
 export const EVAL_TOOL_NAME = 'eval';
-
-/** Characters of printed output returned from one eval call before it is truncated. */
-export const DEFAULT_MAX_OUTPUT = 8_000;
 
 /** Characters of a failure's message the model is shown; the head says what went wrong. */
 const MAX_ERROR_LENGTH = 1_000;
@@ -50,6 +72,7 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
     'Runs code against the workspace and returns whatever that code printed. ' +
     'If the code throws, the call fails with what it printed before the throw, followed by the error. ' +
     'This is the only tool: every read, every write and every operation happens inside it. ' +
+    'A file or image the code prints (e.g. what `file.read` returns) is shown to you after the text, as the file itself. ' +
     `Printed output is capped (at ${DEFAULT_MAX_OUTPUT} characters by default) and cut off beyond that, ` +
     'so print the values you need rather than whole objects or long lists.',
   parameters: Schema.Struct({
@@ -57,7 +80,7 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
       description: 'The program, in the dialect the system prompt describes. Print anything you need to see.',
     }),
   }),
-  success: Schema.String,
+  success: Schema.Union([Schema.String, ContentBlock.ContentBlockResult]),
   /** What the code printed before it failed, with the failure as the last line. */
   failure: Schema.String,
 });
@@ -65,12 +88,10 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
 /** The toolkit shape, separate from the handler so callers can describe the turn without building one. */
 export const EvalToolkitDefinition = Toolkit.make(EvalTool);
 
-/** What binds a toolkit to a conversation: the dialect and sandbox to run in, and the turn's output budget. */
-export type EvalToolkitOptions = {
+/** What binds an evaluation to a workspace: the dialect and sandbox to run in, and the output budget. */
+export type EvaluationOptions = {
   readonly dialect: Dialect;
   readonly sandbox: Sandbox.Sandbox;
-  /** Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler. */
-  readonly runtime: Context.Context<Database.Service | Operation.Service>;
   readonly operations: readonly SandboxOperation[];
   /** See `BindingsContext.lookupOperation`. */
   readonly lookupOperation?: LookupOperation;
@@ -78,210 +99,237 @@ export type EvalToolkitOptions = {
   readonly skills?: readonly string[];
   readonly maxOutput?: number;
   readonly timeout?: Duration.Input;
-  /**
-   * Told, when an evaluation ends (failed or not), which operations its code ran: an `eval` result says only what the
-   * code printed, so this is how the turn records what the call actually did.
-   */
-  readonly onEvaluated?: (evaluation: Evaluation) => void;
+  /** See `Runner.Options.onEvaluated`. */
+  readonly onEvaluated?: (evaluation: Runner.Evaluation) => void;
 };
 
-/**
- * What one evaluation did: the operations its code ran, in order. A failed evaluation still lists the ones that ran
- * before the failure, since what they did (a message sent, an object written) happened all the same.
- */
-export type Evaluation = {
-  /** The `eval` call this evaluation answered, when it ran as one. */
-  readonly toolCallId?: string;
-  readonly code: string;
-  readonly invocations: readonly ContentBlock.Invocation[];
+/** What binds a toolkit to a conversation. */
+export type EvalToolkitOptions = EvaluationOptions & {
+  /**
+   * Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler — and the process
+   * manager of the turn, which each call's script is spawned through.
+   */
+  readonly runtime: Context.Context<Database.Service | Operation.Service | Process.ManagerService>;
 };
 
 /** One evaluation, as {@link evaluate} runs it: the program, plus everything that binds it to a workspace. */
-export type EvaluateOptions = EvalToolkitOptions & {
+export type EvaluateOptions = EvaluationOptions & {
+  /** Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler. */
+  readonly runtime: Context.Context<Database.Service | Operation.Service>;
   /** The program, in the dialect's own syntax, before the dialect wraps it. */
   readonly code: string;
-  /** The `eval` call being answered, reported back in {@link Evaluation}. */
-  readonly toolCallId?: string;
 };
 
 /**
- * Runs one program exactly as the `eval` tool does, so any other caller (e.g. `dx eval`) answers
- * with the same text the model would have seen: what the code printed, or — failing — what it printed
- * before the throw with the error as the last line.
+ * Runs one program as no process, for a caller with none to run it as (e.g. `dx eval`), and answers with the same
+ * text the `eval` tool shows the model: what the code printed, or — failing — what it printed before the throw with
+ * the error as the last line.
  */
-export const evaluate = Effect.fnUntraced(function* ({
-  code,
-  dialect,
-  sandbox,
-  runtime,
-  operations,
-  lookupOperation,
-  skills,
-  maxOutput = DEFAULT_MAX_OUTPUT,
-  timeout,
-  onEvaluated,
-  toolCallId,
-}: EvaluateOptions) {
-  const printer = makePrinter(maxOutput);
-  const invocations: ContentBlock.Invocation[] = [];
-  // Recorded on both paths an operation is reached by: the plain dialect calls `SandboxOperation.invoke` (the tool
-  // path, whose handlers hold their own services), while the Effect dialect and the worker sandbox call
-  // `Operation.invoke`, which resolves `Operation.Service` from the runtime handed to the sandbox.
-  const recorder = makeRecorder(invocations);
-  const result = yield* sandbox
-    .evaluate({
-      code: dialect.wrap(code),
-      dialect,
-      context: {
-        runtime: Context.add(
-          runtime,
-          Operation.Service,
-          recordingService(Context.get(runtime, Operation.Service), recorder),
-        ),
-        operations: recordInvocations(operations, recorder),
-        ...(lookupOperation !== undefined ? { lookupOperation } : {}),
-        skills,
-        print: printer.print,
+export const evaluate = Effect.fnUntraced(function* ({ code, ...options }: EvaluateOptions) {
+  const dialect = options.dialect.name;
+  if (!Operation.isScriptDialect(dialect)) {
+    return yield* Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
+  }
+  const evaluation = captureEvaluation(options.onEvaluated);
+  const { exit, prints } = yield* ScriptRunner.runCollecting(
+    // The caller's own dialect under its name, since it may be a variant of the canonical one (extra bindings).
+    Runner.make({ ...options, dialects: { [dialect]: options.dialect }, onEvaluated: evaluation.set }),
+    {
+      source: Operation.inlineScript(code, { dialect }),
+      ...(options.maxOutput !== undefined ? { maxOutput: options.maxOutput } : {}),
+    },
+  );
+  const { output } = yield* answer({
+    exit,
+    prints,
+    invocations: evaluation.invocations(),
+    maxOutput: options.maxOutput,
+  });
+  return output;
+});
+
+/** Key every `eval` call's script operation carries, which is the key its process is listed under. */
+const EVAL_SCRIPT_KEY = DXN.make('org.dxos.operation.codeMode.eval');
+
+/**
+ * The toolkit a code-mode turn hands the model: one `eval` tool over the turn's dialect and
+ * sandbox. Rebuilt per turn, since a skill enabled mid-request changes what the operations are.
+ *
+ * Every call runs as a process: the model's code is an inline script in the turn's dialect, spawned
+ * as a child of the turn's own process, so a call has a pid, a place in the process tree and an
+ * end like any other work the agent delegates. The script runs on the turn's sandbox and against
+ * its operations, which the call hands the process as its backend.
+ */
+export const makeEvalToolkit = (options: EvalToolkitOptions): OpaqueToolkit.OpaqueToolkit =>
+  OpaqueToolkit.make(
+    EvalToolkitDefinition,
+    EvalToolkitDefinition.toLayer({
+      [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) =>
+        runAsProcess(options, code, toolCallId).pipe(Effect.map(toEvalResult), Effect.mapError(withStateTrailer)),
+    }),
+  );
+
+/**
+ * One `eval` call: the code runs as a script process, and what the model reads is put together from what that
+ * process printed, the value it answered with and the failure it ended in.
+ */
+const runAsProcess = Effect.fnUntraced(function* (
+  options: EvalToolkitOptions,
+  code: string,
+  toolCallId: string | undefined,
+) {
+  const dialect = options.dialect.name;
+  if (!Operation.isScriptDialect(dialect)) {
+    return yield* Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
+  }
+  const evaluation = captureEvaluation(options.onEvaluated);
+  const script = Operation.makeScript({
+    meta: { key: EVAL_SCRIPT_KEY, name: EVAL_TOOL_NAME },
+    source: Operation.inlineScript(code, { dialect }),
+  });
+  // The turn's own dialect under its name, since a producer may hand the model a variant of it (extra bindings).
+  // Run without the child process's services, so the code's operations stay the turn's: invoked through its
+  // operation service, with the conversation and grants the turn holds.
+  const runner = Runner.make({
+    ...options,
+    dialects: { [dialect]: options.dialect },
+    toolCallId,
+    onEvaluated: evaluation.set,
+  });
+  const parentThread = yield* Trace.CurrentThread;
+  const handle = yield* Context.get(options.runtime, Process.ManagerService)
+    .spawn(script, {
+      name: EVAL_TOOL_NAME,
+      traceMeta: {
+        ...(toolCallId !== undefined ? { toolCallId } : {}),
+        ...(parentThread !== undefined ? { parentThread } : {}),
       },
-      timeout,
     })
-    .pipe(Effect.result, Effect.ensuring(Effect.sync(() => onEvaluated?.({ toolCallId, code, invocations }))));
-
-  if (Result.isFailure(result)) {
-    // A tool failure reaches the model as a failed result, not a failed turn, so it can still
-    // read the message and write different code.
-    log.info('code-mode evaluation failed', { dialect: dialect.name, message: result.failure.message });
-    printer.fail(
-      `Error: ${conciseError(result.failure.message)}${hintFor(result.failure.message)}${keptHint(invocations)}`,
+    .pipe(
+      // The process's backend for this one spawn: the turn's sandbox and operations, which no runtime-wide backend holds.
+      ScriptRunner.withRunner({ run: (request) => runner.run(request) }),
     );
-    return yield* Effect.fail(printer.output());
+  const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
+    work: handle.submitInput(undefined),
+    eventTypes: [Trace.ScriptPrint],
+  }).pipe(
+    // A cancelled turn must stop the code it started, which would otherwise run on as a process of its own.
+    Effect.onInterrupt(() => handle.terminate()),
+  );
+  return yield* answer({
+    exit: output,
+    prints: events.flatMap((event) => (Trace.isOfType(Trace.ScriptPrint, event) ? [event.data] : [])),
+    invocations: evaluation.invocations(),
+    maxOutput: options.maxOutput,
+  });
+});
+
+/** Keeps the evaluation a runner reports, for the text built from it, and passes it on to the turn. */
+const captureEvaluation = (onEvaluated: EvaluationOptions['onEvaluated']) => {
+  let invocations: readonly ContentBlock.Invocation[] = [];
+  return {
+    set: (evaluation: Runner.Evaluation): void => {
+      invocations = evaluation.invocations;
+      onEvaluated?.(evaluation);
+    },
+    invocations: () => invocations,
+  };
+};
+
+/** One run, as its caller holds it once it has ended. */
+export type Run = {
+  /** How the run ended: the script's value, or the cause it failed with. */
+  readonly exit: Exit.Exit<unknown, unknown>;
+  /** What the script printed, in order. */
+  readonly prints: readonly Trace.ScriptPrint[];
+  /** The operations the code ran, where its runner said. */
+  readonly invocations?: readonly ContentBlock.Invocation[];
+  /** Budget of a value shown because nothing was printed; what was printed is already within its run's own. */
+  readonly maxOutput?: number;
+};
+
+/**
+ * What a reader of a run is shown: the text the script printed, then the files and images it printed. Fails with
+ * that text, the failure as its last line, when the script failed or could not be run: a reader that is a model
+ * is meant to read the message and write different code.
+ */
+export const answer = Effect.fnUntraced(function* ({
+  exit,
+  prints,
+  invocations = [],
+  maxOutput = DEFAULT_MAX_OUTPUT,
+}: Run): Effect.fn.Return<EvaluationOutput, string> {
+  const lines: string[] = [];
+  const attached: Attachment[] = [];
+  const take = (print: Trace.ScriptPrint) => {
+    if (print._tag === 'text') {
+      lines.push(print.text);
+    } else {
+      attached.push(print);
+    }
+  };
+  prints.forEach(take);
+
+  if (Exit.isFailure(exit)) {
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+      return yield* Effect.interrupt;
+    }
+    const message = failureMessage(exit.cause);
+    // Past the budget too: a failure the model is not shown reads as code that worked.
+    lines.push(`Error: ${conciseError(message)}${hintFor(message)}${keptHint(invocations)}`);
+    return yield* Effect.fail(lines.join('\n'));
   }
 
-  if (result.success !== undefined && printer.isEmpty()) {
+  if (exit.value !== undefined && lines.length === 0) {
     // A program that printed nothing but produced a value: show the value rather than nothing.
-    printer.print(result.success);
+    makePrinter(maxOutput, take).print(exit.value);
   }
 
-  if (printer.isEmpty()) {
+  if (lines.length === 0) {
     const ran = ranOperations(invocations);
-    printer.print(
+    lines.push(
       ran.length === 0
         ? NO_OUTPUT
         : `${NO_OUTPUT} It ran ${ran.join(', ')}; what they did is done, so do not run them again.`,
     );
   }
 
-  return printer.output();
-});
-
-/**
- * The toolkit a code-mode turn hands the model: one `eval` tool over the turn's dialect and
- * sandbox. Rebuilt per turn, since a skill enabled mid-request changes what the operations are.
- *
- * `runner` is how the turn reaches another runtime: given one, every call becomes a
- * `Operation.ScriptRequest` — the model's code as an inline script in the turn's dialect — and the
- * runner decides where it runs. Without one the code is evaluated here, against `sandbox`.
- */
-export const makeEvalToolkit = (
-  options: EvalToolkitOptions & {
-    /**
-     * The runner for one `eval` call. Per call rather than per turn, so the evaluation it runs still
-     * reports which call it answered (`Evaluation.toolCallId`) — what the turn files its operations under.
-     */
-    readonly runner?: (call: { readonly toolCallId?: string }) => Operation.ScriptRunner;
-  },
-): OpaqueToolkit.OpaqueToolkit =>
-  OpaqueToolkit.make(
-    EvalToolkitDefinition,
-    EvalToolkitDefinition.toLayer({
-      [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) =>
-        (options.runner !== undefined
-          ? runThroughRunner(options.runner({ toolCallId }), options, code)
-          : evaluate({ ...options, code, toolCallId })
-        ).pipe(Effect.map(withStateTrailer), Effect.mapError(withStateTrailer)),
-    }),
-  );
-
-/** Records each operation call into one evaluation's list: its key, and the first line of its failure if it failed. */
-type Recorder = {
-  /** Records the call `effect` makes once it settles. */
-  readonly effect: (operationKey: string) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  /** Records a call that reported its outcome as `invokePromise` does. */
-  readonly outcome: (operationKey: string, outcome: { readonly error?: Error }) => void;
-};
-
-/** Which operations ran, not what they returned: serializing every output (a query's) would cost each call. */
-const makeRecorder = (invocations: ContentBlock.Invocation[]): Recorder => {
-  // The first line names the failure; the rest is a trace no reader of the history needs.
-  const record = (operationKey: string, error?: string) =>
-    invocations.push(error === undefined ? { operationKey } : { operationKey, error: error.split('\n')[0] });
-  return {
-    effect: (operationKey) => (effect) =>
-      effect.pipe(
-        Effect.tap(() => Effect.sync(() => record(operationKey))),
-        Effect.tapCause((cause) => Effect.sync(() => record(operationKey, Cause.pretty(cause)))),
-      ),
-    outcome: (operationKey, { error }) => record(operationKey, error?.message),
-  };
-};
-
-/**
- * The operations, each recording its calls as it runs. Only an operation-backed call is recorded: an MCP tool has no
- * key a reader of the history could match.
- */
-const recordInvocations = (operations: readonly SandboxOperation[], recorder: Recorder): SandboxOperation[] =>
-  operations.map((operation) => {
-    const operationKey = operation.definition && String(operation.definition.meta.key);
-    return operationKey === undefined
-      ? operation
-      : { ...operation, invoke: (input: unknown) => operation.invoke(input).pipe(recorder.effect(operationKey)) };
-  });
-
-/**
- * `service`, recording each operation invoked through it. Both of its invoking methods are wrapped, and each call is
- * recorded once: the original `invokePromise` runs through the original service, not through the `invoke` here.
- */
-const recordingService = (service: Operation.OperationService, recorder: Recorder): Operation.OperationService => ({
-  // Delegated by name rather than spread, which would miss a method a class-based service holds on its prototype.
-  schedule: (op, ...args) => service.schedule(op, ...args),
-  invoke: (op, ...args) => service.invoke(op, ...args).pipe(recorder.effect(String(op.meta.key))),
-  invokePromise: (op, ...args) =>
-    service.invokePromise(op, ...args).then((outcome) => {
-      recorder.outcome(String(op.meta.key), outcome);
-      return outcome;
-    }),
-});
-
-/**
- * One call answered by a {@link Operation.ScriptRunner}, in the `eval` tool's own terms: the text the
- * model sees, failed when the code failed.
- *
- * A runner failure (no backend for the dialect, a runtime that refused) is reported the same way
- * rather than failing the turn: the model can read it and the conversation survives a misconfigured
- * deployment.
- */
-const runThroughRunner = (
-  runner: Operation.ScriptRunner,
-  options: EvalToolkitOptions,
-  code: string,
-): Effect.Effect<string, string> =>
-  Effect.suspend(() => {
-    const dialect = options.dialect.name;
-    if (!Operation.isScriptDialect(dialect)) {
-      return Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
+  const attachments: Attachment[] = [];
+  for (const resolved of yield* Effect.forEach(attached, (attachment) => resolveAttachment(attachment))) {
+    if (typeof resolved === 'string') {
+      lines.push(resolved);
+    } else {
+      attachments.push(resolved);
     }
-    return runner
-      .run({
-        source: Operation.inlineScript(code, { dialect }),
-        ...(options.maxOutput !== undefined ? { maxOutput: options.maxOutput } : {}),
-      })
-      .pipe(
-        Effect.flatMap((result) =>
-          result.error === undefined ? Effect.succeed(result.output) : Effect.fail(result.output),
-        ),
-        Effect.catchTag('ScriptError', (error) => Effect.fail(`Error: ${error.message}`)),
-      );
-  });
+  }
+  return { output: lines.join('\n'), attachments };
+});
+
+/**
+ * The failure's own line out of the text {@link answer} fails with, which is the printed output with the error
+ * appended. The whole text when no line names an error, so nothing is lost either way.
+ */
+export const errorLine = (output: string): string => {
+  const line = output
+    .split('\n')
+    .reverse()
+    .find((line) => line.startsWith('Error:'));
+  return line ?? output;
+};
+
+/**
+ * Why a run failed, in the script's own words: the message of the failure the run ended in, wherever in the
+ * cause it sits (a script process dies with it; a run that was no process fails with it).
+ */
+const failureMessage = (cause: Cause.Cause<unknown>): string => {
+  const failure = cause.reasons.find(Cause.isFailReason)?.error ?? cause.reasons.find(Cause.isDieReason)?.defect;
+  if (typeof failure === 'string') {
+    return failure;
+  }
+  return typeof failure === 'object' && failure !== null && 'message' in failure && typeof failure.message === 'string'
+    ? failure.message
+    : Cause.pretty(cause);
+};
 
 /** How a tool call is shown, where its tool name alone says nothing about what it does. */
 export type CallLabel = Pick<ContentBlock.ToolCall, 'displayName' | 'displayIcon'>;
@@ -345,42 +393,6 @@ const firstMention = (text: string, names: readonly string[]): number => {
 };
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Collects the lines the model's code printed, truncating once the budget is spent. */
-const makePrinter = (maxOutput: number) => {
-  const lines: string[] = [];
-  let printed = 0;
-  let truncated = false;
-  return {
-    print: (...values: unknown[]): void => {
-      if (truncated) {
-        return;
-      }
-      const line = values.map(formatPrinted).join(' ');
-      // The joining newline counts against the budget: a loop printing nothing at all is all
-      // separators, which would otherwise grow the buffer without ever spending it.
-      const separator = lines.length > 0 ? 1 : 0;
-      if (printed + separator + line.length > maxOutput) {
-        lines.push(`${line.slice(0, Math.max(0, maxOutput - printed - separator))}\n${truncationWarning(maxOutput)}`);
-        truncated = true;
-        return;
-      }
-      printed += separator + line.length;
-      lines.push(line);
-    },
-    /** Past the budget too: a failure the model is not shown reads as code that worked. */
-    fail: (message: string): void => {
-      lines.push(message);
-    },
-    isEmpty: () => lines.length === 0,
-    output: () => lines.join('\n'),
-  };
-};
-
-/** Tells the model its output was cut, and how to get what it needs within the cap next time. */
-const truncationWarning = (maxOutput: number): string =>
-  `[output truncated: an eval result is capped at ${maxOutput} characters and the rest was dropped. ` +
-  'Print less — counts, the specific fields you need, or a slice — and run again if you need more.]';
 
 /**
  * A pointer past an error whose own message does not say what went wrong. `yield*` on something that

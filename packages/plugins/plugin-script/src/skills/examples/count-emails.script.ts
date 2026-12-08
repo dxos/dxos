@@ -3,6 +3,10 @@
 //
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
+import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };
+import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
+import Message from 'dxn:org.dxos.type.message' with { type: 'dx-type' };
+import Sheet from 'dxn:org.dxos.type.sheet' with { type: 'dx-type' };
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
@@ -12,7 +16,6 @@ import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
-import { URI } from '@dxos/keys';
 import { Pipeline } from '@dxos/pipeline';
 import { EmailPipelineCtx, emptyStats, statsStage } from '@dxos/pipeline-email';
 
@@ -23,32 +26,17 @@ const CountEmails = Operation.make({
   services: [Database.Service],
 });
 
-// An app operation, found by its key among the operations this app can run.
-const resolveOperation = (key: string) =>
-  Effect.gen(function* () {
-    const operation = yield* Database.resolve(URI.make(`dxn:${key}`));
-    if (!Operation.isOperationDefinition(operation)) {
-      return yield* Effect.die(new Error(`No operation ${key}.`));
-    }
-    return operation;
-  });
-
-// The mailbox field this script reads, since the mailbox type lives in its plugin.
-const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
-
 export default CountEmails.pipe(
   Operation.withHandler(() =>
     Effect.gen(function* () {
-      // Read as unknown, so the check below gives the mailbox the type of the field this script reads.
-      const [mailbox]: unknown[] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
-      const sheets = yield* Database.query(Filter.type(DXN.make('org.dxos.type.sheet'))).run;
+      const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
+      const sheets = yield* Database.query(Filter.type(Sheet)).run;
       const sheet = sheets.find((sheet) => sheet.name === 'Email counts');
-      if (!Schema.is(Mailbox)(mailbox) || sheet === undefined) {
+      if (mailbox === undefined || sheet === undefined) {
         return yield* Effect.die(new Error('This space needs a mailbox and an "Email counts" sheet.'));
       }
       const feed = yield* Database.load(mailbox.feed);
-      const SetRange = yield* resolveOperation('org.dxos.operation.sheet.setRange');
-      const messages = yield* Feed.query(feed, Filter.type(DXN.make('org.dxos.type.message'))).run;
+      const messages = yield* Feed.query(feed, Filter.type(Message)).run;
 
       // Run the mail through the email pipeline's stats stage, which tallies each sender.
       const { db } = yield* Database.Service;

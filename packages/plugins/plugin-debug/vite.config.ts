@@ -12,7 +12,7 @@ export default defineConfig({
     operations: 'src/operations/index.ts',
     ArchitectureSpace: 'src/samples/architecture/ArchitectureSpace.ts',
     DemoSpace: 'src/samples/demo/DemoSpace.ts',
-    EmailCountsSpace: 'src/samples/email-counts/EmailCountsSpace.ts',
+    FollowUpsSpace: 'src/samples/follow-ups/FollowUpsSpace.ts',
     FieldstoneSpace: 'src/samples/fieldstone/FieldstoneSpace.ts',
     IncidentSpace: 'src/samples/incident/IncidentSpace.ts',
     PresenterSpace: 'src/samples/presenter/PresenterSpace.ts',

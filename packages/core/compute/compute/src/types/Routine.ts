@@ -51,6 +51,13 @@ export class Routine extends Type.makeObject<Routine>(DXN.make('org.dxos.type.ro
     spec: RoutineSpec.pipe(Schema.optional),
 
     /**
+     * Marks the routine as a pipeline: it processes the items of a source and its article shows that progress.
+     * A field rather than a property of the action, since a script routine need not be a pipeline and a
+     * pipeline need not be a script.
+     */
+    pipeline: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+
+    /**
      * Explicit membership, bi-directional with `trigger.runnable → runnable`. Required (not derived by query)
      * because the runnable may be a shared registry operation referenced by multiple automations, which would
      * conflate triggers. MVP enforces length <= 1.

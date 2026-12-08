@@ -12,7 +12,7 @@ import * as Finance from '@dxos/plugin-finance/Finance';
 import { IBKR_CONNECTOR_ID } from '../constants.ts';
 
 /**
- * A persisted Interactive Brokers Flex report, kept in its portfolio's own feed (`Finance.Portfolio.feed`).
+ * A persisted Interactive Brokers Flex report, kept in its portfolio's report store (`Finance.Portfolio.feed`).
  * Stores the raw Flex Web Service XML; reads parse it, so the rate-limited API is touched only by sync.
  */
 export const Report = Schema.Struct({
@@ -139,6 +139,22 @@ export const CashTransactionRow = Schema.Struct({
   transactionId: Schema.optional(Schema.String),
 });
 export type CashTransactionRow = Schema.Schema.Type<typeof CashTransactionRow>;
+
+/** A Transfers row that moves a position in or out with no trade (ACATS, FOP, internal): shares, not cash. */
+export const TransferRow = Schema.Struct({
+  ...RowFields.fields,
+  symbol: Schema.String,
+  /** IBKR `date`, `dateTime` or `settleDate`. */
+  date: Schema.String,
+  /** Shares moved, signed: positive into the account, negative out of it. */
+  quantity: Schema.Number,
+  /** IBKR `transferPrice`, else `positionAmount` per share: the position's price on the transfer day. */
+  price: Schema.optional(Schema.Number),
+  /** IBKR `type`, e.g. `ACATS`, `FOP`, `INTERNAL`. */
+  type: Schema.optional(Schema.String),
+  transactionId: Schema.optional(Schema.String),
+});
+export type TransferRow = Schema.Schema.Type<typeof TransferRow>;
 
 /** An `<EquitySummaryByReportDateInBase>` row: an account's net asset value on one day, in base currency. */
 export const EquitySummaryRow = Schema.Struct({

@@ -38,3 +38,21 @@ if (exit._tag === 'Failure') {
 ## When not to use one
 
 Most of what an operation does to a single object is a line of `Obj` / `Database` code. Prefer that.
+
+The exception is creating an object whose type lists `skills` (Query types shows them): create it with that skill's
+operation. A project made with `Obj.make` has no task set, outline or instructions; the project skill's
+`projects-create` makes all of them.
+
+## Services no operation exposes
+
+A service the workspace provides but no operation wraps is resolved by its key through the process's
+service broker. Name the service with a tag, and resolve it:
+
+```js
+const Clock = Context.Service('com.example/Clock');
+const clock = yield* ServiceBroker.get(Clock);
+yield* print(clock.now());
+```
+
+The broker resolves under this conversation's own space and identity. A key no provider serves fails
+with `ServiceNotAvailableError`; prefer an operation when one does the job, since it checks permissions.

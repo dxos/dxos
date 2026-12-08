@@ -25,7 +25,7 @@ import { Message } from '@dxos/types';
 
 import { LiveChatModel } from './chat-model.ts';
 import { ChatModelRecorder } from './testing/chat-model-recorder.ts';
-import { makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
+import { makeDecoratedSpaceLayer, makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
 
 const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 
@@ -80,7 +80,7 @@ const GateSkill = Skill.make({
   tools: Skill.toolDefinitions({ operations: [Gate] }),
 });
 
-const gateCall = { parts: [toolCall(Operation.toolName(Gate), { label: 'gate' })] };
+const gateCall = { parts: [toolCall(Skill.toolName(Gate), { label: 'gate' })] };
 
 const testLayer = (script: ScriptedLanguageModel.Script) =>
   AssistantTestLayer({
@@ -103,7 +103,10 @@ const providerFailure = (description: string) => ({
  * A chat model over the test layer's real agent service, with a recorder attached before anything runs.
  * The chat is named so the first prompt does not schedule a rename, which would draw on the script.
  */
-const setup = Effect.fn(function* ({ skills = [] }: { skills?: Skill.Skill[] } = {}) {
+const setup = Effect.fn(function* ({
+  skills = [],
+  decorateAgent,
+}: { skills?: Skill.Skill[]; decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi } = {}) {
   const feed = yield* Database.add(Feed.make());
   const chat = yield* Database.add(Agent.makeSession({ name: 'Test', feed: Ref.make(feed) }));
   const runtime = yield* Effect.context<Database.Service>();
@@ -114,7 +117,8 @@ const setup = Effect.fn(function* ({ skills = [] }: { skills?: Skill.Skill[] } =
 
   // The UI reads the app-wide registry, which is also where the agent process writes its status.
   const registry = yield* AtomRegistry.AtomRegistry;
-  const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
+  const spaceLayer = decorateAgent ? yield* makeDecoratedSpaceLayer(decorateAgent) : yield* makeSpaceLayer;
+  const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, spaceLayer, {
     chat: Ref.make(chat),
     observableRegistry: registry,
   });
@@ -122,8 +126,12 @@ const setup = Effect.fn(function* ({ skills = [] }: { skills?: Skill.Skill[] } =
   const agent = yield* AgentService.bindSession(chat, { location: 'local' });
   const recorder = new ChatModelRecorder(registry, chatModel, { agentRunning: agent.running });
   yield* Effect.addFinalizer(() => Effect.sync(() => recorder.dispose()));
-  return { chat, feed, chatModel, recorder };
+  return { chat, feed, chatModel, recorder, registry };
 });
+
+/** How many rows of the recorded thread are the prompt `text`. */
+const countPrompt = (thread: string, text: string) =>
+  thread.split(' | ').filter((row) => row.startsWith('user') && row.endsWith(`:"${text}"`)).length;
 
 const awaitPromise = <T>(promise: () => Promise<T>) => Effect.promise(promise);
 
@@ -242,6 +250,120 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         expect(recorder.violations).toEqual([]);
       },
       Effect.provide(testLayer([gateCall, { parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'cancelling a turn the agent took up withdraws nothing and keeps the prompt in the thread',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'Use the gate.' });
+        yield* Deferred.await(started);
+
+        const { withdrawn } = yield* awaitPromise(() => chatModel.cancel());
+        yield* awaitPromise(() => recorder.until((state) => state.agent !== 'running'));
+
+        // Nothing to give back as a draft: the prompt is the cancelled turn's, in the conversation.
+        expect(withdrawn).toBeUndefined();
+        expect(countPrompt(recorder.state.thread, 'Use the gate.')).toBe(1);
+        expect(recorder.state.thread).toContain('user[read]:"Use the gate."');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'cancelling before the agent took the prompt withdraws it and drops its row',
+    Effect.fn(
+      function* ({ expect }) {
+        // The agent is held at the door, so the request is in flight with its prompt still unsent.
+        const door = yield* Deferred.make<void>();
+        const { chatModel, recorder } = yield* setup({
+          decorateAgent: (service) => ({
+            ...service,
+            open: (session, options) => Deferred.await(door).pipe(Effect.andThen(service.open(session, options))),
+          }),
+        });
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'true'));
+        expect(countPrompt(recorder.state.thread, 'Hello?')).toBe(1);
+
+        const cancelling = chatModel.cancel();
+        yield* Deferred.succeed(door, undefined);
+        const { withdrawn } = yield* awaitPromise(() => cancelling);
+
+        // The prompt reached no conversation, so it is the reader's draft again and not a thread row.
+        expect(withdrawn?.message).toBe('Hello?');
+        yield* awaitPromise(() => recorder.until((state) => countPrompt(state.thread, 'Hello?') === 0));
+        expect(recorder.state.active).toBe('false');
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(testLayer([{ parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'send now stops the running turn and sends that queued prompt ahead of the others',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        chatModel.send({ message: 'Second.' });
+        chatModel.send({ message: 'Third.' });
+        chatModel.send({ message: 'Fourth.' });
+        yield* awaitPromise(() =>
+          recorder.until((state) =>
+            state.thread.endsWith('user[delivered]:"Second." | user[delivered]:"Third." | user[delivered]:"Fourth."'),
+          ),
+        );
+
+        const third = registry
+          .get(chatModel.thread)
+          .messages.find((row) => row.blocks.some((block) => block._tag === 'text' && block.text === 'Third.'));
+        expect(third).toBeDefined();
+        yield* awaitPromise(() => chatModel.sendNow(third?.id ?? ''));
+
+        // The gate is never released: the first turn ends because it was stopped, not because it finished.
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' &&
+              state.thread.endsWith(
+                [
+                  'user[read]:"Third."',
+                  'assistant:"Third answer."',
+                  'user[read]:"Second."',
+                  'assistant:"Second answer."',
+                  'user[read]:"Fourth."',
+                  'assistant:"Fourth answer."',
+                ].join(' | '),
+              ),
+          ),
+        );
+
+        // The stopped turn keeps its prompt, and no queued prompt shows twice for having been sent again.
+        const thread = recorder.state.thread;
+        expect(['First.', 'Second.', 'Third.', 'Fourth.'].map((prompt) => countPrompt(thread, prompt))).toEqual([
+          1, 1, 1, 1,
+        ]);
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(
+        testLayer([
+          gateCall,
+          { parts: [text('Third answer.')] },
+          { parts: [text('Second answer.')] },
+          { parts: [text('Fourth answer.')] },
+        ]),
+      ),
       TestHelpers.provideTestContext,
     ),
   );
@@ -421,7 +543,7 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           'activity=contacting-provider',
           'activity=generating',
           'streaming=true',
-          `activity=calling-tool(${Operation.toolName(Gate)})`,
+          `activity=calling-tool(${Skill.toolName(Gate)})`,
           // The tool's result goes back to the model as a second request within the same turn.
           'activity=building-toolkit',
           'activity=encoding-prompt',

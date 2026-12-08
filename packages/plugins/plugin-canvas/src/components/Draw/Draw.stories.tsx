@@ -18,7 +18,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
+import { createEvent, expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { DRAW_FOLD, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { FullEditor, SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
@@ -199,35 +199,43 @@ const pointer = async (canvasElement: HTMLElement) => {
     button: 0,
     pointerId: 1,
   });
+  // The recognizer reads a stroke's pauses from its events' times. Each event is stamped from a clock of the test's
+  // own, so the waits it reads are the ones the stroke means, however long a busy runner takes to deliver each event.
+  let clock = performance.now();
+  const send = async (
+    type: 'pointerDown' | 'pointerMove' | 'pointerUp',
+    point: readonly [number, number],
+    wait = 0,
+  ) => {
+    clock += wait;
+    const event = createEvent[type](view, at(point));
+    Object.defineProperty(event, 'timeStamp', { value: clock });
+    await fireEvent(view, event);
+  };
   const stroke = async (path: Path) => {
-    await fireEvent.pointerDown(view, at(path[0]));
+    await send('pointerDown', path[0]);
     for (const point of path.slice(1)) {
-      await fireEvent.pointerMove(view, at(point));
+      await send('pointerMove', point, SAMPLE_MS);
     }
     await expect(await canvas.findByTestId('freehand-stroke')).toBeInTheDocument();
-    await fireEvent.pointerUp(view, at(path[path.length - 1]));
+    await send('pointerUp', path[path.length - 1], SAMPLE_MS);
   };
   /** A stroke drawn leg by leg, the hand resting between one and the next: where it rests is read as a corner. */
   const strokeLegs = async (legs: readonly Path[]) => {
-    await fireEvent.pointerDown(view, at(legs[0][0]));
-    for (const leg of legs) {
-      for (const point of leg.slice(1)) {
-        await fireEvent.pointerMove(view, at(point));
-        await rest(SAMPLE_MS);
+    await send('pointerDown', legs[0][0]);
+    for (const [index, leg] of legs.entries()) {
+      for (const [step, point] of leg.slice(1).entries()) {
+        await send('pointerMove', point, index > 0 && step === 0 ? REST_MS : SAMPLE_MS);
       }
-      await rest(REST_MS);
     }
     const last = legs[legs.length - 1];
-    await fireEvent.pointerUp(view, at(last[last.length - 1]));
+    await send('pointerUp', last[last.length - 1], REST_MS);
   };
   return { view, stroke, strokeLegs };
 };
 
 /** How long the hand takes between two samples of a stroke, and how long it rests at a corner, in ms. */
 const [SAMPLE_MS, REST_MS] = [4, 220];
-
-/** Real time passing: a stroke's pauses are read from when its samples were taken. */
-const rest = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** A straight leg of a stroke from `from` to `to`, a sample every twentieth of the way. */
 const side = (from: readonly [number, number], to: readonly [number, number]): Path =>

@@ -10,19 +10,29 @@ import * as CompanyOperation from '@dxos/plugin-finance/CompanyOperation';
 import * as Finance from '@dxos/plugin-finance/Finance';
 
 import { InstrumentMissingSymbolError, YahooFetchError } from '../errors.ts';
-import { fetchPriceHistory } from '../services/index.ts';
+import { fetchPriceHistory, yahooTicker } from '../services/index.ts';
 
 const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = CompanyOperation.GetPriceHistory.pipe(
   Operation.withHandler(
-    Effect.fn(function* ({ instrument: instrumentRef, range }) {
-      const instrument = yield* Database.resolve(instrumentRef, Finance.Instrument);
-      const symbol = instrument.symbol?.trim();
+    Effect.fn(function* ({ instrument: instrumentRef, symbol: givenSymbol, range, since }) {
+      const instrument = instrumentRef ? yield* Database.resolve(instrumentRef, Finance.Instrument) : undefined;
+      const symbol = givenSymbol?.trim() || instrument?.symbol?.trim();
       if (!symbol) {
         return yield* Effect.fail(new InstrumentMissingSymbolError());
       }
 
+      const ticker = yahooTicker({
+        symbol,
+        ...(instrument?.exchange ? { exchange: instrument.exchange } : {}),
+        ...(instrument?.assetClass ? { assetClass: instrument.assetClass } : {}),
+      });
       return yield* Effect.tryPromise({
-        try: () => fetchPriceHistory({ ticker: symbol, ...(range !== undefined ? { range } : {}) }),
+        try: () =>
+          fetchPriceHistory({
+            ticker,
+            ...(range !== undefined ? { range } : {}),
+            ...(since !== undefined ? { since } : {}),
+          }),
         catch: (cause) => (cause instanceof YahooFetchError ? cause : new YahooFetchError(cause)),
       });
     }),
