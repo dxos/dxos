@@ -833,6 +833,53 @@ describe('Database', () => {
     });
   });
 
+  describe('yielding refs', () => {
+    test('yield* ref loads a bound target', async ({ expect }) => {
+      const { db } = await builder.createDatabase({ types: [TestSchema.Person, TestSchema.Task] });
+      const task = db.add(Obj.make(TestSchema.Task, { title: 'one' }));
+      const person = db.add(Obj.make(TestSchema.Person, { name: 'Alice', tasks: [Ref.make(task)] }));
+      await db.flush();
+      const [ref] = person.tasks ?? [];
+
+      const title = await EffectEx.runPromise(
+        Effect.gen(function* () {
+          const target = yield* ref;
+          return target.title;
+        }).pipe(Effect.provide(Database.layer(db))),
+      );
+      expect(title).toBe('one');
+    });
+
+    test('yield* ref resolves an unbound ref through Database.Service', async ({ expect }) => {
+      const { db } = await builder.createDatabase({ types: [TestSchema.Task] });
+      const task = db.add(Obj.make(TestSchema.Task, { title: 'unbound' }));
+      await db.flush();
+      const ref: Ref.Ref<TestSchema.Task> = Ref.fromURI(Obj.getURI(task));
+
+      const target = await EffectEx.runPromise(
+        Effect.gen(function* () {
+          return yield* ref;
+        }).pipe(Effect.provide(Database.layer(db))),
+      );
+      expect(target.id).toBe(task.id);
+    });
+
+    test('yield* ref fails with EntityNotFoundError for a deleted target', async ({ expect }) => {
+      const { db } = await builder.createDatabase({ types: [TestSchema.Task] });
+      const task = db.add(Obj.make(TestSchema.Task, { title: 'gone' }));
+      await db.flush();
+      const ref = db.makeRef<TestSchema.Task>(Obj.getURI(task));
+      db.remove(task);
+
+      const error = await EffectEx.runPromise(
+        Effect.gen(function* () {
+          return yield* ref;
+        }).pipe(Effect.flip, Effect.provide(Database.layer(db))),
+      );
+      expect(error).toBeInstanceOf(EchoError.EntityNotFoundError);
+    });
+  });
+
   describe('loading deleted targets', () => {
     // Refs read back off the holder carry no inlined target, so these exercise the resolver.
     const setup = async () => {
