@@ -29,6 +29,21 @@ export type RunStage = {
   readonly created?: number;
 };
 
+/** Where one item stands in one stage of a run. */
+export type RunItemStage = {
+  readonly id: string;
+  readonly status: 'working' | 'success' | 'failed';
+  /** What the stage did, or why it failed. */
+  readonly detail?: string;
+};
+
+/** One item of a run and the stages it has reached, in the order it reached them. */
+export type RunItem = {
+  readonly id: string;
+  readonly title?: string;
+  readonly stages: readonly RunItemStage[];
+};
+
 export type RoutineRun = {
   /** The run's id: the pid of its first invocation, shared by its `Operation.runAgain()` continuations. */
   pid: string;
@@ -41,6 +56,8 @@ export type RoutineRun = {
   conversation?: Ref.Ref<Obj.Unknown>;
   /** The stages of the pipelines the run ran, in order; absent for a run that ran none. */
   stages?: readonly RunStage[];
+  /** The items the run's stages reported on, in the order they arrived; absent for a run that reported none. */
+  items?: readonly RunItem[];
   /** Why the run failed, when it did. */
   error?: string;
 };
@@ -180,6 +197,14 @@ export const groupIntoRuns = (
     const stages = reported
       .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
       .map(({ downstream: _, ...stage }) => stage);
+    const items = itemsOf(
+      allEvents.flatMap((evt) =>
+        Trace.isOfType(Trace.PipelineItem, evt) &&
+        (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
+          ? [evt.data]
+          : [],
+      ),
+    );
     const error =
       status === 'failure'
         ? allEvents.flatMap((evt) =>
@@ -200,6 +225,7 @@ export const groupIntoRuns = (
       events,
       conversation,
       ...(stages.length > 0 ? { stages } : {}),
+      ...(items.length > 0 ? { items } : {}),
       ...(error !== undefined ? { error } : {}),
     });
   }
@@ -207,4 +233,20 @@ export const groupIntoRuns = (
   // Newest first.
   runs.sort((left, right) => right.startedAt - left.startedAt);
   return runs;
+};
+
+/** Folds a run's item events into one entry per item, each stage holding the last status it reported. */
+const itemsOf = (events: readonly Trace.PayloadType<typeof Trace.PipelineItem>[]): RunItem[] => {
+  type Entry = { title?: string; stages: Map<string, RunItemStage> };
+  const items = new Map<string, Entry>();
+  for (const { item, title, stage, status, detail } of events) {
+    const entry: Entry = items.get(item) ?? { stages: new Map() };
+    items.set(item, { title: entry.title ?? title, stages: entry.stages });
+    entry.stages.set(stage, { id: stage, status, ...(detail !== undefined ? { detail } : {}) });
+  }
+  return [...items.entries()].map(([id, { title, stages }]) => ({
+    id,
+    ...(title !== undefined ? { title } : {}),
+    stages: [...stages.values()],
+  }));
 };

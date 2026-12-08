@@ -7,8 +7,8 @@
 import * as Schema from 'effect/Schema';
 
 import { Obj } from '@dxos/echo';
+import { Support } from '@dxos/pipeline-support';
 
-import { Support } from '../types/index.ts';
 import * as Contract from './Contract.ts';
 import * as EntityExtractor from './EntityExtractor.ts';
 

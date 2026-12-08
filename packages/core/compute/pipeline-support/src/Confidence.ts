@@ -2,8 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Support } from '../types/index.ts';
-import { terms, topicsOf } from './terms.ts';
+// @import-as-namespace
+
+import type * as Support from './Support.ts';
+import * as Terms from './Terms.ts';
 
 /** The confidence at or above which a question is answered with a draft. */
 export const DEFAULT_THRESHOLD = 0.5;
@@ -14,11 +16,11 @@ export type DecideOptions = {
 
 /** The share of a question's terms that a passage contains, 0..1; 0 for a question with no terms. */
 export const coverage = (question: string, passage: Pick<Support.Passage, 'heading' | 'text'>): number => {
-  const wanted = terms(question);
+  const wanted = Terms.terms(question);
   if (wanted.size === 0) {
     return 0;
   }
-  const found = terms(`${passage.heading} ${passage.text}`);
+  const found = Terms.terms(`${passage.heading} ${passage.text}`);
   let shared = 0;
   for (const term of wanted) {
     if (found.has(term)) {
@@ -35,6 +37,7 @@ export const coverage = (question: string, passage: Pick<Support.Passage, 'headi
 export const findEvidence = (
   { question, context = '' }: { question: string; context?: string },
   passages: readonly Support.Passage[],
+  topicsOf: Terms.TopicsOf,
 ): { topics: string[]; evidence: Support.Evidence[] } => {
   const topics = [...new Set([...topicsOf(question), ...topicsOf(context)])];
   const evidence = passages

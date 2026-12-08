@@ -64,6 +64,7 @@
     "@dxos/log-store-idb": "workspace:*",
     "@dxos/migrations": "workspace:*",
     "@dxos/observability": "workspace:*",
+    "@dxos/pipeline-support": "workspace:*",
     "@dxos/plugin-agent": "workspace:*",
     "@dxos/plugin-animator": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",

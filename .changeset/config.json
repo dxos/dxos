@@ -138,6 +138,7 @@
       "@dxos/pipeline-discord",
       "@dxos/pipeline-email",
       "@dxos/pipeline-rdf",
+      "@dxos/pipeline-support",
       "@dxos/pipeline-transcription",
       "@dxos/process",
       "@dxos/progress",

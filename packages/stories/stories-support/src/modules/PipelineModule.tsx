@@ -4,6 +4,7 @@
 
 import React from 'react';
 
+import { type Support } from '@dxos/pipeline-support';
 import { StatusList, type StatusListStatus } from '@dxos/react-ui-list';
 import * as Card from '@dxos/react-ui/Card';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -12,7 +13,6 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { type Support } from '../types/index.ts';
 import { useSupport } from './SupportContext.tsx';
 
 const STAGE_LABELS: Record<Support.StageId, string> = {
@@ -21,6 +21,7 @@ const STAGE_LABELS: Record<Support.StageId, string> = {
   facts: 'Extract facts',
   research: 'Research',
   respond: 'Respond',
+  update: 'Update documents',
   triage: 'Triage',
 };
 
