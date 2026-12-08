@@ -139,23 +139,21 @@ export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps)
           onClick={() => onRewind(message.id)}
         />
       )}
-      {/* A prompt waiting in the agent's queue can jump it: the running turn stops and this one is sent
-          next. Routed through the thread's delegated `data-action` listener, as remove is. */}
+      <Time message={message} />
+      {/* A prompt waiting in the agent's queue can jump it (the running turn stops and this one is sent next) or be
+          withdrawn; one the agent has taken up can do neither. Text, not icons: they are all a waiting prompt shows.
+          The thread's delegated `data-action` listener turns each click into its event. */}
       {delivery === 'delivered' && (
-        <Button.Root
-          icon='ph--arrow-fat-line-up--regular'
-          iconOnly
-          label={t('delivery-send-now.label')}
-          variant='ghost'
-          size='sm'
+        <button
+          type='button'
+          className='underline underline-offset-2 hover:text-fg-default'
           data-action='send-now'
           data-value={message.id}
           data-testid='chat.send-now'
-        />
+        >
+          {t('delivery-send-now.label')}
+        </button>
       )}
-      <Time message={message} />
-      {/* A queued prompt the agent has not taken up can still be withdrawn; one it has, cannot. The
-          thread's delegated `data-action` listener turns the click into a `remove-prompt` event. */}
       {isRemovable(delivery) && (
         <button
           type='button'

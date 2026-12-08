@@ -253,6 +253,13 @@ export class Request {
       }),
     );
 
+  /**
+   * Appends a prompt the reader queued while the turn ran, taken up between model calls: it follows the tool results,
+   * so the next call answers it with what the tools returned in view.
+   */
+  submitPrompt = (message: Message.Message): Effect.Effect<Message.Message, never, Trace.TraceService> =>
+    this._submitMessage(message);
+
   getToolCalls = () =>
     pipe(
       [...this._history, ...this._pending],

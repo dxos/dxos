@@ -630,6 +630,19 @@ export const SessionProcess = (options: SessionProcessOptions) =>
 
         const maybeComplete = Effect.flatMap(sessionStore.loadPending(feed), maybeCompleteWith);
 
+        // The reader's prompts queued since the running turn began, which it takes up at its next step boundary. A
+        // follow-up this process queued for itself waits for the turn to end, as it asked to.
+        const steer = Effect.map(sessionStore.loadQueued(feed), (queued) =>
+          queued.filter((message) => {
+            if (!isUserPrompt(message) || selfQueued.has(message.id) || ackedEntries.includes(message.id)) {
+              return false;
+            }
+            // Read back: the completion check need not wait for it any more.
+            unseenWriteIds.delete(message.id);
+            return true;
+          }),
+        );
+
         // One turn, answering a dequeued message or alarm (or a tool result, with none); in `thread` when it runs in a
         // light thread. Acks what it answered.
         const executeTurn = Effect.fnUntraced(function* ({
@@ -655,6 +668,9 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             Database.Service | Registry.Service | Credential.CredentialsService
           >();
           markWork('agent.turn-begin');
+          // Lanes give every queued prompt a turn of its own, and a tenant's turn answers only what was addressed to
+          // it, so only the process's own turn on main takes up what the reader queued while it runs.
+          const steerable = threading === undefined && thread === undefined && tenant === undefined;
           yield* (tenant?.producer ?? session)
             .runTurn({
               prompt,
@@ -673,6 +689,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
               model: tenant?.model ?? model,
               thread,
               delegation,
+              steer: steerable ? steer : undefined,
             })
             .pipe(
               withTurnStatus(chat),
