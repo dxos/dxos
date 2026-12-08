@@ -14,7 +14,7 @@
   "type": "module",
   "dependencies": {
     "@automerge/automerge": "catalog:",
-    "@automerge/automerge-subduction": "catalog:",
+    "@automerge/subduction": "catalog:",
     "@codemirror/language": "catalog:",
     "@codemirror/state": "catalog:",
     "@dxos/app-framework": "workspace:*",

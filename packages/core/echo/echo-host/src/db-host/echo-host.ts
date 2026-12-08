@@ -189,12 +189,6 @@ export type EchoHostProps = {
    * @default false
    */
   assignQueuePositions?: boolean;
-
-  /**
-   * Enable Subduction sedimentree transport for Automerge document replication.
-   * @default false
-   */
-  useSubduction?: boolean;
 };
 
 /**
@@ -299,7 +293,6 @@ export class EchoHost extends Resource {
     indexTransactionLimits,
     indexRecountInterval,
     assignQueuePositions = false,
-    useSubduction,
   }: EchoHostProps) {
     super();
     this.#indexTransactionLimits = indexTransactionLimits;
@@ -311,7 +304,6 @@ export class EchoHost extends Resource {
       dataMonitor: this._echoDataMonitor,
       peerIdProvider,
       getSpaceKeyByRootDocumentId,
-      useSubduction,
     });
 
     this._runtime = runtime;
@@ -2318,12 +2310,7 @@ export type CreatedSpace = {
 
 export type EchoHostLayerOptions = Pick<
   EchoHostProps,
-  | 'peerIdProvider'
-  | 'getSpaceKeyByRootDocumentId'
-  | 'assignQueuePositions'
-  | 'useSubduction'
-  | 'queryExecutor'
-  | 'queryDebounce'
+  'peerIdProvider' | 'getSpaceKeyByRootDocumentId' | 'assignQueuePositions' | 'queryExecutor' | 'queryDebounce'
 >;
 
 /**

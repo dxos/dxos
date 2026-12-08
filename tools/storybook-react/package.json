@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@automerge/automerge": "catalog:",
-    "@automerge/automerge-subduction": "catalog:",
+    "@automerge/subduction": "catalog:",
     "@babel/parser": "catalog:",
     "@dxos/client": "workspace:*",
     "oxc-resolver": "catalog:"

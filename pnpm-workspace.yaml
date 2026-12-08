@@ -33,11 +33,10 @@ catalog:
   '@atproto/api': ^0.19.5
   '@atproto/lexicon': ^0.7.7
   '@automerge/automerge': 3.5.0
-  '@automerge/automerge-repo': 2.6.0-subduction.49
-  '@automerge/automerge-repo-network-broadcastchannel': 2.6.0-subduction.49
-  '@automerge/automerge-repo-network-websocket': 2.6.0-subduction.49
-  '@automerge/automerge-repo-storage-indexeddb': 2.6.0-subduction.49
-  '@automerge/automerge-subduction': 0.21.0
+  '@automerge/automerge-repo': 3.0.0-beta.1
+  '@automerge/automerge-repo-subduction': 3.0.0-beta.1
+  '@automerge/automerge-repo-subduction-storage-indexeddb': 3.0.0-beta.1
+  '@automerge/subduction': 0.29.0-automerge-repo-niceties.0
   '@aws-sdk/client-s3': ^3.995.0
   '@babel/core': ^7.18.13
   '@babel/parser': ^7.29.0
@@ -149,6 +148,7 @@ catalog:
   '@modelcontextprotocol/sdk': ^1.27.1
   '@moonrepo/cli': 2.6.5
   '@ngneat/falso': ^7.1.1
+  '@noble/hashes': 1.8.0
   '@observablehq/plot': ^0.6.11
   '@obsidize/tar-browserify': ^5.2.0
   '@octokit/core': ^7.0.6
@@ -777,7 +777,7 @@ allowBuilds:
 overrides:
   '@astrojs/react>@vitejs/plugin-react': 'catalog:'
   '@automerge/automerge': 'catalog:'
-  '@automerge/automerge-subduction': 'catalog:'
+  '@automerge/subduction': 'catalog:'
   '@grpc/grpc-js': '>=1.10.9'
   '@lezer/common': 'catalog:'
   '@lezer/highlight': 'catalog:'
@@ -833,8 +833,6 @@ overrides:
   ws: '>=8.17.1'
 
 patchedDependencies:
-  '@automerge/automerge-repo@2.6.0-subduction.49': patches/@automerge__automerge-repo@2.6.0-subduction.49.patch
-  '@automerge/automerge-subduction@0.21.0': patches/@automerge__automerge-subduction@0.21.0.patch
   '@vitest/browser@4.1.12': patches/@vitest__browser@4.1.12.patch
   '@zag-js/combobox@1.43.3': patches/@zag-js__combobox@1.43.3.patch
   '@zag-js/number-input@1.43.3': patches/@zag-js__number-input@1.43.3.patch
@@ -886,10 +884,7 @@ publicHoistPattern:
 trustPolicy: no-downgrade
 
 trustPolicyExclude:
-  - '@automerge/automerge-repo@2.6.0-subduction.49'
-  - '@automerge/automerge-repo-network-broadcastchannel@2.6.0-subduction.49'
-  - '@automerge/automerge-repo-network-websocket@2.6.0-subduction.49'
-  - '@automerge/automerge-repo-storage-indexeddb@2.6.0-subduction.49'
+  - '@automerge/automerge-repo@3.0.0-beta.1'
   - rollup@3.30.0
   - mermaid@10.9.4
   - undici-types@6.20.0
@@ -900,3 +895,8 @@ trustPolicyExclude:
   - graphql@15.10.2
   - langium@3.3.1
   - cytoscape@3.34.1
+
+minimumReleaseAgeExclude:
+  - '@automerge/automerge-repo-subduction-storage-indexeddb@3.0.0-beta.1'
+  - '@automerge/automerge-repo-subduction@3.0.0-beta.1'
+  - '@automerge/automerge-repo@3.0.0-beta.1'

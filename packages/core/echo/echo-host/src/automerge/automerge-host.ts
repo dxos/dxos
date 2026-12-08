@@ -16,33 +16,22 @@ import {
   type AnyDocumentId,
   type DocHandle,
   type DocumentId,
-  type DocumentProgress,
-  type PeerCandidatePayload,
-  type PeerDisconnectedPayload,
+  type DocumentPayload,
+  type DocumentQuery,
   type PeerId,
   Repo,
-  type StorageKey,
-  type SubductionPeerBinding,
-  type SubductionPeerId,
-  type SubductionPolicy,
-  initSubduction,
   interpretAsDocumentId,
+  isValidDocumentId,
 } from '@automerge/automerge-repo';
-import {
-  type CommitId,
-  type MemorySigner,
-  type SedimentreeId,
-  SignedFragment,
-  SignedLooseCommit,
-  type Subduction,
-} from '@automerge/automerge-subduction';
-import bs58check from 'bs58check';
+import { type NativeSigner, SubductionBackend, type SubductionExtensions } from '@automerge/automerge-repo-subduction';
+import { sedimentreeId } from '@automerge/automerge-repo/sedimentree';
+import { type Subduction } from '@automerge/subduction';
 import * as Effect from 'effect/Effect';
-import * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
-import { DeferredTask, Event, asyncTimeout, scheduleTask } from '@dxos/async';
-import { Context, LifecycleState, Resource, cancelWithContext } from '@dxos/context';
+import { DeferredTask, Event, asyncTimeout } from '@dxos/async';
+import { type Context, Resource, cancelWithContext } from '@dxos/context';
 import { type CollectionId, DatabaseDirectory, createIdFromSpaceKey, isEdgePeerId } from '@dxos/echo-protocol';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
@@ -50,7 +39,7 @@ import { PublicKey, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type DataService } from '@dxos/protocols/rpc';
 import { trace } from '@dxos/tracing';
-import { ComplexSet, bufferToArray, countWork, defaultMap } from '@dxos/util';
+import { ComplexSet, concatUint8Arrays, countWork } from '@dxos/util';
 
 import { SLOW_WORK_MS } from '../util.ts';
 import {
@@ -62,10 +51,10 @@ import {
 } from './collection-synchronizer.ts';
 import { type DocumentLease, DocumentLeaseRegistry } from './document-lease.ts';
 import { type EchoDataMonitor } from './echo-data-monitor.ts';
-import { EchoNetworkAdapter, isEchoPeerMetadata } from './echo-network-adapter.ts';
+import { EchoNetworkAdapter } from './echo-network-adapter.ts';
 import { type AutomergeReplicator, type RemoteDocumentExistenceCheckProps } from './echo-replicator.ts';
 import { DocumentQuarantinedError } from './errors.ts';
-import { type HandleQueryState, getHandleState, isDocumentLoaded, isLoaded } from './handle-state.ts';
+import { type HandleQueryState, readyHandle } from './handle-state.ts';
 import {
   type DocumentSize,
   OVERSIZED_DOCUMENT_CHANGES,
@@ -77,11 +66,13 @@ import {
   isOutOfMemoryError,
   oversizeLevel,
 } from './quarantine.ts';
+import { documentIdToSedimentreeIdHex, sedimentreeHexToDocumentId } from './sedimentree-ids.ts';
 import { tryGetSpaceIdFromCollectionId } from './space-collection.ts';
-import { SqliteHeadsStore } from './sqlite-heads-store.ts';
-import { SqliteStorageAdapter, SUBDUCTION_KEY_FAMILIES, SUBDUCTION_PREFIX } from './sqlite-storage-adapter.ts';
+import { SUBDUCTION_TREES_PREFIX, SqliteStorageAdapter, sedimentreeKeyPrefixes } from './sqlite-storage-adapter.ts';
 import { repairSelfCheckpointedFragments } from './subduction-migrations/0002_self_checkpointed_fragments.ts';
-import { runMigrations } from './subduction-migrations/index.ts';
+import { migrationEngine, runMigrations } from './subduction-migrations/index.ts';
+import { EchoSubductionNetwork } from './subduction-network.ts';
+import { DocumentSyncPolicy } from './subduction-sync-policy.ts';
 
 export type PeerIdProvider = () => string | undefined;
 
@@ -98,16 +89,6 @@ export type AutomergeHostProps = {
    */
   peerIdProvider?: PeerIdProvider;
   getSpaceKeyByRootDocumentId?: RootDocumentSpaceKeyProvider;
-
-  /**
-   * Enable Subduction sedimentree transport.
-   *
-   * When `false` (default), the host wires {@link EchoNetworkAdapter} as a classical
-   * automerge-repo network adapter and skips all Subduction-specific initialization
-   * (WASM init, signer generation, subduction policy / adapters). When `true`, the
-   * host runs Subduction as the document byte transport.
-   */
-  useSubduction?: boolean;
 
   /**
    * Residency policy for loaded documents. The default evicts a released document after
@@ -133,14 +114,10 @@ export type LoadDocOptions = {
   /**
    * Controls whether `loadDoc` is allowed to wait on the network.
    *
-   * - `true` / unset (default): announce that we want the doc and wait
-   *   until any source (storage OR network) delivers it.
-   * - `false`: probe local storage only. If chunks for the doc exist
-   *   on disk, wait for storage to populate the handle; otherwise
-   *   throw `'unavailable'` immediately without ever consulting the
-   *   network. Note that this does not guarantee that the document
-   *   will not be fetched from the network — an inbound peer announce
-   *   can still deliver bytes — but the host will never request it.
+   * - `true` / unset (default): wait until any source (storage OR network) delivers the document.
+   * - `false`: probe local storage only. If records for the doc exist on disk, wait for storage to
+   *   populate the handle; otherwise return null immediately. A peer may still deliver the document
+   *   while it loads, but the host never waits on one.
    */
   fetchFromNetwork?: boolean;
 };
@@ -153,11 +130,6 @@ export type CreateDocOptions = {
 
   documentId?: DocumentId;
 };
-
-/**
- * Only announce documents that are known to require sync.
- */
-const OPTIMIZED_SHARE_POLICY = true;
 
 /**
  * Consecutive non-converging collection-sync passes before warning, at a ~10s poll — ~1min, so
@@ -178,39 +150,8 @@ const NON_CONVERGENCE_WARN_INTERVAL = 30;
 const NON_CONVERGENCE_ERROR_THRESHOLD = 90;
 
 /**
- * Throttle for the repo-wide share-policy kick, as a per-resident-document cost.
- *
- * `Repo.shareConfigChanged()` takes no document argument — it walks every entry and re-probes each
- * against every connection — so its cost scales with the corpus, and there is no cheaper scoped
- * variant to reach for ({@link resyncDocument} is the per-document lever). Measured in a browser
- * trace of a ~800-document profile: one kick fanned out to ~7.6k probes over ~12s of worker time,
- * i.e. ~15ms per resident document once the per-connection fan-out is amortised in.
- *
- * Used as the *minimum interval between kicks*, so a new fan-out does not start before the previous
- * one has plausibly drained. The kick walks only resident entries, so its cost shrinks with the
- * interval when residency is capped below the corpus. Deliberately not a larger
- * multiple: the kick is also the recovery path for a denied-then-allowed share policy, and delaying
- * it past the fan-out itself would trade a real stall for a bound nobody is hitting.
- */
-const SHARE_POLICY_KICK_MS_PER_DOCUMENT = 15;
-
-/**
- * Floor for the share-policy throttle. Below this the kick is cheap enough that throttling only
- * adds recovery latency — a small repo should stay as responsive as it was before the throttle.
- */
-const SHARE_POLICY_KICK_MIN_INTERVAL_MS = 1_000;
-
-/**
- * Ceiling for the share-policy throttle. A corpus large enough to exceed this is past the point
- * where the repo-wide kick is a sensible recovery mechanism at all; capping keeps a pathological
- * profile from stalling recovery outright.
- */
-const SHARE_POLICY_KICK_MAX_INTERVAL_MS = 30_000;
-
-/**
- * Wall-clock cap for `_repo.shutdown()` during host teardown. Healthy
- * shutdowns finish in single-digit ms; see the comment in
- * {@link AutomergeHost._close} for why the cap is still here.
+ * Wall-clock cap for `_repo.shutdown()` during host teardown: a request in flight to a peer that is
+ * already gone waits out its own timeout, and local writes are flushed before the cap starts.
  */
 const CLOSE_TIMEOUT = 2_000;
 
@@ -227,9 +168,6 @@ const EVICT_SETTLE_TIMEOUT = 2_000;
  */
 const REPLICATION_LEASE_TIMEOUT = 30_000;
 
-/** Bounds a re-index load, so one document no peer serves cannot stall the whole pass. */
-const REINDEX_LOAD_TIMEOUT = 10_000;
-
 /**
  * How long a document stays resident after its last lease is disposed. Long enough to span the gap
  * between two passes over the same working set (indexing then querying it), which would otherwise
@@ -240,13 +178,18 @@ const EVICT_IDLE_DELAY = 30_000;
 
 const MAX_IDLE_DOCUMENTS = 50;
 
+/** A record blob under a sedimentree's key prefix: `commits/blob/<head>` or `fragments/blob/<head>`. */
+const STORED_BLOB_PATTERN = /^(commits|fragments)\/blob\//;
+
+type HostRepo = Repo<SubductionExtensions>;
+
 /**
  * Abstracts over the AutomergeRepo.
  *
- * Runs Subduction as the document byte transport ({@link Repo.subductionAdapters}), while
- * the DXOS-specific {@link CollectionSynchronizer} rides on the same {@link EchoNetworkAdapter}
- * via `sync-request` / `sync-state` control messages that are intercepted at the adapter
- * level and never reach the Subduction sedimentree layer.
+ * Runs the Repo on the Subduction backend, which stores and replicates every document as a
+ * sedimentree. The DXOS-specific {@link CollectionSynchronizer} rides on the same
+ * {@link EchoNetworkAdapter} connections via `sync-request` / `sync-state` control messages, and
+ * {@link EchoSubductionNetwork} turns each connection into a Subduction transport.
  */
 export class AutomergeHost extends Resource {
   private readonly _runtime: RuntimeProvider.RuntimeProvider<SqlClient.SqlClient>;
@@ -259,12 +202,16 @@ export class AutomergeHost extends Resource {
     hasLocalChange: (documentId, changeHash) => this._hasLocalChange(documentId, changeHash),
   });
 
-  private _repo!: Repo;
+  private _repo!: HostRepo;
+  private _backend!: SubductionBackend;
+  private _syncPolicy!: DocumentSyncPolicy;
+  /** Kept across reopens, so the host stays one Subduction peer for the life of the instance. */
+  #signer: NativeSigner | undefined = undefined;
+
   /** Changes confirmed while resident, so an evicted document answers without a load; forgetting costs one load. */
   private readonly _confirmedChanges = new Map<DocumentId, Set<string>>();
 
-  private _storage!: SqliteStorageAdapter;
-  private readonly _headsStore: SqliteHeadsStore;
+  private readonly _storage: SqliteStorageAdapter;
 
   /**
    * Documents this host never loads, replicates or serves; see {@link quarantineDocument}. Held in memory only: the
@@ -278,7 +225,10 @@ export class AutomergeHost extends Resource {
   /** The oversize level last reported per document, so a growing document warns once per doubling. */
   readonly #oversizeReported = new Map<DocumentId, number>();
 
-  /** Fired for every document loaded from disk, with its size, so the space can retire one whose history bloated. */
+  /** Queries already watched for a failed load, so re-resolving a lease does not subscribe again. */
+  readonly #watchedQueries = new WeakSet<DocumentQuery<unknown, SubductionExtensions>>();
+
+  /** Fired for every document that becomes ready, with its size, so the space can retire one whose history bloated. */
   public readonly documentLoaded = new Event<{ documentId: DocumentId } & DocumentSize>();
 
   private _syncTask: DeferredTask | undefined = undefined;
@@ -288,6 +238,9 @@ export class AutomergeHost extends Resource {
   private readonly _collectionsToSync = new ComplexSet<{ collectionId: string; peerId: PeerId }>(
     ({ collectionId, peerId }) => `${collectionId}|${peerId}`,
   );
+
+  /** Re-runs the sync decisions that denied, once something they depend on changed; see {@link _reviewAccess}. */
+  private _accessReviewTask: DeferredTask | undefined = undefined;
 
   private _peerId!: PeerId;
 
@@ -304,23 +257,9 @@ export class AutomergeHost extends Resource {
   /** Fired per document whose heads a save advanced — what a reader of that document must catch up on. */
   public readonly documentHeadsChanged = new Event<{ documentId: DocumentId; heads: Heads }>();
 
-  private readonly _headsUpdates = new Map<DocumentId, Heads>();
+  /** Sedimentrees written since {@link _onHeadsChangedTask} last ran. */
+  private readonly _savedTrees = new Set<string>();
   private _onHeadsChangedTask?: DeferredTask;
-
-  /**
-   * Documents created in this session.
-   */
-  private _createdDocuments = new Set<DocumentId>();
-
-  /**
-   * Documents that need to be synced based on the result of collection-sync.
-   */
-  private _documentsToSync = new Set<DocumentId>();
-
-  /**
-   * Documents that are not available locally that should be requested.
-   */
-  private _documentsToRequest = new Set<DocumentId>();
 
   /**
    * Consecutive non-converging collection-sync passes, keyed by `<collectionId>:<peerId>` — a pair
@@ -329,21 +268,11 @@ export class AutomergeHost extends Resource {
   private _nonConvergingSyncPasses = new Map<string, number>();
 
   /**
-   * The heads each classical sync peer last reported for a document, kept across evictions. Evicting a document drops
-   * the sync round that would deliver its latest change, so one stays resident until every connected peer that synced
-   * it holds its heads.
-   */
-  private readonly _peerHeads = new Map<DocumentId, Map<PeerId, Heads>>();
-
-  /**
    * Heads a diverged document was last re-synced at, keyed by `<collectionId>:<peerId>:<documentId>`.
    *
-   * {@link resyncDocument} re-arms the Subduction heal loop, which then retries with its own
-   * backoff — so one call per observed head pair is the whole retry budget, and calling it again
-   * on the next diff pass would reset that backoff to zero and pin it there. Keyed by the heads
-   * rather than a plain "already tried" flag so that a genuine change on either side (the peer
-   * advanced, or we committed again) re-opens the retry. An evicted document spends it on the load that
-   * faults it in.
+   * One sync round per observed head pair is the whole retry budget: a round already spent against
+   * this exact pair cannot do better, while a genuine change on either side (the peer advanced, or we
+   * committed again) re-opens the retry. An evicted document spends it on the load that faults it in.
    *
    * The map key is only for lookup: collection and peer ids both contain `:`, so no joined string is
    * unambiguous, and cleanup compares the ids stored on each entry instead.
@@ -353,20 +282,9 @@ export class AutomergeHost extends Resource {
     { collectionId: string; peerId: PeerId; documentId: DocumentId; heads: string }
   >();
 
-  /** Earliest time the repo-wide share-policy kick may fan out again. See {@link SHARE_POLICY_KICK_MS_PER_DOCUMENT}. */
-  private _sharePolicyKickNextAllowedAt = 0;
-
-  /** Whether a trailing share-policy kick is parked at {@link _sharePolicyKickNextAllowedAt}. */
-  private _sharePolicyKickParked = false;
-
   /**
-   * Documents requested by remote peers.
-   */
-  private _documentsRequested = new Map<PeerId, Set<DocumentId>>();
-
-  /**
-   * Reference counts the documents held loaded. The repo caches a document forever once anything
-   * faults it in, so residency is decided here instead — see {@link DocumentLeaseRegistry}.
+   * Reference counts the documents held loaded. The repo caches a document until it is removed from
+   * the cache, so residency is decided here instead — see {@link DocumentLeaseRegistry}.
    */
   private readonly _leases: DocumentLeaseRegistry;
 
@@ -377,42 +295,20 @@ export class AutomergeHost extends Resource {
    */
   private readonly _replicationLeases = new Map<DocumentId, DocumentLease>();
 
-  private _sharePolicyChangedTask?: DeferredTask;
-
-  private _signer: MemorySigner | undefined = undefined;
-  private readonly _useSubduction: boolean;
-
-  /** Subduction Ed25519 PeerId hex → automerge-repo PeerId, populated from `subduction-peer-bound`. */
-  private readonly _subductionPeerIdHexToRepoPeerId = new Map<string, PeerId>();
-
-  constructor({
-    runtime,
-    dataMonitor,
-    peerIdProvider,
-    getSpaceKeyByRootDocumentId,
-    useSubduction = false,
-    residency,
-  }: AutomergeHostProps) {
+  constructor({ runtime, dataMonitor, peerIdProvider, getSpaceKeyByRootDocumentId, residency }: AutomergeHostProps) {
     super();
     this._leases = new DocumentLeaseRegistry({
-      open: (documentId) => {
-        countWork('automerge.docLoads');
-        const query = this._repo.findWithProgress(documentId);
-        const handle = this._repo.getHandle(documentId);
-        invariant(handle, 'Document query has no attached handle.');
-        return { query, handle };
-      },
+      open: (documentId) => this._openQuery(documentId),
       evict: (documentId, isCancelled) => this._evictDocument(documentId, isCancelled),
       evictionDelay: residency?.evictionDelay ?? EVICT_IDLE_DELAY,
       minResidentDocuments: residency?.minResidentDocuments,
       maxIdleDocuments: residency?.maxIdleDocuments ?? MAX_IDLE_DOCUMENTS,
     });
     this._runtime = runtime;
-    this._useSubduction = useSubduction;
     this._storage = new SqliteStorageAdapter({
       runtime,
       callbacks: {
-        afterSave: async (key) => this._afterSave(key),
+        afterSave: (treeIds) => this._afterSave(treeIds),
       },
       monitor: dataMonitor,
     });
@@ -422,17 +318,9 @@ export class AutomergeHost extends Resource {
       isDocumentInRemoteCollection: this._isDocumentInRemoteCollection.bind(this),
       onCollectionStateQueried: this._onCollectionStateQueried.bind(this),
       onCollectionStateReceived: this._onCollectionStateReceived.bind(this),
-      onConnectionOpen: () => this._sharePolicyChangedTask?.schedule(),
-      // Re-announcing under Subduction binds a second connection to the peer, stranding the rounds pending on the first.
-      onConnectionAuthScopeChanged: useSubduction ? () => this._sharePolicyChangedTask?.schedule() : 'reannounce-peer',
+      onConnectionAuthScopeChanged: (peerId) => this._onAuthScopeChanged(peerId),
       monitor: dataMonitor,
     });
-    this._echoNetworkAdapter.documentRequested.on(({ peerId, documentId }) => {
-      defaultMap(this._documentsRequested, peerId, () => new Set()).add(documentId);
-      // Recovery hatch for both classical sharePolicy and subduction `authorizeFetch` denials.
-      this._sharePolicyChangedTask!.schedule();
-    });
-    this._headsStore = new SqliteHeadsStore({ runtime });
     this._peerIdProvider = peerIdProvider;
     this._getSpaceKeyByRootDocumentId = getSpaceKeyByRootDocumentId;
   }
@@ -441,165 +329,102 @@ export class AutomergeHost extends Resource {
     this._peerId = `host-${this._peerIdProvider?.() ?? PublicKey.random().toHex()}` as PeerId;
 
     this._onHeadsChangedTask = new DeferredTask(this._ctx, async () => {
-      const docHeads = Array.from(this._headsUpdates.entries());
-      this._headsUpdates.clear();
+      const treeIds = Array.from(this._savedTrees);
+      this._savedTrees.clear();
+      const docHeads = (
+        await Promise.all(
+          treeIds.map(async (treeId): Promise<[DocumentId, Heads][]> => {
+            const heads = await this.#storedTreeHeads(treeId);
+            return heads ? [[sedimentreeHexToDocumentId(treeId), heads]] : [];
+          }),
+        )
+      ).flat();
+      if (!this.isOpen || docHeads.length === 0) {
+        return;
+      }
+      for (const [documentId] of docHeads) {
+        const doc = this._readyHandle(documentId)?.doc();
+        if (doc) {
+          const { numChanges, numOps } = stats(doc);
+          this.#reportOversizedDocument(documentId, { changes: numChanges, ops: numOps });
+        }
+      }
       this._onHeadsChanged(docHeads);
+      this.documentsSaved.emit();
     });
 
-    await this._storage.open?.();
-
-    // Tables must exist before the Repo constructor calls loadRange() on the storage adapter.
+    // Schema first: the key layout migration renames the records the engine is about to read.
     await RuntimeProvider.runPromise(this._runtime)(this.migrate);
 
-    // Storage and Subduction each inflate a document independently, so the second must see the quarantine the
-    // first one's failure raised rather than spend another minute failing the same way.
-    const isLoadBlocked = (documentId: DocumentId) => this.#quarantined.has(documentId);
+    // The default entry initializes the WASM module the backend's `/slim` import shares.
+    const { createMemorySigner, setSubductionLogLevel } = await import('@automerge/subduction');
+    this.#signer ??= createMemorySigner();
 
-    // `Repo` unconditionally constructs a Subduction `SubductionSource` (with a fresh
-    // `MemorySigner` when none is injected) regardless of whether we register any
-    // `subductionAdapters`. That source's signer needs the Subduction WASM module
-    // initialized first — `Repo` imports from `@automerge/automerge-subduction/slim`,
-    // which does not auto-init. So WASM init runs in both modes.
-    await initSubduction();
+    // Before the serving engine exists: a tree it had loaded would keep the records a migration rewrites.
+    await this._runSubductionMigrations(this.#signer);
 
-    if (this._useSubduction) {
-      const { MemorySigner, setSubductionLogLevel } = await import('@automerge/automerge-subduction');
-      this._signer ??= MemorySigner.generate();
-
-      this._repo = new Repo({
-        peerId: this._peerId as PeerId,
-        shareConfig: this._shareConfig,
-        subductionPolicy: this._subductionPolicy,
-        storage: this._storage,
-        isLoadBlocked,
-        network: [],
-        signer: this._signer,
-        subductionAdapters: [
-          {
-            adapter: this._echoNetworkAdapter,
-            serviceName: SUBDUCTION_SERVICE_NAME,
-            // DXOS hosts are always clients — the edge DO is the single `accept` peer in
-            // the DXOS-client <-> edge topology. `connect` uses Subduction's discovery mode,
-            // so peer-to-peer connections (e.g., mesh replicator, test networks) also work
-            // with `connect` on both sides.
-            role: 'connect',
-          },
-        ],
-      });
-
-      // Capture the subduction ↔ repo PeerId binding (websocket arm has no repoPeerId; unused).
-      Event.wrap<SubductionPeerBinding>(this._repo, 'subduction-peer-bound').on(this._ctx, (binding) => {
-        if ('repoPeerId' in binding) {
-          this._subductionPeerIdHexToRepoPeerId.set(binding.subductionPeerId.toString(), binding.repoPeerId);
-        }
-      });
-
-      // Subduction stores a push for an evicted document without applying it; loading it applies it.
-      Event.wrap<{ documentId: DocumentId }>(this._repo, 'subduction-detached-data').on(this._ctx, ({ documentId }) => {
-        // Opening applies migration writes itself, and garbage-collected documents are in no collection.
-        if (this.isOpen && this._isInLocalCollection(documentId)) {
-          this._leaseUntilSettled(documentId);
-        }
-      });
-
-      // Quiet subduction_core's console WARNs: every per-sedimentree sync round fans out to all
-      // space-scoped edge peers, and each correct cross-space `authorizeFetch` denial is logged by
-      // the WASM at WARN ("not authorized to access sedimentree"), flooding the console. Must run
-      // after `new Repo(...)` — the SubductionSource constructor resets the level to 'warn' on
-      // every startup. Skipped when subduction debugging is requested, mirroring the constructor's
-      // own escape hatch (`localStorage.debug` / `__SUBDUCTION_DEBUG`).
-      const subductionDebugRequested =
-        (typeof localStorage !== 'undefined' &&
-          typeof localStorage.getItem === 'function' &&
-          /subduction/i.test(localStorage.getItem('debug') ?? '')) ||
-        Boolean(Reflect.get(globalThis, '__SUBDUCTION_DEBUG'));
-      if (!subductionDebugRequested) {
-        setSubductionLogLevel('error');
-      }
-      // Recorded so a log bundle states whether sedimentree-level warnings were being dropped.
-      log('subduction log level', {
-        level: subductionDebugRequested ? 'warn' : 'error',
-        suppressed: !subductionDebugRequested,
-        enableWith: "localStorage.debug='subduction'",
-      });
-    } else {
-      // Classical automerge-repo wiring: the EchoNetworkAdapter is registered as a
-      // network adapter and document bytes flow through the standard sync protocol.
-      // `Repo` will internally construct an unused `MemorySigner` for its always-on
-      // `SubductionSource`; with no `subductionAdapters` passed in that source has no
-      // peers to talk to, so it's effectively dormant.
-      this._repo = new Repo({
-        peerId: this._peerId as PeerId,
-        shareConfig: this._shareConfig,
-        storage: this._storage,
-        isLoadBlocked,
-        network: [this._echoNetworkAdapter],
-      });
-      this._repo.synchronizer.on('sync-state', ({ documentId, peerId, syncState }) => {
-        // A reloaded document starts from a persisted sync state, which does not carry the peer's heads.
-        if (syncState.theirHeads) {
-          defaultMap(this._peerHeads, documentId, () => new Map<PeerId, Heads>()).set(peerId, syncState.theirHeads);
-        }
-      });
-    }
-
-    // A source that cannot apply a document only marks itself unavailable, so a load waiting on the document would
-    // wait forever while every retry fails the same way; out of memory is the failure that always repeats.
-    Event.wrap<{ documentId: DocumentId; error: unknown; source: string }>(this._repo, 'document-load-failed').on(
-      this._ctx,
-      ({ documentId, error, source }) => {
-        if (!isOutOfMemoryError(error)) {
-          log.warn('document load failed', { documentId, source, error });
-          return;
-        }
-        if (this.#quarantined.has(documentId)) {
-          return;
-        }
-        // Once the heap is full every load fails, so only a document big enough to be the cause is quarantined.
-        this.#countStoredOps(documentId)
-          .then((ops) => {
-            if (ops < QUARANTINE_MIN_OPS) {
-              log.warn('document ran out of memory but holds too few ops to be the cause', { documentId, ops, error });
-              return;
-            }
-            log.warn('quarantining a document that ran out of memory', { documentId, source, ops, error });
-            return this.quarantineDocument(documentId, { reason: 'load-failed', error });
-          })
-          .catch((err) => log.error('failed to quarantine document', { documentId, err }));
+    this._syncPolicy = new DocumentSyncPolicy({
+      isAllowed: (documentId, peerId) => this._isAllowed(documentId, peerId),
+    });
+    const network = new EchoSubductionNetwork({
+      adapter: this._echoNetworkAdapter,
+      serviceName: SUBDUCTION_SERVICE_NAME,
+      disconnectPeer: (subductionPeerId) => this._backend.subduction.disconnectFromPeer(subductionPeerId),
+      onPeerBound: (binding) => {
+        void this._syncPolicy.bind(binding).then((granted) => this._syncDocuments(granted));
       },
-    );
+      onPeerUnbound: (binding) => this._syncPolicy.unbind(binding),
+    });
+    this._backend = new SubductionBackend({
+      signer: this.#signer,
+      storage: this._storage,
+      network: [network],
+      syncPolicy: this._syncPolicy.policy,
+    });
+    this._repo = new Repo<SubductionExtensions>({ backend: this._backend });
 
-    // Every load from disk, whoever asked for it (the indexer leases documents rather than calling `loadDoc`).
-    if (this._repo.storageSubsystem) {
-      Event.wrap<{ documentId: DocumentId; numOps: number; numChanges: number }>(
-        this._repo.storageSubsystem,
-        'document-loaded',
-      ).on(this._ctx, ({ documentId, numOps, numChanges }) => {
-        this.#reportOversizedDocument(documentId, { changes: numChanges, ops: numOps });
-        this.documentLoaded.emit({ documentId, changes: numChanges, ops: numOps });
-      });
+    // Quiet subduction_core's console WARNs: every sync round fans out to all space-scoped edge peers,
+    // and each correct cross-space denial is logged by the WASM at WARN, flooding the console.
+    const subductionDebugRequested =
+      (typeof localStorage !== 'undefined' &&
+        typeof localStorage.getItem === 'function' &&
+        /subduction/i.test(localStorage.getItem('debug') ?? '')) ||
+      Boolean(Reflect.get(globalThis, '__SUBDUCTION_DEBUG'));
+    if (!subductionDebugRequested) {
+      setSubductionLogLevel('error');
     }
+    // Recorded so a log bundle states whether sedimentree-level warnings were being dropped.
+    log('subduction log level', {
+      level: subductionDebugRequested ? 'warn' : 'error',
+      suppressed: !subductionDebugRequested,
+      enableWith: "localStorage.debug='subduction'",
+    });
 
-    // Here, and awaited: the Repo constructs its engine without loading any tree, and nothing can
-    // attach a document or start a sync round until `open()` returns, so a rewrite the migrations
-    // make lands before the engine's in-memory view of that tree exists.
-    await this._runSubductionMigrations();
+    // Every document that becomes ready, whoever asked for it (the indexer leases documents rather than calling `loadDoc`).
+    Event.wrap<DocumentPayload<SubductionExtensions>>(this._repo, 'document').on(this._ctx, ({ handle }) => {
+      const doc = handle.doc();
+      if (!doc) {
+        return;
+      }
+      const { numChanges, numOps } = stats(doc);
+      this.#reportOversizedDocument(handle.documentId, { changes: numChanges, ops: numOps });
+      this.documentLoaded.emit({ documentId: handle.documentId, changes: numChanges, ops: numOps });
+    });
 
     // A transport reset re-announces a peer that never left, and dropping its collection state costs
     // a diff over every document in the collection (DX-1275).
-    const peerLifecycleSuppressed = (peerId: PeerId): boolean => this._echoNetworkAdapter.isTransportResetting(peerId);
-    Event.wrap(this._echoNetworkAdapter, 'peer-candidate').on(
-      this._ctx,
-      ((e: PeerCandidatePayload) => !peerLifecycleSuppressed(e.peerId) && this._onPeerConnected(e.peerId)) as any,
-    );
-    Event.wrap(this._echoNetworkAdapter, 'peer-disconnected').on(
-      this._ctx,
-      ((e: PeerDisconnectedPayload) => !peerLifecycleSuppressed(e.peerId) && this._onPeerDisconnected(e.peerId)) as any,
-    );
+    this._echoNetworkAdapter.peerCandidate.on(this._ctx, (peerId) => {
+      if (!this._echoNetworkAdapter.isTransportResetting(peerId)) {
+        this._onPeerConnected(peerId);
+      }
+    });
+    this._echoNetworkAdapter.peerDisconnected.on(this._ctx, (peerId) => {
+      if (!this._echoNetworkAdapter.isTransportResetting(peerId)) {
+        this._onPeerDisconnected(peerId);
+      }
+    });
 
     this._collectionSynchronizer.peerCollectionStateUpdated.on(this._ctx, ({ collectionId, peerId }) => {
-      // The sync pass this schedules re-runs the share policy for the documents that appeared; re-announcing the
-      // peer instead would restart every sync round in flight with it.
       this._onRemoteCollectionStateUpdated(collectionId, peerId);
       this.collectionStateUpdated.emit({ collectionId: collectionId as CollectionId });
     });
@@ -621,106 +446,54 @@ export class AutomergeHost extends Resource {
       );
     });
 
-    this._sharePolicyChangedTask = new DeferredTask(this._ctx, async () => {
-      // Throttled by parking one trailing run at the deadline rather than waiting in here:
-      // `DeferredTask` clears its scheduled flag before running this callback, so a `schedule()`
-      // landing during a wait here queues a second run, which would fan out again for requests the
-      // first run already covered. While the trailing run is parked every schedule returns through
-      // this branch, so a burst costs one fan-out. Leading edge is immediate — a kick after a quiet
-      // period pays nothing, which keeps the deny→allow recovery path prompt.
-      const waitMs = this._sharePolicyKickNextAllowedAt - Date.now();
-      if (waitMs > 0) {
-        if (!this._sharePolicyKickParked) {
-          this._sharePolicyKickParked = true;
-          log('share policy kick throttled', { waitMs, loadedDocs: this.loadedDocsCount });
-          scheduleTask(
-            this._ctx,
-            () => {
-              this._sharePolicyKickParked = false;
-              this._sharePolicyChangedTask?.schedule();
-            },
-            waitMs,
-          );
-        }
-        return;
-      }
-      this._sharePolicyKickNextAllowedAt =
-        Date.now() +
-        Math.min(
-          SHARE_POLICY_KICK_MAX_INTERVAL_MS,
-          Math.max(SHARE_POLICY_KICK_MIN_INTERVAL_MS, this.loadedDocsCount * SHARE_POLICY_KICK_MS_PER_DOCUMENT),
-        );
-      log('share policy changed');
-      this._repo.shareConfigChanged();
-    });
+    this._accessReviewTask = new DeferredTask(this._ctx, async () => this._reviewAccess());
 
-    await this._echoNetworkAdapter.open();
+    await this._echoNetworkAdapter.open(this._peerId);
     await this._collectionSynchronizer.open(ctx);
-    await this._echoNetworkAdapter.whenConnected();
   }
 
   protected override async _close(ctx: Context): Promise<void> {
     // Closed before the repo shuts down: unloading one document at a time on the way out is wasted
-    // work, and an eviction racing the shutdown would flush into a closed storage adapter.
+    // work, and an eviction racing the shutdown would flush into a closed backend.
     for (const lease of this._replicationLeases.values()) {
       lease[Symbol.dispose]();
     }
     this._replicationLeases.clear();
     await this._leases.closeAndSettle();
 
-    // Drain any in-flight `_onHeadsChangedTask` before the `Resource` base
-    // disposes `this._ctx`.
+    // Drain any in-flight `_onHeadsChangedTask` before the `Resource` base disposes `this._ctx`.
     await this._onHeadsChangedTask?.join();
 
     await this._collectionSynchronizer.close(ctx);
 
-    // In subduction mode `_repo.shutdown()` can stall for ~30s on a
-    // Rust-side bug: `subduction_core` doesn't reject pending
-    // `RequestId`s on disconnect, so an in-flight `addBatch(...)` to a
-    // now-gone peer waits the full per-request timeout. Capping drops
-    // only never-going-to-be-delivered pushes; local commits are
-    // already durable in the subduction storage bridge. Reproducer:
-    // `collection synchronization is bidirectional` in
-    // `automerge-host-subduction.test.ts`.
-    //
-    // Classical mode doesn't hit that bug. It does need the explicit
-    // `flush()` (saves docs to local storage) and the full
-    // `shutdown()` to drain pending sync messages, otherwise a peer
-    // about to forward our last writes to a third party can miss the
-    // space-root doc (reproducer: `delegated > single-use` in
-    // `spaces-invitations.test.ts`).
-    if (this._useSubduction) {
-      await asyncTimeout(this._repo.shutdown(), CLOSE_TIMEOUT).catch((err) =>
-        log.warn('failed to shutdown repo', { err }),
-      );
-    } else {
-      await this._repo.flush().catch((err) => log.warn('failed to flush repo before shutdown', { err }));
-      await this._repo.shutdown().catch((err) => log.warn('failed to shutdown repo', { err }));
-    }
-    await this._storage.close?.();
+    // Outside the shutdown cap, so a request stalled on a vanished peer cannot cost a local write.
+    await this._repo.flush().catch((err) => log.warn('failed to flush repo before shutdown', { err }));
+    await asyncTimeout(this._repo.shutdown(), CLOSE_TIMEOUT).catch((err) =>
+      log.warn('failed to shutdown repo', { err }),
+    );
     await this._echoNetworkAdapter.close();
+    this._savedTrees.clear();
     this._syncTask = undefined;
     this._onHeadsChangedTask = undefined;
-    this._sharePolicyChangedTask = undefined;
+    this._accessReviewTask = undefined;
   }
 
   /**
-   * Runs the data migrations in `./subduction-migrations` over the stored Subduction records, then
-   * repairs the self-checkpointed fragments stored since the last open. Contained: a failed
-   * migration is logged and the host opens on the records as stored, since every migration is a
-   * repair of data the host can already read.
+   * Runs the data migrations in `./subduction-migrations`, then repairs the self-checkpointed
+   * fragments stored since the last open. Contained: a failed migration is logged and the host opens
+   * on the records as stored, since every migration is a repair of data the host can already read.
    *
    * The repair runs on every open, not once: a peer forwards a fragment with the signature it
    * received it with and clients on `@automerge/automerge` < 3.5 still write the shape, so one
    * kept as received would be uploaded to the next empty EDGE store and hide the document's head.
    */
-  private async _runSubductionMigrations(): Promise<void> {
+  private async _runSubductionMigrations(signer: NativeSigner): Promise<void> {
     try {
-      const subduction = await this._repo.subduction;
-      await runMigrations({ storage: this._storage, subduction });
+      const withEngine = migrationEngine(this._storage, signer);
+      await runMigrations({ storage: this._storage, withEngine });
       // TODO(mykola): Delete this every-open repair in the next release, once EDGE refuses the SDKs that write the old
       //   fragment shape (`MIN_CLIENT_SDK_VERSION`) and repairs any that still reach it.
-      const repaired = await repairSelfCheckpointedFragments(subduction, this._storage);
+      const repaired = await repairSelfCheckpointedFragments(this._storage, withEngine);
       if (repaired.rewritten + repaired.skipped + repaired.failed > 0) {
         log.info('repaired self-checkpointed fragments stored since the last open', repaired);
       }
@@ -730,11 +503,11 @@ export class AutomergeHost extends Resource {
   }
 
   /**
-   * Creates automerge_chunks and automerge_heads tables if they do not exist.
+   * Creates the automerge_chunks table if it does not exist and applies its schema migrations.
    * Must be called (via RuntimeProvider.runPromise) before opening the host.
    */
   get migrate(): Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient> {
-    return this._storage.migrate.pipe(Effect.andThen(this._headsStore.migrate));
+    return this._storage.migrate;
   }
 
   get peerId(): PeerId {
@@ -747,7 +520,7 @@ export class AutomergeHost extends Resource {
 
   /** Ids of the documents resident in the repo cache — ids only, so no caller can bypass a lease. */
   get loadedDocumentIds(): DocumentId[] {
-    return Object.keys(this._repo.handles) as DocumentId[];
+    return Object.keys(this._repo.handles).filter(isValidDocumentId);
   }
 
   /**
@@ -759,6 +532,7 @@ export class AutomergeHost extends Resource {
    * a stats call must not fault documents in.
    */
   loadedDocsCountForSpace(spaceId: SpaceId): number {
+    const resident = this._repo.handles;
     const counted = new Set<string>();
     for (const collectionId of this._collectionSynchronizer.getRegisteredCollectionIds()) {
       if (tryGetSpaceIdFromCollectionId(collectionId) !== spaceId) {
@@ -770,7 +544,7 @@ export class AutomergeHost extends Resource {
       }
       // A space registers a collection per root, so the same document can appear more than once.
       for (const documentId of Object.keys(state.documents)) {
-        if (!counted.has(documentId) && this._repo.getHandle(documentId as DocumentId) !== undefined) {
+        if (!counted.has(documentId) && documentId in resident) {
           counted.add(documentId);
         }
       }
@@ -778,9 +552,9 @@ export class AutomergeHost extends Resource {
     return counted.size;
   }
 
-  /** The Repo's Subduction engine, for storage-level inspection (tests, devtools). */
-  get subduction(): Promise<Subduction> {
-    return this._repo.subduction;
+  /** The backend's Subduction engine, for storage-level inspection (tests, devtools). */
+  get subduction(): Subduction {
+    return this._backend.subduction;
   }
 
   get storage(): SqliteStorageAdapter {
@@ -797,23 +571,23 @@ export class AutomergeHost extends Resource {
     await this._echoNetworkAdapter.removeReplicator(replicator);
   }
 
-  /**
-   * automerge-repo's `findWithProgress` does not re-issue a parked DocumentQuery; repo-wide,
-   * `shareConfigChanged` clears `all-failed` entries and the heal backoff, then re-syncs.
-   */
+  /** Re-runs every sync decision that denied, then re-syncs the open documents a peer may now exchange. */
   kickStalledSync(): void {
-    this._repo.shareConfigChanged();
+    this._accessReviewTask?.schedule();
   }
 
   /**
-   * Re-drives one document's Subduction sync round, re-arming its heal loop.
-   *
-   * {@link kickStalledSync} only revives `all-failed`/`no-peers` entries, so it cannot move a
-   * sedimentree Subduction already considers settled — which is the state a document sits in when
-   * its heads stay behind the sync server with no round in flight.
+   * Starts a sync round for one document with every peer the policy lets exchange it, subscribing to
+   * the peers' later changes. The lever for a document whose heads stay behind a peer with no round
+   * in flight.
    */
   resyncDocument(documentId: DocumentId): void {
-    this._repo.resyncSubduction(documentId);
+    if (!this.isOpen) {
+      return;
+    }
+    this._backend
+      .syncDocument(sedimentreeId(documentIdToSedimentreeIdHex(documentId)))
+      .catch((err) => log.warn('document resync failed', { documentId, err }));
   }
 
   /**
@@ -879,26 +653,6 @@ export class AutomergeHost extends Resource {
     return this.#quarantined;
   }
 
-  /** A lower bound on a document's ops, read from its stored bytes since loading it is what ran out of memory. */
-  async #countStoredOps(documentId: DocumentId): Promise<number> {
-    // Settled apart so one failed read does not hide the ops in the others.
-    const recordsUnder = async (...prefixes: string[][]): Promise<Uint8Array[]> =>
-      (await Promise.allSettled(prefixes.map((prefix) => this._storage.loadRange(prefix))))
-        .flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
-        .flatMap(({ data }) => (data ? [data] : []));
-    const sedimentreeId = documentIdToSedimentreeIdHex(documentId);
-    // Either store may hold the whole document, so each is counted on its own rather than summed.
-    return Math.max(
-      await countStoredOps(await recordsUnder([documentId])),
-      await countStoredOps(
-        await recordsUnder(
-          [SUBDUCTION_PREFIX, 'blobs', sedimentreeId],
-          [SUBDUCTION_PREFIX, 'fragment-blobs', sedimentreeId],
-        ),
-      ),
-    );
-  }
-
   /**
    * Stops loading, replicating and serving a document for the life of this host: one that cannot be loaded would
    * otherwise stall the start that reaches it. Waits on it resolve as unavailable. Its bytes stay on disk until
@@ -927,11 +681,12 @@ export class AutomergeHost extends Resource {
     this._replicationLeases.get(documentId)?.[Symbol.dispose]();
     this._replicationLeases.delete(documentId);
     this._leases.forget(documentId);
-    this._documentsToSync.delete(documentId);
-    this._documentsToRequest.delete(documentId);
-    this._headsUpdates.delete(documentId);
-    // Detaches every source, so none retries the load.
-    await this._repo.removeFromCache(documentId);
+    this._savedTrees.delete(documentIdToSedimentreeIdHex(documentId));
+    await this._repo
+      .removeFromCache(documentId)
+      .catch((err) => log.warn('failed to flush a quarantined document', { documentId, err }));
+    // A denial stops the document moving in either direction, so no peer pushes bytes that would only be loaded again.
+    await this._syncPolicy.reevaluate((entry) => entry.documentId === documentId);
 
     // Debug level: every open re-applies the `retired` entries, and a load failure already warned where it was caught.
     log('quarantined document', { documentId, reason });
@@ -948,25 +703,92 @@ export class AutomergeHost extends Resource {
     await this._leases.drain();
   }
 
+  /** The repo's query for a document, watched once for the load failure that must quarantine it. */
+  private _openQuery(documentId: DocumentId): DocumentQuery<unknown, SubductionExtensions> {
+    const query = this._repo.query(documentId);
+    if (!this.#watchedQueries.has(query)) {
+      this.#watchedQueries.add(query);
+      countWork('automerge.docLoads');
+      this._watchLoadFailure(query);
+    }
+    return query;
+  }
+
   /**
-   * Drops a document from the repo cache, draining its pending save so it cannot re-persist.
+   * A document whose history cannot be applied fails its query, and the next lease would load it again; out of memory
+   * is the failure that always repeats, so a document big enough to be its cause is quarantined instead.
+   */
+  private _watchLoadFailure(query: DocumentQuery<unknown, SubductionExtensions>): void {
+    let done = false;
+    let unsubscribe: (() => void) | undefined;
+    const onState = (status: HandleQueryState, error?: unknown) => {
+      if (done || status === 'loading' || status === 'unavailable') {
+        return;
+      }
+      done = true;
+      unsubscribe?.();
+      if (status !== 'failed') {
+        return;
+      }
+      const documentId = query.documentId;
+      if (!this.isOpen || this.#quarantined.has(documentId)) {
+        return;
+      }
+      if (!isOutOfMemoryError(error)) {
+        log.warn('document load failed', { documentId, error });
+        return;
+      }
+      // Once the heap is full every load fails, so only a document big enough to be the cause is quarantined.
+      this.#countStoredOps(documentId)
+        .then((ops) => {
+          if (ops < QUARANTINE_MIN_OPS) {
+            log.warn('document ran out of memory but holds too few ops to be the cause', { documentId, ops, error });
+            return;
+          }
+          log.warn('quarantining a document that ran out of memory', { documentId, ops, error });
+          return this.quarantineDocument(documentId, { reason: 'load-failed', error });
+        })
+        .catch((err) => log.error('failed to quarantine document', { documentId, err }));
+    };
+    unsubscribe = query.subscribe((state) =>
+      onState(state.status, state.status === 'failed' ? state.error : undefined),
+    );
+    if (done) {
+      unsubscribe();
+    }
+  }
+
+  /** The handle of a document whose lease query is ready; undefined while it loads or once it was evicted. */
+  private _readyHandle<T>(documentId: DocumentId): DocHandle<T> | undefined {
+    const query = this._leases.peek(documentId);
+    return query ? readyHandle<T>(query.state()) : undefined;
+  }
+
+  /** The lease query's state, or `undefined` when the registry holds none. */
+  private _queryState(documentId: DocumentId): HandleQueryState | undefined {
+    return this._leases.peek(documentId)?.state().status;
+  }
+
+  /**
+   * Drops a document from the repo cache, draining its pending stores so nothing is lost.
    * Resolves `false` when the document was left resident, so the registry retries it later.
    */
   private async _evictDocument(documentId: DocumentId, isCancelled: () => boolean): Promise<boolean> {
     if (!this.isOpen) {
       return false;
     }
-    // Only a loaded document is evicted: `_repo.flush` persists ready handles, so dropping one that
-    // is still loading would discard data that is only in memory.
-    if (getHandleState(this._repo, documentId) !== 'ready') {
+    const status = this._queryState(documentId);
+    // A failed or deleted query already released its document.
+    if (status === undefined || status === 'failed' || status === 'deleted') {
+      return true;
+    }
+    // Only a loaded document is evicted: one still loading would lose the records it holds only in memory.
+    if (status !== 'ready') {
       const abort = new AbortController();
-      await asyncTimeout(
-        this._waitForReady(this._repo.findWithProgress(documentId), abort.signal),
-        EVICT_SETTLE_TIMEOUT,
-      )
+      await asyncTimeout(this._waitForReady(this._repo.query(documentId), abort.signal), EVICT_SETTLE_TIMEOUT)
         .catch((err) => log('document did not settle before eviction', { documentId, err }))
         .finally(() => abort.abort());
-      if (getHandleState(this._repo, documentId) !== 'ready') {
+      if (this._queryState(documentId) !== 'ready') {
         log('deferred eviction of a document that is not loaded', { documentId });
         return false;
       }
@@ -978,39 +800,12 @@ export class AutomergeHost extends Resource {
       log('cancelled eviction of a re-leased document', { documentId });
       return false;
     }
-    // A document faulted in to catch up is ready from its older local copy, so dropping it before its
-    // sync round lands would discard the round and leave it behind for good.
-    if (this._useSubduction && this._repo.hasPendingSubductionSync(documentId)) {
-      log('deferred eviction of a document with a sync round pending', { documentId });
-      return false;
-    }
-    if (!this._useSubduction && this._hasPeerBehind(documentId)) {
-      log('deferred eviction of a document a peer has not caught up on', { documentId });
-      return false;
-    }
-    if (this._repo.handles[documentId]) {
-      await this._repo.removeFromCache(documentId);
-      countWork('automerge.evictions');
-    }
+    await this._repo.removeFromCache(documentId);
+    // The engine drops its subscription to the tree's signals with the session, so the decisions are only memory.
+    this._syncPolicy.forget(documentId);
+    countWork('automerge.evictions');
     log('evicted document', { documentId });
     return true;
-  }
-
-  /** Whether a connected peer that synced the document last reported heads other than ours. */
-  private _hasPeerBehind(documentId: DocumentId): boolean {
-    const peerHeads = this._peerHeads.get(documentId);
-    const handle = this._repo.getHandle(documentId);
-    if (!peerHeads || !handle) {
-      return false;
-    }
-    const heads = [...getHeads(handle.doc())].sort();
-    const connected = new Set(this._repo.peers);
-    for (const [peerId, theirHeads] of peerHeads) {
-      if (connected.has(peerId) && !headsEquals([...theirHeads].sort(), heads)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private async _loadLeasedDoc<T>(
@@ -1022,60 +817,23 @@ export class AutomergeHost extends Resource {
       return lease;
     }
     const startedAt = performance.now();
-    // Readiness lives on the `DocumentQuery`, not the `DocHandle` — see {@link getHandleState}. The
-    // query is read from the repo rather than through the lease, which does not hand it out.
-    const progress = this._repo.findWithProgress<T>(lease.documentId);
-
-    // Default: when `fetchFromNetwork` is unset, behave as if it were
-    // `true` — wait on any source. Only an explicit `false` activates
-    // the storage-only branch.
-    if (opts?.fetchFromNetwork !== false) {
-      // Network branch: announce that we want the doc, then fall through
-      // to the wait below; any source may deliver it. `_documentsToRequest`
-      // is a classical-sync announce optimization (subduction's fingerprint
-      // exchange doesn't need it); `shareConfigChanged()` is useful in both
-      // modes.
-      if (!this._useSubduction) {
-        this._documentsToRequest.add(progress.documentId);
-      }
-      this._sharePolicyChangedTask!.schedule();
-    } else {
-      // Note: This is a Hack.
-      // Storage-only branch. The subduction fork's `DocumentQuery` merged
-      // storage/network into a single `'loading'` state, so we can't tell
-      // them apart via `progress.peek()`. Workaround: probe storage
-      // directly and throw `'unavailable'` if nothing is on disk, without
-      // ever scheduling a network announce. See `fetchFromNetwork` JSDoc
-      // for the residual inbound-announce race.
-      // TODO(mykola): replace with per-source state inspection once the
-      // patched fork exposes it on `DocumentProgress`.
-      const chunks = await this._storage.loadRange([progress.documentId]);
-      const onDisk = chunks.some((chunk) => chunk.data && chunk.data.length > 0);
-      if (!onDisk) {
-        return null;
-      }
+    if (opts?.fetchFromNetwork === false && !(await this.hasDocOnDisk(lease.documentId))) {
+      return null;
     }
 
-    // `_waitForReady` (vs `progress.whenReady()`) treats `'unavailable'` as transient — the query routinely transits through it when classical sync sees `peers.size === 0` before the next peer arrives.
-    if (opts?.timeout) {
-      const abort = new AbortController();
-      try {
-        await cancelWithContext(ctx, asyncTimeout(this._waitForReady(progress, abort.signal), opts.timeout));
-      } finally {
-        abort.abort();
-      }
-    } else {
-      const abort = new AbortController();
-      try {
-        await cancelWithContext(ctx, this._waitForReady(progress, abort.signal));
-      } finally {
-        abort.abort();
-      }
+    // `_waitForReady` treats `'unavailable'` as transient: the query reports it whenever no source can serve the
+    // document yet, and leaves it when a peer that has it connects.
+    const abort = new AbortController();
+    try {
+      const ready = this._waitForReady(this._repo.query(lease.documentId), abort.signal);
+      await cancelWithContext(ctx, opts?.timeout ? asyncTimeout(ready, opts.timeout) : ready);
+    } finally {
+      abort.abort();
     }
     // Re-read through the lease: an eviction of the same document may have completed during the wait,
     // in which case the query that just reported ready is not the one the lease now resolves. Bounded
     // to one retry, so an evict/re-fault oscillation cannot re-arm the caller's timeout forever.
-    if (getHandleState(this._repo, lease.documentId) !== 'ready' && !opts?.retried) {
+    if (!lease.loaded && !opts?.retried) {
       return await this._loadLeasedDoc(ctx, lease, { ...opts, retried: true });
     }
     // A network load may legitimately wait on replication; a storage-only one should not.
@@ -1087,142 +845,119 @@ export class AutomergeHost extends Resource {
   }
 
   /**
-   * Resolve on `'ready'`, reject on `'failed'`, treat `'unavailable'` as transient; caller bounds via
+   * Resolve on `'ready'`, reject on `'failed'` or `'deleted'`, treat `'unavailable'` as transient; caller bounds via
    * `opts.timeout` / `ctx`.
    *
    * `signal` unsubscribes an abandoned wait: a bounded caller stops awaiting but the query lives on,
    * so without it a document that never settles gains a subscriber per attempt.
    */
-  private _waitForReady<T>(progress: DocumentProgress<T>, signal?: AbortSignal): Promise<DocHandle<T>> {
-    const peeked = progress.peek();
-    if (peeked.state === 'ready' && isLoaded(peeked)) {
-      return Promise.resolve(peeked.handle);
+  private _waitForReady(query: DocumentQuery<unknown, SubductionExtensions>, signal?: AbortSignal): Promise<void> {
+    const documentId = query.documentId;
+    if (this.#quarantined.has(documentId)) {
+      return Promise.reject(new DocumentQuarantinedError({ context: { documentId } }));
     }
-    if (peeked.state === 'failed') {
-      return Promise.reject(peeked.error);
-    }
-    if (this.#quarantined.has(progress.documentId)) {
-      return Promise.reject(new DocumentQuarantinedError({ context: { documentId: progress.documentId } }));
-    }
-    return new Promise<DocHandle<T>>((resolve, reject) => {
-      const unsubscribeQuarantine = this.documentQuarantined.on(({ documentId }) => {
-        // A failed load leaves the query `'unavailable'`, which this wait would otherwise sit through forever.
-        if (documentId === progress.documentId) {
-          unsubscribe();
-          reject(new DocumentQuarantinedError({ context: { documentId } }));
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let unsubscribeQuery: (() => void) | undefined;
+      const finish = (error?: Error) => {
+        if (settled) {
+          return;
         }
-      });
-      const unsubscribeProgress = progress.subscribe((state) => {
-        if (state.state === 'ready' && isLoaded(state)) {
-          unsubscribe();
-          resolve(state.handle);
-        } else if (state.state === 'failed') {
-          unsubscribe();
-          reject(state.error);
-        }
-        // `'unavailable'` and `'loading'` are non-terminal — keep waiting.
-      });
-      const unsubscribe = () => {
+        settled = true;
         unsubscribeQuarantine();
-        unsubscribeProgress();
+        unsubscribeQuery?.();
+        signal?.removeEventListener('abort', onAbort);
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
       };
-      signal?.addEventListener('abort', () => {
-        unsubscribe();
-        reject(signal.reason instanceof Error ? signal.reason : new Error('Wait for document aborted.'));
+      const onAbort = () =>
+        finish(signal?.reason instanceof Error ? signal.reason : new Error('Wait for document aborted.'));
+      // A failed load quarantines the document and leaves the query where it was, which this wait would sit through.
+      const unsubscribeQuarantine = this.documentQuarantined.on((record) => {
+        if (record.documentId === documentId) {
+          finish(new DocumentQuarantinedError({ context: { documentId } }));
+        }
       });
+      unsubscribeQuery = query.subscribe((state) => {
+        if (state.status === 'ready') {
+          finish();
+        } else if (state.status === 'failed') {
+          finish(state.error);
+        } else if (state.status === 'deleted') {
+          finish(new Error(`Document ${documentId} was deleted.`));
+        }
+      });
+      if (settled) {
+        unsubscribeQuery();
+        return;
+      }
+      signal?.addEventListener('abort', onAbort);
     });
   }
 
+  /**
+   * The document's stored records as an `Automerge.load` input, without loading it: empty when storage holds none.
+   */
   async exportDoc(id: AnyDocumentId): Promise<Uint8Array> {
     invariant(this.isOpen, 'AutomergeHost is not open');
-    const documentId = interpretAsDocumentId(id);
-
-    const chunks = await this._storage.loadRange([documentId]);
-    return bufferToArray(Buffer.concat(chunks.map((c) => c.data!)));
+    return concatUint8Arrays(await this.#storedBlobs(interpretAsDocumentId(id)));
   }
 
   /**
-   * The document's saved changes as storage holds them, without loading the document: its snapshot and
-   * incremental chunks, concatenated in the form `A.loadIncremental` reads. Undefined when storage holds
-   * none, or more than `limit` bytes.
+   * The document's stored records, concatenated in the form `A.loadIncremental` reads, without loading the
+   * document. Undefined when storage holds none, or more than `limit` bytes.
    */
   async readStoredChanges(id: DocumentId, { limit }: { limit?: number } = {}): Promise<Uint8Array | undefined> {
     invariant(this.isOpen, 'AutomergeHost is not open');
-    const chunks = await this._storage.loadRange([id]);
-    const changes = chunks.flatMap(({ key, data }) =>
-      (key[1] === 'snapshot' || key[1] === 'incremental') && data != null && data.length > 0 ? [data] : [],
-    );
-    const size = changes.reduce((sum, data) => sum + data.length, 0);
+    const blobs = await this.#storedBlobs(id);
+    const size = blobs.reduce((sum, blob) => sum + blob.length, 0);
     if (size === 0 || (limit !== undefined && size > limit)) {
       return undefined;
     }
-    return bufferToArray(Buffer.concat(changes));
+    return concatUint8Arrays(blobs);
   }
 
   /**
-   * Probe local storage to determine whether the document has any persisted
-   * chunks. Does not request the document from the network and does not
-   * touch the in-memory `Repo`. Returns `true` iff at least one non-empty
-   * chunk exists on disk for the document.
+   * Probe local storage to determine whether the document has any stored records. Does not request
+   * the document from the network and does not touch the in-memory `Repo`.
    *
-   * Intended for query-driven (disk-only) loads that need to know quickly
-   * whether a document is locally available without waiting on network
-   * latency. See `DocumentsSynchronizer.addDocuments` and the `requesting`
-   * transition in `DocHandleProxy`.
+   * Intended for query-driven (disk-only) loads that need to know quickly whether a document is
+   * locally available without waiting on network latency. See `DocumentsSynchronizer.addDocuments`
+   * and the `requesting` transition in `DocHandleProxy`.
    */
   async hasDocOnDisk(id: AnyDocumentId): Promise<boolean> {
     invariant(this.isOpen, 'AutomergeHost is not open');
-    const documentId = interpretAsDocumentId(id);
-    const chunks = await this._storage.loadRange([documentId]);
-    return chunks.some((chunk) => chunk.data != null && chunk.data.length > 0);
+    const keys = await this._storage.list(this.#treePrefix(interpretAsDocumentId(id)));
+    return keys.length > 0;
   }
 
   /**
-   * Wipe a document from local storage: its automerge chunks and its heads-store row (both, or the
-   * heads row is orphaned). Used by garbage collection for documents that are no longer reachable
-   * from any space directory.
+   * Wipe a document from local storage. Used by garbage collection for documents that are no longer
+   * reachable from any space directory.
    */
   async removeDocument(id: AnyDocumentId): Promise<void> {
     invariant(this.isOpen, 'AutomergeHost is not open');
     const documentId = interpretAsDocumentId(id);
-    // Flushed, then evicted, so the handle cannot re-persist what is deleted below — collection loads
-    // the document to check ownership, so one is usually live here. Eviction only detaches the save
-    // listener; a throttled save already scheduled still runs, and the flush is what makes it a
-    // no-op, since its heads then match the last save.
-    if (this._repo.handles[documentId]) {
-      // A quarantined document's handle holds at most a partial load, which must not be saved over its bytes.
-      if (!this.#quarantined.has(documentId)) {
-        await this._repo.flush([documentId]);
-      }
-      await this._repo.removeFromCache(documentId);
-    }
-    // Dropped from the registry too: the document is about to stop existing, so a later eviction of
-    // it would re-create — and re-announce — the query this call deletes.
+    // Dropped from the registry first: the document is about to stop existing, so a later eviction of
+    // it would re-create the query this call deletes.
     this._leases.forget(documentId);
     this._confirmedChanges.delete(documentId);
+    this._syncPolicy.forget(documentId);
+    const treeId = documentIdToSedimentreeIdHex(documentId);
+    this._savedTrees.delete(treeId);
 
-    // One write: the orphan scan enumerates the heads table, so chunks outliving their heads row could
-    // never be found again. Through the chunk write queue, so a save queued before it cannot land after.
-    const sedimentreeId = documentIdToSedimentreeIdHex(documentId);
+    // Drains the stores accepted before it, so none lands after the removal.
+    await this._repo.delete(documentId);
+    // The engine removes what it indexed; this also takes a half record or a marker it never loaded.
     await this._storage.enqueue(
-      Effect.gen({ self: this }, function* () {
-        yield* this._headsStore.remove(documentId);
-        yield* this._storage.removeRangeEffect([documentId]);
-        for (const family of SUBDUCTION_KEY_FAMILIES) {
-          yield* this._storage.removeRangeEffect([SUBDUCTION_PREFIX, family, sedimentreeId]);
-        }
+      Effect.forEach(sedimentreeKeyPrefixes(treeId), (prefix) => this._storage.removeRangeEffect(prefix), {
+        discard: true,
       }),
     );
 
-    // The classical share policy answers from these, so an id left behind keeps being announced.
-    this._peerHeads.delete(documentId);
-    this._createdDocuments.delete(documentId);
-    this._documentsToSync.delete(documentId);
-    this._documentsToRequest.delete(documentId);
-    this._headsUpdates.delete(documentId);
-    for (const requested of this._documentsRequested.values()) {
-      requested.delete(documentId);
-    }
     // A removed document never converges, so neither of the other cleanups (convergence of its
     // collection, or its peer disconnecting) is guaranteed to reach its entry.
     for (const [resyncKey, entry] of this._divergedResyncHeads) {
@@ -1237,37 +972,28 @@ export class AutomergeHost extends Resource {
    */
   async createDoc<T>(initialValue?: T | Doc<T> | Uint8Array, opts?: CreateDocOptions): Promise<DocumentLease<T>> {
     invariant(this.isOpen, 'AutomergeHost is not open');
+    let handle: DocHandle<T, SubductionExtensions>;
     if (opts?.preserveHistory) {
       if (initialValue instanceof Uint8Array) {
-        const handle = this._repo.import<T>(initialValue, { docId: opts?.documentId });
-        return this._afterCreate<T>(handle.documentId);
+        handle = await this._repo.import<T>(initialValue, { docId: opts?.documentId });
+      } else {
+        if (!isAutomerge(initialValue)) {
+          throw new TypeError('Initial value must be an Automerge document');
+        }
+        // TODO(dmaretskyi): There's a more efficient way.
+        handle = await this._repo.import<T>(save(initialValue as Doc<T>), { docId: opts?.documentId });
       }
-
-      if (!isAutomerge(initialValue)) {
-        throw new TypeError('Initial value must be an Automerge document');
-      }
-
-      // TODO(dmaretskyi): There's a more efficient way.
-      const handle = this._repo.import<T>(save(initialValue as Doc<T>), { docId: opts?.documentId });
-      return this._afterCreate<T>(handle.documentId);
     } else {
       if (initialValue instanceof Uint8Array) {
         throw new Error('Cannot create document from Uint8Array without preserving history');
       }
-
       if (opts?.documentId) {
         throw new Error('Cannot prefil document id when not importing an existing doc');
       }
-      const handle = await this._repo.create2<T>(initialValue);
-      return this._afterCreate<T>(handle.documentId);
+      handle = await this._repo.create<T>(initialValue);
     }
-  }
-
-  /** Leases a freshly created document and announces it, so the creator holds it until it lets go. */
-  private _afterCreate<T>(documentId: DocumentId): DocumentLease<T> {
-    this._createdDocuments.add(documentId);
-    this._sharePolicyChangedTask!.schedule();
-    return this._leases.acquire<T>(documentId);
+    // The policy pushes the new document to every peer that may hold it, so the creator only needs to hold it.
+    return this._leases.acquire<T>(handle.documentId);
   }
 
   async waitUntilHeadsReplicated(ctx: Context, heads: DataService.DocHeadsList): Promise<void> {
@@ -1297,224 +1023,56 @@ export class AutomergeHost extends Resource {
     }
 
     // Flush to disk handles loaded to memory also so that the indexer can pick up the changes.
-    await this._repo.flush(documentIds.filter((documentId) => getHandleState(this._repo, documentId) === 'ready'));
+    await this._repo.flush(documentIds);
   }
 
-  async reIndexHeads(documentIds: DocumentId[]): Promise<void> {
-    invariant(this.isOpen, 'AutomergeHost is not open');
-    for (const documentId of documentIds) {
-      log('re-indexing heads for document', { documentId });
-      // Bounded: `loadDoc` treats `'unavailable'` as transient, so a document no peer serves would
-      // otherwise block every document after it.
-      let lease: DocumentLease<any> | null;
-      try {
-        lease = await this.loadDoc(Context.default(), documentId, { timeout: REINDEX_LOAD_TIMEOUT });
-      } catch (err) {
-        log.error('failed to find document', { documentId, err });
-        continue;
-      }
-      if (!lease) {
-        continue;
-      }
-      using _lease = lease;
-
-      const heads = lease.heads();
-      if (!heads) {
-        continue;
-      }
-      await RuntimeProvider.runPromise(this._runtime)(this._headsStore.setHeads(documentId, heads));
-    }
-    log('done re-indexing heads');
-  }
-
-  /**
-   * Share policy for the Repo's classical automerge-repo sync path (CollectionSynchronizer /
-   * DocSynchronizer — see `src/synchronizer/DocSynchronizer.ts#resolveSharePolicy`).
-   *
-   * NOTE: Subduction replication does NOT consult `shareConfig`.
-   * {@link AutomergeReplicator}s via {@link EchoNetworkAdapter}.
-   */
-  private readonly _shareConfig = {
-    access: async (_peerId: PeerId, _documentId?: DocumentId): Promise<boolean> => {
-      // Access-on-request is always allowed; per-doc authorization happens in the replicator.
-      return true;
-    },
-
-    // TODO(dmaretskyi): Share based on HALO permissions and space affinity.
-    // Hosts, running in the worker, don't share documents unless requested by other peers.
-    // NOTE: If both peers return sharePolicy=false the replication will not happen
-    // https://github.com/automerge/automerge-repo/pull/292
-    // Called for all loaded documents so they could be advertised to the sync server.
-    announce: async (peerId: PeerId, documentId?: DocumentId): Promise<boolean> => {
-      if (!documentId) {
-        return false;
-      }
-
-      if (OPTIMIZED_SHARE_POLICY) {
-        if (
-          !this._createdDocuments.has(documentId) &&
-          !this._documentsToSync.has(documentId) &&
-          !this._documentsToRequest.has(documentId)
-        ) {
-          // Skip advertising documents that don't need to be synced.
-          return false;
-        }
-      }
-
-      const peerMetadata = this._repo.peerMetadataByPeerId[peerId];
-      if (isEchoPeerMetadata(peerMetadata)) {
-        return this._echoNetworkAdapter.shouldAdvertise(peerId, { documentId });
-      }
-
-      return false;
-    },
-  };
-
-  /**
-   * Subduction sedimentree authorization policy. Mirrors {@link _shareConfig.announce}
-   * on the OUTBOUND side (`authorizeFetch`, `filterAuthorizedFetch`) via the same
-   * per-connection `shouldAdvertise` predicate on `_echoNetworkAdapter`.
-   *
-   * `authorizePut` is intentionally allow-all to mirror classical sync (`useSubduction:
-   * false`), which has no inbound gate. Gating inbound here creates a bootstrapping
-   * deadlock during invitations: the joining peer's `_getContainingSpaceForDocument`
-   * cannot resolve the space-root doc until it's loaded, which can't happen if the
-   * inbound write is denied — and subduction `authorizePut` denials are sticky on the
-   * receiver (see .claude/skills/subduction/SKILL.md), so the entry never recovers.
-   * Inbound trust here is bounded by `authorizeFetch` on the sender side (peers can't
-   * push docs we wouldn't have served them) and by the sedimentree's internal
-   * cryptographic structure.
-   */
-  private readonly _subductionPolicy: SubductionPolicy = {
-    authorizeConnect: async (_subductionPeerId) => {
-      // Per-document gating below; no per-peer kill-switch.
-    },
-    authorizeFetch: async (subductionPeerId, sedimentreeId) => {
-      const allow = await this._shouldShareDocumentWithSubductionPeer(subductionPeerId, sedimentreeId);
-      // The throw below is the only record of a denial, and the peer's matching WASM warning is
-      // suppressed (see `_open`), so a refused document is otherwise invisible on both sides.
-      log.verbose('subduction authorizeFetch', {
-        documentId: sedimentreeIdToDocumentId(sedimentreeId),
-        subductionPeerId: subductionPeerId.toString(),
-        allow,
-      });
-      if (!allow) {
-        throw new Error('authorizeFetch denied by client share policy');
-      }
-    },
-    authorizePut: async (_requestor, _author, sedimentreeId) => {
-      // Intentionally permissive — see class-level comment above. Logged because this is the
-      // only signal that a peer actually delivered changes for a document.
-      const documentId = sedimentreeIdToDocumentId(sedimentreeId);
-      log.verbose('subduction authorizePut', { documentId });
-      // Sticky, which is what a quarantine wants: the pushed bytes would only be loaded again.
-      if (this.#quarantined.has(documentId)) {
-        throw new DocumentQuarantinedError({ context: { documentId } });
-      }
-    },
-    filterAuthorizedFetch: async (subductionPeerId, sedimentreeIds) => {
-      const allowed: SedimentreeId[] = [];
-      const denied: string[] = [];
-      for (const sid of sedimentreeIds) {
-        if (await this._shouldShareDocumentWithSubductionPeer(subductionPeerId, sid)) {
-          allowed.push(sid);
-        } else {
-          denied.push(sedimentreeIdToDocumentId(sid));
-        }
-      }
-      // Silently dropping ids from the response would otherwise leave no trace of the omission.
-      log.verbose('subduction filterAuthorizedFetch', {
-        subductionPeerId: subductionPeerId.toString(),
-        requested: sedimentreeIds.length,
-        allowed: allowed.length,
-        denied,
-      });
-      return allowed;
-    },
-  };
-
-  /**
-   * Translates subduction PeerId → repo PeerId and delegates to the per-connection
-   * `shouldAdvertise`. Default-allow when the binding hasn't arrived yet (narrow race
-   * window: the handshake event fires before any sedimentree sync round).
-   */
-  private async _shouldShareDocumentWithSubductionPeer(
-    subductionPeerId: SubductionPeerId,
-    sedimentreeId: SedimentreeId,
-  ): Promise<boolean> {
-    const subductionPeerIdHex = subductionPeerId.toString();
-    const repoPeerId = this._subductionPeerIdHexToRepoPeerId.get(subductionPeerIdHex);
-    const documentId = sedimentreeIdToDocumentId(sedimentreeId);
+  /** Whether `peerId` may exchange `documentId` with us; a quarantined document is exchanged with no one. */
+  private async _isAllowed(documentId: DocumentId, peerId: PeerId): Promise<boolean> {
     if (this.#quarantined.has(documentId)) {
       return false;
     }
-    if (!repoPeerId) {
-      // Default-allow on the unbound-peer race; logged because it bypasses the share policy.
-      log.verbose('subduction share probe: peer not bound, allowing', { documentId, subductionPeerIdHex });
-      return true;
-    }
-    const allow = await this._echoNetworkAdapter.shouldAdvertise(repoPeerId, { documentId });
-    log.verbose('subduction share probe', { documentId, peerId: repoPeerId, allow });
-    return allow;
-  }
-
-  private _shouldSyncCollection(collectionId: string, peerId: PeerId): boolean {
-    // Under Subduction the Repo's `peerMetadataByPeerId` is not populated for peers that only
-    // speak Subduction (no classical peer message). Query the adapter directly — it maps
-    // peerId -> connection and the per-connection `shouldSyncCollection` gates the answer.
-    return this._echoNetworkAdapter.shouldSyncCollection(peerId, { collectionId });
+    return this._echoNetworkAdapter.shouldAdvertise(peerId, { documentId });
   }
 
   /**
-   * Called by SqliteStorageAdapter after a chunk is committed to SQLite.
-   * Updates heads store and schedules collection sync notification.
+   * Re-runs the decisions that denied. A denial depends on what the host knows — the document's space, a peer's
+   * collection — and stops the document moving in both directions, so it must be re-asked once that knowledge grows.
    */
-  private async _afterSave(path: StorageKey): Promise<void> {
-    // The flush on close saves too, and its heads must still reach the store: a space root opened from its
-    // directory snapshot trusts them as the heads its stored changes are at.
-    if (this._lifecycleState === LifecycleState.CLOSED) {
-      return undefined;
-    }
+  private async _reviewAccess(): Promise<void> {
+    const granted = await this._syncPolicy.reevaluate((entry) => !entry.access);
+    this._syncDocuments(granted);
+  }
 
-    if (path[0] === SUBDUCTION_PREFIX) {
-      // Subduction keys are `[prefix, family, sedimentreeId, ...]`, so they carry no documentId and
-      // fall through the handle lookup below unnoticed. A `remote-heads` write is the only
-      // persisted evidence that a head exchange with a peer completed for a document.
-      const [, family, sedimentreeId] = path;
-      if (family === 'remote-heads' && sedimentreeId) {
-        log.verbose('subduction remote-heads persisted', {
-          documentId: sedimentreeHexToDocumentId(sedimentreeId),
-          sedimentreeId,
-        });
+  /** A connected peer gained or lost access to spaces, so every decision for it may have changed either way. */
+  private _onAuthScopeChanged(peerId: PeerId): void {
+    void this._syncPolicy
+      .reevaluate((entry) => this._syncPolicy.getPeerId(entry.subductionPeerId) === peerId)
+      .then((granted) => this._syncDocuments(granted));
+  }
+
+  /** Re-syncs the open documents among `documentIds`; a closed one syncs when it is next opened. */
+  private _syncDocuments(documentIds: Iterable<DocumentId>): void {
+    for (const documentId of new Set(documentIds)) {
+      const status = this._queryState(documentId);
+      if (status === 'ready' || status === 'loading' || status === 'unavailable') {
+        this.resyncDocument(documentId);
       }
-      return;
     }
+  }
 
-    const documentId = path[0] as DocumentId;
-    const handle = this._repo.getHandle(documentId);
-    if (!handle) {
-      return;
-    }
-    const document = handle.doc();
-    if (!document) {
-      return;
-    }
+  private _shouldSyncCollection(collectionId: string, peerId: PeerId): boolean {
+    return this._echoNetworkAdapter.shouldSyncCollection(peerId, { collectionId });
+  }
 
-    const heads = getHeads(document);
-    const { numChanges, numOps } = stats(document);
-    this.#reportOversizedDocument(documentId, { changes: numChanges, ops: numOps });
-
-    // Persist heads to SQLite. Non-atomic with the chunk save but recoverable:
-    // heads can be reconstructed from chunks via reIndexHeads on restart.
-    await RuntimeProvider.runPromise(this._runtime)(this._headsStore.setHeads(documentId, heads));
+  /** Called by {@link SqliteStorageAdapter} after a batch is committed; the heads are read off the engine later. */
+  private _afterSave(treeIds: ReadonlySet<string>): void {
     if (!this.isOpen) {
       return;
     }
-
-    this._headsUpdates.set(documentId, heads);
-    invariant(this._onHeadsChangedTask, 'onHeadsChangedTask is not initialized');
-    this._onHeadsChangedTask.schedule();
-    this.documentsSaved.emit();
+    for (const treeId of treeIds) {
+      this._savedTrees.add(treeId);
+    }
+    this._onHeadsChangedTask?.schedule();
   }
 
   /**
@@ -1536,6 +1094,33 @@ export class AutomergeHost extends Resource {
     });
   }
 
+  /** A lower bound on a document's ops, read from its stored bytes since loading it is what ran out of memory. */
+  async #countStoredOps(documentId: DocumentId): Promise<number> {
+    return countStoredOps(await this.#storedBlobs(documentId));
+  }
+
+  #treePrefix(documentId: DocumentId): string {
+    return `${SUBDUCTION_TREES_PREFIX}${documentIdToSedimentreeIdHex(documentId)}/`;
+  }
+
+  /** The record blobs stored for a document, fragments before loose commits so a load applies the bulk first. */
+  async #storedBlobs(documentId: DocumentId): Promise<Uint8Array[]> {
+    const prefix = this.#treePrefix(documentId);
+    const blobs = (await this._storage.loadPrefix(prefix)).filter(
+      ([key, data]) => data.length > 0 && STORED_BLOB_PATTERN.test(key.slice(prefix.length)),
+    );
+    const isFragment = (key: string) => key.startsWith('fragments/', prefix.length);
+    return blobs
+      .sort(([left], [right]) => Number(isFragment(right)) - Number(isFragment(left)))
+      .map(([, data]) => data);
+  }
+
+  /** The heads the engine holds for a sedimentree, sorted as `getHeads` sorts them; undefined when it holds none. */
+  async #storedTreeHeads(treeId: string): Promise<Heads | undefined> {
+    const heads = await this._backend.subduction.getHeads(treeId);
+    return heads && heads.length > 0 ? [...heads].sort() : undefined;
+  }
+
   private async _isDocumentInRemoteCollection(params: RemoteDocumentExistenceCheckProps): Promise<boolean> {
     for (const collectionId of this._collectionSynchronizer.getRegisteredCollectionIds()) {
       const remoteCollections = this._collectionSynchronizer.getRemoteCollectionStates(collectionId);
@@ -1548,23 +1133,16 @@ export class AutomergeHost extends Resource {
   }
 
   private async _getContainingSpaceForDocument(documentId: string): Promise<PublicKey | null> {
-    // This runs inside share-policy resolution (see `MeshEchoReplicator.shouldAdvertise` ->
-    // `_shareConfig.announce` -> `DocSynchronizer.#resolveSharePolicy`). It must NOT block
-    // on the document becoming ready: under classical sync the network source's availability
-    // is itself gated on share policy returning, so awaiting `progress.whenReady()` here
-    // deadlocks the load (the document never transitions out of `'loading'`).
+    // This runs inside the sync policy. It must NOT wait for the document to load: the load itself
+    // waits on the policy's answer for the peers that hold the document, so awaiting it deadlocks.
     //
-    // Read the spaceKey iff the document is already loaded; otherwise let the share policy
-    // fall through to the `_getSpaceKeyByRootDocumentId` lookup or the
-    // `isDocumentInRemoteCollection` check on the caller.
-    const handle = this._repo.getHandle(documentId as DocumentId);
-    if (handle && getHandleState(this._repo, documentId as DocumentId) === 'ready') {
-      const doc = handle.doc();
-      if (doc) {
-        const spaceKeyHex = DatabaseDirectory.getSpaceKey(doc);
-        if (spaceKeyHex) {
-          return PublicKey.from(spaceKeyHex);
-        }
+    // Read the spaceKey iff the document is already loaded; otherwise fall through to the
+    // `_getSpaceKeyByRootDocumentId` lookup or the `isDocumentInRemoteCollection` check on the caller.
+    const doc = isValidDocumentId(documentId) ? this._readyHandle<DatabaseDirectory>(documentId)?.doc() : undefined;
+    if (doc) {
+      const spaceKeyHex = DatabaseDirectory.getSpaceKey(doc);
+      if (spaceKeyHex) {
+        return PublicKey.from(spaceKeyHex);
       }
     }
 
@@ -1578,26 +1156,15 @@ export class AutomergeHost extends Resource {
     return null;
   }
 
-  private _isInLocalCollection(documentId: DocumentId): boolean {
-    return this._collectionSynchronizer
-      .getRegisteredCollectionIds()
-      .some(
-        (collectionId) =>
-          documentId in (this._collectionSynchronizer.getLocalCollectionState(collectionId)?.documents ?? {}),
-      );
-  }
-
   /**
-   * Resolve the space id owning a document for the share policy.
+   * Resolve the space id owning a document for the sync policy.
    *
    * Membership is answered first from the local collection state — the space root's document
    * list (root + linked docs), maintained by `updateLocalCollectionState`. That mapping survives
    * handle eviction and never blocks on the document loading, so a doc the node owns but whose
    * handle is evicted or still `'loading'` resolves to its space instead of reading as "not in any
-   * space" and producing a spurious `authorizeFetch`/share-policy denial (logged by the peer as
-   * `not authorized to access sedimentree`). This must stay synchronous for the same reason
-   * `_getContainingSpaceForDocument` refuses to await the load: the network source's availability
-   * is itself gated on the share policy returning, so awaiting the document here would deadlock.
+   * space" and producing a spurious denial. This must stay synchronous for the same reason
+   * `_getContainingSpaceForDocument` refuses to await the load.
    *
    * Falls back to the document's own embedded space key (loaded handle) / the root-doc lookup for
    * a doc not yet linked into any local collection (e.g. inbound during initial sync).
@@ -1609,7 +1176,7 @@ export class AutomergeHost extends Resource {
         continue;
       }
       // Only space collections (`space:<spaceId>[:<root>]`) carry a resolvable owner; a non-space
-      // collection id yields null (rather than throwing on the share-policy path) and the scan
+      // collection id yields null (rather than throwing on the policy path) and the scan
       // continues to the next registered collection.
       const spaceId = tryGetSpaceIdFromCollectionId(collectionId);
       if (spaceId) {
@@ -1622,11 +1189,10 @@ export class AutomergeHost extends Resource {
   }
 
   /**
-   * Flush documents to disk.
+   * Flush documents to disk. Rejects when a store of a targeted document failed: the backend does not retry one.
    *
-   * Persists ready handles via `_repo.flush`. Head updates are published into
-   * the collection synchronizer asynchronously by {@link _onHeadsChangedTask};
-   * callers needing an up-to-date sync-state view should subscribe to
+   * Head updates are published into the collection synchronizer asynchronously by
+   * {@link _onHeadsChangedTask}; callers needing an up-to-date sync-state view should subscribe to
    * {@link collectionStateUpdated} rather than sampling immediately after flush.
    */
   @trace.span({ showInBrowserTimeline: true, showInRemoteTracing: false })
@@ -1634,52 +1200,37 @@ export class AutomergeHost extends Resource {
     if (!this.isOpen) {
       return;
     }
-    const loadedDocuments = (documentIds ?? Object.keys(this._repo.handles)).filter(
-      (documentId): documentId is DocumentId => getHandleState(this._repo, documentId as DocumentId) === 'ready',
-    );
-    await this._repo.flush(loadedDocuments);
+    await this._repo.flush(documentIds?.filter(isValidDocumentId));
   }
 
   /**
-   * Returns current heads of each requested document.
-   *
-   * Loaded handles are read directly; unloaded documents fall back to the {@link SqliteHeadsStore},
-   * then to reconstruction from the automerge storage chunks (for docs persisted before
-   * the SqliteHeadsStore was populated).
+   * Returns current heads of each requested document: a loaded document's own, otherwise what the engine stores.
    */
   async getHeads(documentIds: DocumentId[]): Promise<(Heads | undefined)[]> {
-    const result: (Heads | undefined)[] = [];
-    const storeRequestIds: DocumentId[] = [];
-    const storeResultIndices: number[] = [];
-    for (const documentId of documentIds) {
-      const handle = this._repo.getHandle(documentId);
-      if (handle && getHandleState(this._repo, documentId) === 'ready' && handle.doc()) {
-        result.push(getHeads(handle.doc()!));
-      } else {
-        storeRequestIds.push(documentId);
-        storeResultIndices.push(result.length);
-        result.push(undefined);
-      }
-    }
-    if (storeRequestIds.length > 0) {
-      const storedHeads = await this._headsStore.getHeads(storeRequestIds);
-      for (let i = 0; i < storedHeads.length; i++) {
-        result[storeResultIndices[i]] = storedHeads[i];
-      }
-    }
-    return result;
+    return Promise.all(
+      documentIds.map(async (documentId) => {
+        const doc = this._readyHandle(documentId)?.doc();
+        return doc ? getHeads(doc) : this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId));
+      }),
+    );
   }
 
-  /** The heads each document's saved changes reach, from the heads store, whatever is loaded and unsaved. */
+  /** The heads each document's stored records reach, whatever is loaded and unsaved. */
   async getStoredHeads(documentIds: DocumentId[]): Promise<(Heads | undefined)[]> {
-    return this._headsStore.getHeads(documentIds);
+    return Promise.all(
+      documentIds.map((documentId) => this.#storedTreeHeads(documentIdToSedimentreeIdHex(documentId))),
+    );
   }
 
   /**
    * Iterate over all document heads stored on disk.
    */
-  listDocumentHeads(): AsyncGenerator<{ documentId: DocumentId; heads: Heads }> {
-    return this._headsStore.iterateAll();
+  async *listDocumentHeads(): AsyncGenerator<{ documentId: DocumentId; heads: Heads }> {
+    for (const { id, heads } of await this._backend.subduction.getAllHeads()) {
+      if (heads.length > 0) {
+        yield { documentId: sedimentreeHexToDocumentId(id), heads: [...heads].sort() };
+      }
+    }
   }
 
   //
@@ -1708,7 +1259,6 @@ export class AutomergeHost extends Resource {
    * `_onHeadsChanged` will reflect the up-to-date heads. Consumers must not
    * treat any single emission as authoritative; subscribe to the stream and
    * converge.
-   *
    */
   async getCollectionSyncState(collectionId: string): Promise<DataService.SpaceSyncState> {
     const result: DataService.SpaceSyncState = {
@@ -1765,6 +1315,8 @@ export class AutomergeHost extends Resource {
     // would otherwise be silent and subscribers would never wake up. The sibling local-write
     // path in `_onHeadsChanged` follows the same "mutate, then emit" pattern.
     this.collectionStateUpdated.emit({ collectionId: collectionId as CollectionId });
+    // The documents now resolve to this space, which can turn a denial into a grant.
+    this._accessReviewTask?.schedule();
 
     // Proactively push our updated local state to peers that are interested in this collection.
     // This reduces reliance on the next periodic query and prevents replication stalls in fast
@@ -1795,10 +1347,7 @@ export class AutomergeHost extends Resource {
     if (!CHANGE_HASH_PATTERN.test(changeHash)) {
       return true;
     }
-    const doc =
-      this._repo && getHandleState(this._repo, documentId) === 'ready'
-        ? this._repo.getHandle(documentId)?.doc()
-        : undefined;
+    const doc = this._readyHandle(documentId)?.doc();
     if (!doc) {
       return this._confirmedChanges.get(documentId)?.has(changeHash) ?? false;
     }
@@ -1835,27 +1384,21 @@ export class AutomergeHost extends Resource {
     return unconfirmed;
   }
 
+  /** Whether a change is in the document's stored history: reachable through stored records down to `heads`. */
   private async _storedHistoryCheck(
     documentId: DocumentId,
     heads: readonly string[],
   ): Promise<(hash: string) => boolean> {
-    const sedimentreeId = documentIdToSedimentreeIdHex(documentId);
-    const families = ['commits', 'fragments'] as const;
-    const records = await Promise.all(
-      families.map((family) => this._storage.loadRange([SUBDUCTION_PREFIX, family, sedimentreeId])),
-    );
-    const beneath = new Map<string, string[]>();
-    families.forEach((family, index) => {
-      for (const { key, data } of records[index]) {
-        if (key.length === 4 && data) {
-          try {
-            beneath.set(key[3], recordDependencies(family, data));
-          } catch (err) {
-            log.warn('unreadable subduction record', { documentId, family, err });
-          }
-        }
-      }
-    });
+    const treeId = documentIdToSedimentreeIdHex(documentId);
+    const subduction = this._backend.subduction;
+    const [commits, fragments] = await Promise.all([subduction.getCommits(treeId), subduction.getFragments(treeId)]);
+    const beneath = new Map<string, readonly string[]>();
+    for (const commit of commits ?? []) {
+      beneath.set(commit.head, commit.parents);
+    }
+    for (const fragment of fragments ?? []) {
+      beneath.set(fragment.head, fragment.boundary);
+    }
 
     const known = new Map<string, boolean>(heads.map((head) => [head, true]));
     return (hash) => {
@@ -1938,15 +1481,14 @@ export class AutomergeHost extends Resource {
         this._divergedResyncHeads.delete(resyncKey);
       }
     }
-    for (const peerHeads of this._peerHeads.values()) {
-      peerHeads.delete(peerId);
-    }
     this._collectionSynchronizer.onConnectionClosed(peerId);
   }
 
   private _onRemoteCollectionStateUpdated(collectionId: string, peerId: PeerId): void {
     this._collectionsToSync.add({ collectionId, peerId });
     this._syncTask?.schedule();
+    // A document the peer now lists is one it may exchange with us, which can turn a denial into a grant.
+    this._accessReviewTask?.schedule();
   }
 
   private async _handleCollectionSync(ctx: Context, collectionId: string, peerId: PeerId) {
@@ -1962,9 +1504,7 @@ export class AutomergeHost extends Resource {
       hasLocalChange: (documentId, changeHash) => this._hasLocalChange(documentId, changeHash),
     });
     const { different, missingOnLocal, missingOnRemote } = diff;
-    const advertised = this._useSubduction
-      ? await this._confirmFromStorage(diff.advertised, localState, remoteState)
-      : diff.advertised;
+    const advertised = await this._confirmFromStorage(diff.advertised, localState, remoteState);
     if (ctx.disposed) {
       return;
     }
@@ -1992,62 +1532,30 @@ export class AutomergeHost extends Resource {
     const toReplicate = [...different, ...advertised, ...missingOnRemote, ...missingOnLocal].filter(
       (documentId) => !this.#quarantined.has(documentId),
     );
-    const differentSet = new Set([...different, ...advertised]);
-
     if (toReplicate.length === 0) {
       return;
     }
 
-    // Per-handle state included: a document stuck in `unavailable`/`loading` here on every diff
-    // pass is the signature of a subduction DocumentQuery parked without retry —
-    // `findWithProgress` will not re-issue the query, so the doc never arrives.
+    // Per-document state included: a document stuck in `unavailable`/`loading` here on every diff
+    // pass is one no connected peer serves.
     log('replicating documents after collection sync', {
       collectionId,
       peerId,
       count: toReplicate.length,
-      handleStates: Object.fromEntries(
-        toReplicate.map((documentId) => [documentId, getHandleState(this._repo, documentId)]),
-      ),
+      handleStates: Object.fromEntries(toReplicate.map((documentId) => [documentId, this._queryState(documentId)])),
     });
 
-    // Trigger replication of the missing documents. `findWithProgress` is the
-    // fire-and-forget trigger — it creates a DocHandle and attaches sources. Under classical
-    // sync this triggers automerge-repo's doc-synchronizer; under Subduction it registers a
-    // query for the sedimentreeId. Either way, once bytes arrive `_afterSave` populates
-    // `SqliteHeadsStore` so collection sync sees the updated heads on the next diff.
-
-    // Whether this pass has anything left for the classical share policy to act on. Only a pass
-    // consisting entirely of diverged documents whose resync is already spent has nothing: for
-    // those the policy is provably a no-op (`shareConfigChanged` revives only `all-failed` /
-    // `no-peers` entries, and a diverged-but-settled entry is neither), while re-arming it
-    // re-probes every document against every connection. The answering peer reports heads for
-    // each, and Subduction persists a `remote-heads` record the first time it hears a document's
-    // heads from a peer; with edge coming back under a new Subduction identity after every restart,
-    // each restart turned the next probe into one fresh row per document. That is the storage
-    // growth this branch used to drive.
-    //
-    // A pass that *issues* a resync still schedules it, so first-pass behaviour is unchanged and
-    // only the repeating tail is dropped.
-    let sharePolicyCanHelp = false;
-
     for (const documentId of toReplicate) {
-      // `findWithProgress` resolves from the existing query for an already-`ready` document and
-      // `_documentsToSync` feeds a share policy Subduction does not consult, so neither moves a
-      // diverged document, resident or not. `resyncDocument` is the lever for a resident one: it
-      // clears the heal state and marks the entry never-synced, so Subduction opens a fresh
-      // bidirectional round (`syncWithAllPeers` reports both `commitsSent` and `commitsReceived`) —
-      // which is what delivers a local commit the peer never received. An evicted one needs no
-      // lever: `_leaseUntilSettled` below faults it in and `SubductionSource.attach` gives it a
-      // fresh never-synced entry.
-      if (this._useSubduction && differentSet.has(documentId)) {
+      // Opening a document starts its sync round, so only one already open needs a round of its own. One round per
+      // head pair is the budget: a round already spent against this exact pair cannot do better.
+      const status = this._queryState(documentId);
+      if (status === 'ready' || status === 'loading' || status === 'unavailable') {
         const resyncKey = JSON.stringify([collectionId, peerId, documentId]);
-        // Both sides' heads: a round already spent against this exact pair cannot do better, but
-        // either side advancing means the situation changed and is worth another.
         const heads = `${(localState.documents[documentId] ?? []).join(',')}|${(remoteState.documents[documentId] ?? []).join(',')}`;
         if (this._divergedResyncHeads.get(resyncKey)?.heads === heads) {
           // Verbose: this fires on every diff pass for docs that are in practice fully synced,
           // so at warn level it floods the console without indicating a real fault.
-          log.verbose('diverged document already resynced at these heads', {
+          log.verbose('document already resynced at these heads', {
             collectionId,
             peerId,
             documentId,
@@ -2056,27 +1564,17 @@ export class AutomergeHost extends Resource {
           continue;
         }
         this._divergedResyncHeads.set(resyncKey, { collectionId, peerId, documentId, heads });
-        if (isDocumentLoaded(this._repo, documentId)) {
-          log('resyncing diverged document', {
-            collectionId,
-            peerId,
-            documentId,
-            sedimentreeId: documentIdToSedimentreeIdHex(documentId),
-            localHeads: localState.documents[documentId],
-            remoteHeads: remoteState.documents[documentId],
-          });
-          this.resyncDocument(documentId);
-          sharePolicyCanHelp = true;
-        }
-      } else {
-        sharePolicyCanHelp = true;
+        log('resyncing document', {
+          collectionId,
+          peerId,
+          documentId,
+          sedimentreeId: documentIdToSedimentreeIdHex(documentId),
+          localHeads: localState.documents[documentId],
+          remoteHeads: remoteState.documents[documentId],
+        });
+        this.resyncDocument(documentId);
       }
-      this._documentsToSync.add(documentId);
-      this._leaseUntilSettled(documentId as DocumentId);
-    }
-
-    if (sharePolicyCanHelp) {
-      this._sharePolicyChangedTask!.schedule();
+      this._leaseUntilSettled(documentId);
     }
   }
 
@@ -2111,9 +1609,7 @@ export class AutomergeHost extends Resource {
         sedimentreeIds: Object.fromEntries(
           stuck.map((documentId) => [documentId, documentIdToSedimentreeIdHex(documentId)]),
         ),
-        handleStates: Object.fromEntries(
-          stuck.map((documentId) => [documentId, getHandleState(this._repo, documentId)]),
-        ),
+        handleStates: Object.fromEntries(stuck.map((documentId) => [documentId, this._queryState(documentId)])),
       };
       // Two call sites rather than an aliased log function: `@dxos/log` injects call metadata at
       // the call site, so an alias loses its file and line.
@@ -2146,7 +1642,7 @@ export class AutomergeHost extends Resource {
         lease[Symbol.dispose]();
       }
     };
-    const settled = (state: HandleQueryState) => state === 'ready' || state === 'failed';
+    const settled = (state: HandleQueryState) => state === 'ready' || state === 'failed' || state === 'deleted';
     if (settled(lease.state)) {
       release();
       return;
@@ -2181,12 +1677,12 @@ export class AutomergeHost extends Resource {
       for (const [documentId, heads] of docHeads) {
         const current = state.documents[documentId];
         // Collection membership is owned by `updateLocalCollectionState` (driven by
-        // `SpaceStateManager.spaceDocumentListUpdated`). `_afterSave` fires for every
-        // chunk written — including the space root, system docs, and transiently-fetched
-        // docs that haven't been admitted to any collection — so we only refresh heads
-        // for documents the membership path has already registered. Adding new keys
-        // here would leak non-collection docs into the broadcast state and race with
-        // the authoritative rebuild in `updateLocalCollectionState`.
+        // `SpaceStateManager.spaceDocumentListUpdated`). A save happens for every document
+        // written — including the space root, system docs, and transiently-fetched docs that
+        // haven't been admitted to any collection — so we only refresh heads for documents the
+        // membership path has already registered. Adding new keys here would leak
+        // non-collection docs into the broadcast state and race with the authoritative rebuild
+        // in `updateLocalCollectionState`.
         if (current === undefined) {
           continue;
         }
@@ -2212,15 +1708,9 @@ export class AutomergeHost extends Resource {
 const waitForHeads = async (lease: DocumentLease<DatabaseDirectory>, heads: Heads) => {
   const unavailableHeads = new Set(heads);
 
-  // Check the current doc first, then subscribe to `change` to catch later
-  // updates. (We can't use the handle's readiness to gate the subscription —
-  // see {@link getHandleState} for why `DocHandle.*` state is unusable in
-  // this fork.)
+  // Check the current doc first, then subscribe to `change` to catch later updates.
   const checkPresentHeads = () => {
     const doc = lease.doc();
-    if (!doc) {
-      return;
-    }
     for (const changeHash of unavailableHeads.values()) {
       if (changeIsPresentInDoc(doc, changeHash)) {
         unavailableHeads.delete(changeHash);
@@ -2245,35 +1735,6 @@ const waitForHeads = async (lease: DocumentLease<DatabaseDirectory>, heads: Head
   });
 };
 
-const recordDependencies = (family: 'commits' | 'fragments', data: Uint8Array): string[] => {
-  const toHex = (ids: CommitId[]) =>
-    ids.map((id) => {
-      try {
-        return id.toHexString();
-      } finally {
-        id.free();
-      }
-    });
-  if (family === 'commits') {
-    const signed = SignedLooseCommit.tryDecode(data);
-    const commit = signed.payload;
-    try {
-      return toHex(commit.parents);
-    } finally {
-      commit.free();
-      signed.free();
-    }
-  }
-  const signed = SignedFragment.tryDecode(data);
-  const fragment = signed.payload;
-  try {
-    return toHex(fragment.boundary);
-  } finally {
-    fragment.free();
-    signed.free();
-  }
-};
-
 /** A hex-encoded change hash, the only form `getChangeByHash` accepts. */
 const CHANGE_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -2293,35 +1754,4 @@ const decodeCollectionState = (state: unknown): CollectionState => {
 
 const encodeCollectionState = (state: CollectionState): unknown => {
   return state;
-};
-
-/**
- * Inverse of `toSedimentreeId` in `@automerge/automerge-repo/src/subduction/helpers.ts`:
- * truncate the 32-byte SedimentreeId to its first 16 bytes and base58check-encode.
- */
-const sedimentreeIdToDocumentId = (sedimentreeId: SedimentreeId): DocumentId =>
-  bs58check.encode(sedimentreeId.toBytes().slice(0, 16)) as DocumentId;
-
-/**
- * The sedimentree id `SubductionStorageBridge` embeds in its storage keys: the 16-byte DocumentId
- * zero-padded to 32, lowercase hex. Derived arithmetically so sweeping never requires the
- * subduction WASM module to be initialized; `sqlite-storage-adapter.test.ts` pins the two against
- * each other.
- */
-/**
- * Inverse of {@link documentIdToSedimentreeIdHex}, for naming the document behind a storage key.
- * Decodes the leading 16 bytes by hand — `Buffer` is not available in the browser worker.
- */
-const sedimentreeHexToDocumentId = (sedimentreeIdHex: string): DocumentId => {
-  const bytes = new Uint8Array(16);
-  for (let index = 0; index < 16; index++) {
-    bytes[index] = Number.parseInt(sedimentreeIdHex.slice(index * 2, index * 2 + 2), 16);
-  }
-  return bs58check.encode(bytes) as DocumentId;
-};
-
-export const documentIdToSedimentreeIdHex = (documentId: DocumentId): string => {
-  const bytes = new Uint8Array(32);
-  bytes.set(bs58check.decode(documentId).subarray(0, 16));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };

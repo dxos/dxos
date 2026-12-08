@@ -46,11 +46,14 @@ catalogs:
       specifier: ^0.19.5
       version: 0.19.11
     '@automerge/automerge-repo':
-      specifier: 2.6.0-subduction.49
-      version: 2.6.0-subduction.49
-    '@automerge/automerge-repo-storage-indexeddb':
-      specifier: 2.6.0-subduction.49
-      version: 2.6.0-subduction.49
+      specifier: 3.0.0-beta.1
+      version: 3.0.0-beta.1
+    '@automerge/automerge-repo-subduction':
+      specifier: 3.0.0-beta.1
+      version: 3.0.0-beta.1
+    '@automerge/automerge-repo-subduction-storage-indexeddb':
+      specifier: 3.0.0-beta.1
+      version: 3.0.0-beta.1
     '@aws-sdk/client-s3':
       specifier: ^3.995.0
       version: 3.1104.0
@@ -303,6 +306,9 @@ catalogs:
     '@ngneat/falso':
       specifier: ^7.1.1
       version: 7.1.1
+    '@noble/hashes':
+      specifier: 1.8.0
+      version: 1.8.0
     '@observablehq/plot':
       specifier: ^0.6.11
       version: 0.6.11
@@ -1762,7 +1768,7 @@ catalogs:
 overrides:
   '@astrojs/react>@vitejs/plugin-react': 6.1.1
   '@automerge/automerge': 3.5.0
-  '@automerge/automerge-subduction': 0.21.0
+  '@automerge/subduction': 0.29.0-automerge-repo-niceties.0
   '@grpc/grpc-js': '>=1.10.9'
   '@lezer/common': ^1.5.2
   '@lezer/highlight': ^1.2.3
@@ -1820,8 +1826,6 @@ overrides:
 pnpmfileChecksum: sha256-HfdXnQ57lkGOnGDIqwvpKXC8RFCIbD00oMkDJI7W7aQ=
 
 patchedDependencies:
-  '@automerge/automerge-repo@2.6.0-subduction.49': babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b
-  '@automerge/automerge-subduction@0.21.0': 2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48
   '@vitest/browser@4.1.12': a986f87598d00b4753574afb9fcad1a84d9b0145eaf80189a0b49d32b7af569a
   '@zag-js/combobox@1.43.3': 4ccbf617d5f103328400ac8e06fb4f2595ead7ac83b8b2e29cb4bcd84505f3f7
   '@zag-js/number-input@1.43.3': 116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac
@@ -2243,7 +2247,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../../packages/common/keys
@@ -2568,10 +2572,10 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
-      '@automerge/automerge-subduction':
-        specifier: 0.21.0
-        version: 0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/subduction':
+        specifier: 0.29.0-automerge-repo-niceties.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -3409,9 +3413,9 @@ importers:
       '@automerge/automerge':
         specifier: 3.5.0
         version: 3.5.0
-      '@automerge/automerge-subduction':
-        specifier: 0.21.0
-        version: 0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)
+      '@automerge/subduction':
+        specifier: 0.29.0-automerge-repo-niceties.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@codemirror/language':
         specifier: 'catalog:'
         version: 6.12.4
@@ -6061,7 +6065,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20260730.1
@@ -6518,7 +6522,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../../sdk/app-framework
@@ -6631,7 +6635,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -6787,7 +6791,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/async':
         specifier: workspace:*
         version: link:../../../common/async
@@ -6863,7 +6867,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/async':
         specifier: workspace:*
         version: link:../../../common/async
@@ -6996,10 +7000,13 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
-      '@automerge/automerge-subduction':
-        specifier: 0.21.0
-        version: 0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/automerge-repo-subduction':
+        specifier: 'catalog:'
+        version: 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/subduction':
+        specifier: 0.29.0-automerge-repo-niceties.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -7072,6 +7079,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 1.8.0
       bs58check:
         specifier: 'catalog:'
         version: 4.0.0
@@ -7223,7 +7233,7 @@ importers:
     dependencies:
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/crypto':
         specifier: workspace:*
         version: link:../../../common/crypto
@@ -8806,10 +8816,16 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
-      '@automerge/automerge-repo-storage-indexeddb':
+        version: 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/automerge-repo-subduction':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/automerge-repo-subduction-storage-indexeddb':
+        specifier: 'catalog:'
+        version: 3.0.0-beta.1(@automerge/automerge-repo-subduction@3.0.0-beta.1(supports-color@10.2.2))
+      '@automerge/subduction':
+        specifier: 0.29.0-automerge-repo-niceties.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -9283,7 +9299,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/agent-runtime':
         specifier: workspace:*
         version: link:../../core/compute/agent-runtime
@@ -22673,7 +22689,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -22924,7 +22940,7 @@ importers:
         version: 3.5.0
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.11.0
@@ -23206,7 +23222,7 @@ importers:
     dependencies:
       '@automerge/automerge-repo':
         specifier: 'catalog:'
-        version: 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
+        version: 3.0.0-beta.1(supports-color@10.2.2)
       '@dxos/client':
         specifier: workspace:*
         version: link:../client
@@ -29790,9 +29806,9 @@ importers:
       '@automerge/automerge':
         specifier: 3.5.0
         version: 3.5.0
-      '@automerge/automerge-subduction':
-        specifier: 0.21.0
-        version: 0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)
+      '@automerge/subduction':
+        specifier: 0.29.0-automerge-repo-niceties.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@babel/parser':
         specifier: 'catalog:'
         version: 7.29.9
@@ -30503,19 +30519,25 @@ packages:
   '@atproto/xrpc@0.7.7':
     resolution: {integrity: sha512-K1ZyO/BU8JNtXX5dmPp7b5UrkLMMqpsIa/Lrj5D3Su+j1Xwq1m6QJ2XJ1AgjEjkI1v4Muzm7klianLE6XGxtmA==}
 
-  '@automerge/automerge-repo-storage-indexeddb@2.6.0-subduction.49':
-    resolution: {integrity: sha512-IWqLJUnVx2+3ieKdSCEJ19FSjnBf9JWhsSf1Jj7VlRqpmQjrgbzVhj/90ojFZA9mdjvDZjHvVbAr+jiA/rd3Kw==}
+  '@automerge/automerge-repo-subduction-storage-indexeddb@3.0.0-beta.1':
+    resolution: {integrity: sha512-qunv1w+dD6sY/X/xvYbj4h35S9D2K4PZSWXNolvuuHeGN6s9rySAG8JpG7XkWhaACPh8qS/kwINdQyso1FLOSQ==}
+    engines: {node: '>=22.13'}
+    peerDependencies:
+      '@automerge/automerge-repo-subduction': 3.0.0-beta.1
+
+  '@automerge/automerge-repo-subduction@3.0.0-beta.1':
+    resolution: {integrity: sha512-wnqxgQ0fRWX9bEgI/O2EJ6ZaBb4ILKys69G0kHQGEaoW+TYgWpQzxATmd4MbYmUc2zN8LglS2Ji9gRfcdePaDg==}
     engines: {node: '>=22.13'}
 
-  '@automerge/automerge-repo@2.6.0-subduction.49':
-    resolution: {integrity: sha512-2RRd2rrgrAMIj4hXtDCvNtqqpurjkw9I8Hdv9W+CRhMIZPl8QaAVmG1Bs4+TKBELw6WLQA6ISlrpnIChGzhpDA==}
+  '@automerge/automerge-repo@3.0.0-beta.1':
+    resolution: {integrity: sha512-WhUose+Jbs4bsoLl1AK+NcNyJWg6ahNa5aS94SZ9BTS1PRBTIyQ2JArXGHEQOo15t1NK/GtFvGUOsHY4awpKwA==}
     engines: {node: '>=22.13'}
-
-  '@automerge/automerge-subduction@0.21.0':
-    resolution: {integrity: sha512-nI5Rh1ZYZMyGhA6X2m6lmNGMwzL4iutHwdcDJ3gkdpo1WvpUlzXuLkGSYyg0eWasHuqfga5xU1o/aW+3Ij3smg==}
 
   '@automerge/automerge@3.5.0':
     resolution: {integrity: sha512-ejbqJWfXWM2QbTcUK/5ugYiQiyOP7LYVAp/RuSvthCc07oek0FClMxEuouuhjrLjVPDSI34RP1ftGc45PF7WRA==}
+
+  '@automerge/subduction@0.29.0-automerge-repo-niceties.0':
+    resolution: {integrity: sha512-DKR5S/FaqFuSITtynFl6xi6EYw2o3rpR7s9ezDmZG+DyDR+z9na9D99VAzEW9Sk/C5XJP+lzwENR9zqyORXLag==}
 
   '@aws-sdk/checksums@3.1000.26':
     resolution: {integrity: sha512-CGznePoL+1oWCSzqmkvlYMpWQEZohPR3LntjKXXfVH+oh6Kd8d+yHLkjpiAGwPIHAxFe4OAq3aKfRnv/wqWIyA==}
@@ -31427,8 +31449,18 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@cbor-extract/cbor-extract-darwin-arm64@2.2.3':
+    resolution: {integrity: sha512-qpUy9Yoisi6a7QHOVa+AlnqfN7eVstSRhpLwiLnwi6i3SNLkM5D2Z7MXl4LC5nUGA77mZEt479cPH3u8GD163Q==}
+    cpu: [arm64]
+    os: [darwin]
+
   '@cbor-extract/cbor-extract-darwin-x64@2.2.2':
     resolution: {integrity: sha512-32b1mgc+P61Js+KW9VZv/c+xRw5EfmOcPx990JbCBSkYJFY0l25VinvyyWfl+3KjibQmAcYwmyzKF9J4DyKP/Q==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@cbor-extract/cbor-extract-darwin-x64@2.2.3':
+    resolution: {integrity: sha512-6bZbK7dyKn8BUNmG3UfzSnM4L/OzJ8xGAtBHYycprl+bgvtZmZoQC7CucWXuF/oHJP5skzqkqFr6BLSSGIkoWw==}
     cpu: [x64]
     os: [darwin]
 
@@ -31437,8 +31469,18 @@ packages:
     cpu: [arm64]
     os: [linux]
 
+  '@cbor-extract/cbor-extract-linux-arm64@2.2.3':
+    resolution: {integrity: sha512-QAuFuQkOw0cm4MNc+QwxH9aiMxmrczESnVEu33B8m2Du9fBuH/1AvJfmO8YajpeWLoHqt2iUG3d1/gIWAKY8IQ==}
+    cpu: [arm64]
+    os: [linux]
+
   '@cbor-extract/cbor-extract-linux-arm@2.2.2':
     resolution: {integrity: sha512-tNg0za41TpQfkhWjptD+0gSD2fggMiDCSacuIeELyb2xZhr7PrhPe5h66Jc67B/5dmpIhI2QOUtv4SBsricyYQ==}
+    cpu: [arm]
+    os: [linux]
+
+  '@cbor-extract/cbor-extract-linux-arm@2.2.3':
+    resolution: {integrity: sha512-joCovTc7uEYCL9XxdAJJpGIH7Vvc31Fi7vh3HnlY5zgkLSU/64WxYl5iUi/puE21qT3bmxMfOZEZUbnqVKeJTQ==}
     cpu: [arm]
     os: [linux]
 
@@ -31447,8 +31489,18 @@ packages:
     cpu: [x64]
     os: [linux]
 
+  '@cbor-extract/cbor-extract-linux-x64@2.2.3':
+    resolution: {integrity: sha512-IQMPVLulOvFv9Had7J1idJyfQzsFamDVdjH37qW7suHI7mgO4w1Oo3MisL7AjnWARxo0/ZmEEQ3i81WA7y34Ug==}
+    cpu: [x64]
+    os: [linux]
+
   '@cbor-extract/cbor-extract-win32-x64@2.2.2':
     resolution: {integrity: sha512-dI+9P7cfWxkTQ+oE+7Aa6onEn92PHgfWXZivjNheCRmTBDBf2fx6RyTi0cmgpYLnD1KLZK9ZYrMxaPZ4oiXhGA==}
+    cpu: [x64]
+    os: [win32]
+
+  '@cbor-extract/cbor-extract-win32-x64@2.2.3':
+    resolution: {integrity: sha512-fGFfq6F3l0GCoKOZeyjjm3q+NHO7jo8ILtQ93U3rYJOgG2BGLS/QmBdoFLNEsoWPjyxAS8svWhTyo73MTDawog==}
     cpu: [x64]
     os: [win32]
 
@@ -40767,8 +40819,15 @@ packages:
     resolution: {integrity: sha512-hlSxxI9XO2yQfe9g6msd3g4xCfDqK5T5P0fRMLuaLHhxn4ViPrm+a+MUfhrvH2W962RGxcBwEGzLQyjbDG1gng==}
     hasBin: true
 
+  cbor-extract@2.2.3:
+    resolution: {integrity: sha512-zTOCEYwiQDChj5DV/sUqccv3jhdZqbhymztwcrW2LncIG2fPPkb1ceK5rmr0bdtxzJCXoWzZ95shA+uaSH8cKw==}
+    hasBin: true
+
   cbor-x@1.6.4:
     resolution: {integrity: sha512-UGKHjp6RHC6QuZ2yy5LCKm7MojM4716DwoSaqwQpaH4DvZvbBTGcoDNTiG9Y2lByXZYFEs9WRkS5tLl96IrF1Q==}
+
+  cbor-x@1.6.9:
+    resolution: {integrity: sha512-TCT9XHLb4iPGQ99fpQjcTRncbus6cXHvSD/RY+bPrDACBCJKiQLmAM6r7/BgQcI5i+8h4gwp4vjfb6S6T8bPGw==}
 
   cborg@4.0.9:
     resolution: {integrity: sha512-xAuZbCDUOZxCe/ZJuIrnlG1Bk1R0qhwCXdnPYxVmqBSqm9M3BeE3G6Qoj5Zq+8epas36bT3vjiInDTJ6BVH6Rg==}
@@ -49896,9 +49955,6 @@ packages:
   xstate@4.37.1:
     resolution: {integrity: sha512-MuB7s01nV5vG2CzaBg2msXLGz7JuS+x/NBkQuZAwgEYCnWA8iQMiRz2VGxD3pcFjZAOih3fOgDD3kDaFInEx+g==}
 
-  xstate@5.32.2:
-    resolution: {integrity: sha512-uDrojEQYYb4cEeB/SpKDBQlnL2969N5ltmVak4jUMUC6VVRuhi7PCnTBxe4YlQ8YLzdaOEOuVR48CRQPE2o0Uw==}
-
   xtend@2.2.0:
     resolution: {integrity: sha512-SLt5uylT+4aoXxXuwtQp5ZnMMzhDb1Xkg4pEqc00WUJCQifPfV9Ub1VrNhp9kXkrjZD2I2Hl8WnjP37jzZLPZw==}
     engines: {node: '>=0.4'}
@@ -50610,35 +50666,31 @@ snapshots:
       '@atproto/lexicon': 0.6.2
       zod: 3.25.76
 
-  '@automerge/automerge-repo-storage-indexeddb@2.6.0-subduction.49(supports-color@10.2.2)':
+  '@automerge/automerge-repo-subduction-storage-indexeddb@3.0.0-beta.1(@automerge/automerge-repo-subduction@3.0.0-beta.1(supports-color@10.2.2))':
     dependencies:
-      '@automerge/automerge-repo': 2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)
-    transitivePeerDependencies:
-      - bufferutil
-      - supports-color
-      - utf-8-validate
+      '@automerge/automerge-repo-subduction': 3.0.0-beta.1(supports-color@10.2.2)
 
-  '@automerge/automerge-repo@2.6.0-subduction.49(patch_hash=babb611e6754e70a3c11ea10aa498bf99e62d1e17112ec95c8a76c3a59f4566b)(supports-color@10.2.2)':
+  '@automerge/automerge-repo-subduction@3.0.0-beta.1(supports-color@10.2.2)':
+    dependencies:
+      '@automerge/automerge-repo': 3.0.0-beta.1(supports-color@10.2.2)
+      '@automerge/subduction': 0.29.0-automerge-repo-niceties.0
+      cbor-x: 1.6.9
+    transitivePeerDependencies:
+      - supports-color
+
+  '@automerge/automerge-repo@3.0.0-beta.1(supports-color@10.2.2)':
     dependencies:
       '@automerge/automerge': 3.5.0
-      '@automerge/automerge-subduction': 0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)
       bs58check: 4.0.0
-      cbor-x: 1.6.4
+      cbor-x: 1.6.9
       debug: 4.4.3(supports-color@10.2.2)
       eventemitter3: 5.0.4
-      fast-sha256: 1.3.0
-      isomorphic-ws: 5.0.0(ws@8.18.3)
-      uuid: 14.0.1
-      ws: 8.18.3
-      xstate: 5.32.2
     transitivePeerDependencies:
-      - bufferutil
       - supports-color
-      - utf-8-validate
-
-  '@automerge/automerge-subduction@0.21.0(patch_hash=2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48)': {}
 
   '@automerge/automerge@3.5.0': {}
+
+  '@automerge/subduction@0.29.0-automerge-repo-niceties.0': {}
 
   '@aws-sdk/checksums@3.1000.26':
     dependencies:
@@ -51854,19 +51906,37 @@ snapshots:
   '@cbor-extract/cbor-extract-darwin-arm64@2.2.2':
     optional: true
 
+  '@cbor-extract/cbor-extract-darwin-arm64@2.2.3':
+    optional: true
+
   '@cbor-extract/cbor-extract-darwin-x64@2.2.2':
+    optional: true
+
+  '@cbor-extract/cbor-extract-darwin-x64@2.2.3':
     optional: true
 
   '@cbor-extract/cbor-extract-linux-arm64@2.2.2':
     optional: true
 
+  '@cbor-extract/cbor-extract-linux-arm64@2.2.3':
+    optional: true
+
   '@cbor-extract/cbor-extract-linux-arm@2.2.2':
+    optional: true
+
+  '@cbor-extract/cbor-extract-linux-arm@2.2.3':
     optional: true
 
   '@cbor-extract/cbor-extract-linux-x64@2.2.2':
     optional: true
 
+  '@cbor-extract/cbor-extract-linux-x64@2.2.3':
+    optional: true
+
   '@cbor-extract/cbor-extract-win32-x64@2.2.2':
+    optional: true
+
+  '@cbor-extract/cbor-extract-win32-x64@2.2.3':
     optional: true
 
   '@cfworker/json-schema@4.1.1': {}
@@ -63739,9 +63809,25 @@ snapshots:
       '@cbor-extract/cbor-extract-win32-x64': 2.2.2
     optional: true
 
+  cbor-extract@2.2.3:
+    dependencies:
+      node-gyp-build-optional-packages: 5.1.1
+    optionalDependencies:
+      '@cbor-extract/cbor-extract-darwin-arm64': 2.2.3
+      '@cbor-extract/cbor-extract-darwin-x64': 2.2.3
+      '@cbor-extract/cbor-extract-linux-arm': 2.2.3
+      '@cbor-extract/cbor-extract-linux-arm64': 2.2.3
+      '@cbor-extract/cbor-extract-linux-x64': 2.2.3
+      '@cbor-extract/cbor-extract-win32-x64': 2.2.3
+    optional: true
+
   cbor-x@1.6.4:
     optionalDependencies:
       cbor-extract: 2.2.2
+
+  cbor-x@1.6.9:
+    optionalDependencies:
+      cbor-extract: 2.2.3
 
   cborg@4.0.9: {}
 
@@ -74863,8 +74949,6 @@ snapshots:
   xsalsa20@1.2.0: {}
 
   xstate@4.37.1: {}
-
-  xstate@5.32.2: {}
 
   xtend@2.2.0: {}
 
