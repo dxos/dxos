@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
+
 import { isRecord, stringOf } from './transport.ts';
 
 /** How an API asks to be authenticated, from its security schemes; `none` when it declares no requirement. */
@@ -19,8 +21,10 @@ export type Parameter = {
 
 /** One operation of a definition, as a method of its listing. */
 export type Operation = {
-  /** The method's name: the `operationId`, or `METHOD path` when there is none. */
+  /** The method's name in lowerCamelCase (see {@link methodCandidates}), which a script calls it by. */
   readonly name: string;
+  /** The definition's own name for it: the `operationId`, or `METHOD path` when there is none. */
+  readonly operation: string;
   readonly method: string;
   readonly path: string;
   readonly summary?: string;
@@ -62,17 +66,35 @@ const toParameter = (spec: Readonly<Record<string, unknown>>, raw: unknown): Par
   };
 };
 
-/** Every operation a definition declares, in the order of its paths. */
+/** A path segment without its `{parameters}` and its format suffix (`near.{outputFormat}` → `near`). */
+const literal = (segment: string): string => segment.replace(/\{[^}]*\}/g, '').replace(/\.[A-Za-z0-9]*$/, '');
+
+/**
+ * The names an operation may take, best first: its `operationId`, then its method and the literal segments of its
+ * path (`GET /occupants/near.{outputFormat}` → `getOccupantsNear`), then those with its path parameters appended
+ * (`getLatestByBaseCurrency`), so operations that share a name are told apart the same way on every read.
+ */
+export const methodCandidates = (method: string, path: string, operationId?: string): string[] => {
+  const segments = (path.split('?')[0] ?? path).split('/').filter(Boolean);
+  const words = [method, ...segments.map(literal)].join(' ');
+  const parameters = [...path.matchAll(/\{([^}]+)\}/g)].map(([, name]) => name).filter((name) => !/format/i.test(name));
+  return [
+    ...(operationId ? [operationId] : []),
+    words,
+    ...(parameters.length > 0 ? [`${words} by ${parameters.join(' and ')}`] : []),
+  ];
+};
+
+/** Every operation a definition declares, in the order of its paths, each under a distinct lowerCamelCase name. */
 export const operations = (spec: Readonly<Record<string, unknown>>): Operation[] => {
   const paths = isRecord(spec.paths) ? spec.paths : {};
-  const seen = new Set<string>();
-  return Object.entries(paths).flatMap(([path, rawItem]) => {
+  const found = Object.entries(paths).flatMap(([path, rawItem]) => {
     const item = deref(spec, rawItem);
     if (!isRecord(item)) {
       return [];
     }
     const shared = Array.isArray(item.parameters) ? item.parameters : [];
-    return METHODS.flatMap((method): Operation[] => {
+    return METHODS.flatMap((method) => {
       const operation = item[method];
       if (!isRecord(operation)) {
         return [];
@@ -87,14 +109,11 @@ export const operations = (spec: Readonly<Record<string, unknown>>): Operation[]
       }
       const parameters = [...byKey.values()];
       const operationId = stringOf(operation.operationId);
-      const fallback = `${method.toUpperCase()} ${path}`;
-      // Two operations can share an id in a careless definition; the second keeps its method and path.
-      const name = operationId && !seen.has(operationId) ? operationId : fallback;
-      seen.add(name);
       const summary = stringOf(operation.summary) ?? stringOf(operation.description);
       return [
         {
-          name,
+          candidates: methodCandidates(method, path, operationId),
+          operation: operationId ?? `${method.toUpperCase()} ${path}`,
           method,
           path,
           ...(summary ? { summary: summary.slice(0, 160) } : {}),
@@ -104,6 +123,8 @@ export const operations = (spec: Readonly<Record<string, unknown>>): Operation[]
       ];
     });
   });
+  const names = ServiceRegistry.methodNames(found.map(({ candidates }) => candidates));
+  return found.map(({ candidates: _candidates, ...operation }, index) => ({ name: names[index], ...operation }));
 };
 
 /** Fills `{name}` variables of an OpenAPI 3 server URL with their defaults. */

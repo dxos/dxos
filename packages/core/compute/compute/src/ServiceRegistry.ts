@@ -56,8 +56,8 @@ export interface ServiceRegistry {
   /** Stable id, e.g. `apis.guru`; the `host` of every listing it returns and the prefix of each key. */
   readonly id: string;
   readonly name: string;
-  /** How many services the registry holds. */
-  readonly size: Effect.Effect<Size, ServiceRegistryError>;
+  /** How many services the registry holds; absent when the registry cannot say without reading all of it. */
+  readonly size?: Effect.Effect<Size, ServiceRegistryError>;
   /** One page of listings matching the request. */
   search(
     request: SearchRequest,
@@ -69,6 +69,10 @@ export interface ServiceRegistry {
     context: ServiceBroker.ResolutionContext,
   ): Effect.Effect<Client, ServiceNotAvailableError, Scope.Scope>;
 }
+
+/** A registry's size, or `undefined` for one that states none. */
+export const sizeOf = (registry: ServiceRegistry): Effect.Effect<Size | undefined, ServiceRegistryError> =>
+  registry.size ?? Effect.succeed(undefined);
 
 /** What every listing states about itself, so `Filter.props` can choose among them. */
 export type Metadata = {
@@ -138,6 +142,45 @@ export const matches = (text: string | undefined, fields: readonly (string | und
   }
   const haystack = fields.filter(Boolean).join('\n').toLowerCase();
   return words.every((word) => haystack.includes(word));
+};
+
+/**
+ * A registry's raw name for a method (an OpenAPI `operationId`, an MCP tool name) in lowerCamelCase, the form a script
+ * calls it by: words split at punctuation and at case changes, e.g. `daily_forecast` → `dailyForecast` and
+ * `Province` → `province`. A name that would start with a digit is prefixed with `_`.
+ */
+export const methodName = (raw: string): string => {
+  const words = raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  const name = words
+    .map((word, index) =>
+      index === 0 ? word.toLowerCase() : `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`,
+    )
+    .join('');
+  return name.length === 0 ? 'call' : /^[0-9]/.test(name) ? `_${name}` : name;
+};
+
+/**
+ * One distinct method name per entry, in order: each takes the first of its candidates (passed through
+ * {@link methodName}) that no earlier entry took, and failing all of them the first candidate with the next free
+ * numeric suffix, so the names are the same every time the same listing is read.
+ */
+export const methodNames = (candidates: readonly (readonly string[])[]): string[] => {
+  const taken = new Set<string>();
+  return candidates.map((options) => {
+    const names = options.map(methodName);
+    const free = names.find((name) => !taken.has(name));
+    const base = names[0] ?? 'call';
+    let name = free;
+    for (let suffix = 2; name === undefined; suffix++) {
+      name = taken.has(`${base}${suffix}`) ? undefined : `${base}${suffix}`;
+    }
+    taken.add(name);
+    return name;
+  });
 };
 
 /** The request's limit, clamped to at least one. */

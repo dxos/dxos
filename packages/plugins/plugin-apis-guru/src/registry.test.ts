@@ -6,6 +6,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import { Filter } from '@dxos/echo';
 import { filterMatchValue } from '@dxos/echo/internal';
 
@@ -45,7 +46,7 @@ describe('ApisGuru registry', () => {
     Effect.gen(function* () {
       const { sent, transport } = stub();
       const registry = make({ transport });
-      expect(yield* registry.size).toEqual({ count: 5, exact: true });
+      expect(yield* ServiceRegistry.sizeOf(registry)).toEqual({ count: 5, exact: true });
       yield* registry.search({ text: 'holidays' }, {});
       expect(sent.filter((request) => request.url === LIST_URL)).toHaveLength(1);
     }),
@@ -59,7 +60,7 @@ describe('ApisGuru registry', () => {
       const hits = yield* registry.search({ text: 'open_data' }, {});
       expect(hits.map((hit) => hit.key)).toEqual(['apis.guru/canada-holidays.ca']);
       const [holidays] = hits;
-      expect(holidays.methods).toEqual(['Province']);
+      expect(holidays.methods).toEqual(['province']);
       expect(holidays.host).toEqual('apis.guru');
       expect(holidays.metadata).toMatchObject({
         title: 'Canada Holidays API',
@@ -80,7 +81,12 @@ describe('ApisGuru registry', () => {
       expect(yield* registry.search({ text: 'exchange holidays' }, {})).toHaveLength(0);
       expect(yield* registry.search({ text: '', limit: 1 }, {})).toHaveLength(1);
       const [byKey] = yield* registry.search({ key: 'apis.guru/exchangerate-api.com' }, {});
-      expect(byKey.methods).toEqual(['GET /latest/{base_currency}']);
+      expect(byKey.methods).toEqual(['getLatest']);
+      expect(byKey.metadata).toMatchObject({
+        operations: {
+          getLatest: { operation: 'GET /latest/{base_currency}', request: 'GET /latest/{base_currency}' },
+        },
+      });
       expect(yield* registry.search({ key: 'other/exchangerate-api.com' }, {})).toHaveLength(0);
     }),
   );
@@ -93,12 +99,12 @@ describe('ApisGuru registry', () => {
       const registry = make({ transport });
       const [holidays] = yield* registry.search({ text: 'canada holidays' }, {});
       const client = yield* Effect.scoped(registry.resolve(holidays, {}));
-      expect(yield* client.Province({ provinceId: 'BC', year: 2026 })).toEqual({ province: { id: 'BC' } });
+      expect(yield* client.province({ provinceId: 'BC', year: 2026 })).toEqual({ province: { id: 'BC' } });
       expect(sent.at(-1)?.url).toEqual('https://canada-holidays.ca/api/v1/provinces/BC?year=2026');
 
-      const missing = yield* Effect.exit(client.Province({ year: 2026 }));
+      const missing = yield* Effect.exit(client.province({ year: 2026 }));
       expect(Exit.isFailure(missing) && String(missing.cause)).toContain('missing required provinceId');
-      const unknown = yield* Effect.exit(client.Province({ provinceId: 'BC', colour: 'red' }));
+      const unknown = yield* Effect.exit(client.province({ provinceId: 'BC', colour: 'red' }));
       expect(Exit.isFailure(unknown) && String(unknown.cause)).toContain('unknown colour');
     }),
   );
@@ -111,7 +117,7 @@ describe('ApisGuru registry', () => {
       const registry = make({ transport });
       const [rates] = yield* registry.search({ text: 'exchangerate' }, {});
       const client = yield* Effect.scoped(registry.resolve(rates, {}));
-      const exit = yield* Effect.exit(client['GET /latest/{base_currency}']({ base_currency: 'USD' }));
+      const exit = yield* Effect.exit(client.getLatest({ base_currency: 'USD' }));
       expect(Exit.isFailure(exit) && String(exit.cause)).toContain('answered 500');
     }),
   );
@@ -123,7 +129,7 @@ describe('OpenApi', () => {
     expect(OpenApi.auth(petstore)).toEqual('apiKey');
     const [getPet, addPet] = OpenApi.operations(petstore);
     expect(getPet).toMatchObject({ name: 'getPetById', parameters: [{ name: 'petId', in: 'path', required: true }] });
-    expect(addPet).toMatchObject({ name: 'POST /pet', body: true, parameters: [] });
+    expect(addPet).toMatchObject({ name: 'postPet', operation: 'POST /pet', body: true, parameters: [] });
     const request = OpenApi.toRequest('https://petstore.example.com/v2', addPet, { body: { name: 'Rex' } });
     expect(OpenApi.isProblem(request)).toBe(false);
     if (!OpenApi.isProblem(request)) {
@@ -131,6 +137,30 @@ describe('OpenApi', () => {
       expect(request.init.method).toEqual('POST');
       expect(request.init.body).toEqual('{"name":"Rex"}');
     }
+  });
+
+  it('names every operation in lowerCamelCase, from its id or else its method and path', () => {
+    const ids = OpenApi.operations({
+      paths: {
+        '/addresses.{outputFormat}': { get: {} },
+        '/occupants/near.{outputFormat}': { get: {} },
+        '/latest/{base_currency}': { get: {} },
+        '/latest': { get: {} },
+        '/provinces/{provinceId}': { get: { operationId: 'Province' } },
+        '/v2/provinces/{provinceId}': { get: { operationId: 'Province' } },
+        '/items': { get: { operationId: 'list_items' }, post: { operationId: 'list-items' } },
+      },
+    }).map(({ name, operation }) => [name, operation]);
+    expect(ids).toEqual([
+      ['getAddresses', 'GET /addresses.{outputFormat}'],
+      ['getOccupantsNear', 'GET /occupants/near.{outputFormat}'],
+      ['getLatest', 'GET /latest/{base_currency}'],
+      ['getLatest2', 'GET /latest'],
+      ['province', 'Province'],
+      ['getV2Provinces', 'Province'],
+      ['listItems', 'list_items'],
+      ['postItems', 'list-items'],
+    ]);
   });
 
   it('joins parameters to a query fixed in the path', () => {

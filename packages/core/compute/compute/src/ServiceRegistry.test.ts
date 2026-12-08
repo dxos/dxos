@@ -53,6 +53,30 @@ describe('ServiceRegistry', () => {
     expect(filterMatchValue(Filter.props({ auth: 'apiKey' }).ast, info.metadata)).toBe(false);
   });
 
+  test('methodName writes a raw name in lowerCamelCase', () => {
+    expect(ServiceRegistry.methodName('getAddresses')).toEqual('getAddresses');
+    expect(ServiceRegistry.methodName('getLatest')).toEqual('getLatest');
+    expect(ServiceRegistry.methodName('Province')).toEqual('province');
+    expect(ServiceRegistry.methodName('daily_forecast')).toEqual('dailyForecast');
+    expect(ServiceRegistry.methodName('geocode-place')).toEqual('geocodePlace');
+    expect(ServiceRegistry.methodName('HTTPServerStatus')).toEqual('httpServerStatus');
+    expect(ServiceRegistry.methodName('get occupants near')).toEqual('getOccupantsNear');
+    expect(ServiceRegistry.methodName('2fa.verify')).toEqual('_2faVerify');
+    expect(ServiceRegistry.methodName('{}')).toEqual('call');
+  });
+
+  test('methodNames takes the first free candidate, then a numeric suffix', () => {
+    expect(
+      ServiceRegistry.methodNames([
+        ['get addresses'],
+        ['get addresses', 'get addresses by id'],
+        ['get_addresses', 'get addresses by id'],
+        ['run'],
+        ['Run'],
+      ]),
+    ).toEqual(['getAddresses', 'getAddressesById', 'getAddresses2', 'run', 'run2']);
+  });
+
   test('matches every word case-insensitively', () => {
     expect(ServiceRegistry.matches('Geo CODER', ['BC geocoder', undefined])).toBe(true);
     expect(ServiceRegistry.matches('geo weather', ['BC geocoder'])).toBe(false);

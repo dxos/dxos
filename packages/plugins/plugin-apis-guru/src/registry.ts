@@ -115,6 +115,7 @@ const toListing = ({ entry, baseUrl, auth, operations }: Definition): ServiceBro
         operations.slice(0, MAX_DESCRIBED_OPERATIONS).map((operation): [string, Schema.Json] => [
           operation.name,
           {
+            operation: operation.operation,
             request: `${operation.method.toUpperCase()} ${operation.path}`,
             ...(operation.summary ? { summary: operation.summary } : {}),
             parameters: [

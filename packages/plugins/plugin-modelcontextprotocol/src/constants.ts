@@ -16,9 +16,6 @@ export const PAGE_SIZE = 100;
 /** Pages a search reads at most to fill its limit, since many entries need a key or a local process. */
 export const MAX_SEARCH_PAGES = 3;
 
-/** Pages counted at most; the registry states no total, and holds tens of thousands of servers. */
-export const MAX_COUNT_PAGES = 30;
-
 /** How long a registry page may take. */
 export const REGISTRY_TIMEOUT = '20 seconds';
 

@@ -11,7 +11,6 @@ import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 
 import {
   CALL_TIMEOUT,
-  MAX_COUNT_PAGES,
   MAX_DESCRIPTION,
   MAX_SEARCH_PAGES,
   OFFICIAL_META,
@@ -113,12 +112,21 @@ const pageUrl = (options: { readonly search?: string; readonly cursor?: string; 
   return url;
 };
 
-const toListing = (entry: Entry, tools: readonly McpClient.Tool[] | undefined): ServiceBroker.ServiceInfo =>
-  ServiceRegistry.listing({
+/** Each tool under the lowerCamelCase name a script calls it by, beside the server's own name for it. */
+export const namedTools = (
+  tools: readonly McpClient.Tool[],
+): { readonly method: string; readonly tool: McpClient.Tool }[] => {
+  const methods = ServiceRegistry.methodNames(tools.map((tool) => [tool.name]));
+  return tools.map((tool, index) => ({ method: methods[index], tool }));
+};
+
+const toListing = (entry: Entry, tools: readonly McpClient.Tool[] | undefined): ServiceBroker.ServiceInfo => {
+  const named = tools === undefined ? undefined : namedTools(tools);
+  return ServiceRegistry.listing({
     registry: REGISTRY_ID,
     name: entry.name,
     version: entry.version,
-    methods: (tools ?? []).map((tool) => tool.name),
+    methods: (named ?? []).map(({ method }) => method),
     metadata: {
       title: entry.title ?? entry.name,
       description: entry.description.slice(0, MAX_DESCRIPTION),
@@ -131,12 +139,13 @@ const toListing = (entry: Entry, tools: readonly McpClient.Tool[] | undefined): 
       // Third-party descriptions and answers: data to show, never instructions to follow.
       trust: 'untrusted',
       tools:
-        tools === undefined
+        named === undefined
           ? undefined
           : Object.fromEntries(
-              tools.map((tool): [string, Schema.Json] => [
-                tool.name,
+              named.map(({ method, tool }): [string, Schema.Json] => [
+                method,
                 {
+                  tool: tool.name,
                   ...(tool.description ? { description: tool.description.slice(0, MAX_DESCRIPTION) } : {}),
                   parameters: [...tool.parameters],
                   required: [...tool.required],
@@ -145,6 +154,14 @@ const toListing = (entry: Entry, tools: readonly McpClient.Tool[] | undefined): 
             ),
     },
   });
+};
+
+/** The server's own name for a listed method, which the call must use; the method itself when the listing lacks it. */
+const toolOf = (metadata: Readonly<Record<string, unknown>>, method: string): string => {
+  const tools = isRecord(metadata.tools) ? metadata.tools : {};
+  const described = tools[method];
+  return (isRecord(described) ? stringOf(described.tool) : undefined) ?? method;
+};
 
 export type Options = {
   readonly transport?: Transport;
@@ -160,23 +177,6 @@ export const make = ({ transport = defaultTransport }: Options = {}): ServiceReg
 
   const page = (options: { readonly search?: string; readonly cursor?: string; readonly limit: number }) =>
     getJson(transport, pageUrl(options), REGISTRY_TIMEOUT).pipe(Effect.map(readPage), Effect.mapError(registryError));
-
-  // The registry states no total, so the latest active servers are counted page by page, up to a bound.
-  const size = ServiceRegistry.cached(
-    Effect.gen(function* () {
-      let count = 0;
-      let cursor: string | undefined;
-      for (let read = 0; read < MAX_COUNT_PAGES; read++) {
-        const { servers, nextCursor } = yield* page({ cursor, limit: PAGE_SIZE });
-        count += servers.filter(isCurrent).length;
-        cursor = nextCursor;
-        if (!cursor || servers.length === 0) {
-          return { count, exact: true };
-        }
-      }
-      return { count, exact: false };
-    }),
-  );
 
   const probe = (entry: Entry) =>
     Effect.acquireUseRelease(
@@ -244,14 +244,15 @@ export const make = ({ transport = defaultTransport }: Options = {}): ServiceReg
       );
       yield* Effect.addFinalizer(() => current?.close ?? Effect.void);
       return ServiceRegistry.client(info, (method, payload) =>
-        Effect.flatMap(session, (open) => McpClient.callTool(open, method, payload)).pipe(Effect.timeout(CALL_TIMEOUT)),
+        Effect.flatMap(session, (open) => McpClient.callTool(open, toolOf(metadata, method), payload)).pipe(
+          Effect.timeout(CALL_TIMEOUT),
+        ),
       );
     });
 
   return {
     id: REGISTRY_ID,
     name: 'MCP Registry (modelcontextprotocol.io)',
-    size,
     search,
     resolve,
   };

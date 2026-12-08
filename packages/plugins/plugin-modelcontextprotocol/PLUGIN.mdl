@@ -75,9 +75,10 @@ feat F-3: The MCP client
 ```mdl
 feat F-4: Size
 
-  req F-4.1: The registry states no total, so its size is counted: the latest, active servers, page by page at the
-    registry's largest page, up to a fixed number of pages. A count that reaches the cap is a lower bound, stated as not
-    exact. The count is kept once made.
+  req F-4.1: The registry states no size, since its API gives no total and counting it means reading every page.
+
+  req F-4.2: A tool is listed as a method under its name in lowerCamelCase (`daily_forecast` → `dailyForecast`), and
+    the listing's `tools` metadata keeps the server's own name as `tool`, which `tools/call` is sent.
 ```
 
 ## Changelog
@@ -142,4 +143,22 @@ decision D-8: Requests go through EDGE's CORS proxy by default, and a listing de
   for: user:dmaretskyi
   affects: [F-1.3, F-3.1]
   why: Most remote servers answer no browser origin; a dynamic contract carries only method names, so without the parameter names an agent cannot build arguments.
+```
+
+```mdl
+decision D-9: The registry states no size, and a UI shows it with no count. Supersedes [D-5] and the count of [D-6].
+  date: 2026-12-08
+  by: user:dmaretskyi
+  supersedes: D-5
+  affects: [F-4.1]
+  why: The API states no total and caps a page at 100, and a cursor jumps by name but reports no position, so a count means reading all 862 pages (86,133 entries, measured 2026-12-08); a lower bound or an estimate read as fake.
+  rejected: A count up to 30 pages shown as a lower bound; the full pass in the background; an estimate sampled by jumping the cursor; a measured constant.
+```
+
+```mdl
+decision D-10: Every registry plugin lists a method under its name in lowerCamelCase, the name a script calls, and keeps the source's own name in the listing's metadata for the call.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-4.2]
+  why: A card must show the names a script calls, which are the dynamic contract's methods.
 ```

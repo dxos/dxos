@@ -59,7 +59,7 @@ yield* print(found.errors);
 yield* print(found.services.map((service) => [service.key, service.host, service.methods, service.metadata.title]));
 const [weather] = yield* ServiceBroker.query(found.services[0].key);
 const client = yield* weather;
-const forecast = yield* client['GET /forecast.{format}']({ city: 'Victoria', format: 'json' });
+const forecast = yield* client.getForecast({ city: 'Victoria', format: 'json' });
 ```
 
 - `search({ text?, key?, filter?, limit? })` answers `{ services, errors }`. Every word of `text` must
@@ -68,8 +68,9 @@ const forecast = yield* client['GET /forecast.{format}']({ city: 'Victoria', for
   and the others still answer.
 - A listing's `host` is the registry that holds it, and its key starts with that registry's id.
   Pass the key to `query` to call it.
-- A method name is the registry's own and can hold spaces, slashes or braces (an API operation with no
-  id is named `GET /path.{param}`). Index the client with the name in quotes, as above.
+- A method name is in lowerCamelCase, whatever the registry calls it: an API operation with no id is
+  named from its method and path (`GET /forecast.{format}` is `getForecast`), and an MCP tool
+  `daily_forecast` is `dailyForecast`. The listing's metadata keeps the registry's own name.
 
 ```js
 const generators = yield* ServiceBroker.query(

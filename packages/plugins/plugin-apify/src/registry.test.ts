@@ -8,6 +8,7 @@ import * as Exit from 'effect/Exit';
 
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import { Filter } from '@dxos/echo';
 import { filterMatchValue } from '@dxos/echo/internal';
 import { SpaceId } from '@dxos/keys';
@@ -44,7 +45,10 @@ describe('Apify registry', () => {
   it.effect('counts the store from its stated total', () =>
     Effect.gen(function* () {
       const { transport } = stub();
-      expect(yield* make({ transport, token: noToken }).size).toEqual({ count: 133125, exact: true });
+      expect(yield* ServiceRegistry.sizeOf(make({ transport, token: noToken }))).toEqual({
+        count: 133125,
+        exact: true,
+      });
     }),
   );
 

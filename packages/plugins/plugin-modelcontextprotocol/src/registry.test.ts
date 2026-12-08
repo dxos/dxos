@@ -6,7 +6,6 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
-import { MAX_COUNT_PAGES } from './constants.ts';
 import { make, parseEntries } from './registry.ts';
 import { readMessages } from './services/mcp-client.ts';
 import { type Transport } from './services/transport.ts';
@@ -122,7 +121,7 @@ describe('ModelContextProtocol registry', () => {
       ]);
       const [precip, sidetrip] = hits;
       expect(precip.methods).toEqual([]);
-      expect(sidetrip.methods).toEqual(['geocode_place', 'current_weather']);
+      expect(sidetrip.methods).toEqual(['geocodePlace', 'currentWeather']);
       expect(sidetrip.metadata).toMatchObject({
         title: 'Sidetrip Weather',
         source: 'registry.modelcontextprotocol.io',
@@ -130,7 +129,7 @@ describe('ModelContextProtocol registry', () => {
         server: 'ai.sidetrip.connect/weather',
         website: 'https://connect.sidetrip.ai/demos?utm_source=mcp-registry',
         trust: 'untrusted',
-        tools: { geocode_place: { parameters: ['name', 'count'], required: ['name'] } },
+        tools: { geocodePlace: { tool: 'geocode_place', parameters: ['name', 'count'], required: ['name'] } },
       });
     }),
   );
@@ -157,8 +156,8 @@ describe('ModelContextProtocol registry', () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const client = yield* registry.resolve(sidetrip, {});
-          expect(yield* client.geocode_place({ name: 'Victoria' })).toEqual({ latitude: 48.4 });
-          expect(yield* client.current_weather({ latitude: 48.4, longitude: -123.4 })).toEqual({ temperature: 7 });
+          expect(yield* client.geocodePlace({ name: 'Victoria' })).toEqual({ latitude: 48.4 });
+          expect(yield* client.currentWeather({ latitude: 48.4, longitude: -123.4 })).toEqual({ temperature: 7 });
         }),
       );
       expect(server.calls).toEqual([
@@ -179,24 +178,7 @@ describe('ModelContextProtocol registry', () => {
     }),
   );
 
-  it.effect('counts the latest active servers page by page, and caches the count', () =>
-    Effect.gen(function* () {
-      const { registryRequests, transport } = stub({
-        pages: (cursor) => (cursor === null ? page : { servers: page.servers.slice(0, 2), metadata: { count: 2 } }),
-      });
-      const registry = make({ transport });
-      // Four current entries on the first page (the old version and the deleted one are not), two on the last.
-      expect(yield* registry.size).toEqual({ count: 6, exact: true });
-      expect(yield* registry.size).toEqual({ count: 6, exact: true });
-      expect(registryRequests).toHaveLength(2);
-    }),
-  );
-
-  it.effect('states a lower bound when the count reaches its page cap', () =>
-    Effect.gen(function* () {
-      const { transport } = stub({ pages: () => page });
-      const registry = make({ transport });
-      expect(yield* registry.size).toEqual({ count: 4 * MAX_COUNT_PAGES, exact: false });
-    }),
-  );
+  it('states no size, since the registry gives no total', () => {
+    expect(make().size).toBeUndefined();
+  });
 });
