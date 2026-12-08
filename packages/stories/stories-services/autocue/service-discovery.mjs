@@ -53,14 +53,12 @@ const waitForCursor = (page, cursor, timeout = 30_000) =>
   );
 
 /** Plays the replay on camera until `cursor` events have rendered, then holds there. */
-const playTo = async ({ demo, page }, cursor, { clear = true } = {}) => {
+const playTo = async ({ demo, page }, cursor) => {
   await armPause(page, cursor);
   await demo.click({ selector: TOGGLE, label: 'Play' });
   await waitForCursor(page, cursor);
-  if (clear) {
-    // The caption sits over the service cards, so it goes once the phase has rendered and the result is what is read.
-    await demo.clearCaption({});
-  }
+  // The caption sits over the service cards, so it goes once they have something to read.
+  await demo.clearCaption({});
 };
 
 /** Scrolls a service's card to the top of the services panel, clear of the caption at the bottom of the frame. */
@@ -137,7 +135,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the third script finishes', subtitle: SUBTITLE });
       // Bring the service's card into view as it is found, so its call lands on screen.
-      await playTo({ demo, page }, 34, { clear: false });
+      await playTo({ demo, page }, 34);
       await reveal({ demo, page }, 'apis.guru/canada-holidays.ca');
       await playTo({ demo, page }, 42);
       await visible(page, '[data-testid="script-s3"][data-status="done"]');
@@ -150,7 +148,7 @@ export const steps = [
     narration: 'It picks the cheapest Apify scraper, but with no token the run is refused, at no cost.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the fourth script fails', subtitle: SUBTITLE });
-      await playTo({ demo, page }, 49, { clear: false });
+      await playTo({ demo, page }, 49);
       await reveal({ demo, page }, 'apify.com/epctex/google-maps-scraper');
       await playTo({ demo, page }, 54);
       await visible(page, '[data-testid="script-s4"][data-status="failed"]');
@@ -176,7 +174,7 @@ export const steps = [
     narration: 'The teaser comes from the space’s own video generator, at two cents a second.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play until the teaser clip appears', subtitle: SUBTITLE });
-      await playTo({ demo, page }, 73, { clear: false });
+      await playTo({ demo, page }, 73);
       await reveal({ demo, page }, 'org.dxos.service.studio.videoGenerator#pruna/p-video');
       await playTo({ demo, page }, 78);
       await visible(page, '[data-testid="artifact-teaser"]');
