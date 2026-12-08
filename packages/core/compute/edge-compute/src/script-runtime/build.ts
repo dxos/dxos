@@ -13,7 +13,8 @@ const CONDITIONS = ['workerd', 'worker', 'browser'];
 
 // `effect/schema` is a barrel of modules vendored on their own, and its output path differs from `effect/Schema`
 // only in case, which a case-insensitive disk (macOS) cannot hold.
-const EXCLUDED = new Set(['effect/schema']);
+// `@dxos/pipeline-email/testing` imports `hyparquet`, a devDependency, so it does not resolve outside dxos.
+const EXCLUDED = new Set(['effect/schema', '@dxos/pipeline-email/testing']);
 
 export type BuildScriptRuntimeOptions = {
   /** Directory the runtime is written to, one file per module specifier; emptied first. */
