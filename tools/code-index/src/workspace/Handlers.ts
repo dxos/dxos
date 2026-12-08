@@ -25,6 +25,7 @@ import type * as Models from './Models.ts';
 import * as Protocol from './Protocol.ts';
 import * as References from './References.ts';
 import * as Search from './Search.ts';
+import * as Storybook from './Storybook.ts';
 import * as Titles from './Titles.ts';
 import * as Tree from './Tree.ts';
 
@@ -75,6 +76,7 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       const changes = yield* Changes.make(store, options.root);
       const search = yield* Search.make(store);
       const references = yield* References.make(store, options.root, search);
+      const storybook = yield* Storybook.make();
       // A tracker that cannot open costs issue filing, not the server.
       const issues = yield* Issues.open().pipe(
         Effect.tapError((error) => Console.error(`Issues unavailable: ${error.message}`)),
@@ -212,6 +214,8 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
 
         ResolveReference: ({ from, name }: { from: string; name: string }) =>
           references.resolve(from, name).pipe(Effect.mapError((cause) => failure(cause.message))),
+
+        StoryUrl: ({ id }: { id: string }) => storybook.url(id),
 
         ListRefs: () => changes.refs,
 

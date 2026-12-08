@@ -260,6 +260,13 @@ export class Rpcs extends RpcGroup.make(
     error: RequestFailed,
   }),
 
+  /** Where a story (or a story file's first story) is published, as a URL; absent when it is not, or unknown. */
+  Rpc.make('StoryUrl', {
+    payload: { id: Schema.String },
+    success: Schema.optional(Schema.String),
+    error: RequestFailed,
+  }),
+
   /**
    * Files an issue from the command menu. `state` and `metadata` are JSON the UI composed; the server
    * adds where it runs. `screenshot` is a `data:` URL.

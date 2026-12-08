@@ -727,6 +727,45 @@ const PeekCard = ({
   );
 };
 
+/** Whether a node is a story or a story module, which the published Storybook can show. */
+const isStoryNode = (node: Protocol.TreeNode): boolean =>
+  node.detail === 'story' || node.id.startsWith('stf:') || /^sym:.*\.stories\.[cm]?[jt]sx?#/.test(node.id);
+
+/** A story card's way to the story as published; nothing until the server knows where that is. */
+const StoryLink = ({ node }: { node: Protocol.TreeNode }) => {
+  const [url, setUrl] = useState<string | undefined>(undefined);
+  const story = isStoryNode(node);
+  useEffect(() => {
+    let live = true;
+    setUrl(undefined);
+    if (story) {
+      api.storyUrl(node.id).then(
+        (result) => live && setUrl(result),
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [node.id, story]);
+  if (url === undefined) {
+    return null;
+  }
+  return (
+    <a
+      href={url}
+      target='_blank'
+      rel='noreferrer'
+      title='Open in the preview Storybook'
+      className='text-fg-muted hover:text-fg hover:bg-hover-surface flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs'
+      data-testid='tree-card-story'
+    >
+      <Icon.Icon icon='ph--arrow-square-out--regular' />
+      Storybook
+    </a>
+  );
+};
+
 /** One card in the stack: the item's code, fetched when the card is added. */
 const SourceCard = ({
   node,
@@ -779,6 +818,7 @@ const SourceCard = ({
           <span className='truncate font-mono'>{displayName(node, source?.title ?? node.label)}</span>
           <ChangeBadge node={node} />
         </Card.Title>
+        <StoryLink node={node} />
         <Card.Action system='close' onClick={onClose} data-testid='tree-card-close' />
       </Card.Header>
       <Card.Body ref={codeRef}>

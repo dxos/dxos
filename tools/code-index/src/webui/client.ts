@@ -89,6 +89,7 @@ export const api = {
 
   /** Go to definition: the node `name` (a dotted path) denotes in the card `from`'s code, if any. */
   resolveReference: (from: string, name: string) => call((client) => client.ResolveReference({ from, name })),
+  storyUrl: (id: string) => call((client) => client.StoryUrl({ id })),
 
   /** Sends an event. A `UserMessage` starts a turn; anything else is only recorded. */
   dispatch: (projectId: string, event: Events.Event) => call((client) => client.Dispatch({ projectId, event })),
