@@ -438,15 +438,75 @@ export const valueFromLots = (
   });
 };
 
+/** Securities leaving an account without cash: a zero-cash withdrawal with a negative quantity. */
+const isDeparture = (transaction: TransactionInfo): boolean =>
+  transaction.kind === 'withdrawal' &&
+  transaction.amount === 0 &&
+  (transaction.quantity ?? 0) < 0 &&
+  Boolean(transaction.symbol);
+
+/** Days either side of a departure in which a recorded arrival of the same symbol counts as its other half. */
+const ARRIVAL_WINDOW_DAYS = 30;
+
+/**
+ * The ledger with the arriving half of each in-kind transfer that only the sender recorded. A broker that received
+ * the shares often reports them as holdings and never as a transfer, so its ledger alone would leave them out of
+ * every day before its first report. The arrival is inferred only when exactly one other account holds stored lots
+ * of the symbol and no arrival of it is recorded near the day; it carries no cost, which the sender's row does not
+ * state.
+ */
+export const inferArrivals = (
+  transactions: readonly TransactionInfo[],
+  stored: readonly LotInfo[],
+): TransactionInfo[] => {
+  const symbolOf = (value: string | undefined) => value?.toUpperCase() ?? '';
+  const inferred = transactions.filter(isDeparture).flatMap((departure): TransactionInfo[] => {
+    const symbol = symbolOf(departure.symbol);
+    const recorded = transactions.some(
+      (other) =>
+        other.kind === 'deposit' &&
+        other.amount === 0 &&
+        (other.quantity ?? 0) > 0 &&
+        other.account !== departure.account &&
+        symbolOf(other.symbol) === symbol &&
+        Math.abs(Analytics.daysBetween(Analytics.day(departure.date), Analytics.day(other.date))) <=
+          ARRIVAL_WINDOW_DAYS,
+    );
+    const holders = stored.filter(
+      (lot) => !lot.sold && lot.account !== departure.account && symbolOf(lot.symbol) === symbol,
+    );
+    const accounts = new Set(holders.map((lot) => lot.account));
+    const [holder] = holders;
+    if (recorded || accounts.size !== 1 || holder?.account === undefined) {
+      return [];
+    }
+    return [
+      {
+        id: `${departure.id}:arrival`,
+        date: departure.date,
+        kind: 'deposit',
+        amount: 0,
+        currency: holder.currency ?? departure.currency,
+        account: holder.account,
+        instrument: holder.instrument,
+        symbol: holder.symbol,
+        quantity: -(departure.quantity ?? 0),
+      },
+    ];
+  });
+  return inferred.length === 0 ? [...transactions] : [...transactions, ...inferred];
+};
+
 /** What {@link navPointsOf} values a portfolio from. */
 export type NavInput = {
   /** Reported and stored computed valuations, in base currency. */
   readonly reported: readonly Analytics.NavPoint[];
   readonly storedComputed: readonly Analytics.NavPoint[];
   readonly transactions: readonly TransactionInfo[];
-  /** The lots shown: stored ones, or those derived from the trades when `storedLots` is false. */
+  /** The lots shown ({@link positionsOf}): stored ones, and those derived from the trades of the other accounts. */
   readonly lots: readonly LotInfo[];
-  readonly storedLots: boolean;
+  /** Accounts whose lots are stored ({@link storedAccountsOf}); the rest are valued from their ledger. */
+  readonly storedAccounts: ReadonlySet<string>;
   readonly prices?: PriceInput;
   readonly base: string;
   readonly today: string;
@@ -462,16 +522,23 @@ export type NavInput = {
  * holdings.
  */
 export const navPointsOf = (input: NavInput): Analytics.NavPoint[] => {
-  const { reported, storedComputed, transactions, lots, prices, base, today, toBase } = input;
+  const { reported, storedComputed, lots, prices, base, today, toBase } = input;
+  const transactions = inferArrivals(
+    input.transactions,
+    lots.filter((lot) => input.storedAccounts.has(lot.account ?? '')),
+  );
   const fromLots = valueFromLots(lots, transactions, today, toBase);
   if (prices) {
     const reportedAccounts = new Set(reported.map((point) => point.account));
     const lotAccounts = new Set(lots.filter((lot) => !lot.sold).map((lot) => lot.account ?? ''));
     const points = byPriority(
       reported,
-      input.storedLots
-        ? fromLots.filter((point) => lotAccounts.has(point.account) && !reportedAccounts.has(point.account))
-        : [],
+      fromLots.filter(
+        (point) =>
+          input.storedAccounts.has(point.account) &&
+          lotAccounts.has(point.account) &&
+          !reportedAccounts.has(point.account),
+      ),
       rebaseOnReports(navFromPrices(transactions, prices, base, today, input.rates), reported),
       storedComputed,
     );
@@ -590,19 +657,40 @@ export const markLots = (lots: readonly LotInfo[], prices: PriceInput, base: str
     };
   });
 
+/** Accounts whose positions are stored lots; a lot naming no account speaks for every account. */
+export const storedAccountsOf = (stored: readonly LotInfo[]): ReadonlySet<string> =>
+  new Set(stored.map((lot) => lot.account ?? ''));
+
+/**
+ * The positions a portfolio shows: each account's stored lots, and for an account with none, the positions its trades
+ * imply, at their latest cached close when there is one. Stored lots that name no account cannot be told apart by
+ * account, so they stand for the whole portfolio.
+ */
+export const positionsOf = (
+  stored: readonly LotInfo[],
+  transactions: readonly TransactionInfo[],
+  prices: PriceInput | undefined,
+  base: string,
+  today: string,
+): LotInfo[] => {
+  if (stored.some((lot) => lot.account === undefined)) {
+    return [...stored];
+  }
+  const storedAccounts = storedAccountsOf(stored);
+  const derived = lotsFromTransactions(
+    transactions.filter((transaction) => !storedAccounts.has(transaction.account ?? '')),
+  );
+  return [...stored, ...(prices ? markLots(derived, prices, base, today) : derived)];
+};
+
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
 export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardView): DashboardModel => {
   const prices = dashboardInput.prices && dashboardInput.prices.closes.size > 0 ? dashboardInput.prices : undefined;
   const base = dashboardInput.baseCurrency;
-  const input =
-    dashboardInput.lots.length > 0
-      ? dashboardInput
-      : {
-          ...dashboardInput,
-          lots: prices
-            ? markLots(lotsFromTransactions(dashboardInput.transactions), prices, base, dashboardInput.today)
-            : lotsFromTransactions(dashboardInput.transactions),
-        };
+  const input = {
+    ...dashboardInput,
+    lots: positionsOf(dashboardInput.lots, dashboardInput.transactions, prices, base, dashboardInput.today),
+  };
   // Today's cached FX rates win over the latest rate a row happens to carry.
   const cachedRates = prices
     ? Object.fromEntries(
@@ -688,7 +776,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     storedComputed: input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint),
     transactions: input.transactions,
     lots: input.lots,
-    storedLots: dashboardInput.lots.length > 0,
+    storedAccounts: storedAccountsOf(dashboardInput.lots),
     prices,
     base,
     today: input.today,

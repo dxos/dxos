@@ -106,6 +106,9 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/util": "workspace:*",
+    "@noble/hashes": "catalog:",
+    "@scure/base": "catalog:",
+    "@scure/bip32": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

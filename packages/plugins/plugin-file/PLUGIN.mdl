@@ -159,6 +159,31 @@ op Create
     NoBackendError: no BackendDescriptor capability is registered
 ```
 
+```mdl
+op Read
+  key: org.dxos.operation.file.read
+  desc: |
+    Shows a file the way a model can read it: a PDF or an image as a File content
+    block, everything else as text. One call returns at most 100,000 characters of
+    text. `offset` and `length` select the part, counted in characters of the
+    decoded text (UTF-16 code units, a string's `length`), never bytes; the result
+    echoes the part served and the total as `range`. A read that does not cover
+    the whole text adds a second text block giving the characters served, the
+    total, and the op:Read call (`offset`) that reads on, so the first block is
+    exactly the characters `range` names. The range does not apply to a PDF, an
+    image, or an archive shown entry by entry.
+  input:
+    file: Ref<File>
+    entry?: string           # a path inside a zip archive
+    offset?: number          # first character to return; default 0
+    length?: number          # characters to return; default and maximum 100,000
+  output:
+    content: ContentBlock[]  # text, or the file itself for a PDF or an image
+    range?: { offset: number, length: number, total: number }  # present when the result is one text
+  errors:
+    FileTooLargeToReadError: the file is over the 10 MB read limit
+```
+
 ## Features
 
 ```mdl
@@ -442,6 +467,19 @@ decision D-1: The create form takes many files in one drop and stores each as it
   why: Users drop a batch of files and expect each in the space; one File per upload keeps preview, download and the agent's createFromSource paths unchanged.
   rejected:
     - Making op:Create take an array: every other caller passes one file, and it would return a list the dialog cannot open.
+```
+
+```mdl
+decision D-2: op:Read takes a character range (`offset`, `length`) and its result states the range served and the total.
+  date: 2026-12-08
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [Read]
+  why: A text over the 100,000-character cap was cut with a notice that named no way to read the rest, so most of a large JSON file was unreachable and its truncated text did not parse.
+  rejected:
+    - A byte range: the cap is counted in characters of the decoded text, and a byte offset can land inside a multi-byte character.
+    - Appending the notice to the text: a program that joins parts to parse them would have to strip it, so it is a block of its own.
+    - Raising the cap: one read would then fill the model's context, and a file larger than any cap stays unreachable.
 ```
 
 ## Appendix: Extension Definitions

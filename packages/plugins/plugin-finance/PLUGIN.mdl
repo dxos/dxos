@@ -235,7 +235,8 @@ op MaterializeInstrument
   key: org.dxos.operation.finance.materializeInstrument
   desc: |
     Finds or creates an Instrument by any of its foreign keys and folds newly learned keys onto a match. Stamps a
-    tradingview.com key when the exchange is known.
+    tradingview.com key when the exchange is known. With no key match it takes the one instrument of that symbol that
+    nothing stated contradicts ([F-4.10]).
   input:
     key: ForeignKey
     symbol: string
@@ -348,7 +349,9 @@ op GetPortfolioSummary
   output:
     baseCurrency: string
     total: number
-    holdings: { symbol, quantity, value, costBasis?, unrealizedPnl?, currency }[]
+    invested: number
+    cash?: number
+    holdings: { symbol, quantity, value, baseValue, costBasis?, unrealizedPnl?, currency }[]
     allocation: { group, value, weight }[]
     transactions: number
     orphanedTransactions?: number
@@ -386,6 +389,39 @@ op MoveAccount
     lots: number
     transactions: number
     valuations: number
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op MergePortfolio
+  key: org.dxos.operation.finance.mergePortfolio
+  desc: |
+    Folds a portfolio into another and deletes it ([F-4.9]): accounts, lots that name the portfolio, and a connector's
+    binding with its raw reports. Refused, changing nothing, when the two have different connectors.
+  input:
+    source: Ref<Portfolio>
+    target: Ref<Portfolio>
+  output:
+    merged: boolean
+    conflict?: 'same-portfolio' | 'connector'
+    accounts: number
+    lots: number
+    connector?: string
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op MergeInstruments
+  key: org.dxos.operation.finance.mergeInstruments
+  desc: |
+    Folds a duplicate instrument into the one kept ([F-4.10]) and deletes it.
+  input:
+    keep: Ref<Instrument>
+    duplicate: Ref<Instrument>
+  output:
+    merged: boolean
+    lots: number
+    transactions: number
   effects: [echo:read, echo:write]
 ```
 
@@ -517,6 +553,19 @@ feat F-4: One finance model
     time the portfolio is read or written. A row is appended to its account's feed, skipped when its key is already
     there, and only then removed from the portfolio's feed, so a rerun or an interrupted run loses and duplicates
     nothing. Lots that are children of the portfolio become children of their account. Orphaned rows ([F-4.5]) stay.
+
+  req F-4.9: op:MergePortfolio folds a portfolio into another and deletes it. Every account moves as in [F-4.7]; a
+    lot that is a child of the source or names it in its legacy `portfolio` field names the target; a connector's id
+    and its feed of raw reports pass to the target, so the next sync writes there, and when both name the same
+    connector the source's feed is kept under the target; legacy history of either is migrated first; the source leaves every collection
+    that lists it before it is deleted. When both portfolios name different connectors nothing changes and the result
+    says so.
+
+  req F-4.10: One security is one instrument. op:MaterializeInstrument, finding no instrument under any key given,
+    takes the instrument with the same symbol when exactly one has no exchange, currency or asset class that differs
+    from the ones stated, and adds the keys and the fields it lacked to it. op:MergeInstruments folds a duplicate that
+    already exists into the instrument kept: lots and transactions that name the duplicate name the kept one, its keys
+    and missing fields carry over, and the duplicate is deleted with its cached closes.
 ```
 
 ```mdl
@@ -574,11 +623,22 @@ feat F-6: Portfolio dashboard
     and no reported valuation is worth, today, its lots plus the cash its ledger leaves. The dashboard and
     op:GetPortfolioSummary take every account's value by day from one shared function.
 
+  req F-6.22: Positions are chosen per account. An account with stored lots shows them; an account without shows the
+    positions its trades imply ([F-6.3]), also when a sibling account has lots. Lots that name no account stand for
+    the whole portfolio. The dashboard and op:GetPortfolioSummary take the positions from one shared function. The
+    summary states each holding's value in base currency, the sum of the holdings as `invested`, and `cash`, and its
+    allocation weights are shares of `invested` at today's cached FX rate.
+
   req F-6.21: Securities moved without cash are a zero-cash `withdrawal` with a negative quantity on the account they
     leave and a zero-cash `deposit` with a positive quantity on the account they arrive at, each naming the
     instrument; the deposit's `price` is the cost basis per share. Derived positions, the daily value and the holdings
     honour both: the sender's position shrinks and gives up its share of the cost, the receiver's grows by the stated
     cost, and the portfolio's total is the same before and after the transfer.
+
+  req F-6.23: When only the sender recorded an in-kind transfer, the daily value infers the arriving half: a zero-cash
+    deposit of the same quantity on the same day in the one other account that holds stored lots of the symbol. Nothing
+    is inferred when an arrival of the symbol is recorded within 30 days, or when no account or more than one could have
+    received the shares. The inferred row is never stored or listed, and carries no cost.
 
   req F-6.19: The first portfolio dashboard opened in a space in an app session runs op:RefreshPriceHistory once; a
     missing price-data plugin leaves the dashboard on last trade prices.
@@ -1319,4 +1379,54 @@ decision D-60: Securities moved without cash are first-class ledger rows: a zero
   affects: [F-6.21, F-5.6, Transaction]
   why: Positions transferred in kind from one broker to another stayed open at the sender, where no row recorded them leaving, and were counted again from the receiver's lots: one portfolio read 224k against a reference of about 70k. With both rows the sender holds nothing, the receiver holds the shares, and the total does not move on the transfer day. The skill previously said kind `other`, which the replay reads as a split and rescales the price of what is left.
   rejected: A paired `transfer` kind linking the two rows, which needs both sides in one import and fails when only one broker's statement is read.
+```
+
+```mdl
+decision D-61: Positions are chosen per account, not per portfolio: an account with stored lots shows them and every other account shows what its trades imply. op:GetPortfolioSummary reports each holding in base currency and the portfolio's `invested` and `cash` beside `total`. Corrects [D-21].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.22, F-6.3, GetPortfolioSummary, PortfolioArticle]
+  why: A portfolio of eight accounts showed ten holdings, all from the one account a connector had given lots; the 11 open positions of another account, with a complete instrument-linked ledger, were missing, because one lot anywhere switched ledger derivation off for every account. The total, which did count those accounts, then exceeded the holdings by 72k with nothing in the result to say the rest was other accounts and cash. A holding in EUR also entered a USD allocation unconverted when its lot carried no rate; it now converts at the cached rate like every other amount.
+  rejected: Writing lots for statement accounts on import, which stores a second copy of what the ledger already says and goes stale with every correction of a row.
+```
+
+```mdl
+decision D-62: Merging a portfolio into another is one operation, op:MergePortfolio, which also hands over what op:MoveAccount leaves behind: the connector's id and raw-report feed, lots that name the portfolio itself, and the source's place in a collection. Extends [D-50].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.9, MergePortfolio, MoveAccount, Portfolio, Lot]
+  why: Merging a connector's portfolio by moving its accounts left the connector bound to a portfolio with no accounts, 56 lots pointing at it, and a collection entry that would dangle once it was deleted; each was fixed by hand. A sync is started per portfolio that names a connector, so without the hand-over the moved accounts stop syncing. A portfolio names one connector, so two different ones cannot be merged without losing one; the operation refuses rather than choosing.
+  rejected: Documenting the manual sequence in the skill, which leaves a user in the UI with the same three steps; letting a portfolio name several connectors, a model change no case yet needs.
+```
+
+```mdl
+decision D-63: One security is one instrument: with no key match, op:MaterializeInstrument takes the single instrument of the same symbol that no stated exchange, currency or asset class contradicts, and op:MergeInstruments folds duplicates that already exist. Extends [D-13].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.10, MaterializeInstrument, MergeInstruments, Instrument]
+  why: Six securities existed twice, once keyed `ticker/<exchange>` from a statement and once keyed by a broker id with only a currency: the two share no key, so holdings split across two rows and a price fetched for one did not serve the other. A statement rarely states an ISIN, so matching on ISIN alone would not have joined them; the symbol does, and requiring exactly one candidate that nothing contradicts keeps two listings of one symbol apart. Cached closes are dropped on a merge because they can be fetched again and may be quoted in another currency.
+  rejected: Matching by symbol alone, which joins a US and a European listing quoted in different currencies; merging duplicates automatically on read, which rewrites ledger rows without anyone asking.
+```
+
+```mdl
+decision D-64: The daily value infers the arriving half of an in-kind transfer that only the sender recorded, from the stored lots of the one account that holds the symbol. Pulls the transfer inference of [F-7.2] forward; extends [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.23, F-6.21, F-7.2, PortfolioArticle, GetPortfolioSummary]
+  why: A portfolio's chart fell from 190k to 55k on the day one broker recorded four positions leaving, and recovered ten months later at the receiving broker's first reported valuation: the receiver's Flex report lists the shares as lots and never as a transfer, so its ledger did not know of them. Its lots prove where the shares went. Inferring only for a single possible receiver, and only when no arrival is recorded, keeps a real sale-like departure from being matched to an unrelated account.
+  rejected: Writing the inferred deposit into the receiver's feed, which makes a guess look like a broker's record and survives after the real row is synced; shifting the receiver's whole history up to meet its first report, which is wrong for every day before the transfer.
+```
+
+```mdl
+decision D-65: op:MergePortfolio migrates both portfolios' legacy history before it moves anything, and keeps the source's raw-report feed under the target when both name the same connector; op:MergeInstruments migrates legacy history first and carries over every descriptive field the kept instrument lacks; op:MaterializeInstrument does not match by symbol an instrument that holds a different ISIN, CUSIP or IBKR conid. Refines [D-62].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.9, F-4.10, MergePortfolio, MergeInstruments, MaterializeInstrument]
+  why: Review found each step could lose data: an `Unassigned` account made during the move was deleted with the source, a target's legacy feed was replaced before migration, a same-connector source's reports were deleted with it, legacy-feed transactions kept the deleted duplicate's id, and two securities sharing a ticker were folded into one.
+  rejected: Copying the source's raw reports into the target's feed, which needs per-connector knowledge of the report rows; refusing a same-connector merge, which blocks the case MergePortfolio exists for.
 ```

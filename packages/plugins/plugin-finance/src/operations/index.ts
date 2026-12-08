@@ -16,4 +16,6 @@ export const FinanceOperationHandlerSet = OperationHandlerSet.lazy([
   FinanceOperation.RefreshPriceHistory.pipe(Operation.lazyHandler(() => import('./refresh-price-history.ts'))),
   FinanceOperation.MoveAccount.pipe(Operation.lazyHandler(() => import('./move-account.ts'))),
   FinanceOperation.RemoveOrphanedRows.pipe(Operation.lazyHandler(() => import('./remove-orphaned-rows.ts'))),
+  FinanceOperation.MergePortfolio.pipe(Operation.lazyHandler(() => import('./merge-portfolio.ts'))),
+  FinanceOperation.MergeInstruments.pipe(Operation.lazyHandler(() => import('./merge-instruments.ts'))),
 ]);

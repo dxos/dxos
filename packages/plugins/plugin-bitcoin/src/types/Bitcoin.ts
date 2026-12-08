@@ -97,6 +97,12 @@ const BECH32_ADDRESS = /^bc1[02-9ac-hj-np-z]{11,71}$/;
 export const isAddress = (value: string): boolean =>
   BASE58_ADDRESS.test(value) || BECH32_ADDRESS.test(value.toLowerCase());
 
+/**
+ * Whether a string is shaped like a mainnet extended public key (`xpub…`, `ypub…`, `zpub…`): a wallet account whose
+ * addresses the sync derives, since a hardware wallet hands out a new one for every receive.
+ */
+export const isExtendedKey = (value: string): boolean => /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/.test(value.trim());
+
 /** An address as stored: Bech32 lower-cased (the case Esplora reports), Base58 as written (it is case-sensitive). */
 export const normalizeAddress = (value: string): string => {
   const trimmed = value.trim();
