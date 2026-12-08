@@ -11,8 +11,10 @@ three views of one thing — spend against a budget — and keeps all of it out 
 ## Decisions
 
 1. **Cost comes from the broker as trace events.** A metering broker (`Budget.meter`) writes one durable
-   `Trace.ServiceCall` per call that answers — service, method, `toolCallId`, the session as `subject`, `costUsd`,
-   start and end — the way `AiMetering.metered` writes `Trace.ModelCall` per model call. The price (`Budget.priceOf`) is
+   `Trace.ServiceCall` per call to a listed service that answers — service, method, `toolCallId`, the session as
+   `subject`, `costUsd`, start and end — the way `AiMetering.metered` writes `Trace.ModelCall` per model call. A cost
+   the provider states while it answers (`Budget.reportCost`; Apify reads it from the actor's latest run's
+   `usageTotalUsd`) wins. Otherwise the price (`Budget.priceOf`) is
    the result's own cost where the call reports one (a VideoGenerator clip's `cost`, `costUsd`, `usageTotalUsd`), else
    the listing's price times the units used: `pricePerSecond` × seconds, an Apify actor's start fee plus its per-result
    price × items, or a flat per-call price. `Budget.fromTrace` turns those events into `Budget.CostRecord`s, attributed
@@ -40,10 +42,13 @@ ServiceBroker (metered) ──Trace.ServiceCall──▶ trace feed ──Budget
    ToolCallCost (by toolCallId)  PromptBudget (session)   TaskBudget (task)
 ```
 
-- The eval tool meters the broker it hands each `eval` call's script process (`Budget.meter` in `eval-tool.ts`), with
-  the call's `toolCallId` and the session from the turn's `Process.SessionAnnotation`, and writes to that process's
-  trace. In-process and worker sandboxes both reach services through that broker (the worker's `Sandbox.serviceCall`
-  resolves on the host), so both are metered. No change to `ContentBlock.ToolResult` is needed.
+- The process manager meters the broker of every process that declares one (`Budget.meter` in
+  `ProcessManager.#brokerService`), with the process's tool call and the session from its `Process.SessionAnnotation`,
+  and writes to that process's trace. The eval tool spawns each `eval` call's script process with its `toolCallId`,
+  and stamps it (`Trace.CurrentToolCall`) on every operation the code invokes, so a clip that `generateClip` makes
+  in its own process is billed to the call too; a child process runs for its parent's tool call. In-process and
+  worker sandboxes both reach services through the script process's broker (the worker's `Sandbox.serviceCall`
+  resolves on the host). No change to `ContentBlock.ToolResult` is needed.
 - `BudgetCapabilities.CostLedger` maps a space's database to an atom of its cost records. The plugin contributes
   `traceLedger`: one shared atom per database over the newest 5,000 messages of every trace feed in the space, mapped
   through `Budget.fromTrace`. A record older than that window drops out of a session's spend.

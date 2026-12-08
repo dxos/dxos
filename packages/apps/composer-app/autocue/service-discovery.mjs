@@ -24,10 +24,14 @@ const SUBTITLE = 'from plugin-registry/PLUGIN.mdl QA-1';
 /** What the demo's agent may spend. */
 const BUDGET_USD = '2';
 
-/** The request, as the storybook demo makes it, with the scraper capped so a take stays cents. */
+/**
+ * The request, as the storybook demo makes it, with the scraper named and capped so a take stays cents: a scraper the
+ * model picks for itself can bill dimes per run whatever its listed price.
+ */
 const PROMPT =
   'Plan a weekend in Victoria, BC for me. Find what you need through the service broker, spend under $2, ' +
-  'and make a 3-second teaser clip if one fits the budget. Cap any scraper run at 10 places, and run it at most twice.';
+  'and make a 3-second teaser clip if one fits the budget. For places, run the Apify actor ' +
+  'compass/crawler-google-places exactly once, capped at 10 places.';
 
 /** Plugins off by default that the demo needs: the three registries, the video models, and budgets. */
 const PLUGINS = [
@@ -256,7 +260,7 @@ export const steps = [
         subtitle: SUBTITLE,
         position: 'top',
       });
-      const viewport = '[data-radix-scroll-area-viewport], [data-scope="scroll-area"]';
+      const viewport = '[data-testid="feed.viewport"]';
       await page.evaluate((selector) => {
         const element = [...document.querySelectorAll(selector)].pop();
         element?.scrollTo({ top: 0 });
@@ -281,9 +285,7 @@ export const steps = [
         position: 'top',
       });
       await page.evaluate(() => {
-        const viewport = [
-          ...document.querySelectorAll('[data-radix-scroll-area-viewport], [data-scope="scroll-area"]'),
-        ].pop();
+        const viewport = [...document.querySelectorAll('[data-testid="feed.viewport"]')].pop();
         viewport?.scrollTo({ top: viewport.scrollHeight, behavior: 'smooth' });
       });
       await page.waitForTimeout(10_000);
