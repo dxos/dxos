@@ -62,6 +62,15 @@ const NEW_TASKS = ['Book the shuttle from Bolzano', 'Rent snowshoes for the ridg
 const COMPOSER_URL = 'https://dev.composer.space/';
 const HUB_ACCOUNT_EMAIL = process.env.DX_DEMO_HUB_EMAIL ?? 'test+agent-discord-demo@dxos.org';
 
+/**
+ * Captions sit at the top, clear of Discord's message box and Composer's task list. Each caption names it: the overlay
+ * is rebuilt with the driver's default on every page load.
+ */
+const TOP = { position: 'top' };
+
+/** Words Kai's answer about the new tasks names, which it may paraphrase rather than quote. */
+const NEW_TASK_WORDS = /shuttle|snowshoe|welcome dinner/i;
+
 /** Mentions, written `{name}`, are picked from Discord's autocomplete when typed. */
 const MESSAGES = {
   start:
@@ -203,11 +212,10 @@ export const steps = [
     run: async (context) => {
       const { demo, page } = context;
       await demo.title({ value: 'Kai on Discord', subtitle: 'Every answer timed', hold: 3_600 });
-      // At the top, captions cover neither Discord's message box nor Composer's task list; later captions stay there.
       await demo.caption({
         value: 'Mention Kai to start a thread',
         subtitle: 'from plugin-agent/PLUGIN.mdl QA-7',
-        position: 'top',
+        ...TOP,
       });
       // A retried step waits on the message it already sent: a second one would start a second thread.
       const sent = state.start ?? (await send(context, MESSAGES.start));
@@ -252,7 +260,7 @@ export const steps = [
     done: () => answered('start'),
     run: async (context) => {
       const { demo, page } = context;
-      await demo.caption({ value: 'Kai answers in the thread' });
+      await demo.caption({ value: 'Kai answers in the thread', ...TOP });
       if ((await threadCard(page, state.start).count()) > 0) {
         await demo.click({ selector: threadCardSelector(state.start), label: 'Thread' });
       }
@@ -271,7 +279,7 @@ export const steps = [
     narration: 'Kai brainstorms in the thread, and every answer is timed.',
     done: () => answered('dayTwo'),
     run: async (context) => {
-      await context.demo.caption({ value: 'Brainstorm day two with Kai' });
+      await context.demo.caption({ value: 'Brainstorm day two with Kai', ...TOP });
       await exchange(context, 'dayTwo', MESSAGES.dayTwo, LABELS.dayTwo);
     },
   },
@@ -279,7 +287,7 @@ export const steps = [
     name: 'Brainstorm the budget',
     done: () => answered('budget'),
     run: async (context) => {
-      await context.demo.caption({ value: 'Ask Kai what to cut' });
+      await context.demo.caption({ value: 'Ask Kai what to cut', ...TOP });
       await exchange(context, 'budget', MESSAGES.budget, LABELS.budget);
     },
   },
@@ -288,7 +296,7 @@ export const steps = [
     narration: 'Kai turns the plan into a project of tasks, marked as a test.',
     done: () => Boolean(state.projectUrl),
     run: async (context) => {
-      await context.demo.caption({ value: 'Ask Kai to make the plan a project', subtitle: PROJECT_NAME });
+      await context.demo.caption({ value: 'Ask Kai to make the plan a project', subtitle: PROJECT_NAME, ...TOP });
       const reply = await exchange(context, 'project', MESSAGES.project, LABELS.project, { match: hasProjectLink });
       state.projectUrl = reply.links.find((link) => PROJECT_LINK.test(link)) ?? reply.content.match(PROJECT_LINK)[0];
       save();
@@ -297,7 +305,7 @@ export const steps = [
   {
     name: "Open the project from Kai's link",
     run: async ({ demo, page }) => {
-      await demo.caption({ value: `The project's link from ${AGENT}` });
+      await demo.caption({ value: `The project's link from ${AGENT}`, ...TOP });
       await drawLatency(page);
       await demo.hover({
         selector: `${MESSAGE}[id$="-${state.answered.project}"] a[href*="composer.space/w/"]`,
@@ -310,14 +318,14 @@ export const steps = [
     name: 'Render the project in Composer',
     narration: 'The link opens the project in Composer, with the tasks Kai made.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Open the project in Composer' });
+      await demo.caption({ value: 'Open the project in Composer', ...TOP });
       await openProject({ demo, page, label: LABELS.render });
     },
   },
   {
     name: 'Go back to the thread',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: `Back to the thread with ${AGENT}` });
+      await demo.caption({ value: `Back to the thread with ${AGENT}`, ...TOP });
       // Loaded from another site, a thread's URL opens Discord's default channel; from the channel, it opens the thread.
       await demo.goto({ url: CHANNEL_URL });
       await page.locator(TEXTBOX).first().waitFor({ state: 'visible', timeout: 60_000 });
@@ -334,9 +342,9 @@ export const steps = [
     narration: 'Kai adds three tasks to the same project on request.',
     done: () => answered('tasks'),
     run: async (context) => {
-      await context.demo.caption({ value: 'Ask Kai to add three tasks', subtitle: NEW_TASKS.join(' · ') });
+      await context.demo.caption({ value: 'Ask Kai to add three tasks', subtitle: NEW_TASKS.join(' · '), ...TOP });
       await exchange(context, 'tasks', MESSAGES.tasks, LABELS.tasks, {
-        match: (message) => NEW_TASKS.some((task) => message.content.includes(task)),
+        match: (message) => NEW_TASK_WORDS.test(message.content),
       });
     },
   },
@@ -344,7 +352,7 @@ export const steps = [
     name: 'Render the new tasks in Composer',
     narration: 'The project in Composer now holds the three tasks Kai added.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'The project again, with the new tasks' });
+      await demo.caption({ value: 'The project again, with the new tasks', ...TOP });
       await openProject({ demo, page, label: LABELS.renderTasks, tasks: NEW_TASKS });
     },
   },
@@ -356,7 +364,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       const answers = latencies.filter(({ messageId }) => messageId);
       const total = answers.reduce((sum, { ms }) => sum + ms, 0);
-      await demo.caption({ value: `${answers.length} answers from Kai, ${seconds(total)} of waiting in all` });
+      await demo.caption({ value: `${answers.length} answers from Kai, ${seconds(total)} of waiting in all`, ...TOP });
       await drawLatency(page);
       await demo.sleep({ ms: LINGER });
     },
