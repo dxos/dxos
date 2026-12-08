@@ -859,13 +859,13 @@ export class RefImpl<T> implements Ref<T> {
  * Loads the target, binding an unbound ref to the database in context; a bound ref keeps its own
  * resolver, which belongs to the client that minted it.
  */
-const loadFromDatabase = <T>(ref: RefImpl<T>): Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service> =>
-  Effect.gen(function* () {
+const loadFromDatabase: <T>(ref: RefImpl<T>) => Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service> =
+  Effect.fnUntraced(function* (ref) {
     const { db } = yield* Database.Service;
     if (ref.isAvailable) {
       return yield* Database.load(ref);
     }
-    const bound = new RefImpl<T>(ref.uri);
+    const bound = new RefImpl(ref.uri);
     bound._setResolver(db.graph.createRefResolver({ context: { space: db.spaceId } }));
     return yield* Database.load(bound);
   });
