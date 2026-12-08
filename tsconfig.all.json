@@ -406,6 +406,12 @@
       "path": "packages/plugins/plugin-animator/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-apify/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apis-guru/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-assistant/tsconfig.json"
     },
     {
@@ -623,6 +629,9 @@
     },
     {
       "path": "packages/plugins/plugin-mobile/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-modelcontextprotocol/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-native/tsconfig.json"

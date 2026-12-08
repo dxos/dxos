@@ -1,0 +1,123 @@
+{
+  "gov.bc.ca:geocoder": {
+    "added": "2017-04-20T18:04:18.000Z",
+    "preferred": "2.0.0",
+    "versions": {
+      "2.0.0": {
+        "added": "2017-04-20T18:04:18.000Z",
+        "info": {
+          "description": "This API represents address cleaning, correction, completion, geocoding, reverse geocoding, and proximity resources for intersection addresses, physical addresses and their occupants in British Columbia. Please read our [data collection notice](https://github.com/bcgov/api-specs/blob/master/COLLECTI",
+          "termsOfService": "https://www2.gov.bc.ca/gov/content?id=D1EE0A405E584363B205CD4353E02C88",
+          "title": "Geocoder REST API",
+          "version": "2.0.0",
+          "x-apisguru-categories": ["open_data"],
+          "x-providerName": "gov.bc.ca",
+          "x-serviceName": "geocoder"
+        },
+        "externalDocs": {
+          "description": "BC Address Geocoder",
+          "url": "https://www2.gov.bc.ca/gov/content?id=118DD57CD9674D57BDBD511C2E78DC0D"
+        },
+        "updated": "2023-03-06T07:12:59.965Z",
+        "swaggerUrl": "https://api.apis.guru/v2/specs/gov.bc.ca/geocoder/2.0.0/openapi.json",
+        "swaggerYamlUrl": "https://api.apis.guru/v2/specs/gov.bc.ca/geocoder/2.0.0/openapi.yaml",
+        "openapiVer": "3.0.0",
+        "link": "https://api.apis.guru/v2/specs/gov.bc.ca:geocoder/2.0.0.json"
+      }
+    }
+  },
+  "canada-holidays.ca": {
+    "added": "2020-04-28T06:44:11.000Z",
+    "preferred": "1.8.0",
+    "versions": {
+      "1.8.0": {
+        "added": "2020-04-28T06:44:11.000Z",
+        "info": {
+          "description": "This API lists all 31 public holidays for all 13 provinces and territories in Canada, including federal holidays.",
+          "title": "Canada Holidays API",
+          "version": "1.8.0",
+          "x-apisguru-categories": ["open_data"],
+          "x-providerName": "canada-holidays.ca"
+        },
+        "updated": "2023-02-17T17:03:52.351Z",
+        "swaggerUrl": "https://api.apis.guru/v2/specs/canada-holidays.ca/1.8.0/openapi.json",
+        "swaggerYamlUrl": "https://api.apis.guru/v2/specs/canada-holidays.ca/1.8.0/openapi.yaml",
+        "openapiVer": "3.0.0",
+        "link": "https://api.apis.guru/v2/specs/canada-holidays.ca/1.8.0.json"
+      }
+    }
+  },
+  "exchangerate-api.com": {
+    "added": "2019-04-29T13:10:24.000Z",
+    "preferred": "4",
+    "versions": {
+      "4": {
+        "added": "2019-04-29T13:10:24.000Z",
+        "info": {
+          "description": "Fetch the latest currency exchange rates via API. ExchangeRate-API is free and unlimited.",
+          "termsOfService": "https://www.exchangerate-api.com/terms",
+          "title": "ExchangeRate-API",
+          "version": "4",
+          "x-apisguru-categories": ["financial"],
+          "x-providerName": "exchangerate-api.com"
+        },
+        "externalDocs": {
+          "description": "API Documentation",
+          "url": "https://www.exchangerate-api.com/docs/documentation"
+        },
+        "updated": "2021-06-21T12:16:53.715Z",
+        "swaggerUrl": "https://api.apis.guru/v2/specs/exchangerate-api.com/4/openapi.json",
+        "swaggerYamlUrl": "https://api.apis.guru/v2/specs/exchangerate-api.com/4/openapi.yaml",
+        "openapiVer": "3.0.2",
+        "link": "https://api.apis.guru/v2/specs/exchangerate-api.com/4.json"
+      }
+    }
+  },
+  "1password.com:events": {
+    "added": "2021-07-19T10:17:09.188Z",
+    "preferred": "1.0.0",
+    "versions": {
+      "1.0.0": {
+        "added": "2021-07-19T10:17:09.188Z",
+        "info": {
+          "description": "1Password Events API Specification.",
+          "title": "Events API",
+          "version": "1.0.0",
+          "x-apisguru-categories": ["security"],
+          "x-providerName": "1password.com",
+          "x-serviceName": "events"
+        },
+        "updated": "2023-02-27T15:08:09.418Z",
+        "swaggerUrl": "https://api.apis.guru/v2/specs/1password.com/events/1.0.0/openapi.json",
+        "swaggerYamlUrl": "https://api.apis.guru/v2/specs/1password.com/events/1.0.0/openapi.yaml",
+        "openapiVer": "3.0.0",
+        "link": "https://api.apis.guru/v2/specs/1password.com:events/1.0.0.json"
+      }
+    }
+  },
+  "apis.guru": {
+    "added": "2015-11-26T17:52:26.000Z",
+    "preferred": "2.2.0",
+    "versions": {
+      "2.2.0": {
+        "added": "2015-11-26T17:52:26.000Z",
+        "info": {
+          "description": "Wikipedia for Web APIs. Repository of API definitions in OpenAPI format.\n**Warning**: If you want to be notified about changes in advance please join our [Slack channel](https://join.slack.com/t/mermade/shared_invite/zt-g78g7xir-MLE_CTCcXCdfJfG3CJe9qA).\nClient sample: [[Demo]](https://apis.guru/simp",
+          "title": "APIs.guru",
+          "version": "2.2.0",
+          "x-apisguru-categories": ["open_data", "developer_tools"],
+          "x-providerName": "apis.guru",
+          "x-tags": ["API", "Catalog", "Directory", "REST", "Swagger", "OpenAPI"]
+        },
+        "externalDocs": {
+          "url": "https://github.com/APIs-guru/openapi-directory/blob/master/API.md"
+        },
+        "updated": "2023-04-05T13:10:14.812Z",
+        "swaggerUrl": "https://api.apis.guru/v2/specs/apis.guru/2.2.0/openapi.json",
+        "swaggerYamlUrl": "https://api.apis.guru/v2/specs/apis.guru/2.2.0/openapi.yaml",
+        "openapiVer": "3.0.0",
+        "link": "https://api.apis.guru/v2/specs/apis.guru/2.2.0.json"
+      }
+    }
+  }
+}

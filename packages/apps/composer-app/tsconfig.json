@@ -130,6 +130,12 @@
       "path": "../../plugins/plugin-animator"
     },
     {
+      "path": "../../plugins/plugin-apify"
+    },
+    {
+      "path": "../../plugins/plugin-apis-guru"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -338,6 +344,9 @@
     },
     {
       "path": "../../plugins/plugin-mobile"
+    },
+    {
+      "path": "../../plugins/plugin-modelcontextprotocol"
     },
     {
       "path": "../../plugins/plugin-native"

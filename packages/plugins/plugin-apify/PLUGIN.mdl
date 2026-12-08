@@ -1,0 +1,123 @@
+---
+id: org.dxos.plugin.apify
+name: ApifyPlugin
+version: 0.1.0
+---
+
+A headless plugin that offers the actors of the Apify Store as a service registry. The store lists over a hundred
+thousand scrapers and automations, so the plugin contributes a `ServiceRegistry` that the service broker searches: an
+agent finds an actor by what it does, compares actors by price, and runs one with its input as plain JSON.
+
+A run is billed to the Apify account whose access token the calling space holds.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.services: Registries, listings and discovery through the service broker.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Features
+
+```mdl
+feat F-1: The store as a registry
+
+  req F-1.1: The plugin contributes one `ServiceRegistry` with the id `apify.com`. Every listing it returns has that id
+    as its host, the key `apify.com/<username>/<name>` and one method, `run`.
+
+  req F-1.2: The registry's size is the total the store states, exact.
+
+  req F-1.3: A listing's metadata carries the actor's title, description, categories, store URL, author, users and
+    rating, `auth: apiKey`, and its price: `pricing` normalised from the store's pricing info (the model, whether it is
+    free, the main event and its price, the price per result and per start, and every event's price), plus a flat
+    `pricingModel` and `priceUsd` (nothing for a free actor, else its main event's price) to filter on.
+
+  req F-1.4: Every price is in US dollars at the price an account on Apify's free plan pays, the highest tier.
+```
+
+```mdl
+feat F-2: Search
+
+  req F-2.1: A search passes its text to the store's search and returns at most its limit, ten when none is given. A
+    search by key finds the actor with that username and name.
+```
+
+```mdl
+feat F-3: Runs
+
+  req F-3.1: `run` starts the actor synchronously with the payload as its input and returns the items of its default
+    dataset.
+
+  req F-3.2: The run is authorized with the Apify access token stored in the calling space, as an `AccessToken` with
+    the source `apify.com`, read on each call so a token added later is found.
+
+  req F-3.3: With no token, `run` fails before any request, saying to add an Apify access token with the source
+    `apify.com` to the space. A run Apify refuses fails with Apify's own message.
+
+  req F-3.4: The token is read through the `CredentialsService` the service broker provides for the calling space, the
+    one a provider that requires the service is given.
+```
+
+## Changelog
+
+```mdl
+decision D-1: Agents discover and call thousands of external services through the service broker, and support for each marketplace is contributed by a Composer plugin; this one contributes the Apify Store, one listing per actor with a single `run` method that runs the actor synchronously and returns its dataset, and metadata stating its price so an agent can filter on it.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.1, F-1.3, F-3.1]
+```
+
+```mdl
+decision D-2: The Apify token is an access token stored in the space, read the way the Cloudflare AI plugin reads its Cloudflare grant, and a run with none fails saying to add one.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-3.2, F-3.3]
+```
+
+```mdl
+decision D-3: The registry states its size as the total the store reports.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.2]
+```
+
+```mdl
+decision D-4: The registry reaches the space's credentials through the broker the process manager contributes, resolving `CredentialsService` for the space a call names. Fills in [D-2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4]
+  why: A registry is not a provider, so the host gives it no `requires`; the broker already provides the space-scoped service that reads `AccessToken` objects, and resolving through it keeps one path for every credential.
+  rejected: Querying the space's database for `AccessToken` objects directly, which would skip the resolution of tokens EDGE custodies.
+```
+
+```mdl
+decision D-5: Prices are the free plan's, with a flat `priceUsd` beside the full pricing. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3, F-1.4]
+  why: The free plan's is the highest price an account pays, so a budget filter on it never under-counts; a flat field filters with `Filter.props` and no nested match.
+```
+
+```mdl
+decision D-6: Requests go through EDGE's CORS proxy by default, the transport the Cloudflare AI plugin uses. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  why: The proxy works the same in a browser and in node, and passes the token on in a header of its own.
+```

@@ -11,6 +11,8 @@ import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
+import * as ApifyPlugin from '@dxos/plugin-apify/ApifyPlugin';
+import * as ApisGuruPlugin from '@dxos/plugin-apis-guru/ApisGuruPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
 import * as BitcoinPlugin from '@dxos/plugin-bitcoin/BitcoinPlugin';
@@ -73,6 +75,7 @@ import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRecorderPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
+import * as ModelContextProtocolPlugin from '@dxos/plugin-modelcontextprotocol/ModelContextProtocolPlugin';
 import * as OsrmPlugin from '@dxos/plugin-osrm/OsrmPlugin';
 import * as PaymentsPlugin from '@dxos/plugin-payments/PaymentsPlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
@@ -268,6 +271,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
       // Code mode offers the model only its `eval` tool, which the script does not call.
       config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
     ),
+    ApifyPlugin.make(),
+    ApisGuruPlugin.make(),
     AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
@@ -310,6 +315,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),
     MermaidPlugin.make(),
+    ModelContextProtocolPlugin.make(),
     // Desktop-only, and not core: the native file picker is a full-catalog capability, unlike
     // plugin-native's host integration.
     isTauri && !isMobile && !isPopover && FileSystemPlugin.make(),

@@ -22,6 +22,7 @@ export default defineConfig({
     'Process': 'src/Process.ts',
     'Service': 'src/Service.ts',
     'ServiceBroker': 'src/ServiceBroker.ts',
+    'ServiceRegistry': 'src/ServiceRegistry.ts',
     'SqlService': 'src/SqlService.ts',
     'StorageService': 'src/StorageService.ts',
     'Trace': 'src/Trace.ts',

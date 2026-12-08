@@ -129,6 +129,11 @@
       "types": "./dist/types/src/ServiceBroker.d.ts",
       "import": "./dist/lib/ServiceBroker.mjs"
     },
+    "./ServiceRegistry": {
+      "source": "./src/ServiceRegistry.ts",
+      "types": "./dist/types/src/ServiceRegistry.d.ts",
+      "import": "./dist/lib/ServiceRegistry.mjs"
+    },
     "./Skill": {
       "source": "./src/types/Skill.ts",
       "types": "./dist/types/src/types/Skill.d.ts",

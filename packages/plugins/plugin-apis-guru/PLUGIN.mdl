@@ -1,0 +1,123 @@
+---
+id: org.dxos.plugin.apisGuru
+name: ApisGuruPlugin
+version: 0.1.0
+---
+
+A headless plugin that offers the APIs.guru directory of public OpenAPI definitions as a service registry. The
+directory lists about 2,500 APIs, too many to list as services, so the plugin contributes a `ServiceRegistry` that the
+service broker searches: an agent finds an API by what it does, sees from its metadata whether it needs a key, and calls
+its operations with plain JSON.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.services: Registries, listings and discovery through the service broker.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Features
+
+```mdl
+feat F-1: The directory as a registry
+
+  req F-1.1: The plugin contributes one `ServiceRegistry` with the id `apis.guru`. Every listing it returns has that id
+    as its host and the key `apis.guru/<directory id>`, e.g. `apis.guru/gov.bc.ca:geocoder`.
+
+  req F-1.2: The registry reads the directory once per registry instance and keeps it; its size is the number of APIs
+    the directory lists, stated as exact.
+
+  req F-1.3: A listing's metadata carries the API's title, description, categories, the base URL it answers at, its
+    provider, its documentation and definition URLs, and `auth`: `none`, `apiKey`, `http`, `oauth2`, `openIdConnect` or
+    `mixed`, read from the security requirements its definition declares, so an agent can choose an API that needs no key.
+```
+
+```mdl
+feat F-2: Search
+
+  req F-2.1: A search matches every word of its text, ignoring case, in an API's id, title, description or categories.
+    A hit in the id, title or categories ranks above one only in the description.
+
+  req F-2.2: A search returns at most its limit, ten when none is given. It reads the definition of each hit in
+    parallel, with a short timeout, and lists the definition's operations as the listing's methods: each operation's
+    `operationId`, or `METHOD path` when it has none.
+
+  req F-2.3: A hit whose definition does not load is dropped and the next match read in its place.
+
+  req F-2.4: The metadata describes up to a hundred operations: the request line, a summary, the parameter names and
+    the required ones, so an agent can build a payload.
+```
+
+```mdl
+feat F-3: Calls
+
+  req F-3.1: A method takes one flat object. Each field fills the operation's path, query, header or cookie parameter
+    of the same name; a `body` field is sent as the JSON request body.
+
+  req F-3.2: A call missing a required parameter, or naming one the operation does not take, fails before any request
+    and names the parameters the operation accepts.
+
+  req F-3.3: The base URL is the first server of an OpenAPI 3 definition, with its variables at their defaults, or the
+    scheme, host and base path of a Swagger 2 one.
+
+  req F-3.4: A call returns the answer parsed as JSON when the API says it is JSON, else as text; an answer with a status
+    other than 2xx fails the call with that status.
+```
+
+## Changelog
+
+```mdl
+decision D-1: Agents discover and call thousands of external services through the service broker, and support for each marketplace is contributed by a Composer plugin; this one contributes the APIs.guru directory, listing each API's operations as methods and stating in its metadata whether it needs a key.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.1, F-1.3, F-2.2, F-3.1]
+```
+
+```mdl
+decision D-2: The registry states its size as the number of APIs in the directory, which it already holds.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.2]
+```
+
+```mdl
+decision D-3: Requests go through EDGE's CORS proxy by default, the transport the Cloudflare AI plugin uses. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  why: Most APIs in the directory answer no browser origin, and the proxy works the same in a browser and in node.
+  rejected: Calling each API directly, which fails in the browser for most of them.
+```
+
+```mdl
+decision D-4: A listing describes its operations' parameters in its metadata, and a call checks the payload against them before sending. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4, F-3.2]
+  why: A dynamic contract carries only method names, so without the parameter names an agent cannot build a payload, and a silently ignored field would read as a wrong answer.
+```
+
+```mdl
+decision D-5: `auth` is read from the security requirements the definition declares, and a search drops a hit whose definition does not load. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3, F-2.1, F-2.3]
+  why: The definition is the only statement of authentication the directory has; an API whose definition cannot be read has no methods to call.
+  rejected: Probing each API without a key, which would send requests to thousands of services just to search.
+```

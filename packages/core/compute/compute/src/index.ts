@@ -19,6 +19,7 @@ export * as OperationRegistry from './OperationRegistry.ts';
 export * as Process from './Process.ts';
 export * as Service from './Service.ts';
 export * as ServiceBroker from './ServiceBroker.ts';
+export * as ServiceRegistry from './ServiceRegistry.ts';
 export * as MachineService from './MachineService.ts';
 export * as SqlService from './SqlService.ts';
 export * as StorageService from './StorageService.ts';
