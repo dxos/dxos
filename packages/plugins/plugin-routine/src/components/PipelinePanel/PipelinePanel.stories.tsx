@@ -22,7 +22,7 @@ const stages = (messages: number, companies: number, sink = 'sink'): PipelineSta
 const meta = {
   title: 'plugins/plugin-routine/components/PipelinePanel',
   component: PipelinePanel,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  decorators: [withTheme(), withLayout({ layout: 'column', classNames: 'w-[40rem]' })],
   parameters: {
     layout: 'fullscreen',
     translations,
@@ -65,8 +65,9 @@ export const Tested: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByTestId('routine.pipeline.state').textContent).toBe('Tested');
-    const chain = canvas.getByTestId('routine.pipeline').getAttribute('data-stages')?.split(',') ?? [];
+    const panel = canvas.getByTestId('routine.pipeline.panel');
+    await expect(panel.getAttribute('data-state')).toBe('tested');
+    const chain = panel.getAttribute('data-stages')?.split(',') ?? [];
     await expect(chain.map((stage) => stage.split(' ')[0])).toEqual([
       'has-sender',
       'company',

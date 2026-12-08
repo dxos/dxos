@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -10,6 +11,8 @@ import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import { Database, Filter, Query, Scope } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { type Message } from '@dxos/types';
 import { safeParseJson } from '@dxos/util';
 
@@ -34,32 +37,100 @@ const handler: Operation.WithHandler<typeof ConversationSkill.EnsureReplySent> =
         return {};
       }
 
-      const history = yield* TrajectoryStore.currentHistory.pipe(Effect.orElseSucceed((): Message.Message[] => []));
-      const request = history.slice(history.findLastIndex(isPrompt) + 1);
+      // Unreadable history reads as nothing written, so no reminder.
+      const request = yield* currentRequest.pipe(Effect.orElseSucceed((): Message.Message[] => []));
       const wrote = request.some((message) => message.sender.role === 'assistant' && textOf(message).length > 0);
       const reminded = request.some((message) => textOf(message, true).includes(REMINDER));
       if (!wrote || reminded) {
         return {};
       }
-
-      // Every plugin's operations: on EDGE the hook runs in operation-service, which has no handler provider.
-      const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
-      const replies = yield* Effect.forEach(succeededCalls(request), ({ operationKey, output, evaluated }) =>
-        OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
-          Effect.map((op) => {
-            const field = AgentChannels.channelSendField(op);
-            // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
-            return field !== undefined && (evaluated || isConversation(output?.[field], chat, conversation.thread));
-          }),
-          Effect.orElseSucceed(() => false),
-        ),
-      );
-      return replies.some(Boolean) ? {} : { followUp: REMINDER };
+      // An unknown answer still reminds: the model sees its own history and can say the reply went out.
+      return (yield* repliedIn(request, chat, conversation.thread)) === 'replied' ? {} : { followUp: REMINDER };
     }),
   ),
 );
 
 export default handler;
+
+/** The messages of the request under way: everything since the last prompt someone wrote. */
+export const currentRequest = TrajectoryStore.currentHistory.pipe(
+  Effect.map((history) => history.slice(history.findLastIndex(isPrompt) + 1)),
+);
+
+/**
+ * Whether the request replied: `replied` when a {@link AgentChannels.ChannelSendAnnotation channel send} in it posted
+ * in the conversation, `unknown` when none did but looking up a call's operation failed, and `silent` otherwise.
+ */
+export type ReplyStatus = 'replied' | 'silent' | 'unknown';
+
+/** Registry lookups {@link repliedIn} runs at once. */
+const LOOKUP_CONCURRENCY = 4;
+
+/** What a call's operation is, as far as {@link repliedIn} could look it up. */
+type Lookup =
+  | { readonly _tag: 'found'; readonly operation: Operation.Definition.Any }
+  | { readonly _tag: 'none' | 'failed' };
+
+/** The {@link ReplyStatus} of `request` in the conversation on `thread` of `chat`. */
+export const repliedIn = Effect.fnUntraced(function* (
+  request: readonly Message.Message[],
+  chat: Agent.Session,
+  thread: string | undefined,
+) {
+  const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
+  const calls = succeededCalls(request);
+  // Each operation is looked up once: on EDGE nearly every call's handler is in another bundle, so most lookups ask
+  // the registry, and a capped request makes dozens of calls to a few operations.
+  const lookups = new Map(
+    yield* Effect.forEach(
+      [...new Set(calls.map(({ operationKey }) => operationKey))],
+      (operationKey) => lookUp(handlers, operationKey).pipe(Effect.map((lookup) => [operationKey, lookup] as const)),
+      { concurrency: LOOKUP_CONCURRENCY },
+    ),
+  );
+  const replies = calls.map(({ operationKey, output, evaluated }): ReplyStatus => {
+    const lookup = lookups.get(operationKey);
+    if (lookup?._tag === 'failed') {
+      return 'unknown';
+    }
+    if (lookup?._tag !== 'found') {
+      // Neither here nor in the registry, so not a send this plugin knows of.
+      return 'silent';
+    }
+    const field = AgentChannels.channelSendField(lookup.operation);
+    // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
+    return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread)) ? 'replied' : 'silent';
+  });
+  return replies.includes('replied') ? 'replied' : replies.includes('unknown') ? 'unknown' : 'silent';
+});
+
+/** The operation `operationKey` names: this bundle's handler, else the registry's record of it. */
+const lookUp = (handlers: OperationHandlerSet.OperationHandlerSet, operationKey: string) =>
+  OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
+    Effect.map((op): Option.Option<Operation.Definition.Any> => Option.some(op)),
+    // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
+    // registry still describes the send, with the annotation that marks it.
+    Effect.catch(() => fromRegistry(operationKey)),
+    Effect.map(
+      Option.match({
+        onNone: (): Lookup => ({ _tag: 'none' }),
+        onSome: (operation): Lookup => ({ _tag: 'found', operation }),
+      }),
+    ),
+    // A registry that cannot be read raises a defect, not an error, so every cause leaves the call unclassified.
+    Effect.catchCause((cause) =>
+      Effect.sync((): Lookup => {
+        log.warn('could not tell whether a call sent the reply', { operation: operationKey, cause });
+        return { _tag: 'failed' };
+      }),
+    ),
+  );
+
+/** The operation `key` as the registry records it, for one whose handler lives in another plugin's bundle. */
+const fromRegistry = (key: string) =>
+  Database.query(
+    Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key))).from(Scope.registry()),
+  ).first.pipe(Effect.map(Option.map(Operation.deserialize)));
 
 /** A prompt someone wrote, which starts a request; synthetic prompts (a hook's follow-up) continue one. */
 const isPrompt = (message: Message.Message): boolean => message.sender.role === 'user' && textOf(message).length > 0;

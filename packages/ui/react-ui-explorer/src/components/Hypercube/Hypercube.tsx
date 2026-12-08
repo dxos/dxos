@@ -44,12 +44,16 @@ import { ListCard } from './ListCard.tsx';
 import { type HypercubeCardMode, type HypercubeFieldMode, NodeCard } from './NodeCard.tsx';
 import { useFlip } from './useFlip.ts';
 
+/** Which way the columns run: left to right, or top to bottom with each column laid out as a row. */
+type HypercubeFlow = 'right' | 'down';
+
 //
 // Context
 //
 
 type HypercubeContextValue = {
   source: HypercubeSource;
+  flow: HypercubeFlow;
   cardMode: HypercubeCardMode;
   sideCardMode: HypercubeCardMode;
   fieldMode: HypercubeFieldMode;
@@ -76,6 +80,8 @@ type HypercubeRootProps = PropsWithChildren<{
   mode?: HypercubeViewMode;
   /** Opens every column of neighbors around the focus instead of one on each side, so a whole graph shows at once. */
   expanded?: boolean;
+  /** `down` suits a narrow pane, such as a companion, where a chain would otherwise scroll sideways. */
+  flow?: HypercubeFlow;
   /** How cards in the focus column render. */
   cardMode?: HypercubeCardMode;
   /** How cards in the other columns render; `full` suits a chain whose every card carries the numbers to read. */
@@ -97,6 +103,7 @@ const HypercubeRoot = ({
   highlight,
   mode = 'center',
   expanded = false,
+  flow = 'right',
   cardMode = 'compact',
   sideCardMode = 'compact',
   fieldMode = 'all',
@@ -161,6 +168,7 @@ const HypercubeRoot = ({
   return (
     <HypercubeProvider
       source={source}
+      flow={flow}
       cardMode={cardMode}
       sideCardMode={sideCardMode}
       fieldMode={fieldMode}
@@ -202,15 +210,18 @@ const HIGHLIGHT_TRANSITION =
 /** Space between columns that the link curves run through. */
 const COLUMN_GAP = 'gap-x-24';
 
+/** Space between rows when the columns flow down; links there run straight or nearly so, so need less. */
+const ROW_GAP = 'gap-y-12';
+
 /**
  * Scrolls the columns on both axes and draws the links behind the cards.
  * Links are measured from the registered card and row elements, so they follow wrapping text and resizing.
  */
 const HypercubeViewport = Util.composable<HTMLDivElement, HypercubeViewportProps>((props, forwardedRef) => {
   const { className, ...rest } = Util.composableProps(props);
-  const { columns } = useHypercubeContext('Hypercube.Viewport');
+  const { columns, flow } = useHypercubeContext('Hypercube.Viewport');
   const links = useMemo(() => columnLinks(columns), [columns]);
-  const { contentRef, svgRef, dotsRef, refFor, paths, track } = useLinkPaths(links);
+  const { contentRef, svgRef, dotsRef, refFor, paths, track } = useLinkPaths(links, flow);
   useRevealNewColumns(contentRef, columns);
 
   const reducedMotion = Util.useReducedMotion();
@@ -225,7 +236,11 @@ const HypercubeViewport = Util.composable<HTMLDivElement, HypercubeViewportProps
     <ScrollArea.Root {...rest} orientation='all' classNames={className} ref={forwardedRef}>
       <ScrollArea.Viewport>
         <Layout.Flex
-          classNames={mx('relative min-h-full min-w-full w-max justify-center-safe px-8 py-4', COLUMN_GAP)}
+          column={flow === 'down'}
+          classNames={mx(
+            'relative min-h-full min-w-full w-max',
+            flow === 'down' ? ['items-center px-4 py-4', ROW_GAP] : ['justify-center-safe px-8 py-4', COLUMN_GAP],
+          )}
           ref={contentRef}
         >
           <svg className='group/links absolute inset-0 dx-fill pointer-events-none' aria-hidden ref={svgRef}>
@@ -285,11 +300,16 @@ type RefFor = (...ids: string[]) => (element: HTMLElement | null) => void;
 
 const HypercubeColumnView = ({ column, refFor }: { column: HypercubeColumn; refFor: RefFor }) => {
   const { t } = Hooks.useTranslation(translationKey);
+  const { flow } = useHypercubeContext('Hypercube.Column');
   return (
     <Layout.Flex
-      column
+      column={flow === 'right'}
       gap='sm'
-      classNames='relative w-72 shrink-0 justify-center-safe'
+      // Flowing down, a column is a row, so its cards take the width a column would have given them.
+      classNames={mx(
+        'relative shrink-0 justify-center-safe',
+        flow === 'right' ? 'w-72' : '[&>[data-hypercube-item]]:w-72 [&>[data-hypercube-item]]:shrink-0',
+      )}
       role='group'
       aria-label={t(`${column.role}.label`)}
       data-column-key={column.key}
@@ -376,7 +396,7 @@ const HypercubeItemView = ({
  * Measures again whenever a registered element or the content resizes; scrolling needs no remeasure because the SVG
  * scrolls with the cards.
  */
-const useLinkPaths = (links: readonly HypercubeLink[]) => {
+const useLinkPaths = (links: readonly HypercubeLink[], flow: HypercubeFlow) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const dotsRef = useRef<SVGSVGElement>(null);
@@ -443,18 +463,29 @@ const useLinkPaths = (links: readonly HypercubeLink[]) => {
       }
 
       // A port sits on the card's edge, level with the element it belongs to (a header, a field, a list row).
-      const point = (element: HTMLElement, side: 'left' | 'right', id?: string) => {
+      // Flowing down, every port of a card sits on its top or bottom edge, since the rows have no side to face.
+      const point = (element: HTMLElement, side: 'in' | 'out', id?: string) => {
         const card = (element.closest('[data-hypercube-item]') ?? element).getBoundingClientRect();
         const rect = element.getBoundingClientRect();
         const ids = id ? (sharing.get(element) ?? []) : [];
         const offset = ids.length > 1 ? (ids.indexOf(id ?? '') - (ids.length - 1) / 2) * PORT_SPACING : 0;
+        if (flow === 'down') {
+          return {
+            x: card.left + card.width / 2 + offset - origin.left,
+            y: (side === 'out' ? card.bottom : card.top) - origin.top,
+          };
+        }
         return {
-          x: (side === 'right' ? card.right : card.left) - origin.left,
+          x: (side === 'out' ? card.right : card.left) - origin.left,
           y: rect.top + rect.height / 2 + offset - origin.top,
         };
       };
 
       const curve = (x1: number, y1: number, x2: number, y2: number) => {
+        if (flow === 'down') {
+          const dy = (y2 - y1) / 2;
+          return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+        }
         const dx = (x2 - x1) / 2;
         return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
       };
@@ -468,15 +499,18 @@ const useLinkPaths = (links: readonly HypercubeLink[]) => {
         }
         cards.set(link.key, [cardOf(end.element), ...starts.map(([, element]) => cardOf(element))]);
 
-        const target = point(end.element, 'left');
-        const sources = starts.map(([id, element]) => point(element, 'right', id));
+        const target = point(end.element, 'in');
+        const sources = starts.map(([id, element]) => point(element, 'out', id));
         let d: string;
         if (sources.length === 1) {
           d = curve(sources[0].x, sources[0].y, target.x, target.y);
         } else {
           // Merged edges leave their own ports and join just outside the card, then run on as one link.
-          const jx = Math.max(...sources.map((source) => source.x)) + MERGE_OFFSET;
-          const jy = sources.reduce((sum, source) => sum + source.y, 0) / sources.length;
+          const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+          const xs = sources.map((source) => source.x);
+          const ys = sources.map((source) => source.y);
+          const [jx, jy] =
+            flow === 'down' ? [mean(xs), Math.max(...ys) + MERGE_OFFSET] : [Math.max(...xs) + MERGE_OFFSET, mean(ys)];
           d = [...sources.map((source) => curve(source.x, source.y, jx, jy)), curve(jx, jy, target.x, target.y)].join(
             ' ',
           );
@@ -511,7 +545,7 @@ const useLinkPaths = (links: readonly HypercubeLink[]) => {
         setPaths(next);
       }
     },
-    [links, applyHover],
+    [links, flow, applyHover],
   );
 
   const measureRef = useRef(measure);
@@ -659,4 +693,4 @@ const useRevealNewColumns = (
 
 export { HypercubeRoot as Root, HypercubeViewport as Viewport };
 
-export type { HypercubeRootProps as RootProps, HypercubeViewportProps as ViewportProps };
+export type { HypercubeFlow as Flow, HypercubeRootProps as RootProps, HypercubeViewportProps as ViewportProps };

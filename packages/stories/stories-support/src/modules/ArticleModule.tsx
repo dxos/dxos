@@ -47,7 +47,7 @@ const FirstArticle = ({ type, title, empty, testId }: FirstArticleProps) => {
   return <Surface.Surface type={AppSurface.Article} data={{ subject: object, attendableId: object.id }} limit={1} />;
 };
 
-/** The space's routine, as its own article shows it; for a pipeline that leads with its state and stage counts. */
+/** The space's routine, as its own article shows it; for a pipeline that ends with its state and totals. */
 export const RoutineArticleModule = () => (
   <FirstArticle
     type={Routine.Routine}

@@ -94,11 +94,6 @@
       "types": "./dist/types/src/samples/demo/DemoSpace.d.ts",
       "import": "./dist/lib/DemoSpace.mjs"
     },
-    "./EmailCountsSpace": {
-      "source": "./src/samples/email-counts/EmailCountsSpace.ts",
-      "types": "./dist/types/src/samples/email-counts/EmailCountsSpace.d.ts",
-      "import": "./dist/lib/EmailCountsSpace.mjs"
-    },
     "./FollowUpsSpace": {
       "source": "./src/samples/follow-ups/FollowUpsSpace.ts",
       "types": "./dist/types/src/samples/follow-ups/FollowUpsSpace.d.ts",

@@ -172,6 +172,17 @@ export const Flow: Story = {
     const pending = () => Number(pipeline()?.getAttribute('data-pending') ?? -1);
     // A run is listed when it starts, so a step waits on what its sink committed to know it has ended.
     const outputs = () => Number(pipeline()?.getAttribute('data-outputs') ?? 0);
+    // A narrow column folds the toolbar's last controls into its overflow menu, which portals to the body.
+    const toolbarControl = async (testId: string) => {
+      const run = await canvas.findByTestId('routine.toolbar.run', {}, TIMEOUT);
+      const toolbar = within(run.closest<HTMLElement>('[role="toolbar"]') ?? canvasElement);
+      const inline = toolbar.queryByTestId(testId);
+      if (inline) {
+        return inline;
+      }
+      await userEvent.click(await toolbar.findByTestId('toolbar.overflow', {}, TIMEOUT));
+      return within(canvasElement.ownerDocument.body).findByTestId(testId, {}, TIMEOUT);
+    };
 
     await step('The pipeline is built and has never run', async () => {
       await waitFor(() => expect(state()).toBe('untested'), TIMEOUT);
@@ -193,7 +204,7 @@ export const Flow: Story = {
     });
 
     await step('Enable makes it run on every new message', async () => {
-      await userEvent.click(await canvas.findByTestId('routine.toolbar.deploy', {}, TIMEOUT));
+      await userEvent.click(await toolbarControl('routine.toolbar.deploy'));
       await waitFor(() => expect(state()).toBe('live'), TIMEOUT);
       const before = runs();
       await send();
@@ -205,7 +216,7 @@ export const Flow: Story = {
 
     await step('Reset sends it back over its feed from the beginning', async () => {
       const before = runs();
-      await userEvent.click(await canvas.findByTestId('routine.toolbar.reset', {}, TIMEOUT));
+      await userEvent.click(await toolbarControl('routine.toolbar.reset'));
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
       await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
       await waitFor(() => expect(outputs()).toBe(8), TIMEOUT);
