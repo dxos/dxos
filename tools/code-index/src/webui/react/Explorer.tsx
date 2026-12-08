@@ -592,7 +592,8 @@ const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: P
       live = false;
     };
   }, [node.id]);
-  if (!relations || (relations.dependencies.length === 0 && relations.dependants.length === 0)) {
+  // Shown even when both are empty: a missing panel reads as a missing feature, `Uses 0 · Used by 0` as an answer.
+  if (!relations) {
     return null;
   }
   return (
@@ -733,9 +734,7 @@ const SourceCard = ({
                 {source.code}
               </SyntaxHighlighter>
             )}
-            {onOpen && !isComparisonNode(node) && (node.kind === 'symbol' || node.kind === 'member') && (
-              <Relations node={node} onOpen={onOpen} />
-            )}
+            {onOpen && (node.kind === 'symbol' || node.kind === 'member') && <Relations node={node} onOpen={onOpen} />}
           </>
         )}
       </Card.Body>

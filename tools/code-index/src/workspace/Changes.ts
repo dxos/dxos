@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseSync } from 'oxc-parser';
 
+import * as Ontology from '../Ontology.ts';
 import type * as Store from '../Store.ts';
 import { type Comment, childList, isNode } from '../worker/analyzers/ast.ts';
 import { STORY_FILE } from '../worker/analyzers/suites.ts';
@@ -676,6 +677,22 @@ const PACKAGE = `${CHANGES}pkg:`;
 const FILE = `${CHANGES}file:`;
 const SYMBOL = `${CHANGES}sym:`;
 const MEMBER = `${CHANGES}mem:`;
+
+/**
+ * The index's id for a comparison's declaration or member: the head's declaration of that name in that
+ * file, as the indexer names it. `undefined` for any other comparison id (a package, a file).
+ */
+export const indexIdOf = (id: string): string | undefined => {
+  if (id.startsWith(SYMBOL)) {
+    const [path, name] = id.slice(SYMBOL.length).split('|');
+    return path && name ? `${Tree.SYMBOL}${Ontology.symbolIri(path, name).value}` : undefined;
+  }
+  if (id.startsWith(MEMBER)) {
+    const [path, owner, member] = id.slice(MEMBER.length).split('|');
+    return path && owner && member ? `${Tree.MEMBER}${Ontology.symbolIri(path, owner).value}|${member}` : undefined;
+  }
+  return undefined;
+};
 
 const PACKAGES = `${Tree.DEUS}
 SELECT ?name ?path WHERE { ?pkg a deus:Package ; deus:name ?name ; deus:packagePath ?path . FILTER(?path != "") }`;

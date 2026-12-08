@@ -207,7 +207,8 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
           ).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         TreeRelations: ({ id }: { id: string }) =>
-          tree.relations(id).pipe(Effect.mapError((cause) => failure(cause.message))),
+          // A comparison's declaration is read as the index has it: what uses it now.
+          tree.relations(Changes.indexIdOf(id) ?? id).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         ResolveReference: ({ from, name }: { from: string; name: string }) =>
           references.resolve(from, name).pipe(Effect.mapError((cause) => failure(cause.message))),

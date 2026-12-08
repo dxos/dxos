@@ -16,6 +16,7 @@ import * as Indexer from '../Indexer.ts';
 import * as Ontology from '../Ontology.ts';
 import * as Reasoner from '../Reasoner.ts';
 import * as Store from '../Store.ts';
+import * as Changes from './Changes.ts';
 import * as Protocol from './Protocol.ts';
 import * as Search from './Search.ts';
 import * as Tree from './Tree.ts';
@@ -467,6 +468,15 @@ describe('Tree', () => {
       `sym:${symbol('measure.ts', 'measure')}`,
     ]);
     expect(await withTree((tree) => tree.relations(`mod:${file('Box.ts')}`))).toBeUndefined();
+
+    // A comparison's declaration and member read the index's: the same relations as the tree's own card.
+    const changed = Changes.indexIdOf('chg:sym:packages/lib/src/measure.ts|measure');
+    expect(changed).toBe(`sym:${symbol('measure.ts', 'measure')}`);
+    expect(await withTree((tree) => tree.relations(changed ?? ''))).toEqual(measure);
+    expect(Changes.indexIdOf('chg:mem:packages/lib/src/Box.ts|Box|grow:method')).toBe(
+      `mem:${symbol('Box.ts', 'Box')}|grow:method`,
+    );
+    expect(Changes.indexIdOf('chg:file:packages/lib/src/Box.ts')).toBeUndefined();
   });
 
   test("a package's stories and tests sit in groups beside src, down to each story and each test", async ({
