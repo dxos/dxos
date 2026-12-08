@@ -533,30 +533,35 @@ const RelationList = ({
       <div className='text-fg-muted px-2 py-1 text-xs'>
         {title} · {relations.length}
       </div>
-      {shown.map(({ node, via, path }) => (
-        <button
-          key={node.id}
-          type='button'
-          className='hover:bg-hover-surface flex min-w-0 items-center gap-2 px-2 py-0.5 text-start text-sm'
-          onClick={() => onOpen(node)}
-          data-testid='tree-relation'
-          data-via={via}
-        >
-          <span className='flex shrink-0'>
-            <RowIcon node={node} />
-          </span>
-          <span className={`truncate font-mono ${node.exported === false ? 'text-fg-muted' : ''}`}>{node.label}</span>
-          <span className='text-fg-muted min-w-0 flex-1 truncate text-xs' title={path}>
-            {path}
-          </span>
-          {/* A use in the signature couples the two declarations' callers; a use in the body does not. */}
-          {via === 'api' && (
-            <span className={`shrink-0 rounded-sm border px-1 text-[10px] leading-4 ${CHANGE_BADGES.api.className}`}>
-              API
+      {shown.map(({ node, via, path }) => {
+        // A package's export outside the index has no code here to open: listed, so the list is whole, but inert.
+        const external = node.id.startsWith(Protocol.EXTERNAL);
+        const Row = external ? 'div' : 'button';
+        return (
+          <Row
+            key={node.id}
+            {...(external ? { title: `${path}: outside the index` } : { type: 'button', onClick: () => onOpen(node) })}
+            className={`flex min-w-0 items-center gap-2 px-2 py-0.5 text-start text-sm ${external ? 'text-fg-muted' : 'hover:bg-hover-surface'}`}
+            data-testid='tree-relation'
+            data-via={via}
+            data-external={external || undefined}
+          >
+            <span className='flex shrink-0'>
+              <RowIcon node={node} />
             </span>
-          )}
-        </button>
-      ))}
+            <span className={`truncate font-mono ${node.exported === false ? 'text-fg-muted' : ''}`}>{node.label}</span>
+            <span className='text-fg-muted min-w-0 flex-1 truncate text-xs' title={path}>
+              {path}
+            </span>
+            {/* A use in the signature couples the two declarations' callers; a use in the body does not. */}
+            {via === 'api' && (
+              <span className={`shrink-0 rounded-sm border px-1 text-[10px] leading-4 ${CHANGE_BADGES.api.className}`}>
+                API
+              </span>
+            )}
+          </Row>
+        );
+      })}
       {relations.length > shown.length && (
         <button
           type='button'

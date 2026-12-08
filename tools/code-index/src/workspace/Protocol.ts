@@ -149,6 +149,9 @@ export class TreeSource extends Schema.Class<TreeSource>('code-index/TreeSource'
 export const RelationKind = Schema.Literals(['api', 'impl']);
 export type RelationKind = typeof RelationKind.Type;
 
+/** The id prefix of a relation to a package export outside the index, by its module IRI: listed, with no code to open. */
+export const EXTERNAL = 'ext:';
+
 /** A declaration on the other end of a dependency, as a node `TreeSource` and `TreeLocate` accept. */
 export class Relation extends Schema.Class<Relation>('code-index/Relation')({
   node: TreeNode,

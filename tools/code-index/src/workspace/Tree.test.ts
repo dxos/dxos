@@ -117,12 +117,14 @@ describe('Tree', () => {
     await writeFile(
       join(src, 'measure.ts'),
       [
+        "import { pipe } from 'effect/Function';",
+        '',
         "import { Box } from './Box.ts';",
         "import { thing } from './index.ts';",
         '',
         'const area = 0;',
         '',
-        'export const measure = (box: Box): number => box.width + thing + area;',
+        'export const measure = (box: Box): number => pipe(box.width + thing + area, (sum) => sum);',
         '',
       ].join('\n'),
     );
@@ -142,7 +144,7 @@ describe('Tree', () => {
     await writeFile(
       join(src, 'Box.test.ts'),
       [
-        "import { describe, test } from 'vitest';",
+        "import { describe, expect, test } from 'vitest';",
         "import { Box } from './index.ts';",
         "import { measure } from './measure.ts';",
         '',
@@ -457,8 +459,10 @@ describe('Tree', () => {
       [`sym:${symbol('named.ts', 'thing')}`, 'thing', 'variable', 'impl', 'packages/lib/src/named.ts'],
       // A private declaration sorts after every exported one, though its name sorts first.
       [`sym:${symbol('measure.ts', 'area')}`, 'area', 'variable', 'impl', 'packages/lib/src/measure.ts'],
+      // A package outside the index is listed last, by the name it is imported as; it has no card to open.
+      [`ext:${Ontology.MODULE_BASE}effect/Function#pipe`, 'pipe', undefined, 'impl', 'effect/Function'],
     ]);
-    expect(measure?.dependencies.at(-1)?.node.exported).toBe(false);
+    expect(measure?.dependencies.at(-2)?.node.exported).toBe(false);
     // A test is no declaration, but it is a reader: it follows the declarations that use this one.
     expect(summary(measure?.dependants)).toEqual([
       [`tst:${file('Box.test.ts')}|0.1`, 'measures', 'test', 'impl', 'packages/lib/src/Box.test.ts'],
@@ -495,8 +499,10 @@ describe('Tree', () => {
     expect(await usesOf(`tst:${testFile}|0.1`)).toEqual([
       `sym:${symbol('Box.ts', 'Box')}`,
       `sym:${symbol('measure.ts', 'measure')}`,
+      `ext:${Ontology.MODULE_BASE}vitest#expect`,
     ]);
-    expect(await usesOf(`tst:${testFile}|0.0`)).toEqual([]);
+    // The runner's `expect` is a package export outside the index; `describe` and `test` declare, and use nothing.
+    expect(await usesOf(`tst:${testFile}|0.0`)).toEqual([`ext:${Ontology.MODULE_BASE}vitest#expect`]);
     expect(await usesOf(`tsf:${testFile}`)).toEqual(await usesOf(`tst:${testFile}|0.1`));
     expect(await withTree((tree) => tree.relations(`tst:${testFile}|9`))).toBeUndefined();
   });

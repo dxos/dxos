@@ -500,6 +500,60 @@ SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WH
   ${relatedDeclaration}
 }`;
 
+// What a declaration names outside the index: a package's export no indexed file declares (`storybook/test#within`).
+const externalsQuery = (symbol: string) => `${DEUS}
+SELECT ?ref ?edge WHERE {
+  VALUES ?edge { deus:apiDependsOn deus:implDependsOn }
+  <${symbol}> ?edge ?ref .
+  FILTER(STRSTARTS(STR(?ref), ${literal(Ontology.MODULE_BASE)}))
+  FILTER NOT EXISTS { ?ref deus:resolvesTo ?real }
+}`;
+
+// Which of a test's package references no indexed declaration answers.
+const unresolvedQuery = (refs: readonly string[]) => `${DEUS}
+SELECT ?ref WHERE {
+  VALUES ?ref { ${values(refs)} }
+  FILTER NOT EXISTS { ?ref deus:resolvesTo ?real }
+}`;
+
+/**
+ * Relations for references outside the index, one per export, named as imported (`within`,
+ * `userEvent.click`) with the package as their path; after the indexed ones, by package, then name.
+ */
+export const externalsOf = (rows: readonly Store.Binding[]): Protocol.Relation[] => {
+  const byIri = new Map<string, boolean>();
+  for (const row of rows) {
+    byIri.set(row.ref, (byIri.get(row.ref) ?? false) || row.edge === Ontology.apiDependsOn.value);
+  }
+  return [...byIri.entries()]
+    .flatMap(([iri, api]) => {
+      const [module, name] = iri.slice(Ontology.MODULE_BASE.length).split('#');
+      if (!module || !name) {
+        return [];
+      }
+      const decode = (text: string) => {
+        try {
+          return decodeURIComponent(text);
+        } catch {
+          return text;
+        }
+      };
+      return [
+        new Protocol.Relation({
+          node: new Protocol.TreeNode({
+            id: `${Protocol.EXTERNAL}${iri}`,
+            label: decode(name),
+            kind: 'symbol',
+            branch: false,
+          }),
+          via: api ? 'api' : 'impl',
+          path: decode(module),
+        }),
+      ];
+    })
+    .toSorted((left, right) => left.path.localeCompare(right.path) || left.node.label.localeCompare(right.node.label));
+};
+
 // What a test names, as the declarations those references denote; a test's code is its body, so each is an impl use.
 const testUsesQuery = (refs: readonly string[]) => `${DEUS}
 SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WHERE {
@@ -1256,12 +1310,18 @@ export const make = (store: Store.Api, root: string) =>
             return undefined;
           }
           const refs = usesOf(test ? [test] : tests).filter(isIndexIri);
-          const uses = refs.length === 0 ? [] : yield* store.select(testUsesQuery(refs));
+          const packageRefs = refs.filter((ref) => ref.startsWith(Ontology.MODULE_BASE));
+          const [uses, unresolved] = yield* Effect.all([
+            refs.length === 0 ? Effect.succeed([]) : store.select(testUsesQuery(refs)),
+            packageRefs.length === 0 ? Effect.succeed([]) : store.select(unresolvedQuery(packageRefs)),
+          ]);
           const dependencies = relationsOf(uses, file);
+          const outside = externalsOf(unresolved.map((row) => ({ ...row, edge: Ontology.implDependsOn.value })));
+          const room = Math.max(0, MAX_RELATIONS - dependencies.relations.length);
           return new Protocol.TreeRelations({
-            dependencies: dependencies.relations,
+            dependencies: [...dependencies.relations, ...outside.slice(0, room)],
             dependants: [],
-            truncated: dependencies.truncated,
+            truncated: dependencies.truncated || outside.length > room,
           });
         }
 
@@ -1273,8 +1333,9 @@ export const make = (store: Store.Api, root: string) =>
         if (!symbol || !isIndexIri(symbol)) {
           return undefined;
         }
-        const [uses, users, testFiles, aliases] = yield* Effect.all([
+        const [uses, externals, users, testFiles, aliases] = yield* Effect.all([
           store.select(dependenciesQuery(symbol)),
+          store.select(externalsQuery(symbol)),
           store.select(dependantsQuery(symbol)),
           store.select(testUsersQuery(symbol)),
           store.select(aliasesQuery(symbol)),
@@ -1287,10 +1348,13 @@ export const make = (store: Store.Api, root: string) =>
           .toSorted((left, right) => left.path.localeCompare(right.path))
           .flatMap((row) => testUsers(row.file, row.path, parseFacts(Ontology.TestFact, row.tests), names));
         const room = Math.max(0, MAX_RELATIONS - dependants.relations.length);
+        const outside = externalsOf(externals);
+        const outsideRoom = Math.max(0, MAX_RELATIONS - dependencies.relations.length);
         return new Protocol.TreeRelations({
-          dependencies: dependencies.relations,
+          dependencies: [...dependencies.relations, ...outside.slice(0, outsideRoom)],
           dependants: [...dependants.relations, ...tests.slice(0, room)],
-          truncated: dependencies.truncated || dependants.truncated || tests.length > room,
+          truncated:
+            dependencies.truncated || dependants.truncated || tests.length > room || outside.length > outsideRoom,
         });
       });
 
