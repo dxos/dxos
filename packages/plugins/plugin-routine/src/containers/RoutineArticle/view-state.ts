@@ -8,8 +8,11 @@ import { ViewState } from '@dxos/react-ui-attention/types';
 
 // Kept out of `RoutineArticle.tsx`: react-refresh only fast-refreshes a module whose exports are all components.
 
-/** Overview is the routine's form; Pipeline is a pipeline's stage chain; Script is the script its action runs. */
-export const RoutineTab = Schema.Literals(['overview', 'pipeline', 'script']);
+/**
+ * Overview is the routine's form; Pipeline is a pipeline's stage chain; Items is how each item went through it; Script
+ * is the script its action runs.
+ */
+export const RoutineTab = Schema.Literals(['overview', 'pipeline', 'items', 'script']);
 export type RoutineTab = Schema.Schema.Type<typeof RoutineTab>;
 
 const RoutineViewStateSchema = Schema.Struct({

@@ -21,8 +21,8 @@ const MESSAGES = '[data-testid="support.messages.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
 const PIPELINE = '[data-testid="routine.pipeline"]';
 const ITEM = '[data-testid="routine.pipeline.item"]';
-const PANEL = '[data-testid="routine.pipeline.panel"]';
-const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const PANEL = '[data-testid="routine.pipeline.items.panel"]';
+const ITEMS_TAB = '[data-testid="routine.tab.items"]';
 const FIRST =
   'Build a pipeline over the support inbox from the support stages. For now it should only match each sender to a person and an organization.';
 const FACTS = "Add the facts stage, so it reads each message's statements, questions and requests.";
@@ -41,9 +41,9 @@ const inThread = (text) =>
     (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(text),
   );
 
-/** Waits until the routine has `runs` tested runs, opens its Pipeline tab, and waits for `count` cards with `stages`. */
+/** Waits until the routine has `runs` tested runs, opens its Items tab, and waits for `count` cards with `stages`. */
 const waitForTest = async (demo, page, runs, stages, count) => {
-  // The Overview carries the state; once the Pipeline tab is open only its panel is there, with the same counts.
+  // The Overview carries the state; once the Items tab is open only its panel is there, with the same counts.
   await page.waitForFunction(
     ({ pipeline, panel, runs }) => {
       const overview = document.querySelector(pipeline);
@@ -56,9 +56,9 @@ const waitForTest = async (demo, page, runs, stages, count) => {
     { pipeline: PIPELINE, panel: PANEL, runs },
     { timeout: AGENT_TIMEOUT, polling: 500 },
   );
-  // The routine opens on its Overview; the cards are on the Pipeline tab.
-  if ((await page.locator(ITEM).count()) === 0 && (await page.locator(PIPELINE_TAB).count()) > 0) {
-    await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+  // The routine opens on its Overview; the cards are on the Items tab.
+  if ((await page.locator(ITEM).count()) === 0 && (await page.locator(ITEMS_TAB).count()) > 0) {
+    await demo.click({ selector: ITEMS_TAB, label: 'Items' });
   }
   await page.waitForFunction(
     ({ item, stages, count }) =>

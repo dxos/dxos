@@ -19,11 +19,12 @@ import { useObject, useResolveRef } from '@dxos/echo-react';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Tabs from '@dxos/react-ui/Tabs';
 
-import { PipelinePanel, PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
+import { PipelineItems, PipelinePanel, PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
@@ -37,7 +38,8 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * the live routine in place; each trigger's on/off state is toggled inline in the trigger editor. A routine whose
  * action is a script gets a Script tab holding that script's own article.
  *
- * A routine marked as a pipeline gets a Pipeline tab with the stages of its last run, and a last form section with
+ * A routine marked as a pipeline gets a Pipeline tab with the stages of its last run, an Items tab with how each item
+ * went through them, and a last form section with
  * its state and totals whose Details switches to that tab; its toolbar's Run reads Run now and gains Enable and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
@@ -76,7 +78,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const setTab = useCallback((tab: RoutineTab) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // A tab whose content went away (no longer a pipeline, an action that is no longer a script) reads as Overview.
   const tab: RoutineTab =
-    (storedTab === 'pipeline' && !pipeline) || (storedTab === 'script' && !script) ? 'overview' : storedTab;
+    ((storedTab === 'pipeline' || storedTab === 'items') && !pipeline) || (storedTab === 'script' && !script)
+      ? 'overview'
+      : storedTab;
 
   const tabs = useRoutineTabs({ pipeline, script: script !== undefined });
 
@@ -173,6 +177,11 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
             <RoutinePipeline db={db} routine={subject} />
           </Panel.Body>
         )}
+        {tab === 'items' && (
+          <Panel.Body>
+            <RoutineItems db={db} routine={subject} />
+          </Panel.Body>
+        )}
         {tab === 'script' && script && (
           <Panel.Body asChild>
             {/* As a section, so the script shows without its own toolbar under the routine's. A section's editor
@@ -221,11 +230,32 @@ const RoutinePipeline = ({ db, routine }: { db: Database.Database; routine: Rout
   <PipelinePanel {...usePipeline(db, routine)} />
 );
 
+/** The Items tab: one card per item the pipeline's runs reported on, with how it went through each stage. */
+const RoutineItems = ({ db, routine }: { db: Database.Database; routine: Routine.Routine }) => {
+  const { t } = UiHooks.useTranslation(RoutineNamespace.key);
+  const { state, runs, items = [] } = usePipeline(db, routine);
+  return (
+    <Layout.Flex
+      column
+      classNames='dx-fill min-w-0 min-h-0'
+      data-testid='routine.pipeline.items.panel'
+      data-state={state}
+      data-runs={runs}
+    >
+      {items.length === 0 ? (
+        <p className='p-trim-md text-sm text-fg-muted'>{t('pipeline.items.empty.label')}</p>
+      ) : (
+        <PipelineItems items={items} />
+      )}
+    </Layout.Flex>
+  );
+};
+
 //
 // Hooks
 //
 
-/** The view tabs: Overview always, Pipeline for a pipeline, Script for a routine whose action is a script. */
+/** The view tabs: Overview always, Pipeline and Items for a pipeline, Script for a routine whose action is a script. */
 const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boolean }) => {
   const { t } = UiHooks.useTranslation(RoutineNamespace.key);
   return useMemo(
@@ -237,6 +267,11 @@ const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boole
         {pipeline && (
           <Tabs.Trigger value='pipeline' data-testid='routine.tab.pipeline'>
             {t('tab.pipeline.label')}
+          </Tabs.Trigger>
+        )}
+        {pipeline && (
+          <Tabs.Trigger value='items' data-testid='routine.tab.items'>
+            {t('tab.items.label')}
           </Tabs.Trigger>
         )}
         {script && (

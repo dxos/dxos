@@ -97,6 +97,7 @@ export const translations: Theme.Resource[] = [
         'tabs.label': 'Views',
         'tab.overview.label': 'Overview',
         'tab.pipeline.label': 'Pipeline',
+        'tab.items.label': 'Items',
         'tab.script.label': 'Script',
 
         'history.empty.message': 'No runs yet.',
@@ -130,6 +131,7 @@ export const translations: Theme.Resource[] = [
         'pipeline.reset.label': 'Reset to the beginning',
         'pipeline.empty.draft.label': 'The script is empty. Ask the assistant to build it.',
         'pipeline.empty.untested.label': 'No stages yet. Run it to see what each stage does.',
+        'pipeline.items.empty.label': 'No items yet. Run it to see how each item goes through the stages.',
         'pipeline.run.label': 'Run now',
         'pipeline.enable.label': 'Enable',
         'disabled.label': 'Disabled',

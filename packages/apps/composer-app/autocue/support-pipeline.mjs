@@ -50,7 +50,7 @@ const EMAILS = [
 ];
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
-const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const ITEMS_TAB = '[data-testid="routine.tab.items"]';
 const ITEM = '[data-testid="routine.pipeline.item"]';
 const PLANK = '[data-testid="deck.plank"]';
 const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
@@ -201,7 +201,7 @@ const deliver = (page, emails) =>
     { name: SPACE, emails },
   );
 
-/** Opens the routine's Pipeline tab and waits until `count` cards show every one of `stages` succeeded. */
+/** Opens the routine's Items tab and waits until `count` cards show every one of `stages` succeeded. */
 const showCards = async (demo, page, stages, count) => {
   const name = await pipelineName(page);
   if (!name) {
@@ -209,8 +209,8 @@ const showCards = async (demo, page, stages, count) => {
   }
   await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
   await openTreeItem(demo, page, ['Routines'], name);
-  await page.locator(PIPELINE_TAB).first().waitFor({ timeout: 30_000 });
-  await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+  await page.locator(ITEMS_TAB).first().waitFor({ timeout: 30_000 });
+  await demo.click({ selector: ITEMS_TAB, label: 'Items' });
   await page.waitForFunction(
     ({ item, stages, count }) =>
       [...document.querySelectorAll(item)].filter((card) =>
