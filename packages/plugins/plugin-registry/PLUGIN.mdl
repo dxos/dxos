@@ -1,0 +1,202 @@
+---
+id: org.dxos.plugin.registry
+name: RegistryPlugin
+version: 0.1.0
+---
+
+The plugin catalog of `DXOS` Composer: browse, enable, install and configure plugins, choose which plugins a space
+runs, and see the services a space's agents can reach.
+
+This spec covers the space settings pages the plugin contributes. The account-wide plugin catalog is not yet specified
+here.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.services: Registries, listings and discovery through the service broker.
+```
+
+```mdl
+uses org.dxos.plugin.apify: Its registry reads the token a run needs from the space's credentials under its own id (org.dxos.plugin.apify#F-3.2), the lookup the Services page repeats.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                          |
+| ----------- | ---------------------------- |
+| `feat`      | `org.dxos.mdl.feat@1.0`      |
+| `component` | `org.dxos.mdl.component@1.0` |
+| `decision`  | `org.dxos.mdl.decision@1.0`  |
+
+## Components
+
+```mdl
+component ServicesPanel
+  desc: The Services page of a space's settings. Presentational; the space settings container reads the registries from the app's capabilities and searches through the app's service broker.
+  props:
+    registries: RegistryRow[]       # every source a search reaches, the Composer Plugin Registry last
+    query: string
+    searching?: boolean
+    groups?: ResultGroup[]          # absent before the first search
+    selected?: string               # key of the selected listing
+    credential?: CredentialState    # checking | present | missing, for the selected listing
+  emits:
+    onQueryChange(query: string)
+    onSelect(key?: string)
+  layout: |
+    ┌──────────────────────────────────────────────────────────────┐
+    │ [search every registry…]                                     │
+    ├───────────────────────────────┬──────────────────────────────┤
+    │ REGISTRIES                    │ ServiceDetail                │
+    │ ┌────────┐┌────────┐┌───────┐ │  (only while one is selected)│
+    │ │ card   ││ card   ││ card  │ │                              │
+    │ └────────┘└────────┘└───────┘ │                              │
+    │ RESULTS                       │                              │
+    │ [error banner per failed src] │                              │
+    │ Registry (n)                  │                              │
+    │   title  key · methods  price │                              │
+    └───────────────────────────────┴──────────────────────────────┘
+```
+
+```mdl
+component RegistryCard
+  desc: One source of services, on a card like a plugin's in the catalog.
+  props:
+    registry: RegistryRow           # name, site, icon, count?, exact?, plugin?, error?
+```
+
+```mdl
+component ServiceDetail
+  desc: One listing, laid out with the same Detail parts as a plugin's page.
+  props:
+    service: ServiceView
+    registry?: RegistryRow
+    credential?: CredentialState
+    credentialSource?: string
+  emits:
+    onClose()
+```
+
+```mdl
+component Detail
+  desc: The page of a catalog entry, shared by PluginDetail and ServiceDetail — a header with the entry's icon, title, trailing control and subtitle, then titled sections, external links and chips.
+```
+
+## Features
+
+```mdl
+feat F-1: The Services page of a space's settings
+
+  req F-1.1: A space's settings section has a Services page.
+
+  req F-1.2: The page lists every registry contributed as `Capabilities.ServiceRegistry` by an enabled plugin, as a card
+    with the registry's name, its id as its site, the icon of the plugin that contributed it, and that plugin's name.
+
+  req F-1.3: A registry's card shows its size as the registry states it, with `+` where the size is a lower bound. A
+    registry that states no size shows no count; one whose size fails to load shows why.
+
+  req F-1.4: After the registries, the page lists the Composer Plugin Registry: the providers of the app's enabled
+    plugins, counted live from what the app's service broker lists.
+
+  req F-1.5: A search box searches every registry and the app's own providers through the app's service broker
+    (`ServiceBroker.search({ text })`), bound to the space, once typing pauses for 300 ms. The last results stay on
+    screen while a newer search runs.
+
+  req F-1.6: Results are grouped by source in the order the sources are listed: a listing belongs to the registry whose
+    id is its host, and every other listing to the Composer Plugin Registry. A source that found nothing is left out.
+
+  req F-1.7: Each result shows the listing's title, its key, its methods as listed, its price where it states one, and
+    its authentication where it needs a credential.
+
+  req F-1.8: A source that could not answer is shown above the results as an error banner naming the source and its
+    message, while the other sources' results still show.
+
+  req F-1.9: Selecting a result opens its detail beside the results: its description, each method with its parameters
+    (an optional one marked `?`) and summary where the listing describes them, every pricing field it states, how it
+    authenticates, a link to its listing, and its categories. On a phone the detail replaces the results.
+
+  req F-1.10: For a listing that needs a credential, the detail says whether the space holds an access token under the
+    id of the registry that listed it, read through the `CredentialsService` the service broker provides for the space.
+```
+
+## Changelog
+
+```mdl
+decision D-1: A space's settings have a Services page that shows the connected registries and searches them, built from the plugin registry's components.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-1.1, F-1.2, F-1.5, ServicesPanel]
+```
+
+```mdl
+decision D-2: The plugin registry owns the Services page, contributed beside its Plugins page. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1]
+  why: The plugin already contributes a space settings page and owns the catalog components the page is built from, and it depends on plugin-space and the compute package already; a registry is read through `Capabilities.ServiceRegistry` in the app framework, so no registry plugin needs to be a dependency.
+  rejected: Plugin-space, which would take on the compute and catalog UI it has no other use for; a new plugin, for one page.
+```
+
+```mdl
+decision D-3: The Composer Plugin Registry is a row of its own, sized by what the app's broker lists, and every listing whose host is no registry is grouped under it. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4, F-1.6]
+  why: The broker's search answers from the app's own providers too, and those carry the host's id rather than a registry's.
+```
+
+```mdl
+decision D-4: A registry card names the plugin that contributed it, found by the module that contributed the capability, and a registry with no size shows no count. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2, F-1.3]
+  why: Disabling that plugin is how a registry is removed from what the space's agents reach; a registry states no size when it cannot count without reading all of it.
+```
+
+```mdl
+decision D-5: The search runs as the space after a 300 ms pause, groups results by source, and reports each failed source in a banner above the results. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.5, F-1.6, F-1.7, F-1.8]
+  why: A registry may read the space's credentials to search; registries answer over the network, so one search per word rather than per letter; a failed source must not hide the others' answers.
+```
+
+```mdl
+decision D-6: The detail of a listing opens beside the results and states its methods with their parameters, its pricing, how it authenticates, and whether the space holds the token it needs. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.9, F-1.10, ServiceDetail]
+  why: Choosing among listings means comparing them, so the results stay in view; parameters come from the `operations` or `tools` metadata the registries already state.
+  rejected: Opening the detail as its own plank, as a plugin's page does, which would leave the settings section.
+```
+
+```mdl
+decision D-7: Whether the space holds a credential is read through the broker's `CredentialsService` for the space, under the registry's id. Fills in [D-6].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.10]
+  why: It is the lookup a registry makes when a call runs (org.dxos.plugin.apify#F-3.2), so a token EDGE custodies counts too.
+  rejected: Querying the space for `AccessToken` objects, which misses tokens EDGE custodies.
+```
+
+```mdl
+decision D-8: The plugin page and the service detail share one set of Detail parts, the plugin list and the registry cards one card grid, and both pages one search bar; results are a selectable list grouped by registry. Fills in [D-1].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Detail, ServiceDetail, RegistryCard, ServicesPanel]
+  why: The two pages are the same kind of catalog, so they read and change alike; a grouped list keeps each result's registry visible without a column for it.
+```

@@ -1,0 +1,98 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import * as EffectEx from '@dxos/effect/EffectEx';
+
+import { COMPOSER_REGISTRY_ID, groupResults, needsCredential } from './services.ts';
+import { mockBroker, mockRegistries } from './testing/services.ts';
+
+const rows = (sources: ReturnType<typeof mockRegistries>) => [
+  ...sources.map(({ registry }) => ({ id: registry.id, name: registry.name })),
+  { id: COMPOSER_REGISTRY_ID, name: 'Composer Plugin Registry' },
+];
+
+const search = (text: string, options?: Parameters<typeof mockRegistries>[0]) => {
+  const sources = mockRegistries(options);
+  return EffectEx.runPromise(mockBroker(sources).search({ text }, {})).then((result) =>
+    groupResults(result, rows(sources)),
+  );
+};
+
+describe('groupResults', () => {
+  test('groups listings by the registry that listed them, in the order the registries are listed', async ({
+    expect,
+  }) => {
+    const groups = await search('weather');
+    expect(groups.map((group) => group.registry)).toEqual([
+      'apis.guru',
+      'registry.modelcontextprotocol.io',
+      'apify.com',
+      COMPOSER_REGISTRY_ID,
+    ]);
+    expect(groups.find((group) => group.registry === 'apify.com')?.services.map((service) => service.key)).toEqual([
+      'apify.com/apify/weather-scraper',
+    ]);
+  });
+
+  test("puts the app's own providers under the Composer Plugin Registry", async ({ expect }) => {
+    const groups = await search('geocoder');
+    expect(groups).toHaveLength(1);
+    expect(groups[0].registry).toBe(COMPOSER_REGISTRY_ID);
+    expect(groups[0].services[0]).toMatchObject({ key: 'org.dxos.service.geocoder', title: 'Geocoder' });
+  });
+
+  test('leaves out a source that found nothing, and keeps one that failed with its error', async ({ expect }) => {
+    const groups = await search('google maps', { failing: ['apis.guru'] });
+    expect(groups.map((group) => [group.registry, group.services.length, group.error])).toEqual([
+      ['apis.guru', 0, 'The APIs.guru catalog did not answer.'],
+      ['apify.com', 1, undefined],
+    ]);
+  });
+
+  test('names an error from a source it does not list by its id', ({ expect }) => {
+    const groups = groupResults({ services: [], errors: [{ registry: 'down.test', message: 'Down.' }] }, []);
+    expect(groups).toEqual([{ registry: 'down.test', name: 'down.test', services: [], error: 'Down.' }]);
+  });
+});
+
+describe('toServiceView', () => {
+  test('reads each method with the parameters its listing describes', async ({ expect }) => {
+    const [guru] = await search('weather.gov');
+    const [service] = guru.services;
+    expect(service.methods.map((method) => method.name)).toEqual([
+      'getAlertsActive',
+      'getPoint',
+      'getGridpointForecast',
+    ]);
+    expect(service.methods[1]).toEqual({
+      name: 'getPoint',
+      summary: 'Returns metadata about a given latitude/longitude point.',
+      parameters: ['point'],
+      required: ['point'],
+    });
+    expect(needsCredential(service)).toBe(false);
+  });
+
+  test('reads MCP tools as methods', async ({ expect }) => {
+    const [group] = await search('alert tools');
+    expect(group.services[0].methods[1]).toMatchObject({ name: 'getAlerts', parameters: ['state'] });
+  });
+
+  test("states a listing's price, and that it needs a credential", async ({ expect }) => {
+    const [apify] = await search('google maps');
+    const [service] = apify.services;
+    expect(service.price).toBe('$0.004 · pay per event');
+    expect(service.pricing).toContainEqual(['primary event price', '$0.004']);
+    expect(service.pricing).toContainEqual(['review-scraped', '$0.0005']);
+    expect(needsCredential(service)).toBe(true);
+  });
+
+  test('calls a free listing free', async ({ expect }) => {
+    const groups = await search('weather scraper');
+    const apify = groups.find((group) => group.registry === 'apify.com');
+    expect(apify?.services[0].price).toBe('Free');
+  });
+});

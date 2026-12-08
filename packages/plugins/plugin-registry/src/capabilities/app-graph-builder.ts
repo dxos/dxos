@@ -22,7 +22,7 @@ import * as Position from '@dxos/util/Position';
 import { LOAD_PLUGIN_DIALOG, type RegistryPluginOptions } from '#types';
 
 import { getCategoryPredicate, getPopulatedCategories, getRemotePluginIds } from '../categories.ts';
-import { SPACE_SETTINGS_ID, SPACE_SETTINGS_TYPE } from '../constants.ts';
+import { SPACE_SERVICES_ID, SPACE_SERVICES_TYPE, SPACE_SETTINGS_ID, SPACE_SETTINGS_TYPE } from '../constants.ts';
 import { RegistryNamespace } from '../namespace.ts';
 import { PLUGINS_SEGMENT, REGISTRY_ID } from '../paths.ts';
 
@@ -68,6 +68,23 @@ export default Capability.makeModule(
               type: SPACE_SETTINGS_TYPE,
               label: ['space-plugins.label', { ns: RegistryNamespace.key }],
               icon: 'ph--squares-four--regular',
+              iconHue: 'emerald',
+              position: Position.last,
+            }),
+          ]),
+      }),
+      // The services panel beside it: the registries a space's agents reach, and a search over them.
+      AppGraphBuilder.createExtension({
+        id: 'spaceSettingsServices',
+        url: { key: SPACE_SERVICES_ID, kind: 'singleton', path: [SpaceSchema.SETTINGS_SECTION_ID] },
+        match: GraphNodeMatcher.whenNodeType(SpaceSchema.SETTINGS_SECTION_TYPE),
+        connector: () =>
+          Effect.succeed([
+            AppNode.makeSettingsPanel({
+              id: SPACE_SERVICES_ID,
+              type: SPACE_SERVICES_TYPE,
+              label: ['space-services.label', { ns: RegistryNamespace.key }],
+              icon: 'ph--plugs-connected--regular',
               iconHue: 'emerald',
               position: Position.last,
             }),
