@@ -119,17 +119,20 @@ const settingsOf = (
 /** A `Canvas`'s settings and style classes; a class's uses are counted across its open scene's layouts. */
 const SceneCanvasProperties = ({ canvas: subject }: { canvas: Canvas.Canvas }) => {
   const [canvas] = useObject(subject);
+  // The layout is an object of its own, which a peer may change without touching the canvas.
+  const layout = openLayout2D(subject);
+  useObjectValue(layout);
+  const values = valuesOf(canvas.settings, layout);
+  // An autosave sends every field, so a layout field is written only when it differs from what the form showed.
+  const { viewScale: shownScale, lattice: shownLattice } = values;
   const handleSave = useCallback(
     (next: CanvasPropertiesValues) => {
       // The lattice and the view scale are each layout's own, so they write the layouts rather than the settings.
       const layout = openLayout2D(subject);
-      const lattice = layout?.lattice !== undefined;
-      next.viewScale !== undefined &&
-        next.viewScale !== (layout?.viewScale ?? 'fit') &&
-        setLayoutViewScale(subject, next.viewScale);
+      next.viewScale !== undefined && next.viewScale !== shownScale && setLayoutViewScale(subject, next.viewScale);
       const stored = subject.settings?.grid;
       const shown = stored ?? defaultGrid(layout);
-      next.lattice !== lattice && setLayoutLattice(subject, next.lattice === true);
+      (next.lattice ?? false) !== (shownLattice ?? false) && setLayoutLattice(subject, next.lattice === true);
       Obj.update(subject, (subject) => {
         // ECHO stores no `undefined`, so an unset value removes its key.
         subject.settings = Object.fromEntries(
@@ -139,7 +142,7 @@ const SceneCanvasProperties = ({ canvas: subject }: { canvas: Canvas.Canvas }) =
         );
       });
     },
-    [subject],
+    [subject, shownScale, shownLattice],
   );
   // The style classes are the canvas model's named styles.
   const styleModel = canvasModel2D(subject);
@@ -161,7 +164,7 @@ const SceneCanvasProperties = ({ canvas: subject }: { canvas: Canvas.Canvas }) =
   const handleDelete = useCallback((id: string) => deleteNamedStyle(subject, id), [subject]);
   return (
     <PropertiesView
-      values={valuesOf(canvas.settings, openLayout2D(subject))}
+      values={values}
       onSave={handleSave}
       classes={classes}
       uses={uses}

@@ -113,18 +113,22 @@ const sameLattice = (left: Scene.Lattice | undefined, right: Scene.Lattice | und
 
 /**
  * What a save writes to the open layout. A save of an untouched form is no edit at all; a grid of none or less than
- * one is no pitch, so it is left as it was. The lattice is the form's counts times the grid, so a change of grid
+ * one is no pitch, so it is left as it was. A view scale equal to the host's `fallback` is unset, so the layout keeps
+ * following the host; any other is stored, so it holds against the host's. The lattice is the form's counts times the grid, so a change of grid
  * while the lattice is on rescales it. The grid in force is written with every edit: a layout that stores none takes
  * its pitch from its lattice, and the counts just typed would otherwise be read back against a different grid.
  */
-export const drawingWrites = (current: DrawingValues, next: DrawingValues): LayoutIntent[] => {
+export const drawingWrites = (
+  current: DrawingValues,
+  next: DrawingValues,
+  fallback: Scene.ViewScale = 'fit',
+): LayoutIntent[] => {
   const before = pitch(current) ?? DEFAULT_GRID;
   const grid = pitch(next) ?? before;
   const lattice = latticeOf(next, grid);
   const changed = !sameLattice(latticeOf(current, before), lattice);
   const sized = grid !== before || changed;
-  // Unset is `fit`, so choosing it removes the field rather than storing the default.
-  const scaled = (next.viewScale ?? 'fit') !== (current.viewScale ?? 'fit');
+  const scaled = (next.viewScale ?? fallback) !== (current.viewScale ?? fallback);
   if (!sized && !scaled) {
     return [];
   }
@@ -133,7 +137,7 @@ export const drawingWrites = (current: DrawingValues, next: DrawingValues): Layo
       kind: 'layout',
       patch: {
         ...(sized ? { grid, ...(changed ? { lattice } : {}) } : {}),
-        ...(scaled ? { viewScale: next.viewScale === 'grid' ? 'grid' : undefined } : {}),
+        ...(scaled ? { viewScale: next.viewScale === fallback ? undefined : next.viewScale } : {}),
       },
     },
   ];
@@ -153,8 +157,9 @@ export const drawingSaves = (
   layout: string,
   current: DrawingValues,
   next: DrawingValues,
+  fallback: Scene.ViewScale = 'fit',
 ): DrawingSave[] => {
-  const [intent] = drawingWrites(current, next);
+  const [intent] = drawingWrites(current, next, fallback);
   if (!intent) {
     return [];
   }

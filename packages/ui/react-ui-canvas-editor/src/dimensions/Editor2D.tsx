@@ -9,6 +9,7 @@ import { rootScene } from '@dxos/scene';
 
 import { type InspectorMode } from '../components/index.ts';
 import {
+  DefaultViewScaleContext,
   DrawingSection,
   type EditorDisplay,
   LayersSection,
@@ -154,24 +155,26 @@ const Editor2DRoot = ({
   );
   return (
     <Canvas2DHost value={host}>
-      <SceneEditor.Root
-        config={config}
-        document={document}
-        scene={scene ?? rootScene(document)?.id ?? ''}
-        readonly={readonly}
-        onReadonlyChange={onReadonlyChange}
-        onIntent={onIntent}
-        onModelIntent={onModelIntent}
-        display={display}
-        onDisplayChange={onDisplayChange}
-        camera={camera}
-        authoredCamera={AUTHORED_CAMERA}
-        onCameraChange={setCamera}
-        docked={inspectors === 'docked'}
-        onDockedChange={onDockedChange}
-      >
-        {children}
-      </SceneEditor.Root>
+      <DefaultViewScaleContext.Provider value={viewScale ?? 'fit'}>
+        <SceneEditor.Root
+          config={config}
+          document={document}
+          scene={scene ?? rootScene(document)?.id ?? ''}
+          readonly={readonly}
+          onReadonlyChange={onReadonlyChange}
+          onIntent={onIntent}
+          onModelIntent={onModelIntent}
+          display={display}
+          onDisplayChange={onDisplayChange}
+          camera={camera}
+          authoredCamera={AUTHORED_CAMERA}
+          onCameraChange={setCamera}
+          docked={inspectors === 'docked'}
+          onDockedChange={onDockedChange}
+        >
+          {children}
+        </SceneEditor.Root>
+      </DefaultViewScaleContext.Provider>
     </Canvas2DHost>
   );
 };

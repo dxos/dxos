@@ -330,7 +330,7 @@ const CanvasEngine = ({
       inset,
       viewScale: viewScaleOf,
       frame,
-      camera: { animateTo, target: cameraTarget, setOpening },
+      camera: { animateTo, target: cameraTarget, setOpening, cancel: cancelAnimation },
       fit: { enterFit, exitFit, takeOver: () => (interactedRef.current = true) },
       look: { onThemeChange: handleThemeChange, onBackgroundGridChange },
       history,

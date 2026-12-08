@@ -7,11 +7,11 @@ import { describe, test } from 'vitest';
 
 import { isInstanceNode, isViewNode, linkMarkers } from '@dxos/scene';
 
-import { ViewBuilder, type ViewTree } from '../builder/index.ts';
+import { ViewBuilder, type ViewElement, type ViewTree } from '../builder/index.ts';
 import { defaultNodeRegistry } from '../components/index.ts';
 import { type BackgroundGrid } from '../model/index.ts';
 import { createCanvasAtoms } from './atoms.ts';
-import { type LookHandlers, createCanvasController } from './controller.ts';
+import { type CameraMotion, type LookHandlers, createCanvasController } from './controller.ts';
 import { createDrawState, drawStateVersions } from './draw-state.ts';
 import { createDrawScene, withHistory } from './draw.ts';
 import { createLocalHistory } from './history.ts';
@@ -47,11 +47,19 @@ const deep = () =>
     ]).at({ x: 512, y: 0, width: 512, height: 256 }),
   ]).build();
 
+/** Views nested `depth` levels below the root, `l1` holding `l2` and so on, each beside a rectangle. */
+const chain = (depth: number, level = 1): ViewElement =>
+  ViewBuilder.view(level === 1 ? 'root' : `l${level - 1}`, [
+    ViewBuilder.rect(`r${level}`, box(0)),
+    ...(level <= depth ? [chain(depth, level + 1).at({ x: 512, y: 0, width: 512, height: 256 })] : []),
+  ]);
+
 const setup = ({
   readonly = false,
   tree = flat(),
   look = {},
-}: { readonly?: boolean; tree?: ViewTree; look?: LookHandlers } = {}) => {
+  camera,
+}: { readonly?: boolean; tree?: ViewTree; look?: LookHandlers; camera?: CameraMotion } = {}) => {
   const registry = Registry.make();
   const store = createDrawState(tree.views);
   const atoms = createCanvasAtoms(tree.root);
@@ -74,6 +82,7 @@ const setup = ({
     viewport: () => VIEWPORT,
     inset: () => 0,
     look: () => look,
+    camera: camera && (() => camera),
     history: () => history,
     createId: (prefix) => `${prefix}-${next++}`,
   });
@@ -148,6 +157,40 @@ describe('CanvasController', () => {
       expect(registry.get(atoms.path)).toEqual(['root']);
       controller.navigation.openView(['root', 'grand'], { animate: false });
       expect(registry.get(atoms.path)).toEqual(['root']);
+    });
+
+    test('a jump of more than two levels cuts: it stops a drill under way and fades rather than zooms', ({
+      expect,
+    }) => {
+      // A camera whose moves land only when the test says, so a drill can be left in flight.
+      let pending: (() => void) | undefined;
+      let cancelled = 0;
+      const { registry, atoms, controller } = setup({
+        tree: chain(4).build(),
+        camera: {
+          animateTo: (_target, done) => (pending = done),
+          target: () => registry.get(atoms.camera),
+          setOpening: () => {},
+          cancel: () => {
+            cancelled++;
+            pending = undefined;
+          },
+        },
+      });
+      controller.navigation.openView(['root', 'l1', 'l2', 'l3'], { animate: false });
+      // One level, animated: the drill into l4 is still flying when the jump comes.
+      controller.navigation.openView(['root', 'l1', 'l2', 'l3', 'l4'], { animate: true });
+      expect(pending).toBeDefined();
+      controller.navigation.openView(['root'], { animate: true });
+      expect(cancelled).toBe(1);
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root']);
+      expect(registry.get(atoms.cut)).toBe(1);
+      const history = registry.get(atoms.history);
+      expect(registry.get(atoms.camera)).toEqual(history.entries[history.index].camera);
+      // Two levels still zoom.
+      controller.navigation.openView(['root', 'l1', 'l2'], { animate: true });
+      expect(registry.get(atoms.cut)).toBe(1);
     });
 
     test('openView leaves isolation first', ({ expect }) => {

@@ -86,12 +86,19 @@ describe('drawingWrites', () => {
     expect(drawingWrites(VALUES, { ...VALUES, grid: 24 })).toEqual([{ kind: 'layout', patch: { grid: 24 } }]);
   });
 
-  test('a view scale is written alone, and choosing fit unsets it as the default', ({ expect }) => {
+  test("a view scale is written alone, and choosing the host's default unsets it", ({ expect }) => {
     expect(drawingWrites(VALUES, { ...VALUES, viewScale: 'fit' })).toEqual([]);
     expect(drawingWrites(VALUES, { ...VALUES, viewScale: 'grid' })).toEqual([
       { kind: 'layout', patch: { viewScale: 'grid' } },
     ]);
     expect(drawingWrites({ ...VALUES, viewScale: 'grid' }, { ...VALUES, viewScale: 'fit' })).toEqual([
+      { kind: 'layout', patch: { viewScale: undefined } },
+    ]);
+    // A host that draws grid by default: fit must be stored to hold against it, and grid unsets back to the host's.
+    expect(drawingWrites({ ...VALUES, viewScale: 'grid' }, { ...VALUES, viewScale: 'fit' }, 'grid')).toEqual([
+      { kind: 'layout', patch: { viewScale: 'fit' } },
+    ]);
+    expect(drawingWrites({ ...VALUES, viewScale: 'fit' }, { ...VALUES, viewScale: 'grid' }, 'grid')).toEqual([
       { kind: 'layout', patch: { viewScale: undefined } },
     ]);
   });

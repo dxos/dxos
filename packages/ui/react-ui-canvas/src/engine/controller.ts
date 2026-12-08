@@ -88,6 +88,8 @@ export type CameraMotion = {
   target: () => Camera;
   /** The portal a drill-in is zooming into, while it is. */
   setOpening: (id: ElementId | undefined) => void;
+  /** Stops a move under way without calling its `done`, so a camera set directly is not overtaken by it. */
+  cancel?: () => void;
 };
 
 /** What the view does around a camera move: it owns fit mode and whether the user has taken the camera over. */
@@ -676,6 +678,10 @@ export const createCanvasController = ({
     // Zooming across many levels flies through every scene between them, so a long jump cuts to the target instead.
     const cut = animate && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
     const zoom = animate && !cut;
+    if (cut) {
+      // An animated drill still in flight would complete onto the new path and push its scene there.
+      camera().cancel?.();
+    }
     if (shared < current.length) {
       drillOut(current.length - shared, zoom && descend.length === 0);
     }
