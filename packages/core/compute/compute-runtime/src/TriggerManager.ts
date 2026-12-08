@@ -28,7 +28,7 @@ import { TriggerDispatcher, type TriggerRuntimeStatus, resetFeedCursor } from '.
  * triggers are dispatched via the remote manager, local ones via the local dispatcher. `resetTrigger`
  * writes `Feed.START` to a feed trigger's cursor on the trigger object, local or remote: EDGE keeps no cursor of its
  * own and sees the change like the local dispatcher does. Neither sees a reset made while a batch that started from
- * `Feed.START` is in flight, since the stored value does not change.
+ * `Feed.START` is in flight, since the stored value does not change; reset again once that batch finishes.
  * `runPending` hands a local feed trigger's next batch to the dispatcher, switched on or not.
  */
 export const layer: Layer.Layer<
