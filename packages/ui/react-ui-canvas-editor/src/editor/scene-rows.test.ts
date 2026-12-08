@@ -54,6 +54,13 @@ describe('scene rows', () => {
     expect(rows.length).toBeGreaterThanOrEqual(MAX_VIEW_TREE_ROWS);
     expect(rows.length).toBeLessThan(MAX_VIEW_TREE_ROWS + 4);
     expect(levels.slice(0, 5).map((level) => level.length)).toEqual([4, 16, 64, 256, 1024]);
+    expect(rows.some((row) => row.truncated)).toBe(true);
+    expect(
+      levels
+        .slice(0, 4)
+        .flat()
+        .some((row) => row.truncated),
+    ).toBe(false);
   });
 
   test("a part of an Object edited in place is found in the Object's definition, where it is stored", () => {

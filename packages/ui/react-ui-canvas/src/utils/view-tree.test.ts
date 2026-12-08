@@ -66,6 +66,23 @@ describe('buildViewTree', () => {
     expect(rows.length).toBeLessThan(MAX_VIEW_TREE_ROWS + 4);
     expect(levels.slice(0, 5).map((level) => level.length)).toEqual([4, 16, 64, 256, 1024]);
     expect(levels[3].every((item) => item.label === item.path[item.path.length - 1])).toBe(true);
+    // The rows whose children were not made say so, and none of the levels made whole is marked.
+    const truncated = rows.filter((item) => item.truncated);
+    expect(truncated.length).toBeGreaterThan(0);
+    expect(truncated.every((item) => item.children.length === 0)).toBe(true);
+    expect(
+      levels
+        .slice(0, 4)
+        .flat()
+        .some((item) => item.truncated),
+    ).toBe(false);
+  });
+
+  test('a tree within the row budget marks no row truncated', ({ expect }) => {
+    const tree = createFractalTree(1);
+    const view = buildViewTree(Object.fromEntries(tree.views.map((scene) => [scene.id, scene])), tree.root);
+    const all = (items: ViewTreeItem[]): ViewTreeItem[] => items.flatMap((item) => [item, ...all(item.children)]);
+    expect(all(view.children).some((item) => item.truncated)).toBe(false);
   });
 
   test('restackZ moves an element just before or after a sibling, nodes among nodes', ({ expect }) => {

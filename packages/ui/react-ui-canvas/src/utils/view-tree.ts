@@ -45,6 +45,8 @@ export type ViewTreeItem = {
   object?: ViewPlace;
   /** The row is a hull: its children are the shapes inside it, and a row dropped on it joins them. */
   hull?: boolean;
+  /** It has contents its `children` do not list: the tree reached `MAX_VIEW_TREE_ROWS` before making them. */
+  truncated?: boolean;
   /**
    * The hull that holds the row's element, and the scene that hull is drawn in. A hull's shapes are stored in its
    * group (their `container`) but drawn, selected and moved in the scene that places it, so two rows are in one
@@ -84,7 +86,10 @@ const endLabel = (scenes: RenderLists2D, scene: RenderList2D, end: Endpoint): st
 /** Elements from the one drawn last, which is on top, to the one drawn first. */
 const frontFirst = <T extends { id: string; z?: string }>(elements: readonly T[]): T[] => sortByZ(elements).reverse();
 
-/** The most rows a views tree is built with; past it, rows further from the root list no children. */
+/**
+ * The rows a views tree is built with before it stops expanding; past it, rows further from the root are `truncated`.
+ * A row's children are made whole, never cut part way, so the tree passes it by at most the last list made.
+ */
 export const MAX_VIEW_TREE_ROWS = 2_000;
 
 /** A row's children, made when the walk reaches them: `rows` may defer children of its own with `defer`. */
@@ -101,7 +106,8 @@ export type TreeExpansion = {
 export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): void => {
   const queue = [root];
   let made = 0;
-  for (let index = 0; index < queue.length && made < budget; index++) {
+  let index = 0;
+  for (; index < queue.length && made < budget; index++) {
     const { into, rows } = queue[index];
     const items = rows((expansion) => queue.push(expansion));
     made += items.length;
@@ -109,6 +115,19 @@ export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): vo
     for (const item of items) {
       into.push(item);
     }
+  }
+  if (index === queue.length) {
+    return;
+  }
+  // A row whose children were never made would read as an empty View, so it says it has more.
+  const skipped = new Set(queue.slice(index).map(({ into }) => into));
+  const pending: ViewTreeItem[] = [];
+  root.into.forEach((item) => pending.push(item));
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    if (skipped.has(item.children)) {
+      item.truncated = true;
+    }
+    item.children.forEach((child) => pending.push(child));
   }
 };
 
@@ -126,7 +145,7 @@ export const deferred = (
  * The views tree under `root` (VIEWS.md §4, decision 3): each View's nodes front first, then its links (a link
  * lives in its container, as its endpoints may change); a frame is the View it opens, with that View's contents as its
  * children; an instance shows its object's contents, read-only. A scene reached twice on one branch is not expanded
- * again, so a cycle cannot recurse; rows past `MAX_VIEW_TREE_ROWS` list no children.
+ * again, so a cycle cannot recurse; rows past `MAX_VIEW_TREE_ROWS` are `truncated`.
  */
 export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem => {
   const contents = (

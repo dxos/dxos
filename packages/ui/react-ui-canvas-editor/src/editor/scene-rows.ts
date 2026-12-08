@@ -173,7 +173,7 @@ type Held = { scene: string; group: string };
  * element whose parts are a View is that View's row, with the View's path and its contents as children; an element
  * placing a composite shows the composite's parts read-only, each selected inside the composite opened on its own.
  * A hull is the exception among composites: its shapes are drawn and edited in the scene that places it, so their
- * rows are not read-only and select where they stand. Rows past `MAX_VIEW_TREE_ROWS` list no children.
+ * rows are not read-only and select where they stand. Rows past `MAX_VIEW_TREE_ROWS` are `truncated`.
  */
 export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): ViewTreeItem => {
   const root = sceneLayout(doc, scene);
