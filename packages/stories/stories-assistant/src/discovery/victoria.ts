@@ -71,15 +71,19 @@ const exchange = yield* rates;
 const latest = yield* exchange.getLatest({ base_currency: 'USD' });
 yield* print(\`1 USD = \${latest.rates.CAD} CAD on \${latest.date}\`);`;
 
-const scrape = `// Price a places scraper
+const scrape = `// Run the cheapest places scraper
 const found = yield* ServiceBroker.search({ text: 'google maps scraper', limit: 5 });
 const actors = found.services.filter((service) => service.metadata.title === 'Google Maps Scraper');
 yield* print(actors.map((actor) => \`\${actor.key}: $\${actor.metadata.pricing.primaryEventUsd} per \${actor.metadata.pricing.primaryEvent}\`).join('\\n'));
 const cheapest = actors.toSorted((left, right) => left.metadata.pricing.primaryEventUsd - right.metadata.pricing.primaryEventUsd)[0];
+const { startUsd = 0, primaryEventUsd } = cheapest.metadata.pricing;
 const [scraper] = yield* ServiceBroker.query(cheapest.key);
 const client = yield* scraper;
-const run = yield* Effect.match(client.run({ searchStringsArray: ['attractions'], locationQuery: 'Victoria, BC', maxCrawledPlacesPerSearch: 8 }), {
-  onSuccess: (places) => \`\${places.length} places\`,
+const run = yield* Effect.match(client.run({ searchStringsArray: ['attractions'], locationQueries: ['Victoria, BC'], maxCrawledPlacesPerSearch: 10 }), {
+  onSuccess: (places) => [
+    \`\${places.length} places for $\${(startUsd + primaryEventUsd * places.length).toFixed(3)}\`,
+    ...places.map((place) => \`\${place.title} (\${place.totalScore}★)\`),
+  ].join('\\n'),
   onFailure: (error) => \`run failed: \${error.message.split(': {')[0]}\`,
 });
 yield* print(run);`;
@@ -95,7 +99,7 @@ const generators = yield* ServiceBroker.query('org.dxos.service.studio.videoGene
 yield* print(generators.map((generator) => \`\${generator.metadata.name}: $\${generator.metadata.pricePerSecond} per second\`).join('\\n'));
 const cheapest = generators.toSorted((left, right) => left.metadata.pricePerSecond - right.metadata.pricePerSecond)[0];
 const generator = yield* cheapest;
-const clip = yield* Effect.match(generator.generate({ prompt: 'Victoria, BC harbour at dusk, float planes and the lit Parliament Buildings, cinematic', duration: 3 }), {
+const clip = yield* Effect.match(generator.generate({ prompt: 'Victoria, BC harbour at dusk, float planes and the lit Parliament Buildings, cinematic', duration: 3, resolution: '720p' }), {
   onSuccess: (video) => \`clip by \${cheapest.metadata.name}: \${video.duration} s for $\${video.cost}\`,
   onFailure: (error) => \`generate failed: \${error.message.split(': {')[0]}\`,
 });
@@ -112,10 +116,20 @@ const say = (text: string): ScriptedLanguageModel.ScriptedTurn => ({
   delay: THINKING,
 });
 
+/** The places a scraper run printed, after its count line; none when the run failed. */
+const scrapedPlaces = (scraped: string | undefined): string[] => {
+  const lines = (scraped ?? '').split('\n');
+  const counted = lines.findIndex((line) => /^\d+ places for \$/.test(line));
+  return counted < 0 ? [] : lines.slice(counted + 1).filter((line) => / \(.*★\)$/.test(line));
+};
+
+const TEASER_SAY = 'Now a 3-second teaser, from the cheapest video generator the app offers under $0.03 a second.';
+
 /**
- * The model of the scripted story: it plans the weekend in six programs, each written after reading what the last one
- * printed, so its words follow what the services really answered. Only the model is scripted; every program runs
- * through the real `eval` tool, broker, registries and services.
+ * The model of the scripted story: it plans the weekend in five programs, each written after reading what the last one
+ * printed, so its words follow what the services really answered. A scraper run that fails adds a program that finds
+ * places from a free source instead. Only the model is scripted; every program runs through the real `eval` tool,
+ * broker, registries and services.
  */
 export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => {
   // The side calls Composer's harness makes outside the conversation.
@@ -127,9 +141,43 @@ export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (reque
   }
 
   const results = toolResults(request.prompt);
-  const [located, forecasted, checked, scraped, found, made] = results;
+  const [located, forecasted, checked, scraped] = results;
   const [, latitude, longitude] = /is at (-?[\d.]+), (-?[\d.]+)/.exec(located ?? '') ?? [];
   const dates = [...(forecasted ?? '').matchAll(/(\d{4}-\d{2}-\d{2}): /g)].map(([, date]) => date);
+  const scrapedCost = match(scraped, /^\d+ places for \$([\d.]+)/m);
+  const attractions = scrapedPlaces(scraped).map((line) => line.replace(/ \(.*\)$/, ''));
+  // A failed run is followed by the free geocoder, so the teaser comes one program later.
+  const fellBack = scrapedCost === undefined;
+  const made = results[fellBack ? 5 : 4];
+
+  const answer = () => {
+    const named = fellBack
+      ? (results[4] ?? '').split('\n').filter((line) => line.trim() && !line.startsWith('['))
+      : attractions;
+    const clip = match(made, /clip by ([^:]+):/);
+    const clipCost = clip ? Number(match(made, /for \$([\d.]+)/) ?? 0) : 0;
+    const refusal = match(made, /generate failed: (.+)/);
+    const spent = Number(scrapedCost ?? 0) + clipCost;
+    return say(
+      [
+        `Here is your weekend in Victoria, BC (${dates.join(' and ') || 'Saturday and Sunday'}):`,
+        '',
+        ...(forecasted ?? '')
+          .split('\n')
+          .filter((line) => /^\d{4}-/.test(line))
+          .map((line) => `- ${line}`),
+        '',
+        `${fellBack ? 'Places within 3 km' : 'Top attractions'}: ${named.slice(0, 5).join(', ')}.`,
+        '',
+        clip
+          ? `The teaser is made by ${clip}; it is in the artifacts.`
+          : `No teaser: the video generator was refused${refusal ? ` (${refusal})` : ''}, so nothing was charged for it.`,
+        '',
+        `Spent $${spent.toFixed(2)} of the $${BUDGET_USD} budget.`,
+      ].join('\n'),
+    );
+  };
+
   switch (results.length) {
     case 0:
       return step(
@@ -152,45 +200,27 @@ export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (reque
     case 3: {
       const rate = match(checked, /1 USD = ([\d.]+) CAD/);
       return step(
-        `${rate ? `1 USD buys ${rate} CAD. ` : ''}For places to visit, I'll price a Google Maps scraper on the Apify Store and run the cheapest.`,
+        `${rate ? `1 USD buys ${rate} CAD. ` : ''}For places to visit, I'll run the cheapest Google Maps scraper on the Apify Store, capped at 10 places.`,
         scrape,
       );
     }
     case 4: {
-      const failed = /run failed/.test(scraped ?? '');
+      if (fellBack) {
+        const reason = match(scraped, /run failed: (.+)/);
+        return step(
+          `The Apify run failed${reason ? ` (${reason})` : ''}, so nothing was charged. I fall back to the free BC geocoder for attractions nearby.`,
+          places(latitude ?? '', longitude ?? ''),
+        );
+      }
       return step(
-        failed
-          ? 'The Apify run was refused: this space holds no Apify token. I spent nothing, so I fall back to the free BC geocoder for attractions nearby.'
-          : 'I have the scraper results; I will cross-check them against the free BC geocoder.',
-        places(latitude ?? '', longitude ?? ''),
+        `Apify found ${attractions.length} attractions for $${scrapedCost}, among them ${attractions.slice(0, 2).join(' and ')}. ${TEASER_SAY}`,
+        teaser,
       );
     }
     case 5:
-      return step(
-        'Now a 3-second teaser, from the cheapest video generator the app offers under $0.03 a second.',
-        teaser,
-      );
-    default: {
-      const named = (found ?? '').split('\n').filter((line) => line.trim() && !line.startsWith('['));
-      const clip = match(made, /clip by ([^:]+):/);
-      const refusal = match(made, /generate failed: (.+)/);
-      return say(
-        [
-          `Here is your weekend in Victoria, BC (${dates.join(' and ') || 'Saturday and Sunday'}):`,
-          '',
-          ...(forecasted ?? '')
-            .split('\n')
-            .filter((line) => /^\d{4}-/.test(line))
-            .map((line) => `- ${line}`),
-          '',
-          `Places within 3 km: ${named.slice(0, 5).join(', ')}.`,
-          '',
-          clip
-            ? `The teaser is made by ${clip}; it is in the artifacts.`
-            : `No teaser: the video generator was refused${refusal ? ` (${refusal})` : ''}, so nothing was charged for it.`,
-        ].join('\n'),
-      );
-    }
+      return fellBack ? step(TEASER_SAY, teaser) : answer();
+    default:
+      return answer();
   }
 };
 
@@ -201,6 +231,23 @@ const stringOf = (value: unknown): string =>
 
 /** What the demo shows beside the chat for a call that answered: a forecast, the places, the clip. */
 export const victoriaArtifacts = ({ id, info, method, result }: AnsweredCall): readonly Artifact[] => {
+  // An Apify run answers with its dataset, one item per place.
+  if (method === 'run' && Array.isArray(result)) {
+    return [
+      {
+        kind: 'table',
+        id,
+        title: 'Attractions',
+        serviceKey: info.key,
+        columns: ['Place', 'Rating'],
+        rows: result.flatMap((place) =>
+          isRecord(place)
+            ? [[stringOf(place.title), place.totalScore === undefined ? '' : `${stringOf(place.totalScore)}★`]]
+            : [],
+        ),
+      },
+    ];
+  }
   if (!isRecord(result)) {
     return [];
   }

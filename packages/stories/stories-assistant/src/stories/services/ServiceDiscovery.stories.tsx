@@ -127,8 +127,11 @@ const plugins = (recorder: Recorder) => [
   ServiceDiscoveryPlugin({ recorder, artifacts: victoriaArtifacts }),
 ];
 
-// Seeded only when the environment holds one, since every generation is billed to its account.
-const accessTokens = StoryHarness.accessTokensFromEnv({ 'cloudflare.com': import.meta.env.VITE_CLOUDFLARE_API_TOKEN });
+// Seeded only when the dev server was started with them, since every run and generation is billed to their accounts.
+const accessTokens = StoryHarness.accessTokensFromEnv({
+  'cloudflare.com': import.meta.env.VITE_CLOUDFLARE_API_TOKEN,
+  'apify.com': import.meta.env.VITE_APIFY_TOKEN,
+});
 
 const meta: Meta<StoryArgs> = {
   title: 'stories/stories-assistant/services/ServiceDiscovery',

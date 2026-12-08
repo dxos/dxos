@@ -625,11 +625,14 @@ test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a bud
     what the last one printed; every program runs through the real `eval` tool in code mode's worker sandbox, against
     the real registries and services [F-9.10]. Each program is a card in the middle stack with a pill for each service
     call it makes, each service it touches is a card below with its methods, calls and cost, and what it makes lands
-    on the right.
+    on the right. The Apify run and the teaser are real and billed: the space holds an Apify token and a Cloudflare
+    grant, seeded from the environment the storybook was started with.
   actors: human
   status: verified
   given:
     - storybook serves `stories/stories-assistant/services/ServiceDiscovery` `Scripted` in isolation mode
+    - the storybook was started with `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN`, so the story's space holds an
+      Apify access token and a Cloudflare grant
   steps:
     - name: See the registries
       do: Open the story; the assistant starts on its own.
@@ -651,24 +654,26 @@ test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a bud
     - name: Look up holidays and the CAD rate
       do: Wait for the third script to finish.
       expect: Script 3 prints the BC holidays that weekend, if any, and the day's USD to CAD rate, with `province` and `getLatest` pills that read ok.
-    - name: Price an Apify scraper and be refused for want of a token
-      do: Wait for the scraper run to be refused.
+    - name: Run the cheapest Apify scraper for ten attractions
+      do: Wait for the Apify run.
       expect: |
-        Script 4 lists the Google Maps scrapers with their prices and runs the cheapest; its `run` pill reads failed,
-        in red, the script prints "Add an Apify access token to this space", and the spend is still $0.00.
-    - name: Fall back to free places
-      do: Wait for the places table.
-      expect: Script 5's `getOccupantsNear` pill reads ok, and a Places nearby table of attractions within 3 km appears.
+        Script 4 lists the Google Maps scrapers with their prices and runs the cheapest, capped at 10 places; its `run`
+        pill reads ok, the script prints the number of places and their cost at the listing's price, an Attractions
+        table appears, and the Google Maps Scraper card and the spend show that cost. Without an Apify token the pill
+        reads failed, the script prints "Add an Apify access token to this space", and script 5 finds places within
+        3 km from the free BC geocoder instead.
     - name: Make the teaser, or show why not
       do: Wait for the teaser.
       expect: |
-        Script 6 lists the video generators under $0.03 a second and calls the cheapest. With a Cloudflare account in
-        the space and credit on it, its `generate` pill reads ok with its cost, the clip appears on the right and the
-        spend rises by that cost; otherwise the pill reads failed, the script prints Cloudflare's refusal, and no clip
-        appears.
+        The next script lists the video generators under $0.03 a second and has the cheapest, P-Video, make a 3-second
+        clip at 720p. Its `generate` pill reads ok with its cost, the clip plays on the right and the spend rises by
+        that cost; without a Cloudflare grant or credit the pill reads failed, the script prints Cloudflare's refusal,
+        and no clip appears.
     - name: Read the answer and the spend
       do: Wait for the answer.
-      expect: The assistant's last message gives the weekend's forecast and nearby places, and says whether the teaser was made.
+      expect: |
+        The assistant's last message gives the weekend's forecast and the attractions, says whether the teaser was
+        made, and states what the session spent, the same total the budget strip shows.
 ```
 
 ```mdl
@@ -1419,4 +1424,22 @@ decision D-74: QA-1 follows the Scripted session live, and each step waits for t
   affects: [QA-1]
   why: The session runs on its own in real time, so a step can only wait for it; and whether a generation is billed depends on the account, not on the story.
   rejected: A clip shown when the generation was refused.
+```
+
+```mdl
+decision D-75: QA-1 runs the Apify scraper and makes the teaser for real: the cheapest Google Maps scraper on the Apify Store runs, capped at 10 places, and P-Video makes a 3-second clip that plays in the artifacts; the budget strip shows what both cost.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: A demo of discovery by price is only convincing when the chosen services really run and the spend is real.
+```
+
+```mdl
+decision D-76: The story seeds its space with an Apify access token and a Cloudflare grant from `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN`, set only in the environment the dev storybook is started with; without them the story still renders and each billed call fails saying what is missing. The model follows the run: a failed scraper run is followed by the free BC geocoder. Fills in [D-75].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1]
+  why: A token in the launch environment never enters git, and Vite inlines `VITE_` values only into the modules the local dev server serves.
+  rejected: A token committed to the story or read from a file the browser fetches, either of which could be shared or deployed by mistake.
 ```

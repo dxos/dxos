@@ -8,14 +8,16 @@
  * contribute: APIs.guru, the MCP Registry, the Apify Store and the Composer Plugin Registry. Every program runs in the
  * real code-mode sandbox against the real services; only the model's words and programs are scripted. Scripts stack up
  * in the middle with a pill for each service call, the services they touched sit below with their calls and cost, and
- * the forecast, the places and the teaser land on the right. An Apify scraper chosen by price is refused for want of a
- * token and costs nothing, and a free source takes its place.
+ * the forecast, the attractions and the teaser land on the right. The cheapest Google Maps scraper on the Apify Store
+ * really runs, capped at 10 places, and Cloudflare's P-Video really makes the 3-second teaser; the budget strip shows
+ * what both cost.
  *
  * @title Service discovery
  * @mdl packages/stories/stories-services/SPEC.mdl test QA-1
- * @app storybook via `DX_STORIES=stories/stories-assistant VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
- *   (`VITE_CLOUDFLARE_API_TOKEN` set for a real teaser), story `stories-stories-assistant-services-servicediscovery--scripted`
- *   in isolation mode, driver `--ready '[data-testid="registry-count"]' --settle 500`
+ * @app storybook via `DX_STORIES=stories/stories-assistant VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`,
+ *   started with `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN` in its environment for the real run and teaser
+ *   (without them both calls fail, and say why), story `stories-stories-assistant-services-servicediscovery--scripted`
+ *   in isolation mode, driver `--ready 'text=Plan a weekend in Victoria' --settle 800`
  */
 
 const SUBTITLE = 'from stories-services/SPEC.mdl QA-1';
@@ -25,6 +27,9 @@ const SESSION_TIMEOUT = 120_000;
 
 const visible = (page, selector, timeout = SESSION_TIMEOUT) =>
   page.locator(selector).first().waitFor({ state: 'visible', timeout });
+
+/** The script that makes the teaser: the fifth, or the sixth when a failed scraper run needs a free fallback. */
+let teaserScript = 5;
 
 const script = (index, status) => `[data-testid="script-${index}"][data-status="${status}"]`;
 
@@ -51,6 +56,7 @@ export const steps = [
   {
     name: 'See the registries',
     run: async ({ demo, page }) => {
+      teaserScript = 5;
       await demo.title({ value: 'Service discovery', subtitle: 'A weekend in Victoria, BC for under $2', hold: 3_000 });
       await demo.caption({ value: 'Open the story; the assistant starts on its own', subtitle: SUBTITLE });
       await visible(page, '[data-testid="registry-apis.guru"] [data-testid="registry-count"]');
@@ -96,38 +102,52 @@ export const steps = [
     },
   },
   {
-    name: 'Price an Apify scraper and be refused for want of a token',
+    name: 'Run the cheapest Apify scraper for ten attractions',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Wait for the scraper run to be refused', subtitle: SUBTITLE });
+      await demo.caption({ value: 'Wait for the Apify run', subtitle: SUBTITLE });
       await visible(page, script(4, 'done'));
-      await visible(page, `[data-testid="script-4-calls"] [data-testid="call"][data-status="failed"]:has-text("run")`);
-      await hasText(page, '[data-testid="script-4-output"]', 'Add an Apify access token');
+      await visible(page, call(4, 'run'));
+      const status = await page.locator(call(4, 'run')).first().getAttribute('data-status');
+      if (status === 'ok') {
+        await hasText(page, '[data-testid="script-4-output"]', 'places for $');
+        await visible(page, '[data-testid="artifacts"] >> text=Attractions');
+      } else {
+        // Without a token the run fails before it is sent, and the free BC geocoder stands in.
+        teaserScript = 6;
+        await hasText(page, '[data-testid="script-4-output"]', 'run failed');
+        await visible(page, script(5, 'done'), SESSION_TIMEOUT);
+        await visible(page, '[data-testid="artifacts"] >> text=Places nearby');
+      }
       await reveal({ demo, page }, '[data-testid^="service-apify.com/"]');
-      await hasText(page, '[data-testid="budget"]', '$0.00 of $2.00');
       await demo.sleep({ ms: 1_500 });
-    },
-  },
-  {
-    name: 'Fall back to free places',
-    run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Wait for the places table', subtitle: SUBTITLE });
-      await visible(page, script(5, 'done'));
-      await visible(page, call(5, 'getOccupantsNear'));
-      await visible(page, '[data-testid="artifacts"] >> text=Places nearby');
     },
   },
   {
     name: 'Make the teaser, or show why not',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Wait for the teaser', subtitle: SUBTITLE });
-      await visible(page, script(6, 'done'));
-      await visible(page, call(6, 'generate'));
+      // The generator holds the call open while it renders; nothing on screen changes but the spinner.
+      await demo.speed({ factor: 4 });
+      await visible(page, script(teaserScript, 'done'));
+      await demo.speed({ factor: 1 });
+      await visible(page, call(teaserScript, 'generate'));
+      // The caption sits over the lower cards, where the generator's cost appears.
+      await demo.clearCaption({});
       await reveal({ demo, page }, '[data-testid^="service-org.dxos.service.studio.videoGenerator"]');
-      const status = await page.locator(call(6, 'generate')).first().getAttribute('data-status');
+      const status = await page.locator(call(teaserScript, 'generate')).first().getAttribute('data-status');
       if (status === 'ok') {
         await visible(page, '[data-testid="artifacts"] video', 10_000);
+        await page.waitForFunction(
+          () => {
+            const video = document.querySelector('[data-testid="artifacts"] video');
+            return video instanceof HTMLVideoElement && video.currentTime > 0.5 && !video.paused;
+          },
+          undefined,
+          { timeout: 30_000 },
+        );
+        await demo.sleep({ ms: 3_000 });
       } else {
-        await hasText(page, '[data-testid="script-6-output"]', 'generate failed');
+        await hasText(page, `[data-testid="script-${teaserScript}-output"]`, 'generate failed');
         if ((await page.locator('[data-testid="artifacts"] video').count()) !== 0) {
           throw new Error('A clip appeared although the generator was refused.');
         }
@@ -143,7 +163,8 @@ export const steps = [
       await demo.caption({
         value: 'Found at run time through one ServiceBroker',
         subtitle: 'real services, a scripted model',
-        position: 'top',
+        // Mid-page, so the registry bar above and the spend below stay in view.
+        position: 'middle',
         hold: 5_000,
       });
     },
