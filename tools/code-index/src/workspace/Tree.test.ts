@@ -143,10 +143,15 @@ describe('Tree', () => {
       join(src, 'Box.test.ts'),
       [
         "import { describe, test } from 'vitest';",
+        "import { Box } from './index.ts';",
+        "import { measure } from './measure.ts';",
         '',
         "describe('Box', () => {",
         "  test('grows', () => {",
         '    expect(1).toBe(1);',
+        '  });',
+        "  test('measures', () => {",
+        '    expect(measure(new Box())).toBe(0);',
         '  });',
         '});',
         '',
@@ -454,7 +459,10 @@ describe('Tree', () => {
       [`sym:${symbol('measure.ts', 'area')}`, 'area', 'variable', 'impl', 'packages/lib/src/measure.ts'],
     ]);
     expect(measure?.dependencies.at(-1)?.node.exported).toBe(false);
-    expect(measure?.dependants).toEqual([]);
+    // A test is no declaration, but it is a reader: it follows the declarations that use this one.
+    expect(summary(measure?.dependants)).toEqual([
+      [`tst:${file('Box.test.ts')}|0.1`, 'measures', 'test', 'impl', 'packages/lib/src/Box.test.ts'],
+    ]);
     // The barrel's re-export of `thing` reaches it; it does not use it.
     const thing = await withTree((tree) => tree.relations(`sym:${symbol('named.ts', 'thing')}`));
     expect(summary(thing?.dependants)).toEqual([
@@ -466,6 +474,8 @@ describe('Tree', () => {
     expect(summary(grow?.dependants)?.map(([id]) => id)).toEqual([
       `sym:${symbol('Box.stories.ts', 'default')}`,
       `sym:${symbol('measure.ts', 'measure')}`,
+      // Named through the barrel, as the test imports it.
+      `tst:${file('Box.test.ts')}|0.1`,
     ]);
     expect(await withTree((tree) => tree.relations(`mod:${file('Box.ts')}`))).toBeUndefined();
 
@@ -477,6 +487,18 @@ describe('Tree', () => {
       `mem:${symbol('Box.ts', 'Box')}|grow:method`,
     );
     expect(Changes.indexIdOf('chg:file:packages/lib/src/Box.ts')).toBeUndefined();
+
+    // A test uses what its body names, through the barrel too; its file uses what any of its tests do.
+    const testFile = file('Box.test.ts');
+    const usesOf = async (id: string) =>
+      (await withTree((tree) => tree.relations(id)))?.dependencies.map(({ node }) => node.id);
+    expect(await usesOf(`tst:${testFile}|0.1`)).toEqual([
+      `sym:${symbol('Box.ts', 'Box')}`,
+      `sym:${symbol('measure.ts', 'measure')}`,
+    ]);
+    expect(await usesOf(`tst:${testFile}|0.0`)).toEqual([]);
+    expect(await usesOf(`tsf:${testFile}`)).toEqual(await usesOf(`tst:${testFile}|0.1`));
+    expect(await withTree((tree) => tree.relations(`tst:${testFile}|9`))).toBeUndefined();
   });
 
   test("a package's stories and tests sit in groups beside src, down to each story and each test", async ({
@@ -503,9 +525,10 @@ describe('Tree', () => {
     const [group] = await withTree((tree) => tree.children([`tst:${testFile}|0`]));
     expect(group.children.map((node) => [node.id, node.label, node.detail, node.branch])).toEqual([
       [`tst:${testFile}|0.0`, 'grows', 'test', false],
+      [`tst:${testFile}|0.1`, 'measures', 'test', false],
     ]);
     const source = await withTree((tree) => tree.source(`tst:${testFile}|0.0`));
-    expect(source).toMatchObject({ title: 'grows', subtitle: 'test', line: 4, path: 'packages/lib/src/Box.test.ts' });
+    expect(source).toMatchObject({ title: 'grows', subtitle: 'test', line: 6, path: 'packages/lib/src/Box.test.ts' });
     expect(source?.code).toBe("test('grows', () => {\n  expect(1).toBe(1);\n});");
     expect(await withTree((tree) => tree.source(`tst:${testFile}|7`))).toBeUndefined();
   });

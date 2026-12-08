@@ -14,7 +14,7 @@ import * as TypeRdf from '../types/Rdf.ts';
 import * as Term from '../types/Term.ts';
 import { type Comment, type Node, type Statement, isNode, nameOf, walk } from './ast.ts';
 import { type AnalyzeContext, fileNode } from './common.ts';
-import { STORY_FILE, storiesOf, testsOf } from './suites.ts';
+import { STORY_FILE, isSuiteCall, storiesOf, testsOf } from './suites.ts';
 
 /**
  * TypeScript/JavaScript files: declarations, what constructs them, what they reference and from
@@ -1852,6 +1852,8 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
   const declaringStatements = new Set<Node>(declared.map((declaration) => declaration.statement));
   const topLevelApi = new Set<string>();
   const topLevelImpl = new Set<string>();
+  /** Each top-level reference by its line, so a test declared there can claim the ones inside it. */
+  const topLevelRefs: { readonly line: number; readonly target: string }[] = [];
   let topLevelLine: number | undefined;
   // The declaration walk left `scope` at its last declaration's namespaces; these statements sit in none.
   scope = [];
@@ -1897,6 +1899,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
       const targets = targetsOf({ name, path: chain.path, type }, false);
       for (const target of targets) {
         (type ? topLevelApi : topLevelImpl).add(target);
+        topLevelRefs.push({ line: lineAt(node.start), target });
       }
       if (targets.length > 0) {
         topLevelLine ??= lineOf(source, statement.start);
@@ -2018,7 +2021,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
       }),
     ]),
     ...(errors.length > 0 ? { parseError: errors } : {}),
-    ...suiteFacts(base.testFile === true, path, source, programNode(parsed), lineAt),
+    ...suiteFacts(base.testFile === true, path, source, programNode(parsed), lineAt, topLevelRefs),
   };
 };
 
@@ -2029,9 +2032,10 @@ const suiteFacts = (
   source: string,
   program: Node,
   lineAt: (offset: number) => number,
+  refs: readonly { readonly line: number; readonly target: string }[],
 ): Partial<Ontology.FileDocument> => {
   if (testFile) {
-    const tests = testsOf(source, program, lineAt);
+    const tests = withUses(testsOf(source, program, lineAt), refs);
     return tests.length > 0 ? { tests: JSON.stringify(tests) } : {};
   }
   if (STORY_FILE.test(path)) {
@@ -2044,6 +2048,26 @@ const suiteFacts = (
   }
   return {};
 };
+
+/** Each test and group with the references its lines hold: what a test uses is what its body names. */
+const withUses = (
+  tests: readonly Ontology.TestFact[],
+  refs: readonly { readonly line: number; readonly target: string }[],
+): Ontology.TestFact[] =>
+  tests.map((test) => {
+    const uses = [
+      ...new Set(
+        refs
+          .filter(({ line, target }) => line >= test.line && line <= test.endLine && !isSuiteCall(target))
+          .map(({ target }) => target),
+      ),
+    ];
+    return {
+      ...test,
+      ...(uses.length > 0 ? { uses } : {}),
+      ...(test.children ? { children: withUses(test.children, refs) } : {}),
+    };
+  });
 
 /** oxc resolver over the repository, with the extension set the indexer walks. */
 export { createResolver } from './resolver.ts';

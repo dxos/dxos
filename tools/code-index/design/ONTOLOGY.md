@@ -189,7 +189,7 @@ Any other block type stays a plain `deus:SpecBlock`.
 | `deus:hash`                 | `xsd:string`   | SHA-256 of the contents, hex.                                                                  |
 | `deus:inPackage`            | `deus:Package` | Nearest enclosing `package.json`.                                                              |
 | `deus:testFile`             | `xsd:boolean`  | `true` on a `*.test.*` / `*.spec.*` script; absent otherwise, so rules join on it.             |
-| `deus:tests`                | `xsd:string`   | A test file's tests as JSON, nested as the runner groups them: each `{ kind, name, line, endLine, children? }`, `kind` `describe` or `test`. |
+| `deus:tests`                | `xsd:string`   | A test file's tests as JSON, nested as the runner groups them: each `{ kind, name, line, endLine, children?, uses? }`, `kind` `describe` or `test`; `uses` the IRIs its lines reference. |
 | `deus:stories`              | `xsd:string`   | A story module's (`*.stories.*`) stories as JSON: each named value export, `{ name, line, endLine }`. |
 | `deus:storyTitle`           | `xsd:string`   | The `title` a story module's meta (its default export) gives its stories.                      |
 | `deus:storyComponent`       | `xsd:string`   | The `component` a story module's meta names.                                                   |

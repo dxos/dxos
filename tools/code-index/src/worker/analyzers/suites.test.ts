@@ -16,12 +16,34 @@ const analyze = (path: string, lines: readonly string[]) => {
     source: lines.join('\n'),
     mtime: 0,
     packageOf: () => '@fixture/lib',
-    resolve: () => undefined,
+    resolve: (_from, specifier) => (specifier.startsWith('./') ? `/repo/src/${specifier.slice(2)}` : undefined),
   };
   return analyzeTypeScript(context);
 };
 
 describe('suites', () => {
+  test('each test records what its lines use, its own describe/test calls left out', ({ expect }) => {
+    const document = analyze('src/Box.test.ts', [
+      "import { describe, expect, test } from 'vitest';",
+      "import { Box, open } from './Box.ts';",
+      '',
+      "describe('Box', () => {",
+      "  test('opens', () => {",
+      '    expect(open(new Box())).toBe(true);',
+      '  });',
+      "  test('is empty', () => {",
+      '    expect(new Box().size).toBe(0);',
+      '  });',
+      '});',
+    ]);
+    const tests = Schema.decodeUnknownSync(Schema.Array(Ontology.TestFact))(JSON.parse(document.tests ?? '[]'));
+    const names = (uses: readonly string[] | undefined) => uses?.map((iri) => iri.slice(iri.lastIndexOf('#') + 1));
+    const [group] = tests;
+    expect(names(group.children?.[0].uses)).toEqual(['expect', 'open', 'Box']);
+    expect(names(group.children?.[1].uses)).toEqual(['expect', 'Box']);
+    expect(names(group.uses)).toEqual(['expect', 'open', 'Box']);
+  });
+
   test('a test file records its groups and tests as the runner nests them, modifiers and tables included', ({
     expect,
   }) => {

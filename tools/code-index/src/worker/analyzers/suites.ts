@@ -12,6 +12,12 @@ export const STORY_FILE = /\.stories\.[cm]?[jt]sx?$/;
 const GROUPS = new Set(['describe', 'suite', 'context']);
 const TESTS = new Set(['test', 'it', 'bench']);
 
+/** Whether a reference names the runner's own `describe`/`test` (or a modifier of one): the call that declares a test is no use of anything. */
+export const isSuiteCall = (target: string): boolean => {
+  const name = target.slice(target.lastIndexOf('#') + 1).split('.')[0];
+  return GROUPS.has(name) || TESTS.has(name);
+};
+
 /** A node with type-only wrappers taken off: `{…} satisfies Meta`, `{…} as Meta`. */
 const unwrap = (node: Node | undefined): Node | undefined =>
   node &&

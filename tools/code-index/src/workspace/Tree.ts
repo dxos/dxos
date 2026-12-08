@@ -413,6 +413,70 @@ SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WH
   ${relatedDeclaration}
 }`;
 
+// What a test names, as the declarations those references denote; a test's code is its body, so each is an impl use.
+const testUsesQuery = (refs: readonly string[]) => `${DEUS}
+SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WHERE {
+  VALUES ?ref { ${values(refs)} }
+  BIND(deus:implDependsOn AS ?edge)
+  OPTIONAL { ?ref deus:resolvesTo ?real }
+  BIND(COALESCE(?real, ?ref) AS ?other)
+  ${relatedDeclaration}
+}`;
+
+// The test files whose top-level code names a declaration, directly or through a barrel, with their tests.
+const testUsersQuery = (symbol: string) => `${DEUS}
+SELECT DISTINCT ?file ?path ?tests WHERE {
+  VALUES ?edge { deus:apiDependsOn deus:implDependsOn }
+  { ?top ?edge <${symbol}> } UNION { ?ref deus:resolvesTo <${symbol}> . ?top ?edge ?ref }
+  ?top deus:kind "top-level" .
+  ?file deus:declares ?top ; deus:path ?path ; deus:tests ?tests .
+}`;
+
+// The barrel and package IRIs a reference to a declaration may name it by.
+const aliasesQuery = (symbol: string) => `${DEUS}
+SELECT ?ref WHERE { ?ref deus:resolvesTo <${symbol}> }`;
+
+/**
+ * The tests in a file that use any of `names`: the deepest that do, so a group is listed only when its
+ * own lines (a `beforeEach`, a fixture) use it and none of its tests does.
+ */
+export const testUsers = (
+  file: string,
+  path: string,
+  tests: readonly Ontology.TestFact[],
+  names: ReadonlySet<string>,
+): Protocol.Relation[] => {
+  const visit = (level: readonly Ontology.TestFact[], prefix: string): Protocol.Relation[] =>
+    level.flatMap((test, index) => {
+      const place = `${prefix}${index}`;
+      const nested = visit(test.children ?? [], `${place}.`);
+      if (nested.length > 0) {
+        return nested;
+      }
+      return (test.uses ?? []).some((iri) => names.has(iri))
+        ? [
+            new Protocol.Relation({
+              node: new Protocol.TreeNode({
+                id: `${TEST_CASE}${file}|${place}`,
+                label: test.name,
+                kind: 'symbol',
+                branch: (test.children?.length ?? 0) > 0,
+                detail: test.kind,
+              }),
+              via: 'impl',
+              path,
+            }),
+          ]
+        : [];
+    });
+  return visit(tests, '');
+};
+
+/** Every reference a file's tests make, or one test's and its children's. */
+const usesOf = (tests: readonly Ontology.TestFact[]): string[] => [
+  ...new Set(tests.flatMap((test) => [...(test.uses ?? []), ...usesOf(test.children ?? [])])),
+];
+
 /** One relation per declaration, `api` when any of its uses is; sorted by name, then path. */
 export const relationsOf = (
   rows: readonly Store.Binding[],
@@ -1092,6 +1156,28 @@ export const make = (store: Store.Api, root: string) =>
     /** What a declaration uses and what uses it; a member's are its owner's, whose edges include its members'. */
     const relations = (id: string): Effect.Effect<Protocol.TreeRelations | undefined, Store.StoreError> =>
       Effect.gen(function* () {
+        // A test, or a whole test file, uses what its lines name; nothing uses a test.
+        if (id.startsWith(TEST_CASE) || id.startsWith(TEST_FILE)) {
+          const [file, place] = id.slice(id.startsWith(TEST_CASE) ? TEST_CASE.length : TEST_FILE.length).split('|');
+          if (!file || !isIndexIri(file)) {
+            return undefined;
+          }
+          const [row] = yield* store.select(fileSuiteQuery([file]));
+          const tests = parseFacts(Ontology.TestFact, row?.tests);
+          const test = place === undefined ? undefined : testAt(tests, place);
+          if (!row || (place !== undefined && !test)) {
+            return undefined;
+          }
+          const refs = usesOf(test ? [test] : tests).filter(isIndexIri);
+          const uses = refs.length === 0 ? [] : yield* store.select(testUsesQuery(refs));
+          const dependencies = relationsOf(uses, file);
+          return new Protocol.TreeRelations({
+            dependencies: dependencies.relations,
+            dependants: [],
+            truncated: dependencies.truncated,
+          });
+        }
+
         const symbol = id.startsWith(MEMBER)
           ? id.slice(MEMBER.length).split('|')[0]
           : id.startsWith(SYMBOL)
@@ -1100,16 +1186,24 @@ export const make = (store: Store.Api, root: string) =>
         if (!symbol || !isIndexIri(symbol)) {
           return undefined;
         }
-        const [uses, users] = yield* Effect.all([
+        const [uses, users, testFiles, aliases] = yield* Effect.all([
           store.select(dependenciesQuery(symbol)),
           store.select(dependantsQuery(symbol)),
+          store.select(testUsersQuery(symbol)),
+          store.select(aliasesQuery(symbol)),
         ]);
         const dependencies = relationsOf(uses, symbol);
         const dependants = relationsOf(users, symbol);
+        // The tests that use it, after the declarations: a test is a reader of the API, not a part of the code.
+        const names = new Set([symbol, ...aliases.map((row) => row.ref)]);
+        const tests = testFiles
+          .toSorted((left, right) => left.path.localeCompare(right.path))
+          .flatMap((row) => testUsers(row.file, row.path, parseFacts(Ontology.TestFact, row.tests), names));
+        const room = Math.max(0, MAX_RELATIONS - dependants.relations.length);
         return new Protocol.TreeRelations({
           dependencies: dependencies.relations,
-          dependants: dependants.relations,
-          truncated: dependencies.truncated || dependants.truncated,
+          dependants: [...dependants.relations, ...tests.slice(0, room)],
+          truncated: dependencies.truncated || dependants.truncated || tests.length > room,
         });
       });
 

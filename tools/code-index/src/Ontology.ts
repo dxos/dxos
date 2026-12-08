@@ -43,11 +43,11 @@ export const iri = (term: string): NamedNode => DataFactory.namedNode(`${PREFIX}
 
 /**
  * Bumped whenever the IRIs the indexer mints change shape, or what one node stands for does (v11: a
- * name declared twice in a module is one symbol node, not two merged by accident). A store written under another version is
+ * name declared twice in a module is one symbol node, not two merged by accident; v13: each test records what it uses). A store written under another version is
  * dropped and rebuilt on open: the ledger keys commits by graph IRI, so mixing schemes would leave
  * graphs no row points at and rules matching only half the facts.
  */
-export const VERSION = 12;
+export const VERSION = 13;
 
 /**
  * Name and kind of the synthetic symbol carrying a file's top-level references (`describe(…)`,
@@ -673,6 +673,8 @@ export type TestFact = {
   readonly line: number;
   readonly endLine: number;
   readonly children?: readonly TestFact[];
+  /** What its lines reference, as the declarations' IRIs (or the barrel or module ones they resolve through). */
+  readonly uses?: readonly string[];
 };
 export const TestFact: Schema.Codec<TestFact> = Schema.Struct({
   kind: Schema.Literals(['describe', 'test']),
@@ -680,6 +682,7 @@ export const TestFact: Schema.Codec<TestFact> = Schema.Struct({
   line: Schema.Number,
   endLine: Schema.Number,
   children: Schema.optional(Schema.Array(Schema.suspend((): Schema.Codec<TestFact> => TestFact))),
+  uses: Schema.optional(Schema.Array(Schema.String)),
 });
 
 /** One entry of a story module's `deus:stories`: a story, by the export that declares it. */
