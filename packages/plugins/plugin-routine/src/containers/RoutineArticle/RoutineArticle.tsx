@@ -22,6 +22,7 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tabs from '@dxos/react-ui/Tabs';
 
 import { PipelineItems, PipelinePanel, PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
@@ -243,7 +244,7 @@ const RoutineItems = ({ db, routine }: { db: Database.Database; routine: Routine
       data-runs={runs}
     >
       {items.length === 0 ? (
-        <p className='p-trim-md text-sm text-fg-muted'>{t('pipeline.items.empty.label')}</p>
+        <Status.Empty>{t('pipeline.items.empty.label')}</Status.Empty>
       ) : (
         <PipelineItems items={items} />
       )}
