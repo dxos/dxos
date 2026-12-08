@@ -20,7 +20,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { DRAW_FOLD, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { DRAW_FOLD, EDGE_PAN_ZONE, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { FullEditor, SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -193,12 +193,20 @@ const pointer = async (canvasElement: HTMLElement) => {
   const view = await canvas.findByTestId('scene-view', undefined, { timeout: 30_000 });
   const frame = view.getBoundingClientRect();
   const origin = { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 };
-  const at = ([dx, dy]: readonly [number, number]) => ({
-    clientX: origin.x + dx,
-    clientY: origin.y + dy,
-    button: 0,
-    pointerId: 1,
-  });
+  const at = ([dx, dy]: readonly [number, number]) => {
+    // A point in the edge-pan zone pans the camera under the stroke, which adds samples and bends its straight legs.
+    if (Math.abs(dx) > frame.width / 2 - EDGE_PAN_ZONE || Math.abs(dy) > frame.height / 2 - EDGE_PAN_ZONE) {
+      throw new Error(
+        `Stroke point (${dx}, ${dy}) is outside the still area of the ${frame.width}x${frame.height} view.`,
+      );
+    }
+    return {
+      clientX: origin.x + dx,
+      clientY: origin.y + dy,
+      button: 0,
+      pointerId: 1,
+    };
+  };
   const stroke = async (path: Path) => {
     await fireEvent.pointerDown(view, at(path[0]));
     for (const point of path.slice(1)) {
@@ -376,11 +384,11 @@ export const ShapesTest: Story = {
 
     // A house: walls that lean a little as a hand draws them, a floor, and a roof to a point.
     await strokeLegs([
-      side([-560, 330], [-556, 250]),
-      side([-556, 250], [-500, 200]),
-      side([-500, 200], [-440, 252]),
-      side([-440, 252], [-444, 328]),
-      side([-444, 328], [-556, 332]),
+      side([160, 330], [164, 250]),
+      side([164, 250], [220, 200]),
+      side([220, 200], [280, 252]),
+      side([280, 252], [276, 328]),
+      side([276, 328], [164, 332]),
     ]);
     await waitFor(() => expect(drawn(canvasElement, 'polyline')).toHaveLength(2));
     const house = pathOf(drawn(canvasElement, 'polyline')[1]);
