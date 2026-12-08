@@ -64,6 +64,12 @@ export const make = (): Skill.Skill =>
 
         When the user asks for a change to a pipeline, rewrite its script with WriteScript and call TestPipeline
         again, then say what changed in the result. An enabled pipeline picks the new script up on its next run.
+        When the change is another stage, add it to the pipeline's one chain rather than a second Pipeline.run: the
+        user sees the chain as the pipeline. A stage that does its own work on the way (saves a contact, writes a
+        summary) is a Stage.map that does it, ends with Stage.created(), and passes the item on; put it before the
+        filters that narrow the items, so it sees every item. A stage sees its items before the sink does, so a
+        stage that makes one object per key (a contact per sender) keeps its own record of the keys it has made,
+        filled as it makes them, rather than reading what the sink writes.
         Call DeployPipeline only when the user asks you to enable or disable one.
       `,
     }),

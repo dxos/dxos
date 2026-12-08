@@ -956,8 +956,9 @@ test QA-9: Ask for a routine over the Inbox in Composer
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
   given:
     - an identity exists, with the assistant, inbox, script, routine and tasks plugins enabled
-    - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: an Inbox of 6 messages,
-      3 of which ask a question, and a Follow-ups task list with no tasks
+    - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: an Inbox of 6 messages
+      from 3 senders, each at a company's domain (Lumen Labs, Northwind, Quanta Health), 3 of which ask a
+      question, and a Follow-ups task list with no tasks
   steps:
     - name: Open the Inbox
       do: Open Inbox under Mailboxes.
@@ -982,6 +983,14 @@ test QA-9: Ask for a routine over the Inbox in Composer
     - name: Open its script
       do: Click the Script tab.
       expect: the script the agent wrote, in the script editor
+    - name: Ask for a contacts stage
+      do: Open the Inbox and, in its companion chat, type "Add a stage that saves each sender as a contact, with an
+        organization for the company their address is at." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the contacts stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the space holds 3 people and 3 organizations, one per sender's company; the Pipeline tab's chain has
+        the new stage; Follow-ups still holds 3 tasks
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: the switch is on and the source card reads 6/6 processed; Follow-ups still holds 3 tasks
@@ -1506,6 +1515,15 @@ decision D-57: QA-4's setup has the mailbox's eight messages positioned in its f
   for: user:wittjosiah
   affects: [QA-4]
   why: The source card counts only positioned messages, so before positioning it reads 0/0 and "none pending" holds with nothing processed.
+```
+
+```mdl
+decision D-58: QA-9 grows the routine one stage at a time after its first test: the user asks the Inbox's chat for each stage, and the agent rewrites the script and tests it again. The first added stage saves each sender as a contact with an organization for their company, so the Follow-ups senders write from company domains. The Pipeline skill tells the agent to add a stage to the one chain, as a pass-through Stage.map placed before the filters, and to dedupe per key inside the stage.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user asked for the demo to add stages to the pipeline incrementally, each verified and checkpointed; with every sender at example.com the contacts stage would find a single organization.
 ```
 
 ---

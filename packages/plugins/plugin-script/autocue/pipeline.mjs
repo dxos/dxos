@@ -27,11 +27,32 @@ const AGENT_TIMEOUT = 420_000;
 const TASKS = 3;
 /** The email the demo delivers while the pipeline is live, which asks one more. */
 const NEW_EMAIL = {
-  sender: { name: 'Carol Diaz', email: 'carol@example.com' },
+  sender: { name: 'Carol Diaz', email: 'carol@quantahealth.example' },
   subject: 'Lunch on Thursday',
   text: 'Are you free for lunch on Thursday?',
 };
 const BEAT = 1_200;
+
+/** The three senders' companies, one organization each. */
+const SENDERS = 3;
+
+/**
+ * The stages the demo asks the agent to add to the routine, one at a time after the first test. Each says what the
+ * space holds once the agent has added the stage and tested the routine again.
+ */
+const ADDED_STAGES = [
+  {
+    name: 'contacts',
+    prompt:
+      'Add a stage that saves each sender as a contact, with an organization for the company their address is at.',
+    caption: 'A contact and an organization for each sender',
+    holds: async (page) =>
+      (await countOf(page, 'org.dxos.type.person')) === SENDERS &&
+      (await countOf(page, 'org.dxos.type.organization')) === SENDERS,
+    describe: async (page) =>
+      `The space holds ${await countOf(page, 'org.dxos.type.person')} people and ${await countOf(page, 'org.dxos.type.organization')} organizations, not ${SENDERS} of each.`,
+  },
+];
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
 /** The Pipeline tab's panel, which carries the same counts as the Overview's section. */
@@ -78,6 +99,55 @@ const waitForTasks = async (page, count, timeout = 60_000) => {
     }
     held = (await taskCount(page)) === count ? held + 1 : 0;
     await page.waitForTimeout(500);
+  }
+};
+
+/** How many objects of a type the space holds, read from the space and not the page. */
+const countOf = (page, typename) =>
+  page.evaluate(
+    async ({ name, typename }) => {
+      try {
+        const { client, DXN, Filter } = globalThis.dxos;
+        const space = client.spaces.get().find((space) => space.properties?.name === name);
+        return (await space.db.query(Filter.type(DXN.make(typename))).run()).length;
+      } catch {
+        return 0;
+      }
+    },
+    { name: SPACE, typename },
+  );
+
+/** The stages of the pipeline's last run, as the Pipeline tab's panel lists them: `id in out`. */
+const stageIds = (page) =>
+  page.evaluate(
+    (selector) =>
+      (document.querySelector(selector)?.getAttribute('data-stages') ?? '')
+        .split(',')
+        .filter(Boolean)
+        .map((stage) => stage.split(' ')[0]),
+    PANEL,
+  );
+
+/** Waits until the companion's busy line has gone: it reads "Contacting…", "Thinking…", "Calling tool…" and "Generating" in turn. */
+const waitForAgentIdle = (page) =>
+  page.waitForFunction(
+    (companion) =>
+      [...document.querySelectorAll(companion)].every(
+        (element) => !/Generating|Contacting|Calling tool|Thinking…/.test(element.textContent ?? ''),
+      ),
+    COMPANION,
+    { timeout: AGENT_TIMEOUT, polling: 1_000 },
+  );
+
+/** Waits until `holds` answers true, and still does a moment later. */
+const waitUntil = async (page, holds, describe, timeout) => {
+  const deadline = Date.now() + timeout;
+  for (let held = 0; held < 3;) {
+    if (Date.now() > deadline) {
+      throw new Error(await describe());
+    }
+    held = (await holds()) ? held + 1 : 0;
+    await page.waitForTimeout(1_000);
   }
 };
 
@@ -181,6 +251,27 @@ const openFollowUps = async (demo, page, count) => {
   await page.waitForTimeout(BEAT);
 };
 
+/** Opens the Inbox's companion chat and sends `prompt`, typed as the user would. */
+const askAssistant = async (demo, page, prompt) => {
+  const tab = '[data-testid="deck.companion.tab.assistant-chat"]';
+  if (
+    !(await page
+      .locator(tab)
+      .first()
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await demo.click({ selector: `${PLANK} [data-testid="plankHeading.companion"]`, label: 'Companion' });
+  }
+  await demo.click({ selector: tab, label: 'Assistant' });
+  await page.locator(PROMPT_INPUT).first().waitFor({ timeout: 30_000 });
+  await demo.click({ selector: PROMPT_INPUT, label: 'Prompt' });
+  await page.keyboard.type(prompt, { delay: 25 });
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(BEAT);
+};
+
 const openPipeline = async (demo, page) => {
   const name = await pipelineName(page);
   if (!name) {
@@ -263,23 +354,7 @@ export const steps = [
     done: async ({ page }) => (await pipelineName(page)) !== null,
     run: async ({ demo, page }) => {
       await caption(demo, 'Ask the Inbox’s assistant for a routine');
-      const tab = '[data-testid="deck.companion.tab.assistant-chat"]';
-      if (
-        !(await page
-          .locator(tab)
-          .first()
-          .isVisible()
-          .catch(() => false))
-      ) {
-        await demo.click({ selector: `${PLANK} [data-testid="plankHeading.companion"]`, label: 'Companion' });
-      }
-      await demo.click({ selector: tab, label: 'Assistant' });
-      await page.locator(PROMPT_INPUT).first().waitFor({ timeout: 30_000 });
-      await demo.click({ selector: PROMPT_INPUT, label: 'Prompt' });
-      await page.keyboard.type(PROMPT, { delay: 25 });
-      await page.waitForTimeout(600);
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(BEAT);
+      await askAssistant(demo, page, PROMPT);
     },
   },
   {
@@ -290,15 +365,7 @@ export const steps = [
       await caption(demo, 'The agent builds it and tests it on the Inbox');
       await demo.speed({ factor: 8 });
       await waitForTasks(page, TASKS, AGENT_TIMEOUT);
-      // The companion's busy line reads "Contacting…", "Thinking…", "Calling tool…" and "Generating" in turn.
-      await page.waitForFunction(
-        (companion) =>
-          [...document.querySelectorAll(companion)].every(
-            (element) => !/Generating|Contacting|Calling tool|Thinking…/.test(element.textContent ?? ''),
-          ),
-        COMPANION,
-        { timeout: AGENT_TIMEOUT, polling: 1_000 },
-      );
+      await waitForAgentIdle(page);
       await demo.speed({ factor: 1 });
       await caption(demo, 'Built and tested; Enable is left to you');
       await page.waitForTimeout(BEAT * 3);
@@ -353,6 +420,44 @@ export const steps = [
       await page.waitForTimeout(BEAT * 3);
     },
   },
+  ...ADDED_STAGES.flatMap((stage) => [
+    {
+      name: `Ask for a ${stage.name} stage`,
+      narration: `Back in the Inbox's chat, ask for one more stage: ${stage.prompt}`,
+      done: ({ page }) => stage.holds(page),
+      run: async ({ demo, page }) => {
+        await caption(demo, `Ask for one more stage: ${stage.name}`);
+        await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
+        await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
+        await askAssistant(demo, page, stage.prompt);
+      },
+    },
+    {
+      name: `The agent adds the ${stage.name} stage`,
+      narration: `The agent rewrites the script with the new stage and tests it again. ${stage.caption}.`,
+      run: async ({ demo, page }) => {
+        await caption(demo, 'The agent adds the stage and tests the routine again');
+        await demo.speed({ factor: 8 });
+        await waitUntil(
+          page,
+          () => stage.holds(page),
+          () => stage.describe(page),
+          AGENT_TIMEOUT,
+        );
+        await waitForAgentIdle(page);
+        await demo.speed({ factor: 1 });
+        await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+        // The routine reopens on the tab it was left on, so go to its Pipeline tab rather than its Overview.
+        await openTreeItem(demo, page, ['Routines'], await pipelineName(page));
+        await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+        await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+        await caption(demo, stage.caption);
+        // Re-reading the follow-ups is part of every stage: the list still holds its three tasks.
+        await waitForTasks(page, TASKS);
+        await page.waitForTimeout(BEAT * 3);
+      },
+    },
+  ]),
   {
     name: 'Enable the routine',
     narration:

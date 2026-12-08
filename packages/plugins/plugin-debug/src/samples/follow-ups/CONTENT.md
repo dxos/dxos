@@ -27,7 +27,8 @@ marked below.
 | `invoiceRe`         | Bob Okafor | Re: Invoice #1042    | Paid, thanks!                                  | no   | −160m |
 | `boardSlides`       | Alice Park | Slides for the board | Could you review the draft slides?             | yes  | −230m |
 
-Addresses: alice@example.com, bob@example.com, carol@example.com.
+Addresses, one company domain each: alice@lumenlabs.example (Lumen Labs), bob@northwind.example (Northwind),
+carol@quantahealth.example (Quanta Health).
 
 ### Tasks
 

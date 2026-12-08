@@ -23,10 +23,12 @@ const reference = () => (process.env.NOW ? new Date(process.env.NOW) : new Date(
 
 const person = (name: string, email: string): Actor.Actor => ({ role: 'user', name, email });
 
+// Each sender writes from a company's domain, so a pipeline that extracts contacts finds three organizations.
+
 export const PEOPLE: ReadonlyArray<Actor.Actor> = [
-  person('Alice Park', 'alice@example.com'),
-  person('Bob Okafor', 'bob@example.com'),
-  person('Carol Diaz', 'carol@example.com'),
+  person('Alice Park', 'alice@lumenlabs.example'),
+  person('Bob Okafor', 'bob@northwind.example'),
+  person('Carol Diaz', 'carol@quantahealth.example'),
 ];
 
 const [alice, bob, carol] = PEOPLE;
