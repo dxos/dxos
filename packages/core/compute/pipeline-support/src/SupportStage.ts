@@ -329,6 +329,7 @@ const TASK_REASON: Record<Support.TaskReason, string> = {
   'low-confidence': 'No passage answers the question with enough confidence.',
   'research-failed': 'Research failed before an answer could be drafted.',
   'respond-failed': 'The reply could not be drafted.',
+  'not-drafted': 'No stage drafted a reply.',
 };
 
 export type TriageOptions = CommonOptions & {
@@ -362,7 +363,9 @@ export const triage = ({ taskSet, ...common }: TriageOptions): Step =>
                         ? 'request'
                         : envelope.failed.includes('research')
                           ? 'research-failed'
-                          : 'respond-failed',
+                          : envelope.failed.includes('respond')
+                            ? 'respond-failed'
+                            : 'not-drafted',
                   };
             const from = sender.email ? `${sender.name ?? sender.email} <${sender.email}>` : (sender.name ?? 'unknown');
             const task = Task.make({

@@ -92,6 +92,7 @@ export const TaskReason = Schema.Literals([
   'low-confidence',
   'research-failed',
   'respond-failed',
+  'not-drafted',
 ]);
 export type TaskReason = Schema.Schema.Type<typeof TaskReason>;
 
