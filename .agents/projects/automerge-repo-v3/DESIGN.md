@@ -30,9 +30,10 @@ to `@automerge/automerge-repo@3.0.0-beta.1` + `@automerge/automerge-repo-subduct
   existing URLs keep resolving.
 - **Record bytes are unchanged.** v2 and v3 store the same signed records and blobs; only the key encoding moved
   from a CBOR array to a `/`-joined string. The local migration is therefore a pure key rename (no re-encoding).
-- **The 0.29 `add` keeps the fragment it already holds.** `add` loads the tree and keeps a stored fragment for the
-  same head, so a repair written through a serving engine is a no-op. Repairs and imports run on a separate,
-  short-lived engine that closes before the serving engine is built (found by the edge port).
+- **An engine that loaded a tree does not see a repair.** When 0.29 holds two fragments with the same head, a
+  tie-break on their content picks one, not arrival order, so a repair written through a serving engine may be
+  ignored. The repair overwrites the record at the same storage key, so an engine built after it reads only the
+  repaired fragment: repairs and imports run on a separate, short-lived engine before the serving engine is built.
 - **Concatenated record blobs load with `A.load`.** The docType's `apply` does exactly that, so `exportDoc` and
   `readStoredChanges` return the stored blobs (fragments first) without loading the document.
 
@@ -128,8 +129,10 @@ answers the same question natively, with hex commit ids that are the same string
 - The change feed is storage `afterSave(treeIds)` → a deferred task that reads engine heads and emits
   `documentHeadsChanged` / `documentsSaved`.
 
-Open: the cost of `getAllHeads` and per-document `getHeads` over 5 000 trees is measured in validation. A derived
-table comes back only if it misses the indexer's budget.
+Engine heads cost grows faster than the document count (warm, 5 000 docs: about 470 ms per full pass), so the host
+keeps an in-memory heads cache: `afterSave` and `removeDocument` drop an entry and bump its version, a read caches
+only if the version held, and `listDocumentHeads` makes one `getAllHeads` pass and then re-reads only saved trees.
+Warm calls at 5 000 docs take 68–81 ms (about 15 µs per doc, flat). Cold calls still go through the engine.
 
 ## Edge
 
@@ -168,3 +171,4 @@ Setup notes for the local stack:
 - 2026-12-08 agent:claude — Created from the v2/v3 survey; D-1…D-4 from user:mykola's answers, D-5…D-8 proposed.
 - 2026-12-08 agent:claude — Host port landed: D-7 decided (heads store deleted), D-8 moved to the lease registry,
   D-9…D-11 added; recorded the storage, `add` and blob facts, the baseline and the local-stack notes.
+- 2026-12-08 agent:claude — Corrected the `add` fact (content tie-break, not keep-existing); added the heads cache.

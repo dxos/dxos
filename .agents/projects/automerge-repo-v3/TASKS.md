@@ -21,11 +21,11 @@ Numbers on today's versions, before any dependency changes, so the migration is 
 - [x] **Port `AutomergeHost`** — always Subduction, lease registry, `query()`, `syncDocument`.
 - [x] **Heads index** — Subduction heads; `SqliteHeadsStore` deleted (D-7).
 - [x] **Subduction migrations** to the 0.29 API, on a separate migration engine (D-11).
-- [ ] **Port echo-host tests** — storage and migrations, repo level (port or retire), host level.
-- [ ] **Dependent packages** — echo-client, client-services, client, client-e2e, plugin-builder, blade-runner,
+- [x] **Port echo-host tests** — storage and migrations, repo level (port or retire), host level.
+- [x] **Dependent packages** — echo-client, client-services, client, client-e2e, plugin-builder, blade-runner,
       apps and storybook WASM init (`@automerge/subduction`), CLI build plugins, composer-forensics.
 - [ ] **Tests for each v2-patch row in DESIGN.md** — slow peer, reconnect, eviction then re-open, quarantine.
-- [ ] **Measure engine heads** — `getHeads` / `getAllHeads` over 100, 1 000, 5 000 trees.
+- [x] **Measure engine heads** — superlinear; in-memory heads cache added (DESIGN.md §Heads index).
 
 ## Phase 3: edge
 
