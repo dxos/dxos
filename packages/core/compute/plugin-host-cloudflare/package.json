@@ -64,6 +64,7 @@
     "@bufbuild/protobuf": "catalog:",
     "@cloudflare/vitest-pool-workers": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "@dxos/echo-client": "workspace:*",
     "vitest": "catalog:"
   }
 }

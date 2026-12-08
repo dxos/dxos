@@ -17,6 +17,8 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
+import { EdgeHttpClientService } from '@dxos/edge-client';
+import { Identity } from '@dxos/halo';
 import { EID as _EchoURIReference } from '@dxos/keys';
 
 import { TriggerTemplate } from './Routine.ts';
@@ -91,7 +93,8 @@ export const RunPromptInNewChat = Operation.make({
 // (e.g. a sync routine's binding cursor) and the `remote` flag live. A `remote` trigger force-runs on the
 // EDGE dispatcher over HTTP, since that is the only runtime it is registered on; a local one runs
 // in-process. Without the trigger a manual run would invoke an input-taking runnable with nothing, and
-// would silently run an edge routine on the client.
+// would silently run an edge routine on the client. A pipeline runs its feed's next batch through the
+// trigger manager, which moves the cursor past it.
 export const RunRoutine = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.routine.runAutomation'),
@@ -103,4 +106,22 @@ export const RunRoutine = Operation.make({
     routine: Ref.Ref(Routine.Routine),
   }),
   output: Schema.Void,
+});
+
+// Makes a routine's `remote` triggers runnable on EDGE before it is deployed: EDGE invokes only a deployed function,
+// never a Script, so the routine's action is published and those triggers point at the function. Handled by the plugin
+// that owns the action's type (plugin-script deploys a Script); a routine with no remote trigger is left as it is.
+export const PublishRoutine = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.routine.publish'),
+    name: 'Publish Routine',
+    icon: 'ph--cloud-arrow-up--regular',
+  },
+  services: [Database.Service, EdgeHttpClientService, Identity.Service],
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine),
+  }),
+  output: Schema.Struct({
+    function: Schema.optional(Ref.Ref(Operation.PersistentOperation)),
+  }),
 });

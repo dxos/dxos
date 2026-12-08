@@ -10,12 +10,14 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import * as Echo from '@dxos/echo';
 import {
@@ -25,6 +27,7 @@ import {
   parseDxnImportSpecifier,
 } from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
+import { Stage } from '@dxos/pipeline';
 
 import { formatValue } from './format.ts';
 
@@ -121,8 +124,22 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
     const context = Context.merge(options.context, runtime.context);
     const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
+    // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
+    const trace = yield* Effect.serviceOption(Trace.TraceService);
+    const reportStage = Option.isSome(trace)
+      ? (metric: Stage.Metric) =>
+          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+    // And each item's progress through them, which a pipeline's page shows as a card per item.
+    const reportItem = Option.isSome(trace)
+      ? (event: Stage.ItemEvent) =>
+          Trace.write(Trace.PipelineItem, event).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provideService(Stage.Reporter, reportStage),
+      Effect.provideService(Stage.ItemReporter, reportItem),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -216,7 +233,16 @@ const runModule = Effect.fnUntraced(function* (
     Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
-  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
+  // The services the script declares beyond those its process already supplies come from the process's broker, as an
+  // operation's do: without them a service it reads optionally is silently absent.
+  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.scoped(
+    Effect.gen(function* () {
+      const supplied = yield* Effect.context<never>();
+      const declared = (exported.services ?? []).filter((tag) => Option.isNone(Context.getOption(supplied, tag)));
+      const services = yield* ServiceBroker.resolveAll(declared, {});
+      return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(services));
+    }),
+  );
   const output = yield* program;
   return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
     Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),

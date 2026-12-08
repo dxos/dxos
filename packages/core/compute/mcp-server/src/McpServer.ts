@@ -733,7 +733,10 @@ export const runScript = (
       dialect: EffectDialect,
       sandbox: options.sandbox,
       runtime: Context.make(Database.Service, Database.makeService(db)).pipe(
-        Context.add(Operation.Service, scriptOperationService(operations, documentationOperations(registry, db))),
+        Context.add(
+          Operation.Service,
+          scriptOperationService(operations, documentationOperations(registry, db, operations)),
+        ),
         Context.add(Process.ManagerService, options.processes),
       ),
       operations,
@@ -845,22 +848,23 @@ const scriptOperations = (
 
 /**
  * The operations behind a script's `search` and `read`, run here against the script's database and the server's
- * registry, with code mode's own skill over it: they only read, so they pass no skill gate.
+ * registry, with code mode's own skill over it: they only read, so they pass no skill gate. `search` asks the script's
+ * own operations which plugins are disabled.
  */
 const documentationOperations = (
   upstream: Registry.Registry,
   db: Database.Database,
+  operations: readonly SandboxOperation[],
 ): ReadonlyMap<string, (input: unknown) => Effect.Effect<unknown>> => {
   const registry = makeRegistry({ initial: Skill.registryEntities(CodeModeSkill.make()), upstream });
   const context = Context.make(Registry.Service, registry).pipe(
     Context.add(Database.Service, Database.makeService(db)),
+    Context.add(Operation.Service, scriptOperationService(operations)),
   );
   const { Search, ReadSkill } = SkillManagerSkill.Operations;
+  // Through the search itself, not its handler: the handler declares the agent's services, which a script has none of.
   const search = (input: unknown) =>
-    Effect.gen(function* () {
-      const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, Search);
-      return yield* handler(yield* Schema.decodeUnknownEffect(Search.input)(input));
-    });
+    Schema.decodeUnknownEffect(Search.input)(input).pipe(Effect.flatMap(SkillManagerSkill.searchDocumentation));
   const read = (input: unknown) =>
     Effect.gen(function* () {
       const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, ReadSkill);

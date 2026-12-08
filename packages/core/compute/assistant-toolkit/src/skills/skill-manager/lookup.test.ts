@@ -10,8 +10,10 @@ import * as Schema from 'effect/Schema';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { AiContext } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Spec from '@dxos/compute/Spec';
 import * as Template from '@dxos/compute/Template';
@@ -48,6 +50,11 @@ class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.1.
   }),
 ) {}
 
+/** A type a skill manages, as a project is managed by the project skill. */
+class Notebook extends Type.makeObject<Notebook>(DXN.make('com.example.type.notebook', '0.1.0'))(
+  Schema.Struct({ name: Schema.String }).pipe(Skill.SkillsAnnotation.set(['com.example.skill.notes'])),
+) {}
+
 const Score = Operation.make({
   meta: {
     key: DXN.make('com.example.operation.score'),
@@ -57,6 +64,17 @@ const Score = Operation.make({
   input: Schema.Struct({ title: Schema.String, ticket: Schema.optional(Ref.Ref(Ticket)) }),
   output: Schema.Number,
 });
+
+/** What code that changes objects itself does without an operation, as `space.updateObject` is. */
+const Rescore = Operation.make({
+  meta: {
+    key: DXN.make('com.example.operation.rescore'),
+    name: 'Rescore',
+    description: "Rewrites a ticket's priority in place.",
+  },
+  input: Schema.Struct({ ticket: Ref.Ref(Ticket), priority: Schema.Number }),
+  output: Schema.Void,
+}).pipe(Operation.hiddenInCodeMode);
 
 const AddNote = Operation.make({
   meta: {
@@ -76,6 +94,7 @@ const Archive = Operation.make({
 
 const handlers = OperationHandlerSet.make(
   Score.pipe(Operation.withHandler(({ title }) => Effect.succeed(title.length))),
+  Rescore.pipe(Operation.withHandler(() => Effect.void)),
   AddNote.pipe(Operation.withHandler(() => Effect.succeed('noted'))),
   Archive.pipe(Operation.withHandler(() => Effect.void)),
 );
@@ -86,7 +105,7 @@ const ScoreSkill = Skill.make({
   name: 'Scoring',
   description: 'Scores titles.',
   instructions: Template.make({ source: 'Score titles before ranking them.' }),
-  tools: Skill.toolDefinitions({ operations: [Score] }),
+  tools: Skill.toolDefinitions({ operations: [Score, Rescore] }),
 });
 
 /** Not enabled, but an agent may enable it. */
@@ -121,7 +140,7 @@ const BrokenSkill = Skill.make({
 
 const TestLayer = AssistantTestLayer({
   operationHandlers: [SkillManagerHandlers, handlers],
-  types: [Ticket, Note, Feed.Feed, Skill.Skill],
+  types: [Ticket, Note, Notebook, Feed.Feed, Skill.Skill],
   skills: [ScoreSkill, NotesSkill, HiddenSkill, BrokenSkill],
 });
 
@@ -264,6 +283,31 @@ describe('Skill Manager lookups', () => {
           { conversation },
         );
         expect(ticket.fields).toEqual('title: string, priority?: number');
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'query-types names the skills that manage a type, so the model creates its objects with their operations',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        expect(yield* Operation.invoke(QueryTypes, { query: 'notebook' }, { conversation })).toEqual([
+          {
+            typename: 'com.example.type.notebook',
+            dxn: String(DXN.make('com.example.type.notebook', '0.1.0')),
+            kind: 'object',
+            skills: ['com.example.skill.notes'],
+          },
+        ]);
+        const [notebook] = yield* Operation.invoke(
+          QueryTypes,
+          { typenames: ['com.example.type.notebook'] },
+          { conversation },
+        );
+        expect(notebook.skills).toEqual(['com.example.skill.notes']);
       },
       provideTestLayers,
       TestHelpers.provideTestContext,
@@ -432,6 +476,28 @@ describe('Skill Manager lookups', () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  it.effect(
+    'search marks an operation hidden in code mode, which code that changes objects itself cannot call',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const [rescore] = yield* Operation.invoke(Search, { query: 'rewrites priority' }, { conversation });
+        expect({ key: bare(rescore.key), hiddenInCodeMode: rescore.hiddenInCodeMode }).toEqual({
+          key: 'com.example.operation.rescore',
+          hiddenInCodeMode: true,
+        });
+        const [score] = yield* Operation.invoke(Search, { query: 'urgency' }, { conversation });
+        expect(score.hiddenInCodeMode).toBeUndefined();
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it('search declares the services it reads the enabled skills through, since a host gives only those', () => {
+    expect(Search.services).toEqual(expect.arrayContaining([Agent.Service, Process.ManagerService]));
+  });
 
   it.effect(
     "search finds a passage of a plugin's spec, which a skill links by URI and which keeps its text apart",

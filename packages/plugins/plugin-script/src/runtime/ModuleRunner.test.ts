@@ -24,12 +24,32 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
+import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
-import { Message, Task, TaskSet } from '@dxos/types';
+import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import { Text } from '@dxos/schema';
+import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
-import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS,
+  COUNT_EMAILS_SHEET,
+  FILE_FOLLOW_UPS,
+  FILE_FOLLOW_UPS_LIST,
+  SUPPORT_INBOX,
+} from '../skills/examples/index.ts';
+import {
+  CreatePipeline,
+  DeployPipeline,
+  ScriptHandlers,
+  TestPipeline,
+  WriteScript,
+} from '../skills/functions/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
 import { runOnce } from './run-once.ts';
@@ -77,17 +97,39 @@ const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('c
 const transpile = ModuleRunner.makeTranspile(build);
 
 /** The runner over the test database and handler set, as the app's per-space service provider builds it. */
-const runnerLayer = Layer.effect(
-  ScriptRunner.Service,
-  Effect.gen(function* () {
-    const context = yield* Effect.context<Database.Service>();
-    const operations = yield* OperationHandlerSet.OperationHandlerProvider;
-    return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context, operations });
-  }),
-);
+const runnerLayer = (modules: Readonly<Record<string, ModuleRunner.ModuleLoader>>) =>
+  Layer.effect(
+    ScriptRunner.Service,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<Database.Service>();
+      const operations = yield* OperationHandlerSet.OperationHandlerProvider;
+      return ModuleRunner.make({ modules, transpile, context, operations });
+    }),
+  );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
-const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
+// Every trace message the runs of a test wrote, so a test can read what each pipeline stage reported.
+const traced: Trace.Message[] = [];
+
+/** The stage events written since the last call, as `[id, in, out]`. */
+const takeStages = (): (string | number)[][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) => (Trace.isOfType(Trace.PipelineStage, event) ? [event.data] : []))
+    // A stage's created count follows its in and out only where the stage reported one.
+    .map((stage) => [stage.id, stage.in, stage.out, ...(stage.created !== undefined ? [stage.created] : [])]);
+
+/** The item events written since the last call, as `[item, stage, status]`. */
+const takeItems = (): string[][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) =>
+      Trace.isOfType(Trace.PipelineItem, event) ? [[event.data.item, event.data.stage, event.data.status]] : [],
+    );
+
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make(), modules = SCRIPT_MODULES) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -95,13 +137,16 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service, Greeter)),
-    Layer.provide(runnerLayer),
+    Layer.provide(
+      ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service, Greeter, MemoryService.MemoryService),
+    ),
+    Layer.provide(runnerLayer(modules)),
     Layer.provide(Layer.succeed(Greeter, { greet: (name: string) => `hello ${name}` })),
     Layer.provide(KeyValueStore.layerMemory),
+    Layer.provideMerge(MemorySqlite.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
-    Layer.provide(Trace.layerNoop),
+    Layer.provide(Layer.succeed(Trace.TraceSink, { write: (message) => traced.push(message) })),
     Layer.provideMerge(TestDatabaseLayer({ types })),
   );
 
@@ -591,6 +636,8 @@ console.log('unreachable');`),
   });
 
   const cells: Record<string, string | number> = {};
+  const companyCells: Record<string, string | number> = {};
+  const pipelineCells: Record<string, string | number> = {};
   it.effect(
     "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",
     Effect.fnUntraced(
@@ -624,6 +671,41 @@ console.log('unreachable');`),
   );
 
   it.effect(
+    "counts each company's email and reports what every stage of the pipeline passed on",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [
+          message('ada@lumen.example'),
+          message('eli@gmail.com'),
+          message('ben@lumen.example'),
+          message('chen@northwind.example'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        takeStages();
+        const result = yield* run(COUNT_COMPANIES);
+        expect(result.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['company', 4, 4],
+          ['skip-free-mail', 4, 3],
+          ['sink', 3, 3],
+        ]);
+        expect(companyCells).toMatchObject({
+          A1: 'Company',
+          A2: 'lumen.example',
+          B2: 2,
+          A3: 'northwind.example',
+          B3: 1,
+        });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(companyCells))),
+    ),
+  );
+
+  it.effect(
     'files a task for each message that asks a question, and the next run files only the new ones',
     Effect.fnUntraced(
       function* () {
@@ -636,8 +718,16 @@ console.log('unreachable');`),
         ]);
         yield* Database.flush({ indexes: true });
 
+        takeStages();
         const first = yield* run(FILE_FOLLOW_UPS);
         expect(first.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 2, 1],
+          ['title', 1, 1],
+          ['not-filed', 1, 1],
+          // The sink reports under the list it files into, with the task it created.
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
+        ]);
         expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
           'Reply to ada@example.com: Can you resend the invoice?',
         ]);
@@ -647,9 +737,64 @@ console.log('unreachable');`),
         const second = yield* run(FILE_FOLLOW_UPS);
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 3, 2],
+          ['title', 2, 2],
+          ['not-filed', 2, 1],
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
+        ]);
         expect(followUps.tasks).toHaveLength(2);
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
+    ),
+  );
+
+  it.effect(
+    'runs the support stages over the mail past its own position, and reports each message in each stage',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const support = yield* Database.add(TaskSet.make({ name: 'Support' }));
+        const ada = message('ada@lumen.example', 'Please reset my password.');
+        yield* Feed.append(feed, [ada]);
+        yield* Database.flush({ indexes: true });
+
+        traced.splice(0);
+        const first = yield* run(SUPPORT_INBOX);
+        expect(first.error).toBeUndefined();
+        const statuses = takeItems().filter(([item]) => item === ada.id);
+        // Each stage says it is working on the message and then that it is done.
+        expect(statuses.filter(([, , status]) => status === 'success').map(([, stage]) => stage)).toEqual([
+          'ingest',
+          'entities',
+          'facts',
+          'triage',
+        ]);
+        expect(support.tasks).toHaveLength(1);
+        // The facts stage stores what it read in the space's memory, which the script lists in its services.
+        const memory = yield* MemoryService.MemoryService;
+        expect((yield* memory.query(MemoryQuery.facts())).length).toBeGreaterThan(0);
+        expect(
+          (yield* Database.query(Filter.type(Person.Person)).run).map((person) => person.emails?.[0]?.value),
+        ).toEqual(['ada@lumen.example']);
+
+        // A second run reads only what arrived since: the first message is not filed again.
+        const ben = message('ben@lumen.example', 'Can you add a seat to our plan?');
+        yield* Feed.append(feed, [ben]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(SUPPORT_INBOX);
+        expect(second.error).toBeUndefined();
+        expect(new Set(takeItems().map(([item]) => item))).toEqual(new Set([ben.id]));
+        expect(support.tasks).toHaveLength(2);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          OperationHandlerSet.make(),
+          { ...SCRIPT_MODULES, '@dxos/pipeline-support': () => import('@dxos/pipeline-support') },
+        ),
+      ),
     ),
   );
 
@@ -707,6 +852,57 @@ export default Operation.make({
         expect(result.error).toMatch(/com\.example\.operation\.missing/);
       },
       Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
+    ),
+  );
+
+  it.effect(
+    'a pipeline is created as a draft, tested over its feed, and deployed by switching its trigger on',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
+        yield* Database.flush({ indexes: true });
+
+        yield* Operation.invoke(
+          CreatePipeline,
+          { name: 'Email counts by company', source: Ref.make(mailbox), description: 'Count email by company.' },
+          { on: 'local' },
+        );
+        const [routine] = yield* Database.query(Filter.type(Routine.Routine)).run;
+        const [script] = yield* Database.query(Filter.type(Script.Script)).run;
+        const trigger = yield* Database.load(routine.triggers[0]);
+        expect(routine.description).toBe('Count email by company.');
+        expect(Routine.runnableRef(routine)?.uri).toBe(Ref.make(script).uri);
+        expect(trigger.enabled).toBe(false);
+        expect((yield* Database.load(script.source)).content).toBe('');
+
+        yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
+        takeStages();
+        const result = yield* Operation.invoke(TestPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(result.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['company', 2, 2],
+          ['skip-free-mail', 2, 1],
+          ['sink', 1, 1],
+        ]);
+        expect(pipelineCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
+        // Testing does not deploy: the trigger stays off until someone asks.
+        expect(trigger.enabled).toBe(false);
+
+        const deployed = yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(deployed).toEqual({ deployed: true });
+        expect(trigger.enabled).toBe(true);
+        yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine), enabled: false }, { on: 'local' });
+        expect(trigger.enabled).toBe(false);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
+        ),
+      ),
     ),
   );
 

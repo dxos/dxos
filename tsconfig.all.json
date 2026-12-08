@@ -397,6 +397,9 @@
       "path": "packages/core/compute/pipeline-rdf/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/pipeline-support/tsconfig.json"
+    },
+    {
       "path": "packages/core/compute/pipeline-transcription/tsconfig.json"
     },
     {

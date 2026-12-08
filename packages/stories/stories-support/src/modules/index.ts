@@ -5,6 +5,7 @@
 import * as Role from '@dxos/app-framework/Role';
 import * as Surface from '@dxos/app-framework/Surface';
 
+import { RoutineArticleModule, ScriptArticleModule } from './ArticleModule.tsx';
 import { DraftsModule } from './DraftsModule.tsx';
 import { FactsModule } from './FactsModule.tsx';
 import { MessagesModule } from './MessagesModule.tsx';
@@ -24,6 +25,8 @@ export const StoryRole = {
   Drafts: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.drafts'),
   Tasks: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.tasks'),
   Routines: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.routines'),
+  Routine: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.routine'),
+  Script: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.script'),
 };
 
 /** The columns as surfaces, contributed by the story's modules plugin. */
@@ -46,5 +49,15 @@ export const moduleSurfaces: Surface.Definition[] = [
     id: 'support.routines',
     filter: Surface.makeFilter(StoryRole.Routines),
     component: RoutinesModule,
+  }),
+  Surface.create({
+    id: 'support.routine',
+    filter: Surface.makeFilter(StoryRole.Routine),
+    component: RoutineArticleModule,
+  }),
+  Surface.create({
+    id: 'support.script',
+    filter: Surface.makeFilter(StoryRole.Script),
+    component: ScriptArticleModule,
   }),
 ];

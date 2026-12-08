@@ -45,8 +45,8 @@ export const make = (): Skill.Skill =>
         a different approach. It will run again, by hand or from a routine on each new item, even when the user only
         asks you to run it now:
         - Process the items with a @dxos/pipeline pipeline of stages rather than a hand-written loop.
-        - Make a second run give the same result: replace what the last run wrote (a sheet's whole table), or skip
-          what it already did (a task already filed).
+        - Make a second run give the same result: replace what the last run wrote in one write (a sheet's whole table
+          in one setRange, blanking rows left from the last run), or skip what it already did (a task already filed).
         WriteScript's description shows a whole script written this way; follow its shape.
       `,
     }),

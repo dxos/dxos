@@ -55,6 +55,9 @@ const ListedType = Schema.Struct({
   dxn: Schema.String.annotate({ description: 'The versioned DXN the type resolves by.' }),
   kind: Schema.Literals(['object', 'relation']),
   fields: Schema.optional(Schema.String).annotate({ description: 'Its fields; given when looked up by typename.' }),
+  skills: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: 'Keys of the skills that manage this type; create its objects with their operations.',
+  }),
 });
 
 export interface ListedType extends Schema.Schema.Type<typeof ListedType> {}
@@ -86,6 +89,10 @@ const SearchHit = Schema.Struct({
       'since its skills and operations are absent until the user enables it.',
   }),
   agentCanEnable: Schema.optional(Schema.Boolean),
+  hiddenInCodeMode: Schema.optional(Schema.Boolean).annotate({
+    description:
+      'An operation that code which reads and changes objects itself cannot call (`Operation.hiddenInCodeMode`).',
+  }),
 });
 
 export interface SearchHit extends Schema.Schema.Type<typeof SearchHit> {}
@@ -105,7 +112,9 @@ export const Search = Operation.make({
     limit: Schema.optional(Schema.Number).annotate({ description: 'Hits at most; 10 by default.' }),
   }),
   output: Schema.Array(SearchHit),
-  services: [Registry.Service, Database.Service],
+  // A host gives an operation only the services it declares (EDGE does): without the agent's, search cannot tell
+  // which skills the conversation has enabled.
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
 });
 
 export const ReadSkill = Operation.make({
@@ -168,7 +177,10 @@ export const QueryTypes = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.assistantToolkit.queryTypes'),
     name: 'Query types',
-    description: 'Searches the registered object and relation types. Pass `typenames` to get their fields.',
+    description:
+      'Searches the registered object and relation types. Pass `typenames` to get their fields. A type that lists ' +
+      '`skills` is managed by them: enable one and create its objects with its operations, which also make the ' +
+      'objects they own, rather than writing them by hand.',
     icon: 'ph--shapes--regular',
   },
   input: Schema.Struct({
