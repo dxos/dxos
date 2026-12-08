@@ -44,6 +44,7 @@ const CASES: readonly Case[] = [
     role: 'echo-type',
   },
   { id: `${Tree.SYMBOL}${symbol('HasTask')}`, facts: [type('HasTask', 'EchoRelation')], role: 'echo-relation' },
+  { id: `${Tree.SYMBOL}${symbol('Create')}`, facts: [type('Create', 'Operation')], role: 'operation' },
 ];
 
 /** Roles are read from the classes the rule files derive; here those facts are loaded into a real store. */

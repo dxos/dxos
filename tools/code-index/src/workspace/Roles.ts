@@ -18,6 +18,7 @@ import * as Tree from './Tree.ts';
  * ECHO type is also a schema.
  */
 export const ROLES = [
+  { role: 'operation', class: 'Operation' },
   { role: 'echo-relation', class: 'EchoRelation' },
   { role: 'echo-type', class: 'EchoType' },
   { role: 'schema', class: 'Schema' },

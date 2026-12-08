@@ -88,6 +88,10 @@ const ROLE_GLYPHS: Record<string, { readonly glyph: Glyph; readonly label: strin
     glyph: { icon: 'ph--arrows-left-right--regular', className: 'text-[#0a7f74] dark:text-[#2dd4bf]' },
     label: 'ECHO relation',
   },
+  'operation': {
+    glyph: { icon: 'ph--lightning--regular', className: 'text-[#b35900] dark:text-[#f0a35e]' },
+    label: 'operation',
+  },
 };
 
 /** What a row says a node is: its role where it has one, else its detail (a declaration kind, a directory). */
