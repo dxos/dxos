@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { SCRIPT_RUNTIME_PACKAGES } from '@dxos/edge-compute/script-runtime';
+import { SCRIPT_RUNTIME_EXCLUDED, SCRIPT_RUNTIME_PACKAGES } from '@dxos/edge-compute/script-runtime';
 
 import { COUNT_COMPANIES, COUNT_EMAILS, FILE_FOLLOW_UPS, SUPPORT_INBOX } from '../skills/examples/index.ts';
 import { templates } from './index.ts';
@@ -17,6 +17,7 @@ const BARE_IMPORT = /from '([^'./][^']*)'/g;
 const importsOf = (source: string) => [...source.matchAll(BARE_IMPORT)].map(([, specifier]) => specifier);
 
 const isServed = (specifier: string) =>
+  !SCRIPT_RUNTIME_EXCLUDED.has(specifier) &&
   SCRIPT_RUNTIME_PACKAGES.some((entry) => specifier === entry || specifier.startsWith(`${entry}/`));
 
 describe('script runtime', () => {
