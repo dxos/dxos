@@ -334,7 +334,7 @@ op SpaceOperation.RemoveObjects
   input:
     objects: Obj.Unknown[]
     target?: Collection
-  output: { objects: Obj.Unknown[]; parentCollection: Collection; indices: number[]; wasActive: string[] }
+  output: { objects: Obj.Unknown[]; parentCollection: Collection; indices: number[]; cascaded: { id: string; typename?: string; parent: string }[]; wasActive: string[] }
   effects: [echo:write]
 ```
 
@@ -519,6 +519,7 @@ feat F-3: Object Lifecycle
 
   req F-3.2: op:SpaceOperation.AddObject adds an object to a collection and fires navigation if navigable.
   req F-3.3: op:SpaceOperation.RemoveObjects records undo data; op:SpaceOperation.RestoreObjects reverts the removal.
+  req F-3.3a: op:SpaceOperation.RemoveObjects reports in `cascaded` every object it removed because a removed object was its parent, to any depth, and that the call did not name. A call that names a parent and its children removes each once and does not fail.
   req F-3.4: op:SpaceOperation.DuplicateObject creates a shallow copy of an object in the same target.
 ```
 
@@ -2287,6 +2288,16 @@ decision D-150: Unread reaches an object's navtree glyph from `Agent.unreadAtom`
   affects: [F-8.27, SpacePresence]
   why: Unread is stored state that outlives a session, while the registry holds work under way in memory. The atom reads only the feeds of the row's own object and its companions, so the cost follows the rows on screen.
   rejected: A done progress monitor per unread object: something has to find every unread object in the space to register it, which needs a query per chat.
+```
+
+```mdl
+decision D-151: op:SpaceOperation.RemoveObjects answers with the objects its removal cascaded to, as `cascaded`: the id, typename and removed parent of each descendant the call did not name. It still removes them; it does not refuse a chat.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3a, SpaceOperation.RemoveObjects]
+  why: An assistant that deleted a routine could not see that the chat parented under it would go too. The handler already walks the owned descendants to close their planks, so reporting them costs nothing, and op:SpaceOperation.RestoreObjects brings them back with the parent.
+  rejected: Refuse to cascade into a chat, which makes plugin-space name another plugin's type and blocks deleting a project together with its chats. A dry-run input, which needs a second call that a caller who does not expect a cascade never makes.
 ```
 
 ## Appendix: Extension Definitions

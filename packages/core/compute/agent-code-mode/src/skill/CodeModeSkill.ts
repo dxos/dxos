@@ -8,6 +8,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
+import * as Api from './api.ts';
 import database from './database.md?raw';
 import errors from './errors.md?raw';
 import operations from './operations.md?raw';
@@ -21,7 +22,8 @@ export const key = 'org.dxos.skill.codeMode';
 export const RESOURCES = [
   {
     name: 'database.md',
-    covers: 'Resolving types; creating, updating, deleting; refs, relations, parents; feeds; collections.',
+    covers:
+      'Resolving types; creating, updating, deleting (and what a delete cascades to); refs, relations, parents; tags; feeds; collections.',
     text: database,
   },
   {
@@ -39,6 +41,12 @@ export const RESOURCES = [
     name: 'errors.md',
     covers: 'Failures, `Effect.result`, `Effect.exit`, and the mistakes that cost a call.',
     text: errors,
+  },
+  {
+    name: 'api.md',
+    covers:
+      'Every helper on `Database`, `Filter`, `Query`, `Order`, `Obj`, `Relation`, `Ref`, `Type` and `Feed`, by name.',
+    text: Api.render(),
   },
 ] as const;
 
@@ -88,7 +96,8 @@ export const API = trim`
   - \`yield*\` works only directly in the body, not in a callback: loop with \`for … of\`. This is
     Effect 4: \`Effect.catch\`, \`Effect.catchCause\`, \`Effect.result\` (not \`catchAll\`, \`either\`).
   - Read, query and update objects with \`Database\` and \`Obj\`, not a skill's tools. Do not guess
-    at a helper this prompt or \`search\` does not show: it fails as \`is not a function\`.
+    at a helper this prompt or \`search\` does not show: it fails as \`is not a function\`. \`api.md\`
+    lists every helper there is.
 `;
 
 /**

@@ -53,6 +53,21 @@ yield* Database.remove(task);
 `Database.remove` leaves a collection that lists the object holding a ref to nothing; see Collections.
 It does not take an item of a feed: that fails, and names `Feed.remove`; see Feeds.
 
+Removing an object removes its children with it, and theirs, to any depth: everything whose parent
+(see Parents) is the object, such as a project's chats or a routine's trigger. Nothing asks first.
+List what would go before you delete, and give a child you want to keep another parent:
+
+```js
+const doomed = yield* Database.query(Filter.childOf(project)).run;
+yield* print(doomed.map((child) => `${Obj.getTypename(child)} ${child.id}`));
+Obj.setParent(chat, otherProject);
+yield* Database.remove(project);
+```
+
+An object that only holds a `Ref` to the removed one is kept, and its ref then loads nothing. The
+`removeObjects` operation (see Collections) cascades the same way and answers with what went along,
+as `cascaded: [{ id, typename, parent }]`. Naming a parent and its children in one call is fine.
+
 ## Flush
 
 Call `yield* Database.flush()` after writing and before printing a final confirmation, so what you
@@ -113,6 +128,42 @@ Finding the children of an object is a query — see `queries.md`.
 
 `Obj.setParent` alone does not put an object in Composer's sidebar: a collection also has to list
 it. File it with `addObject`, as Collections shows.
+
+## Tags
+
+A tag is an object of its own, of type `dxn:org.dxos.type.tag:0.1.0`, with a `label` (not `name`) and
+an optional `hue`. An object's tags are not a field of it: they are in its meta. Find the tag before
+you make one, so a label does not end up on two tags:
+
+```js
+const Tag = yield* Database.resolve('dxn:org.dxos.type.tag:0.1.0');
+const [existing] = yield* Database.query(Filter.type(Tag, { label: 'pipeline' })).run;
+const tag = existing ?? (yield* Database.add(Obj.make(Tag, { label: 'pipeline' })));
+```
+
+Attach and detach inside `Obj.update`, and read the tags back from the meta; adding a tag the
+object already has changes nothing:
+
+```js
+Obj.update(task, (task) => {
+  Obj.addTag(task, tag);
+});
+yield* print(Obj.getMeta(task).tags.map((tag) => tag.label));
+Obj.update(task, (task) => {
+  Obj.removeTag(task, tag);
+});
+```
+
+`task.tags` is a field of that name if the type has one, never these tags. The Database skill's
+operations do the same from references:
+`yield* Operation.invoke(yield* Database.resolve('dxn:org.dxos.operation.space.addTag'), { tag: Ref.make(tag), object: Ref.make(task) })`,
+and `…space.removeTag` with the same input.
+
+Query by tag with the tag's URI, alone or with a type:
+
+```js
+const tagged = yield* Database.query(Filter.and(Filter.type(Task), Filter.tag(Obj.getURI(tag)))).run;
+```
 
 ## Feeds
 

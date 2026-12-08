@@ -48,11 +48,11 @@ const handler: Operation.WithHandler<typeof SpaceOperation.RemoveObjects> = Spac
       // `db.remove` cascades to objects owned via the ECHO parent edge, so those can have planks open
       // too — a project's chats are the live case. Collected before the removal, while the parent
       // edges still resolve; a plank left pointing at a removed object cannot be closed by the user.
-      const descendantIds = yield* collectOwnedDescendantIds(entities);
+      const cascaded = yield* collectOwnedDescendants(entities);
       const wasActive = Option.match(layout, {
         onNone: () => [],
         onSome: (layout) =>
-          [...entities.map((entity) => entity.id), ...descendantIds]
+          [...entities.map((entity) => entity.id), ...cascaded.map((descendant) => descendant.id)]
             .map((id) => layout.active.find((graphId) => graphId.endsWith(id)))
             .filter(isNonNullable),
       });
@@ -85,6 +85,7 @@ const handler: Operation.WithHandler<typeof SpaceOperation.RemoveObjects> = Spac
         parentCollection,
         indices,
         containerSlots,
+        cascaded,
         wasActive,
       };
     }),
@@ -124,16 +125,16 @@ const loadRootCollection = Effect.fnUntraced(function* () {
 });
 
 /**
- * Ids of every object owned (transitively, by the ECHO parent edge) by one of `entities` — i.e. what
- * `db.remove` will cascade to. Must run before the removal, while the parent edges still resolve.
+ * Every object owned (transitively, by the ECHO parent edge) by one of `entities` and not itself among them — i.e.
+ * what `db.remove` will cascade to. Must run before the removal, while the parent edges still resolve.
  * Ownership nests arbitrarily deep, so the walk runs to exhaustion rather than to a depth cap; the
  * visited set (seeded with the roots, so a parent edge looping back cannot re-enqueue one) is what
  * bounds it on cyclic data.
  */
-const collectOwnedDescendantIds = Effect.fnUntraced(function* (entities: readonly unknown[]) {
+const collectOwnedDescendants = Effect.fnUntraced(function* (entities: readonly unknown[]) {
   const roots: Obj.Unknown[] = entities.filter(Obj.isObject);
   const visited = new Set(roots.map((object) => object.id));
-  const descendants = new Set<string>();
+  const descendants: SpaceOperation.CascadedObject[] = [];
   let frontier = roots;
   while (frontier.length > 0) {
     const next: Obj.Unknown[] = [];
@@ -147,7 +148,7 @@ const collectOwnedDescendantIds = Effect.fnUntraced(function* (entities: readonl
       for (const child of children) {
         if (Obj.isObject(child) && !visited.has(child.id)) {
           visited.add(child.id);
-          descendants.add(child.id);
+          descendants.push({ id: child.id, typename: Obj.getTypename(child), parent: object.id });
           next.push(child);
         }
       }
@@ -155,5 +156,5 @@ const collectOwnedDescendantIds = Effect.fnUntraced(function* (entities: readonl
     frontier = next;
   }
 
-  return [...descendants];
+  return descendants;
 });
