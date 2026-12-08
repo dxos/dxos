@@ -98,6 +98,15 @@ describe('toServiceView', () => {
     expect(needsCredential(service)).toBe(true);
   });
 
+  test("reads a provider's name and price per second", ({ expect }) => {
+    const service = toServiceView(
+      { ...composerServices[0], metadata: { name: 'P-Video', pricePerSecond: 0.02 } },
+      COMPOSER_REGISTRY_ID,
+    );
+    expect(service.title).toBe('P-Video');
+    expect(service.price).toBe('$0.02 per second');
+  });
+
   test('calls a free listing free', async ({ expect }) => {
     const groups = await search('weather scraper');
     const apify = groups.find((group) => group.registry === 'apify.com');
@@ -139,6 +148,12 @@ describe('visibleGroups', () => {
   test('with no query, shows what the broker lists on its own under the Composer Plugin Registry', ({ expect }) => {
     const groups = visibleGroups({ query: ' ', listed: composerServices }, registries);
     expect(groups?.map((group) => [group.registry, group.services.length])).toEqual([[COMPOSER_REGISTRY_ID, 4]]);
+  });
+
+  test('with no query, leaves out the tags the host lists', ({ expect }) => {
+    const tag = { ...composerServices[0], key: 'ClientService', id: 'ClientService', kind: 'tag' as const };
+    const groups = visibleGroups({ query: '', listed: [tag, ...composerServices] }, registries);
+    expect(groups?.flatMap((group) => group.services.map((service) => service.key))).not.toContain('ClientService');
   });
 
   test('with a query, shows the search result and nothing before it answers', ({ expect }) => {

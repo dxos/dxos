@@ -105,8 +105,8 @@ export const groupResults = (
 };
 
 /**
- * The groups the page shows: what a search found, or with no query what the broker lists on its own (the app's own
- * providers, local and free to list), so the page opens on services rather than an empty grid.
+ * The groups the page shows: what a search found, or with no query the contracts the broker lists on its own (the app's
+ * own providers, local and free to list), so the page opens on services rather than an empty grid.
  */
 export const visibleGroups = (
   {
@@ -122,7 +122,12 @@ export const visibleGroups = (
 ): ResultGroup[] | undefined =>
   query.trim().length > 0
     ? result && groupResults(result, registries)
-    : listed && groupResults({ services: listed, errors: [] }, registries);
+    : listed &&
+      groupResults(
+        // Only contracts: the host also lists the tags its runtime is built from, which no script calls.
+        { services: listed.filter((info) => info.kind === 'contract'), errors: [] },
+        registries,
+      );
 
 /** A listing as the page shows it. */
 export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string): ServiceView => {
@@ -133,7 +138,8 @@ export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string)
   return {
     key: info.key,
     registry,
-    title: stringOf(metadata.title) ?? info.key,
+    // A provider names itself under `name` (a video generator's model name) where a registry listing says `title`.
+    title: stringOf(metadata.title) ?? stringOf(metadata.name) ?? info.key,
     description: stringOf(metadata.description),
     version: info.version,
     url: stringOf(metadata.url),
@@ -177,6 +183,10 @@ const priceOf = (
 ): string | undefined => {
   if (pricing?.free === true) {
     return 'Free';
+  }
+  const perSecond = numberOf(metadata.pricePerSecond);
+  if (perSecond !== undefined) {
+    return `${formatUsd(perSecond)} per second`;
   }
   const price = numberOf(metadata.priceUsd);
   const model = stringOf(metadata.pricingModel) ?? stringOf(pricing?.model);

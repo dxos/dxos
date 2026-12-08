@@ -141,8 +141,9 @@ feat F-1: The Services page of a space's settings
     (`ServiceRegistry.credential`), read through the `CredentialsService` the service broker provides for the space. A
     listing from a registry that states no source shows how it authenticates and makes no claim about the space's tokens.
 
-  req F-1.11: With no query, the page shows the cards of what the service broker lists on its own (the app's own
-    providers, which are local and free to list) under the heading Available in this app, rather than an empty grid.
+  req F-1.11: With no query, the page shows the cards of the contracts the service broker lists on its own (the app's
+    own providers, which are local and free to list) under the heading Available in this app, rather than an empty grid;
+    the tags the app's runtime is built from are left out.
 
   req F-1.12: Pressing a registry's chip narrows the results to the listings that registry holds; pressing it again shows
     every source's results.
@@ -260,4 +261,22 @@ decision D-12: With no query the page shows the app's own providers as cards, un
   affects: [F-1.11, ServicesPanel]
   why: Once the registries no longer fill the page, an empty grid says nothing; the broker lists the app's own providers without a network call, so the page opens on services an agent can already call.
   rejected: Searching the registries for an empty query, which costs a network round trip per registry for a page that has not been asked anything.
+```
+
+```mdl
+decision D-13: With no query the page lists only the contracts the broker lists, not its tags. Fills in [D-12].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.11]
+  why: In Composer the broker also lists about fifty runtime tags (`ClientService`, `@dxos/echo/Database`, …) that no script calls, which buried the few services an agent can use.
+```
+
+```mdl
+decision D-14: A listing with no `title` is titled by its `name`, and one that states `pricePerSecond` is priced per second. Fills in [D-12].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7, ServiceCard]
+  why: The app's own providers state their metadata as their contract defines it; a video generator states `name` and `pricePerSecond`, so its card otherwise showed only its key and no price.
 ```
