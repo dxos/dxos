@@ -87,6 +87,7 @@ const LABELS = {
   project: '4. Make the project',
   tasks: '5. Add three tasks',
   render: 'Composer renders it',
+  renderTasks: 'Composer shows the new tasks',
 };
 
 /** Composer's first load of a project, from a cold tab, until Kai's new tasks show. */
@@ -104,6 +105,47 @@ const { state, latencies, save, fromAgent, drawLatency, record, send, awaitReply
   agent: AGENT,
   agentTag: AGENT_TAG,
 });
+
+/**
+ * Opens Kai's project in Composer on its Tasks tab and waits until it shows `tasks`, or any task when none is named;
+ * the time from the link to that is recorded under `label`.
+ */
+const openProject = async ({ demo, page, label, tasks = [] }) => {
+  // Followed in this tab, so the take stays on one page: Discord would open a new one.
+  const opened = Date.now();
+  await demo.goto({ url: toDevComposer(state.projectUrl) });
+  await drawLatency(page, { label, since: opened });
+  // A first visit opens Composer's tour over the page, and its backdrop takes every click.
+  const closeTour = page.locator('[data-testid="helpPlugin.tooltip.close"]');
+  if (await closeTour.isVisible().catch(() => false)) {
+    await closeTour.click();
+  }
+  // A project opens on its overview; its tasks show on the Tasks tab.
+  const tasksTab = `${PLANK} [data-testid="projectsPlugin.tab.tasks"]`;
+  await page.locator(tasksTab).first().waitFor({ state: 'visible', timeout: RENDER_TIMEOUT });
+  await demo.click({ selector: tasksTab, label: 'Tasks' });
+  const project = () => page.locator(PLANK).filter({ hasText: /Driftwood/ });
+  await waitFor(
+    async () => {
+      if (tasks.length === 0) {
+        return (await project().locator('[data-testid="taskList.item.title"]').count()) > 0;
+      }
+      for (const task of tasks) {
+        if ((await project().filter({ hasText: task }).count()) === 0) {
+          return false;
+        }
+      }
+      return true;
+    },
+    {
+      timeout: RENDER_TIMEOUT,
+      what: tasks.length
+        ? `"${PROJECT_NAME}" with ${tasks.length} new tasks in Composer`
+        : `"${PROJECT_NAME}"'s tasks in Composer`,
+    },
+  );
+  await record(page, label, Date.now() - opened);
+};
 
 export const steps = [
   {
@@ -161,7 +203,12 @@ export const steps = [
     run: async (context) => {
       const { demo, page } = context;
       await demo.title({ value: 'Kai on Discord', subtitle: 'Every answer timed', hold: 3_600 });
-      await demo.caption({ value: 'Mention Kai to start a thread', subtitle: 'from plugin-agent/PLUGIN.mdl QA-7' });
+      // At the top, captions cover neither Discord's message box nor Composer's task list; later captions stay there.
+      await demo.caption({
+        value: 'Mention Kai to start a thread',
+        subtitle: 'from plugin-agent/PLUGIN.mdl QA-7',
+        position: 'top',
+      });
       // A retried step waits on the message it already sent: a second one would start a second thread.
       const sent = state.start ?? (await send(context, MESSAGES.start));
       state.start = sent;
@@ -248,17 +295,6 @@ export const steps = [
     },
   },
   {
-    name: 'Ask Kai to add three tasks',
-    narration: 'Kai adds three tasks to the same project on request.',
-    done: () => answered('tasks'),
-    run: async (context) => {
-      await context.demo.caption({ value: 'Ask Kai to add three tasks', subtitle: NEW_TASKS.join(' · ') });
-      await exchange(context, 'tasks', MESSAGES.tasks, LABELS.tasks, {
-        match: (message) => NEW_TASKS.some((task) => message.content.includes(task)),
-      });
-    },
-  },
-  {
     name: "Open the project from Kai's link",
     run: async ({ demo, page }) => {
       await demo.caption({ value: `The project's link from ${AGENT}` });
@@ -272,36 +308,44 @@ export const steps = [
   },
   {
     name: 'Render the project in Composer',
-    narration: 'The link opens the project in Composer, with the tasks Kai made and the three it added.',
+    narration: 'The link opens the project in Composer, with the tasks Kai made.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Open the project in Composer' });
-      // Followed in this tab, so the take stays on one page: Discord would open a new one.
-      const opened = Date.now();
-      await demo.goto({ url: toDevComposer(state.projectUrl) });
-      await drawLatency(page, { label: LABELS.render, since: opened });
-      // A first visit opens Composer's tour over the page, and its backdrop takes every click.
-      const closeTour = page.locator('[data-testid="helpPlugin.tooltip.close"]');
-      if (await closeTour.isVisible().catch(() => false)) {
-        await closeTour.click();
-      }
-      // A project opens on its overview; its tasks show on the Tasks tab.
-      const tasksTab = `${PLANK} [data-testid="projectsPlugin.tab.tasks"]`;
-      await page.locator(tasksTab).first().waitFor({ state: 'visible', timeout: RENDER_TIMEOUT });
-      await demo.click({ selector: tasksTab, label: 'Tasks' });
-      // Rendered means the updated project: its name and every task Kai added.
-      const project = () => page.locator(PLANK).filter({ hasText: /Driftwood/ });
-      await waitFor(
-        async () => {
-          for (const task of NEW_TASKS) {
-            if ((await project().filter({ hasText: task }).count()) === 0) {
-              return false;
-            }
-          }
-          return true;
-        },
-        { timeout: RENDER_TIMEOUT, what: `"${PROJECT_NAME}" with ${NEW_TASKS.length} new tasks in Composer` },
-      );
-      await record(page, LABELS.render, Date.now() - opened);
+      await openProject({ demo, page, label: LABELS.render });
+    },
+  },
+  {
+    name: 'Go back to the thread',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: `Back to the thread with ${AGENT}` });
+      // Loaded from another site, a thread's URL opens Discord's default channel; from the channel, it opens the thread.
+      await demo.goto({ url: CHANNEL_URL });
+      await page.locator(TEXTBOX).first().waitFor({ state: 'visible', timeout: 60_000 });
+      await demo.goto({ url: state.threadUrl });
+      // The default channel has a message box too: the thread is there once Kai's project answer is.
+      await page
+        .locator(`${MESSAGE}[id$="-${state.answered.project}"]`)
+        .waitFor({ state: 'visible', timeout: RENDER_TIMEOUT });
+      await drawLatency(page);
+    },
+  },
+  {
+    name: 'Ask Kai to add three tasks',
+    narration: 'Kai adds three tasks to the same project on request.',
+    done: () => answered('tasks'),
+    run: async (context) => {
+      await context.demo.caption({ value: 'Ask Kai to add three tasks', subtitle: NEW_TASKS.join(' · ') });
+      await exchange(context, 'tasks', MESSAGES.tasks, LABELS.tasks, {
+        match: (message) => NEW_TASKS.some((task) => message.content.includes(task)),
+      });
+    },
+  },
+  {
+    name: 'Render the new tasks in Composer',
+    narration: 'The project in Composer now holds the three tasks Kai added.',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: 'The project again, with the new tasks' });
+      await openProject({ demo, page, label: LABELS.renderTasks, tasks: NEW_TASKS });
     },
   },
   {
