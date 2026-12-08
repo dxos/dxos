@@ -7,6 +7,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 
 import {
   AutomateScript,
+  ConvertToPipeline,
   Create,
   CreatePipeline,
   Delete,
@@ -30,6 +31,7 @@ export const ScriptHandlers = OperationHandlerSet.lazy([
   RunScript.pipe(Operation.lazyHandler(() => import('./run.ts'))),
   AutomateScript.pipe(Operation.lazyHandler(() => import('./automate.ts'))),
   CreatePipeline.pipe(Operation.lazyHandler(() => import('./create-pipeline.ts'))),
+  ConvertToPipeline.pipe(Operation.lazyHandler(() => import('./convert-to-pipeline.ts'))),
   TestPipeline.pipe(Operation.lazyHandler(() => import('./test-pipeline.ts'))),
   DeployPipeline.pipe(Operation.lazyHandler(() => import('./deploy-pipeline.ts'))),
   Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
