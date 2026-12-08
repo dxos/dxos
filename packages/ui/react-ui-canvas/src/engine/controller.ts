@@ -556,7 +556,10 @@ export const createCanvasController = ({
     const childBounds = frameIn(portal, child);
     const swap = (next: Camera) => {
       const entered = enterPortal(next, portal, childBounds);
-      registry.set(atoms.path, [...registry.get(atoms.path), child.id]);
+      const path = [...registry.get(atoms.path), child.id];
+      // The frame the camera was mapped through, so drilling back out reverses it even if the scale changed meanwhile.
+      frames.set(path.join(' '), childBounds);
+      registry.set(atoms.path, path);
       setCamera(entered);
       camera().setOpening(undefined);
       pushHistory({ path: registry.get(atoms.path), camera: entered });
@@ -675,8 +678,10 @@ export const createCanvasController = ({
       shared++;
     }
     const descend = target.slice(shared);
-    // Zooming across many levels flies through every scene between them, so a long jump cuts to the target instead.
-    const cut = animate && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
+    // Zooming across many levels flies through every scene between them, so a long jump cuts to the target instead; a
+    // target with a missing frame on the way is left to go as far as it can, as a cut there would land nowhere new.
+    const reachable = descend.every((id, index) => portalTo(index === 0 ? target[shared - 1] : descend[index - 1], id));
+    const cut = animate && reachable && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
     const zoom = animate && !cut;
     if (cut) {
       // An animated drill still in flight would complete onto the new path and push its scene there.

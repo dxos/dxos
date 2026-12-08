@@ -5,7 +5,7 @@
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import { describe, test } from 'vitest';
 
-import { isInstanceNode, isViewNode, linkMarkers } from '@dxos/scene';
+import { type Scene, isInstanceNode, isViewNode, linkMarkers } from '@dxos/scene';
 
 import { ViewBuilder, type ViewElement, type ViewTree } from '../builder/index.ts';
 import { defaultNodeRegistry } from '../components/index.ts';
@@ -59,7 +59,14 @@ const setup = ({
   tree = flat(),
   look = {},
   camera,
-}: { readonly?: boolean; tree?: ViewTree; look?: LookHandlers; camera?: CameraMotion } = {}) => {
+  viewScale,
+}: {
+  readonly?: boolean;
+  tree?: ViewTree;
+  look?: LookHandlers;
+  camera?: CameraMotion;
+  viewScale?: () => Scene.ViewScale;
+} = {}) => {
   const registry = Registry.make();
   const store = createDrawState(tree.views);
   const atoms = createCanvasAtoms(tree.root);
@@ -83,6 +90,7 @@ const setup = ({
     inset: () => 0,
     look: () => look,
     camera: camera && (() => camera),
+    viewScale: viewScale && (() => () => viewScale()),
     history: () => history,
     createId: (prefix) => `${prefix}-${next++}`,
   });
@@ -191,6 +199,40 @@ describe('CanvasController', () => {
       // Two levels still zoom.
       controller.navigation.openView(['root', 'l1', 'l2'], { animate: true });
       expect(registry.get(atoms.cut)).toBe(1);
+      // A target with a missing frame on the way goes as far as it can, with no cut that would land nowhere new.
+      pending?.();
+      controller.navigation.openView(['root', 'missing', 'l2', 'l3'], { animate: true });
+      expect(registry.get(atoms.cut)).toBe(1);
+    });
+
+    test('a drill keeps the frame it entered through, though the view scale changes while it flies', ({ expect }) => {
+      let pending: (() => void) | undefined;
+      let scale: Scene.ViewScale = 'fit';
+      const tree = ViewBuilder.view('root', [
+        ViewBuilder.view('child', [ViewBuilder.rect('c', { x: 0, y: 0, width: 1024, height: 128 })]).at({
+          x: 512,
+          y: 0,
+          width: 512,
+          height: 256,
+        }),
+      ]).build();
+      const { registry, atoms, controller, scene, views } = setup({
+        tree,
+        viewScale: () => scale,
+        camera: {
+          animateTo: (_target, done) => (pending = done),
+          target: () => registry.get(atoms.camera),
+          setOpening: () => {},
+        },
+      });
+      const portal = scene().nodes.child;
+      const entered = controller.navigation.childFrame(portal, views().child);
+      controller.navigation.drillIn(portal);
+      scale = 'grid';
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root', 'child']);
+      expect(controller.navigation.childFrame(portal, views().child)).not.toEqual(entered);
+      expect(controller.navigation.frame(['root', 'child'], views().child)).toEqual(entered);
     });
 
     test('openView leaves isolation first', ({ expect }) => {
