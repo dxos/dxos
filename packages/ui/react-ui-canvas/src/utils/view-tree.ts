@@ -131,6 +131,10 @@ export const expandTree = (root: TreeExpansion, budget = MAX_VIEW_TREE_ROWS): vo
   }
 };
 
+/** Whether a scene has elements to list: one with none queues no children, so the budget can never mark it `truncated`. */
+const hasContents = (scene: RenderList2D): boolean =>
+  Object.keys(scene.nodes).length > 0 || Object.keys(scene.links).length > 0;
+
 /** An empty list of children that `rows` fills when the walk reaches it, or that stays empty without them. */
 export const deferred = (
   defer: (expansion: TreeExpansion) => void,
@@ -175,7 +179,7 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           ...inObject,
           children: deferred(
             defer,
-            child && !seen.has(child.id)
+            child && !seen.has(child.id) && hasContents(child)
               ? (next) =>
                   contents(
                     child,
@@ -202,7 +206,7 @@ export const buildViewTree = (scenes: RenderLists2D, root: ViewId): ViewTreeItem
           ...inObject,
           children: deferred(
             defer,
-            definition && !seen.has(definition.id)
+            definition && !seen.has(definition.id) && hasContents(definition)
               ? (next) =>
                   contents(
                     definition,

@@ -5,6 +5,7 @@
 import { describe, test } from 'vitest';
 
 import { createFractalTree, createNestedSimpleTree, createObjectsTree } from '../testing/index.ts';
+import { createNode } from './shapes.ts';
 import {
   MAX_VIEW_TREE_ROWS,
   type ViewTreeItem,
@@ -83,6 +84,23 @@ describe('buildViewTree', () => {
     const view = buildViewTree(Object.fromEntries(tree.views.map((scene) => [scene.id, scene])), tree.root);
     const all = (items: ViewTreeItem[]): ViewTreeItem[] => items.flatMap((item) => [item, ...all(item.children)]);
     expect(all(view.children).some((item) => item.truncated)).toBe(false);
+  });
+
+  test('views onto an empty scene past the row budget are not marked truncated', ({ expect }) => {
+    const count = MAX_VIEW_TREE_ROWS + 1;
+    const nodes = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const id = `v${index}`;
+        const node = createNode({ kind: 'view', id, z: `a${index}`, center: { x: 0, y: 0 }, scene: 'empty' });
+        return [id, node];
+      }),
+    );
+    const view = buildViewTree(
+      { root: { id: 'root', nodes, links: {} }, empty: { id: 'empty', nodes: {}, links: {} } },
+      'root',
+    );
+    expect(view.children).toHaveLength(count);
+    expect(view.children.some((item) => item.truncated)).toBe(false);
   });
 
   test('restackZ moves an element just before or after a sibling, nodes among nodes', ({ expect }) => {

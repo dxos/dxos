@@ -165,6 +165,9 @@ export const selectedElement = (
   return undefined;
 };
 
+/** Whether a layout has elements to list: one with none queues no rows, so the budget can never mark it `truncated`. */
+const hasElements = (layout: Scene.LayoutRecord): boolean => Object.keys(layout.elements).length > 0;
+
 /** The hull a row's element is inside, and the scene that hull is drawn in. */
 type Held = { scene: string; group: string };
 
@@ -213,8 +216,19 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
             ...row,
             kind: 'view',
             path: view,
-            children: deferred(defer, (next) =>
-              rowsOf(parts, view, `${id}/`, object && { ...object, path: [...object.path, parts.id] }, inside, next),
+            children: deferred(
+              defer,
+              hasElements(parts)
+                ? (next) =>
+                    rowsOf(
+                      parts,
+                      view,
+                      `${id}/`,
+                      object && { ...object, path: [...object.path, parts.id] },
+                      inside,
+                      next,
+                    )
+                : undefined,
             ),
           };
         }
@@ -224,7 +238,7 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
           path,
           children: deferred(
             defer,
-            !parts || !inside
+            !parts || !inside || !hasElements(parts)
               ? undefined
               : isHull(element)
                 ? (next) =>

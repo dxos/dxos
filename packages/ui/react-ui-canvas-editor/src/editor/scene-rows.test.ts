@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
-import { MAX_VIEW_TREE_ROWS, type ViewTreeItem, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { MAX_VIEW_TREE_ROWS, type ViewTreeItem, createNode, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { createFractalTree } from '@dxos/react-ui-canvas/testing';
 import { type Scene, applyIntent, applyModelIntent, findLayout } from '@dxos/scene';
 
@@ -61,6 +61,27 @@ describe('scene rows', () => {
         .flat()
         .some((row) => row.truncated),
     ).toBe(false);
+  });
+
+  test('views onto an empty layout past the row budget are not marked truncated', () => {
+    const count = MAX_VIEW_TREE_ROWS + 1;
+    const nodes = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const id = `v${index}`;
+        return [id, createNode({ kind: 'view', id, z: `a${index}`, center: { x: 0, y: 0 }, scene: 'empty' })];
+      }),
+    );
+    const tree = layoutTree(
+      fromRenderLists2D(
+        [
+          { id: 'root', nodes, links: {} },
+          { id: 'empty', nodes: {}, links: {} },
+        ],
+        { root: 'root' },
+      ),
+    );
+    expect(tree.children).toHaveLength(count);
+    expect(tree.children.some((row) => row.truncated)).toBe(false);
   });
 
   test("a part of an Object edited in place is found in the Object's definition, where it is stored", () => {
