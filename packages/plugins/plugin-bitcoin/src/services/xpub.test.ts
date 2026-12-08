@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 
 import { Bitcoin } from '#types';
 
-import { GAP_LIMIT, deriveAddress, parseExtendedKey, scanExtendedKey } from './xpub.ts';
+import { GAP_LIMIT, deriveAddress, isWatchable, parseExtendedKey, scanExtendedKey } from './xpub.ts';
 
 // The account keys of the BIP44, BIP49 and BIP84 test vectors (mnemonic `abandon … about`), with their published first
 // receiving and change addresses.
@@ -35,13 +35,15 @@ describe('extended public keys', () => {
   });
 
   it('accepts extended keys as watchable and rejects a corrupted one', ({ expect }) => {
-    expect(Bitcoin.isWatchable(ZPUB)).toBe(true);
+    const corrupted = `${ZPUB.slice(0, -1)}t`;
+    expect(isWatchable(ZPUB)).toBe(true);
     expect(Bitcoin.isAddress(ZPUB)).toBe(false);
-    expect(parseExtendedKey(`${ZPUB.slice(0, -1)}t`)).toBeUndefined();
+    expect(parseExtendedKey(corrupted)).toBeUndefined();
+    expect(isWatchable(corrupted)).toBe(false);
   });
 
   it.effect(
-    'walks each branch to the gap limit, and skips a script whose receiving branch is unused',
+    'walks each branch to the gap limit, and finds change on a script whose receiving branch is unused',
     Effect.fnUntraced(function* ({ expect }) {
       const parsed = parseExtendedKey(XPUB);
       expect(parsed).toBeDefined();
@@ -53,6 +55,7 @@ describe('extended public keys', () => {
         deriveAddress(key, 'p2wpkh', 0, 0),
         deriveAddress(key, 'p2wpkh', 0, 5),
         deriveAddress(key, 'p2wpkh', 1, 2),
+        deriveAddress(key, 'p2pkh', 1, 0),
       ]);
       const asked: string[] = [];
       const found = yield* scanExtendedKey(parsed, (address) => {
@@ -60,8 +63,9 @@ describe('extended public keys', () => {
         return Effect.succeed(used.has(address));
       });
       expect(new Set(found)).toEqual(used);
-      // p2pkh: one gap on receive; p2wpkh: receive to index 5 plus a gap, change to index 2 plus a gap; p2sh: one gap.
-      expect(asked).toHaveLength(GAP_LIMIT + (6 + GAP_LIMIT) + (3 + GAP_LIMIT) + GAP_LIMIT);
+      // p2pkh: a gap on receive, change to index 0 plus a gap; p2wpkh: receive to index 5 plus a gap, change to
+      // index 2 plus a gap; p2sh: a gap on each branch.
+      expect(asked).toHaveLength(GAP_LIMIT + (1 + GAP_LIMIT) + (6 + GAP_LIMIT) + (3 + GAP_LIMIT) + 2 * GAP_LIMIT);
     }),
   );
 });

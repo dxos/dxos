@@ -84,8 +84,11 @@ export const make = (): Skill.Skill =>
         pipeline and delete the old routine.
 
         When the user asks for a change to a pipeline, rewrite its script with WriteScript and call TestPipeline
-        again, then say what changed in the result. An enabled pipeline picks the new script up on its next run.
-        Call DeployPipeline only when the user asks you to enable or disable one.
+        again, then say what changed in the result. An enabled pipeline that runs in the app picks the new
+        script up on its next run; one that runs on EDGE runs the script it was last deployed with, so after
+        changing the script of an enabled EDGE pipeline (one converted with ConvertToPipeline included), call
+        DeployPipeline to publish it. Otherwise call DeployPipeline only when the user asks you to enable or
+        disable one.
       `,
     }),
   });

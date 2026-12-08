@@ -29,6 +29,17 @@ const defaultForeignKeys = ({
   return mergeForeignKeys([key], [...(extraKeys ?? []), ...derived]);
 };
 
+/** Sources whose id names one security, so two different ids under one of them are two securities. */
+const SECURITY_ID_SOURCES = new Set<string>([Finance.ISIN_SOURCE, Finance.CUSIP_SOURCE, Finance.IBKR_CONID_SOURCE]);
+
+/** Whether an instrument holds a security id that differs from one given under the same source. */
+const contradicts = (instrument: Finance.Instrument, keys: readonly { source: string; id: string }[]): boolean =>
+  Obj.getMeta(instrument).keys.some(
+    (held) =>
+      SECURITY_ID_SOURCES.has(held.source) &&
+      keys.some((given) => given.source === held.source && given.id !== held.id),
+  );
+
 /** Two stated values agree when either is absent or they are the same, ignoring case. */
 const agrees = (left: string | undefined, right: string | undefined): boolean =>
   left === undefined || right === undefined || left.toUpperCase() === right.toUpperCase();
@@ -61,7 +72,8 @@ const handler: Operation.WithHandler<typeof FinanceOperation.MaterializeInstrume
             candidate.symbol.toUpperCase() === symbol.toUpperCase() &&
             agrees(candidate.exchange, exchange) &&
             agrees(candidate.currency, currency) &&
-            agrees(candidate.assetClass, assetClass),
+            agrees(candidate.assetClass, assetClass) &&
+            !contradicts(candidate, keys),
         );
         if (namesakes.length === 1) {
           const [instrument] = namesakes;

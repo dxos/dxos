@@ -62,6 +62,7 @@ const TestLayer = AssistantTestLayer({
 /** What syncing these addresses reads from the recorded chain, as a first sync (nothing stored yet) sees it. */
 const recordedSnapshot = (addresses: readonly string[]): ChainSnapshot => ({
   balance: addresses.reduce((total, address) => total + balanceOf(addressFixture(address)), 0),
+  addresses,
   transactions: addresses.flatMap((address) =>
     address === GENESIS ? [] : transactionsFixture(address).map((transaction) => ({ address, transaction })),
   ),
@@ -202,6 +203,55 @@ describe('materializeAccount', () => {
   );
 });
 
+describe('materializeAccount with a shared transaction', () => {
+  it.effect(
+    'reads a send to another derived address as a transfer within the account',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const portfolio = yield* addPortfolio();
+        const sweep = transactionsFixture(HAL).find((transaction) => transaction.txid === SWEEP_TXID);
+        expect(sweep).toBeDefined();
+        if (!sweep) {
+          return;
+        }
+        // The sweep is read for HAL and again for SWEPT_TO; storage keeps one copy, recorded for HAL.
+        const snapshot: ChainSnapshot = {
+          balance: 0,
+          addresses: [HAL, SWEPT_TO],
+          transactions: [
+            { address: HAL, transaction: sweep },
+            { address: SWEPT_TO, transaction: sweep },
+          ],
+        };
+        const makeAccount = (name: string, addresses: string[]) =>
+          Database.add(
+            Finance.makeAccount({
+              [Obj.Parent]: portfolio,
+              name,
+              institution: 'Bitcoin',
+              kind: 'crypto',
+              chain: 'bitcoin',
+              addresses,
+            }),
+          );
+        const derived = yield* makeAccount('Ledger', [
+          'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs',
+        ]);
+        const listed = yield* makeAccount('Listed', [HAL, SWEPT_TO]);
+        yield* recordSnapshot(derived, snapshot);
+        yield* recordSnapshot(listed, snapshot);
+        const quantities = (rows: readonly Finance.Transaction[]) =>
+          rows.map((row) => `${row.kind} ${row.quantity ?? 0}`).sort();
+        expect(quantities(yield* Ledger.items(derived, Finance.Transaction))).toEqual(
+          quantities(yield* Ledger.items(listed, Finance.Transaction)),
+        );
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+});
+
 describe('recordSnapshot', () => {
   it.effect(
     "records the account's receives, sends and fees once, however often it syncs",
@@ -294,7 +344,7 @@ describe('recordSnapshot', () => {
         expect(lots[0].account?.target?.id).toBe(account.id);
         expect(lots[0].sold).toBeUndefined();
 
-        yield* recordSnapshot(account, { balance: 0, transactions: [] });
+        yield* recordSnapshot(account, { balance: 0, addresses: [GENESIS], transactions: [] });
         expect(yield* Ledger.lotsOf(portfolio)).toHaveLength(0);
       },
       Effect.provide(TestLayer),

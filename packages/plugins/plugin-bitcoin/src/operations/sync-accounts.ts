@@ -96,5 +96,5 @@ const readChain = Effect.fn('readChain')(function* (
     );
     transactions.push(...fresh.map((transaction) => ({ address, transaction })));
   }
-  return { balance, transactions } satisfies ChainSnapshot;
+  return { balance, addresses: [...new Set(addresses)], transactions } satisfies ChainSnapshot;
 }, Effect.provide(FetchHttpClient.layer));

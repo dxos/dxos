@@ -480,6 +480,9 @@ export const mergePortfolio = Effect.fn('Ledger.mergePortfolio')(function* (
   if (conflict) {
     return { merged: false, conflict, accounts: 0, lots: 0 };
   }
+  // Legacy history first: the source's may make an `Unassigned` account to move, and the target's feed is replaced.
+  yield* migratePortfolio(source);
+  yield* migratePortfolio(target);
   const accounts = yield* accountsOf(source);
   for (const account of accounts) {
     yield* moveAccount(account, target);
@@ -503,7 +506,8 @@ export const mergePortfolio = Effect.fn('Ledger.mergePortfolio')(function* (
     }
   }
   const connector = source.connector;
-  if (connector && !target.connector) {
+  if (connector) {
+    // Reparented whether or not the target takes it over, so the source's deletion does not cascade to its reports.
     const feed = source.feed ? yield* Effect.orDie(Database.load(source.feed)) : undefined;
     if (feed) {
       Obj.setParent(feed, target);
@@ -511,12 +515,14 @@ export const mergePortfolio = Effect.fn('Ledger.mergePortfolio')(function* (
     Obj.update(source, (source) => {
       source.feed = undefined;
     });
-    Obj.update(target, (target) => {
-      target.connector = connector;
-      if (feed) {
-        target.feed = Ref.make(feed);
-      }
-    });
+    if (!target.connector) {
+      Obj.update(target, (target) => {
+        target.connector = connector;
+        if (feed) {
+          target.feed = Ref.make(feed);
+        }
+      });
+    }
   }
   yield* removeListed(source);
   yield* Database.flush();
@@ -535,6 +541,8 @@ export const mergeInstruments = Effect.fn('Ledger.mergeInstruments')(function* (
   if (keep.id === duplicate.id) {
     return { merged: false, lots: 0, transactions: 0 };
   }
+  // A legacy portfolio feed can hold transactions that name the duplicate; migrated, they are retargeted below.
+  yield* migrateAll();
   const lots = (yield* Database.query(Filter.type(Finance.Lot)).run).filter(
     (lot) => targetId(lot.instrument) === duplicate.id,
   );
@@ -563,6 +571,10 @@ export const mergeInstruments = Effect.fn('Ledger.mergeInstruments')(function* (
     keep.exchange ??= duplicate.exchange;
     keep.currency ??= duplicate.currency;
     keep.assetClass ??= duplicate.assetClass;
+    keep.sector ??= duplicate.sector;
+    keep.industry ??= duplicate.industry;
+    keep.country ??= duplicate.country;
+    keep.description ??= duplicate.description;
   });
   yield* removeListed(duplicate);
   yield* Database.flush();

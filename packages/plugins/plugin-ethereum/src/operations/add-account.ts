@@ -5,7 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Ref } from '@dxos/echo';
+import { Database, Obj, Ref } from '@dxos/echo';
+import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Ledger from '@dxos/plugin-finance/Ledger';
 
 import { Ethereum, EthereumOperation } from '#types';
@@ -46,8 +47,10 @@ const handler: Operation.WithHandler<typeof EthereumOperation.AddAccount> = Ethe
         // An account moved to another portfolio keeps its identity rather than forking.
         { acrossPortfolios: true },
       );
-      // Also for an account found rather than created: one made another way may lack the trigger that syncs it.
-      yield* ensureDailySync(portfolio);
+      // Also for an account found rather than created: one made another way may lack the trigger that syncs it. A found
+      // account may sit in another portfolio, whose trigger is the one that syncs it.
+      const holder = Obj.getParent(account);
+      yield* ensureDailySync(Finance.isPortfolio(holder) ? holder : portfolio);
       return { account: Ref.make(account), created };
     }),
   ),

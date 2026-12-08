@@ -556,7 +556,8 @@ feat F-4: One finance model
 
   req F-4.9: op:MergePortfolio folds a portfolio into another and deletes it. Every account moves as in [F-4.7]; a
     lot that is a child of the source or names it in its legacy `portfolio` field names the target; a connector's id
-    and its feed of raw reports pass to the target, so the next sync writes there; the source leaves every collection
+    and its feed of raw reports pass to the target, so the next sync writes there, and when both name the same
+    connector the source's feed is kept under the target; legacy history of either is migrated first; the source leaves every collection
     that lists it before it is deleted. When both portfolios name different connectors nothing changes and the result
     says so.
 
@@ -1418,4 +1419,14 @@ decision D-64: The daily value infers the arriving half of an in-kind transfer t
   affects: [F-6.23, F-6.21, F-7.2, PortfolioArticle, GetPortfolioSummary]
   why: A portfolio's chart fell from 190k to 55k on the day one broker recorded four positions leaving, and recovered ten months later at the receiving broker's first reported valuation: the receiver's Flex report lists the shares as lots and never as a transfer, so its ledger did not know of them. Its lots prove where the shares went. Inferring only for a single possible receiver, and only when no arrival is recorded, keeps a real sale-like departure from being matched to an unrelated account.
   rejected: Writing the inferred deposit into the receiver's feed, which makes a guess look like a broker's record and survives after the real row is synced; shifting the receiver's whole history up to meet its first report, which is wrong for every day before the transfer.
+```
+
+```mdl
+decision D-65: op:MergePortfolio migrates both portfolios' legacy history before it moves anything, and keeps the source's raw-report feed under the target when both name the same connector; op:MergeInstruments migrates legacy history first and carries over every descriptive field the kept instrument lacks; op:MaterializeInstrument does not match by symbol an instrument that holds a different ISIN, CUSIP or IBKR conid. Refines [D-62].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.9, F-4.10, MergePortfolio, MergeInstruments, MaterializeInstrument]
+  why: Review found each step could lose data: an `Unassigned` account made during the move was deleted with the source, a target's legacy feed was replaced before migration, a same-connector source's reports were deleted with it, legacy-feed transactions kept the deleted duplicate's id, and two securities sharing a ticker were folded into one.
+  rejected: Copying the source's raw reports into the target's feed, which needs per-connector knowledge of the report rows; refusing a same-connector merge, which blocks the case MergePortfolio exists for.
 ```

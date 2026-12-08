@@ -53,11 +53,13 @@ export const make = () =>
           The result is one line saying no reader opens that type. Tell the user the type is not
           supported; there is no URL to fetch and nothing to parse.
         A file over 10MB is refused, whatever its kind.
-        A text longer than 100,000 characters comes in parts. Whatever is shown as text carries
-        \`range: { offset, length, total }\` in the result, counted in characters of the decoded text
-        (a string's \`length\`), not bytes. When \`offset + length < total\` a last line gives the
-        characters served, the total, and the next call: the same operation with
-        \`{ file, offset: offset + length }\`. Pass \`length\` (at most 100,000) for a smaller part.
+        A text longer than 100,000 characters comes in parts. A result shown as one text (a text file, a
+        spreadsheet, an archive's list of entries, or one entry read with \`entry\`) carries
+        \`range: { offset, length, total }\`, counted in characters of the decoded text (a string's
+        \`length\`), not bytes; an archive shown entry by entry has no \`range\`. When
+        \`offset + length < total\` a last line gives the characters served, the total, and the next call:
+        the same operation with \`{ file, offset: offset + length }\`, keeping \`entry\` when the read named
+        one. Pass \`length\` (at most 100,000) for a smaller part.
         Never parse a part as if it were the whole file. To parse a long JSON or NDJSON file in code
         mode, read parts until \`offset + length === total\`, join each \`result.content[0].text\`
         (exactly the characters \`range\` names; the notice line is a separate block), and parse that.
