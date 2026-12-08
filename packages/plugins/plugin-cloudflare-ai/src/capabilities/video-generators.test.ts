@@ -92,7 +92,10 @@ describe('Catalog', () => {
 describe('video generators', () => {
   it.effect('are found by price, and the chosen one runs its model on the connected account', () =>
     Effect.gen(function* () {
-      const { sent, transport } = stubCloudflare({ result: { video: 'https://example.com/clip.mp4' } });
+      // The shape P-Video answered with through AI Gateway on 2026-12-08.
+      const { sent, transport } = stubCloudflare({
+        result: { state: 'Completed', result: { video: 'https://example.com/clip.mp4' } },
+      });
       const broker = yield* makeBroker(transport);
 
       const cheap = yield* ServiceBroker.query(

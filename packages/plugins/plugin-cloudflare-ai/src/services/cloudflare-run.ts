@@ -21,7 +21,13 @@ const ApiErrors = Schema.optional(
 /** The parts of an `ai/run` response that are read. */
 const RunResponse = Schema.Struct({
   errors: ApiErrors,
-  result: Schema.optional(Schema.Struct({ video: Schema.optional(Schema.String) })),
+  result: Schema.optional(
+    Schema.Struct({
+      video: Schema.optional(Schema.String),
+      // A third-party model's run answers through AI Gateway, which nests the output under its own state.
+      result: Schema.optional(Schema.Struct({ video: Schema.optional(Schema.String) })),
+    }),
+  ),
 });
 
 /** The parts of an `accounts` response that are read. */
@@ -92,5 +98,9 @@ export const runVideoModel = ({ accountId, model, input, ...options }: RunOption
       body: { model, input },
       ...options,
     });
-    return result?.video ?? (yield* Effect.fail(refusal(errors, `No video in the answer for ${model}.`, { model })));
+    return (
+      result?.video ??
+      result?.result?.video ??
+      (yield* Effect.fail(refusal(errors, `No video in the answer for ${model}.`, { model })))
+    );
   });
