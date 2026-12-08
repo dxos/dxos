@@ -33,7 +33,8 @@ export const make = (): Skill.Skill =>
       'Acts in Discord: replies in a channel or thread, sends direct messages, reacts to messages. ' +
       'Text you only write is never posted: answer a Discord message with ' +
       `\`${DiscordAgentOperation.Reply.meta.key}\`, setting its \`channel\` (a string) to the header's \`thread\` ` +
-      "(or to the header's `channel` when it names no thread) and its `text` to your reply. " +
+      "(or to the header's `channel` when it names no thread) and its `text` to your reply; that key and input are " +
+      'complete, so post without a `search` first. ' +
       `An \`echo://\` reference does not open in Discord: link an object by the \`url\` that \`${GET_OBJECT_LINK}\` ` +
       'returns for `{ object: <its echo:// reference> }` (enable `org.dxos.skill.database` for it). ' +
       'Every `eval` costs the person seconds of waiting: when you know the operations a request takes, do it in ' +
