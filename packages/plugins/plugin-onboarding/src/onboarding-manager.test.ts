@@ -16,6 +16,7 @@ import { InvalidRecoveryTokenError } from '@dxos/protocols';
 
 import { WELCOME_SCREEN } from './constants.ts';
 import { OnboardingManager } from './onboarding-manager.ts';
+import { PendingAccountBind } from './pending-account-bind.ts';
 import {
   PENDING_SPACE_INVITATION_KEY,
   PendingSpaceInvitation,
@@ -252,6 +253,74 @@ describe('OnboardingManager', () => {
     expect(await new PendingSpaceInvitation(storage).take()).toBe('space-code');
   });
 
+  test('an identity created for a pending email bind is bound before the welcome closes', async ({ expect }) => {
+    const hub = stubHubLogin({ admitted: true });
+    const storage = createMemoryStorage();
+    new PendingAccountBind(storage).stash('test+a@dxos.org');
+    const { manager, client, calls } = await createManager({ hubUrl: 'https://hub.example.com', storage });
+    await manager.initialize();
+    await client.halo.createIdentity();
+    const identity = client.halo.identity.get();
+
+    await expect.poll(() => closes(calls)).toBe(1);
+    expect(hub.requests).toEqual([
+      expect.objectContaining({
+        email: 'test+a@dxos.org',
+        identityDid: identity?.did,
+        identityKey: expect.any(String),
+      }),
+    ]);
+    expect(new PendingAccountBind(storage).peek()).toBeUndefined();
+    await expect(manager.completeAccountBind()).resolves.toBe(true);
+    expect(closes(calls)).toBe(1);
+  });
+
+  test('the welcome stays open while the hub does not admit the pending bind', async ({ expect }) => {
+    // A rate-limited login answers `{}`: nothing is bound, so passing the gate would strand the identity.
+    const hub = stubHubLogin({});
+    const storage = createMemoryStorage();
+    new PendingAccountBind(storage).stash('test+a@dxos.org');
+    const { manager, client, calls } = await createManager({ hubUrl: 'https://hub.example.com', storage });
+    await manager.initialize();
+    await client.halo.createIdentity();
+
+    await expect.poll(() => hub.requests.length).toBeGreaterThan(0);
+    await expect(manager.completeAccountBind()).resolves.toBe(false);
+    expect(closes(calls)).toBe(0);
+    expect(new PendingAccountBind(storage).peek()).toBe('test+a@dxos.org');
+
+    hub.respond({ admitted: true });
+    await expect(manager.completeAccountBind()).resolves.toBe(true);
+    expect(closes(calls)).toBe(1);
+  });
+
+  test('a tab that boots signed in retries a pending email bind', async ({ expect }) => {
+    // The bind is lost when the page goes away between identity creation and the hub's answer.
+    const hub = stubHubLogin({ admitted: true });
+    const storage = createMemoryStorage();
+    new PendingAccountBind(storage).stash('test+a@dxos.org');
+    const { manager, client, calls } = await createManager({
+      identity: true,
+      hubUrl: 'https://hub.example.com',
+      storage,
+    });
+    await manager.initialize();
+
+    await expect.poll(() => new PendingAccountBind(storage).peek()).toBeUndefined();
+    expect(hub.requests).toEqual([expect.objectContaining({ identityDid: client.halo.identity.get()?.did })]);
+    expect(closes(calls)).toBe(0);
+  });
+
+  test('signing out drops a pending email bind', async ({ expect }) => {
+    // Otherwise the next identity, however it arrives, would be bound to this email.
+    const storage = createMemoryStorage();
+    new PendingAccountBind(storage).stash('test+a@dxos.org');
+    const { manager } = await createManager({ identity: true, hubUrl: 'https://hub.example.com', storage });
+    await manager.onIdentityDeleted();
+
+    expect(new PendingAccountBind(storage).peek()).toBeUndefined();
+  });
+
   test('a refused token reports the link as expired', async ({ expect }) => {
     const { manager, toastIds } = await createManager({
       hubUrl: 'https://hub.example.com',
@@ -326,6 +395,28 @@ const stubEmailProbe = (outcome: 'exists' | 'available' | 'unavailable') => {
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+};
+
+/** Stubs `POST /account/login`, recording each request body; `respond` changes the answer. */
+const stubHubLogin = (initial: { needsIdentity?: boolean; admitted?: boolean }) => {
+  let answer = initial;
+  const requests: unknown[] = [];
+  vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) => {
+    if (!(input instanceof URL) || input.pathname !== '/account/login') {
+      throw new Error(`Unexpected hub request: ${String(input)}`);
+    }
+    requests.push(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
+    return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return {
+    requests,
+    respond: (next: { needsIdentity?: boolean; admitted?: boolean }) => {
+      answer = next;
+    },
+  };
 };
 
 /** The subjects of every dialog the manager opened, in order. */
@@ -419,6 +510,7 @@ const createManager = async (options: {
     spaceInvitationCode: options.spaceInvitationCode,
     pendingSpaceInvitation:
       options.pendingSpaceInvitation ?? new PendingSpaceInvitation(options.storage ?? createMemoryStorage()),
+    pendingAccountBind: new PendingAccountBind(options.storage ?? createMemoryStorage()),
     hubUrl: options.hubUrl,
     token: options.token,
     email: options.email,
