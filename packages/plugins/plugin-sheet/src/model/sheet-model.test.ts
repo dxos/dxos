@@ -178,15 +178,15 @@ describe('SheetModel', () => {
   test('a row another writer appends leaves pasted formulas and the formulas a cut moved computing', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load, which drops the clipboard, so the test starts after.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
     await graph.open();
+    await functionsLoaded;
 
     const sheet = Sheet.make({ rows: 5, columns: 5 });
     const model = new SheetModel(graph, sheet);
     await model.open();
     onTestFinished(() => void model.close());
-
-    // The graph's function query settles first; its update resets the engine and drops the clipboard.
-    await sleep(100);
 
     model.setValue(addressFromA1Notation('A1'), 1);
     model.setValue(addressFromA1Notation('A2'), 0);
