@@ -37,6 +37,7 @@ import { translations } from '@dxos/react-ui/translations';
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { registerCommands, registerState } from '../commands.ts';
+import { CODE_LINE, CODE_PATH } from '../commentAnchor.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { foldDiff } from '../diffFold.ts';
 import { expandPaths, expandsInTree } from '../expand.ts';
@@ -49,6 +50,7 @@ import { revealElement } from '../reveal.ts';
 import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
 import { markColumns } from './changeMarks.ts';
+import { CommentPopover } from './CommentPopover.tsx';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { NO_REFERENCES, type PeekHandle, useReferenceLinks } from './useReferenceLinks.ts';
 
@@ -815,13 +817,15 @@ const SourceCard = ({
           <span className='flex shrink-0' data-testid='tree-card-icon'>
             <RowIcon node={node} />
           </span>
-          <span className='truncate font-mono'>{displayName(node, source?.title ?? node.label)}</span>
+          <span className='truncate font-mono' data-testid='tree-card-title'>
+            {displayName(node, source?.title ?? node.label)}
+          </span>
           <ChangeBadge node={node} />
         </Card.Title>
         <StoryLink node={node} />
         <Card.Action system='close' onClick={onClose} data-testid='tree-card-close' />
       </Card.Header>
-      <Card.Body ref={codeRef}>
+      <Card.Body ref={codeRef} {...(source ? { [CODE_PATH]: source.path, [CODE_LINE]: String(source.line) } : {})}>
         {source === undefined ? (
           <Card.Text variant='muted'>Loading…</Card.Text>
         ) : source === null ? (
@@ -1380,6 +1384,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
 
   return (
     <div className='flex dx-grow'>
+      <CommentPopover />
       <div className='border-separator flex min-w-0 flex-1 flex-col border-r' data-testid='tree-panel'>
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
           {comparing && <ComparePicker value={comparison} onChange={setComparison} />}

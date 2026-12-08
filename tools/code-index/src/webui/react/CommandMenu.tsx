@@ -19,6 +19,7 @@ import {
   ISSUE_COMMAND,
   captureState,
   listCommands,
+  pageMetadata,
   registerCommands,
   subscribeCommands,
 } from '../commands.ts';
@@ -223,16 +224,6 @@ const captureScreenshot = async (): Promise<string | undefined> => {
     return undefined;
   }
 };
-
-/** Where the issue was filed from, beyond what the parts say of themselves. */
-const pageMetadata = () => ({
-  url: window.location.href,
-  time: new Date().toISOString(),
-  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  userAgent: navigator.userAgent,
-  viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
-  theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-});
 
 type Draft = {
   readonly state: Record<string, unknown>;
