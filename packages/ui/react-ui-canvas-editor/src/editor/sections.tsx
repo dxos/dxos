@@ -478,7 +478,7 @@ export const DrawingSection = () => {
     // The pitch in force, so the field is never blank: a layout without one draws on its lattice's grid or the default.
     const grid = drawing ? gridPitch(drawing) : DEFAULT_GRID;
     const last = layout === undefined ? undefined : lattices.current.get(layout);
-    return { grid, ...latticeInForm(drawing?.lattice, last, grid) };
+    return { grid, ...latticeInForm(drawing?.lattice, last, grid), viewScale: drawing?.viewScale ?? 'fit' };
   }, [drawing, layout]);
   const overrides = useMemo(() => drawingOverrides({ lattice: values.lattice === true }), [values.lattice]);
   const onSave = (next: DrawingValues) => {

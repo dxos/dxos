@@ -9,7 +9,7 @@
 
 import { interpolateZoom } from 'd3';
 
-import { type Bounds, type Node, type Point, type Size, nodeFrame } from '@dxos/scene';
+import { type Bounds, MAJOR_GRID_RATIO, type Node, type Point, type Scene, type Size, nodeFrame } from '@dxos/scene';
 
 import { type Camera } from '../model/index.ts';
 import { nodeBounds } from './shapes.ts';
@@ -87,14 +87,17 @@ export const portalScale = (portal: Node, region: Bounds) => {
  * level. An empty child is the box itself, centred on its origin. A portal with a `frame` (a placed composite at its
  * scale) shows that region instead.
  */
-export const portalFrame = (portal: Node, child: Bounds | undefined): Bounds => {
+export const portalFrame = (portal: Node, child: Bounds | undefined, scale: Scene.ViewScale = 'fit'): Bounds => {
   const fixed = nodeFrame(portal);
   if (fixed) {
     return fixed;
   }
   const { width, height } = nodeBounds(portal);
   const content = child ?? { x: 0, y: 0, width: 0, height: 0 };
-  const factor = Math.max(1, content.width / width, content.height / height);
+  const fit = Math.max(1, content.width / width, content.height / height);
+  // The epsilon keeps an exact power from rounding up a level through floating-point error.
+  const factor =
+    scale === 'grid' ? MAJOR_GRID_RATIO ** Math.ceil(Math.log(fit) / Math.log(MAJOR_GRID_RATIO) - 1e-9) : fit;
   const frame = { width: width * factor, height: height * factor };
   return {
     x: content.x + (content.width - frame.width) / 2,

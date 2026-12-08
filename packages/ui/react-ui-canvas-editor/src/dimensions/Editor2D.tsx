@@ -9,6 +9,7 @@ import { rootScene } from '@dxos/scene';
 
 import { type InspectorMode } from '../components/index.ts';
 import {
+  DrawingSection,
   type EditorDisplay,
   LayersSection,
   ObjectsSection,
@@ -98,6 +99,7 @@ const Editor2DRoot = ({
   refitDuration,
   frame,
   fitZoom,
+  viewScale,
   children,
 }: Editor2DRootProps) => {
   const config = useMemo(
@@ -141,8 +143,8 @@ const Editor2DRoot = ({
       latest.current.onBackgroundGridChange?.(next.grid === false ? 'none' : next.gridKind);
   }, []);
   const host = useMemo<Canvas2DHostProps>(
-    () => ({ drift, onViewChange, refitKey, refitDuration, frame, fitZoom }),
-    [drift, onViewChange, refitKey, refitDuration, frame, fitZoom],
+    () => ({ drift, onViewChange, refitKey, refitDuration, frame, fitZoom, viewScale }),
+    [drift, onViewChange, refitKey, refitDuration, frame, fitZoom, viewScale],
   );
   // Kept for this view alone, so the camera bar's zoom has a camera to read and move.
   const [camera, setCamera] = useState<Camera>();
@@ -193,5 +195,6 @@ export const Editor2D = {
   Views: ViewsSection,
   Layers: LayersSection,
   Objects: ObjectsSection,
+  Drawing: DrawingSection,
   RadialMenu: SceneRadialMenu,
 };

@@ -10,9 +10,17 @@ import { useObject, useObjectValue } from '@dxos/echo-react';
 import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import { GRID_PITCH_RANGE, latticeGrid, namedStyles, styleClasses } from '@dxos/react-ui-canvas/headless';
 import { Form, type FormFieldOverride } from '@dxos/react-ui-form';
-import { DEFAULT_GRID, MAJOR_GRID_RATIO, type Scene, type StyleClass } from '@dxos/scene';
+import { DEFAULT_GRID, MAJOR_GRID_RATIO, Scene, type StyleClass } from '@dxos/scene';
 
-import { canvasModel2D, deleteNamedStyle, namedStyleUses, openLayout2D, setLayoutLattice, withoutMode } from '#model';
+import {
+  canvasModel2D,
+  deleteNamedStyle,
+  namedStyleUses,
+  openLayout2D,
+  setLayoutLattice,
+  setLayoutViewScale,
+  withoutMode,
+} from '#model';
 import { Canvas, Settings } from '#types';
 
 import { StyleClassList } from './StyleClassList.tsx';
@@ -46,6 +54,12 @@ const CanvasPropertiesSchema = Schema.Struct({
     Settings.BackgroundChoice.annotate({
       title: 'Background',
       description: "Another background than the theme's.",
+    }),
+  ),
+  viewScale: Schema.optional(
+    Scene.ViewScale.annotate({
+      title: 'View scale',
+      description: "How Views scale their contents: to fit, or by the grid's steps so its lines carry on.",
     }),
   ),
 });
@@ -86,6 +100,7 @@ const valuesOf = (
   theme: isThemeChoice(record?.theme) ? record.theme : undefined,
   styleSet: isStyleSetChoice(record?.styleSet) ? record.styleSet : undefined,
   background: isBackgroundChoice(record?.background) ? record.background : undefined,
+  viewScale: layout?.viewScale ?? 'fit',
 });
 
 /** A pitch left at what the form showed keeps its stored value, so an unset one follows the lattice as it toggles. */
@@ -106,9 +121,12 @@ const SceneCanvasProperties = ({ canvas: subject }: { canvas: Canvas.Canvas }) =
   const [canvas] = useObject(subject);
   const handleSave = useCallback(
     (next: CanvasPropertiesValues) => {
-      // The lattice is each layout's own mode, so the toggle writes the layouts rather than the settings.
+      // The lattice and the view scale are each layout's own, so they write the layouts rather than the settings.
       const layout = openLayout2D(subject);
       const lattice = layout?.lattice !== undefined;
+      next.viewScale !== undefined &&
+        next.viewScale !== (layout?.viewScale ?? 'fit') &&
+        setLayoutViewScale(subject, next.viewScale);
       const stored = subject.settings?.grid;
       const shown = stored ?? defaultGrid(layout);
       next.lattice !== lattice && setLayoutLattice(subject, next.lattice === true);

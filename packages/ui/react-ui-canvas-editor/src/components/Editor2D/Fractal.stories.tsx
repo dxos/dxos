@@ -32,9 +32,11 @@ type StoryArgs = {
   liveDepth: number;
   /** The grid the view starts with; the theme's own when unset. */
   grid?: BackgroundGrid;
+  /** How each view scales its scene into its square; `grid` keeps the grid continuous while drilling in. */
+  viewScale: Scene.ViewScale;
 };
 
-const DefaultStory = ({ levels, liveDepth, grid }: StoryArgs) => {
+const DefaultStory = ({ levels, liveDepth, grid, viewScale }: StoryArgs) => {
   const initial = useMemo<Scene.SceneDocument>(() => {
     const tree = createFractalTree(levels);
     return fromRenderLists2D(tree.views, { root: tree.root });
@@ -48,12 +50,14 @@ const DefaultStory = ({ levels, liveDepth, grid }: StoryArgs) => {
       onModelIntent={onModelIntent}
       backgroundGrid={backgroundGrid}
       onBackgroundGridChange={setBackgroundGrid}
+      viewScale={viewScale}
     >
       <Editor2D.Viewport liveDepth={liveDepth} />
       <Editor2D.Navigation />
       <Editor2D.Camera />
       <Editor2D.Tools />
       <Editor2D.Views />
+      <Editor2D.Drawing />
     </Editor2D.Root>
   );
 };
@@ -74,6 +78,12 @@ const meta: Meta<StoryArgs> = {
       options: ['none', 'dots', 'lines'],
       description: 'The grid the view starts with',
     },
+    viewScale: {
+      control: { type: 'inline-radio' },
+      options: ['fit', 'grid'],
+      description:
+        'How each view scales its scene into its square: just to fit, or to a power of 4 so the grid stays continuous',
+    },
     liveDepth: {
       control: { type: 'range', min: 0, max: 4, step: 1 },
       description: 'Nested levels rendered live below the open view; deeper portals are previews',
@@ -87,5 +97,5 @@ type Story = StoryObj<typeof meta>;
 
 /** Four levels of views below A; the last level opens A1 to A4 again. */
 export const Default: Story = {
-  args: { levels: 4, liveDepth: 3, grid: 'lines' },
+  args: { levels: 4, liveDepth: 3, grid: 'lines', viewScale: 'fit' },
 };

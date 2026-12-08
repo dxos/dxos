@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 
 import { reseatWrites } from '@dxos/react-ui-canvas';
 import { type FormFieldOverride } from '@dxos/react-ui-form';
-import { DEFAULT_GRID, type LayoutIntent, type Scene } from '@dxos/scene';
+import { DEFAULT_GRID, type LayoutIntent, Scene } from '@dxos/scene';
 import { NumberLayoutAnnotationId, StepAnnotationId, VECTOR_AXIS_LAYOUT, VectorAnnotationId } from '@dxos/ui-types';
 
 /** An axis of the lattice as the form edits it: a whole number of grid cells, so the stepper moves by one. */
@@ -33,6 +33,13 @@ export const drawingSchema = Schema.Struct({
   lattice: Schema.optional(Schema.Boolean.annotate({ title: 'Lattice' })),
   cell: Schema.optional(CELL.annotate({ title: 'Cell' })),
   gutter: Schema.optional(GUTTER.annotate({ title: 'Gutter' })),
+  viewScale: Schema.optional(
+    Scene.ViewScale.annotate({
+      title: 'View scale',
+      description:
+        "How the Views placed here scale their contents: to fit, or by the grid's steps so its lines carry on.",
+    }),
+  ),
 });
 
 export type DrawingValues = Schema.Schema.Type<typeof drawingSchema>;
@@ -115,10 +122,21 @@ export const drawingWrites = (current: DrawingValues, next: DrawingValues): Layo
   const grid = pitch(next) ?? before;
   const lattice = latticeOf(next, grid);
   const changed = !sameLattice(latticeOf(current, before), lattice);
-  if (grid === before && !changed) {
+  const sized = grid !== before || changed;
+  // Unset is `fit`, so choosing it removes the field rather than storing the default.
+  const scaled = (next.viewScale ?? 'fit') !== (current.viewScale ?? 'fit');
+  if (!sized && !scaled) {
     return [];
   }
-  return [{ kind: 'layout', patch: { grid, ...(changed ? { lattice } : {}) } }];
+  return [
+    {
+      kind: 'layout',
+      patch: {
+        ...(sized ? { grid, ...(changed ? { lattice } : {}) } : {}),
+        ...(scaled ? { viewScale: next.viewScale === 'grid' ? 'grid' : undefined } : {}),
+      },
+    },
+  ];
 };
 
 /** One intent a save writes, and the layout it is written to. */

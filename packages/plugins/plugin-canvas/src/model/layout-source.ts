@@ -34,6 +34,7 @@ const isGridPitch = Schema.is(Scene.GridPitch);
 const isLattice = Schema.is(Scene.Lattice);
 const isConstraints = Schema.is(Schema.Array(Scene.Constraint));
 const isLayoutKind = Schema.is(Scene.LayoutKind);
+const isViewScale = Schema.is(Scene.ViewScale);
 const isLayoutPatch = Schema.is(LayoutPatch);
 
 /** Writes `next` (undefined unsets it) to the 2D layout field `field`, inside an `Obj.update`. */
@@ -44,6 +45,8 @@ const writeLayoutField = (layout: Obj.Mutable<Scene.Layout2D>, field: keyof Layo
     isLattice(next) && (layout.lattice = plain(next));
   } else if (field === 'constraints') {
     isConstraints(next) && (layout.constraints = plain(next));
+  } else if (field === 'viewScale') {
+    isViewScale(next) && (layout.viewScale = next);
   } else if (field === 'kind') {
     isLayoutKind(next) && (layout.kind = next);
   } else if (field === 'name') {

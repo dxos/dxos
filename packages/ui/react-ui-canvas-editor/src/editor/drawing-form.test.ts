@@ -86,6 +86,16 @@ describe('drawingWrites', () => {
     expect(drawingWrites(VALUES, { ...VALUES, grid: 24 })).toEqual([{ kind: 'layout', patch: { grid: 24 } }]);
   });
 
+  test('a view scale is written alone, and choosing fit unsets it as the default', ({ expect }) => {
+    expect(drawingWrites(VALUES, { ...VALUES, viewScale: 'fit' })).toEqual([]);
+    expect(drawingWrites(VALUES, { ...VALUES, viewScale: 'grid' })).toEqual([
+      { kind: 'layout', patch: { viewScale: 'grid' } },
+    ]);
+    expect(drawingWrites({ ...VALUES, viewScale: 'grid' }, { ...VALUES, viewScale: 'fit' })).toEqual([
+      { kind: 'layout', patch: { viewScale: undefined } },
+    ]);
+  });
+
   test('a grid of none or less than one is no pitch, so it is left as it was', ({ expect }) => {
     expect(drawingWrites(VALUES, { ...VALUES, grid: undefined })).toEqual([]);
     expect(drawingWrites(VALUES, { ...VALUES, grid: 0 })).toEqual([]);

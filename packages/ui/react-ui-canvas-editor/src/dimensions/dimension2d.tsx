@@ -166,7 +166,7 @@ const ObjectThumbnail = ({ id }: { id: ViewId }) => {
  */
 export type Canvas2DHostProps = Pick<
   CanvasRootProps,
-  'drift' | 'onViewChange' | 'refitKey' | 'refitDuration' | 'frame' | 'fitZoom'
+  'drift' | 'onViewChange' | 'refitKey' | 'refitDuration' | 'frame' | 'fitZoom' | 'viewScale'
 >;
 
 const Canvas2DHostContext = createContext<Canvas2DHostProps>({});
