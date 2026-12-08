@@ -6,6 +6,7 @@
 
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Effectable from 'effect/Effectable';
 import * as Layer from 'effect/Layer';
@@ -528,6 +529,14 @@ const asService = <I, S>(tag: Context.Key<I, S>, value: unknown): Effect.Effect<
     Effect.mapError(() => new ServiceNotAvailableError(tag.key)),
   );
 
+/** How long a search waits for one registry before reporting it as an error, so one slow catalog holds up no other. */
+export const SEARCH_TIMEOUT: Duration.Input = '10 seconds';
+
+export type FromRegistriesOptions = {
+  /** How long a search waits for each registry; {@link SEARCH_TIMEOUT} when absent. */
+  readonly searchTimeout?: Duration.Input;
+};
+
 /**
  * A broker over catalogs too large to list: its `services` lists nothing, its search asks every registry in parallel,
  * and it resolves a {@link Service.Dynamic} contract whose key a registry prefixes through that registry, under the
@@ -536,6 +545,7 @@ const asService = <I, S>(tag: Context.Key<I, S>, value: unknown): Effect.Effect<
  */
 export const fromRegistries = (
   registries: readonly ServiceRegistry.ServiceRegistry[] | (() => readonly ServiceRegistry.ServiceRegistry[]),
+  { searchTimeout = SEARCH_TIMEOUT }: FromRegistriesOptions = {},
 ): ServiceBroker => {
   const current = typeof registries === 'function' ? registries : () => registries;
   const ownerOf = (key: string) => current().find((registry) => ServiceRegistry.nameOf(registry.id, key) !== undefined);
@@ -568,6 +578,15 @@ export const fromRegistries = (
           current(),
           (registry): Effect.Effect<SearchResult> =>
             registry.search(request, context).pipe(
+              Effect.timeoutOrElse({
+                duration: searchTimeout,
+                orElse: () =>
+                  Effect.fail(
+                    new ServiceRegistry.ServiceRegistryError({
+                      message: `${registry.name} did not answer within ${Duration.format(Duration.fromInputUnsafe(searchTimeout))}.`,
+                    }),
+                  ),
+              }),
               Effect.map((listings) => ({
                 services: filter ? listings.filter((info) => filterMatchValue(filter.ast, metadataOf(info))) : listings,
                 errors: [],
