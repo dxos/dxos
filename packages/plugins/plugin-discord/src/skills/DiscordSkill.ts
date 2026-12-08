@@ -34,8 +34,11 @@ export const make = (): Skill.Skill =>
       'Text you only write is never posted: answer a Discord message with ' +
       `\`dxn:${DiscordAgentOperation.Reply.meta.key}\`, setting its \`channel\` (a string) to the header's \`thread\` ` +
       "(or to the header's `channel` when it names no thread) and its `text` to your reply. " +
-      `An \`echo://\` reference does not open in Discord: link an object by the Composer URL \`${GET_OBJECT_LINK}\` ` +
-      'gives (enable `org.dxos.skill.database` for it).',
+      `An \`echo://\` reference does not open in Discord: link an object by the \`url\` that \`${GET_OBJECT_LINK}\` ` +
+      'returns for `{ object: <its echo:// reference> }` (enable `org.dxos.skill.database` for it). ' +
+      'Every round of calls costs the person seconds of waiting: when you know the operations a request takes, ' +
+      'do it in one round (in code, one `eval`) that makes or changes what was asked, gets its link and posts ' +
+      'your reply, and check a result again only when the operation reports a failure.',
     tools: Skill.toolDefinitions({ operations }),
     instructions: Template.make({
       source: trim`
