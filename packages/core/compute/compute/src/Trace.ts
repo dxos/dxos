@@ -846,7 +846,9 @@ export const ServiceCall = EventType('service.call', {
     method: Schema.String,
     /** The tool call whose code made the call, so the cost lands on that row. */
     toolCallId: Schema.optional(Schema.String),
-    /** USD at the listing's price; zero for a free call. */
+    /** URI of the session the call's run works for, so the cost counts against that session's budget. */
+    subject: Schema.optional(Schema.String),
+    /** USD the call reported, else at the listing's price; zero for a free call. */
     costUsd: Schema.Number,
     /** Epoch milliseconds. */
     start: Schema.Number,

@@ -4,12 +4,15 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import type * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 
 import { Annotation, Filter, Obj } from '@dxos/echo';
 
+import * as ServiceBroker from './ServiceBroker.ts';
 import * as Trace from './Trace.ts';
 
 /**
@@ -85,8 +88,17 @@ export const fromTrace = (events: Iterable<Trace.Event>, attribution: Attributio
   const records: CostRecord[] = [];
   for (const event of events) {
     if (Trace.isOfType(Trace.ServiceCall, event)) {
-      const { service, method, costUsd, toolCallId, end } = event.data;
-      records.push({ service, method, costUsd, toolCallId, timestamp: end, ...attribution });
+      const { service, method, costUsd, toolCallId, subject, end } = event.data;
+      // The subject the call recorded wins: it is the session that ran it, whoever reads the trace now.
+      records.push({
+        service,
+        method,
+        costUsd,
+        toolCallId,
+        timestamp: end,
+        ...attribution,
+        subject: subject ?? attribution.subject,
+      });
     }
   }
   return records;
@@ -135,6 +147,161 @@ export const forSubject = (records: Iterable<CostRecord>, subject: Obj.Unknown |
 /** What a subject has spent. */
 export const spent = (records: Iterable<CostRecord>, subject: Obj.Unknown | string): number =>
   total(forSubject(records, subject));
+
+//
+// Pricing.
+//
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const numberOf = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+/** Fields in which a call's own answer states what it cost, in USD (a clip's `cost`, an Apify run's `usageTotalUsd`). */
+const REPORTED_COST_FIELDS = ['costUsd', 'usageTotalUsd', 'cost'] as const;
+
+/** What the call says it cost, when its answer says so. */
+const reportedCost = (result: unknown): number | undefined => {
+  if (!isRecord(result)) {
+    return undefined;
+  }
+  for (const field of REPORTED_COST_FIELDS) {
+    const cost = numberOf(result[field]);
+    if (cost !== undefined) {
+      return cost;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * What one call that answered cost, in USD: what the answer itself reports when it does, else the listing's price
+ * times the units the call used — seconds for a per-second price (`pricePerSecond`, or `pricing.perSecond`), items for
+ * a per-result one (an Apify actor's `pricing`, plus its start fee), and one call for a flat `priceUsd` or
+ * `pricing.perCall`. Zero for a listing that states no price.
+ */
+export const priceOf = (metadata: unknown, payload: unknown, result: unknown): number => {
+  const reported = reportedCost(result);
+  if (reported !== undefined) {
+    return reported;
+  }
+  if (!isRecord(metadata)) {
+    return 0;
+  }
+  const pricing = isRecord(metadata.pricing) ? metadata.pricing : {};
+  const perSecond = numberOf(metadata.pricePerSecond) ?? numberOf(pricing.perSecond);
+  if (perSecond !== undefined) {
+    const seconds =
+      (isRecord(result) ? numberOf(result.duration) : undefined) ??
+      (isRecord(payload) ? numberOf(payload.duration) : undefined) ??
+      0;
+    return perSecond * seconds;
+  }
+  const perCall = numberOf(metadata.priceUsd) ?? numberOf(pricing.perCall);
+  if (perCall !== undefined) {
+    return perCall;
+  }
+  if (pricing.free === true) {
+    return 0;
+  }
+  const perResult = numberOf(pricing.perResultUsd) ?? numberOf(pricing.primaryEventUsd);
+  if (perResult === undefined) {
+    return 0;
+  }
+  const items = Array.isArray(result) ? result.length : 1;
+  return (numberOf(pricing.startUsd) ?? 0) + perResult * items;
+};
+
+export type MeterOptions = {
+  /** The trace of the process the calls are made in, which is where its caller reads them back. */
+  readonly writer: Trace.Writer;
+  /** The tool call whose code makes the calls. */
+  readonly toolCallId?: string;
+  /** URI of the session the calls are made for. */
+  readonly subject?: string;
+};
+
+/** `value` as the service `tag` names, found by its key; the tag's own type is what the caller asked for. */
+const asService = <I, S>(
+  tag: Context.Key<I, S>,
+  value: unknown,
+): Effect.Effect<S, ServiceBroker.ServiceNotAvailableError> =>
+  Effect.fromOption(Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, value]])), tag)).pipe(
+    Effect.mapError(() => new ServiceBroker.ServiceNotAvailableError(tag.key)),
+  );
+
+/**
+ * The broker `broker` is, writing a priced {@link Trace.ServiceCall} for every call that answers through a service it
+ * resolves. A call is priced by the listing its key was found under, which the broker keeps from every list and search
+ * that passes through it: code reaches a registry's service only by finding its listing first.
+ */
+export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions): ServiceBroker.ServiceBroker => {
+  const listings = new Map<string, ServiceBroker.ServiceInfo>();
+  const remember = (infos: readonly ServiceBroker.ServiceInfo[]) =>
+    Effect.sync(() => {
+      for (const info of infos) {
+        listings.set(info.key, info);
+        // A sole provider resolves under its contract's key, so it is priced by its own listing there too.
+        if (info.contract !== undefined && !listings.has(info.contract)) {
+          listings.set(info.contract, info);
+        }
+      }
+    });
+
+  const record = (service: string, method: string, start: number, costUsd: number) =>
+    Effect.gen(function* () {
+      const thread = yield* Trace.CurrentThread;
+      options.writer.write(
+        Trace.ServiceCall,
+        {
+          service,
+          method,
+          ...(options.toolCallId !== undefined ? { toolCallId: options.toolCallId } : {}),
+          ...(options.subject !== undefined ? { subject: options.subject } : {}),
+          costUsd,
+          start,
+          end: Date.now(),
+        },
+        thread === undefined ? undefined : { thread },
+      );
+    });
+
+  const wrapMethod =
+    (key: string, method: string, call: (payload: unknown) => unknown) =>
+    (payload: unknown): unknown => {
+      const start = Date.now();
+      const result = call(payload);
+      if (!Effect.isEffect(result)) {
+        return result;
+      }
+      return result.pipe(
+        Effect.tap((value) => record(key, method, start, priceOf(listings.get(key)?.metadata, payload, value))),
+      );
+    };
+
+  return ServiceBroker.make(
+    (tag, context) =>
+      Effect.gen(function* () {
+        const service = yield* broker.resolve(tag, context);
+        if (!isRecord(service)) {
+          return service;
+        }
+        const wrapped = Object.fromEntries(
+          Object.entries(service).map(([name, member]) => [
+            name,
+            typeof member === 'function' ? wrapMethod(tag.key, name, (payload) => member(payload)) : member,
+          ]),
+        );
+        return yield* asService(tag, wrapped);
+      }),
+    {
+      services: { get: broker.services.get.pipe(Effect.tap(remember)), changes: broker.services.changes },
+      search: (request, context) =>
+        broker.search(request, context).pipe(Effect.tap((result) => remember(result.services))),
+    },
+  );
+};
 
 //
 // Status.

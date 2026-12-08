@@ -85,4 +85,27 @@ describe('Budget', () => {
       { service: 's', method: 'm', costUsd: 2, toolCallId: undefined, timestamp: 5, subject: 'session-a' },
     ]);
   });
+
+  test('a call is priced by what it reports, else by the listing and the units it used', ({ expect }) => {
+    // A clip states its own cost.
+    expect(Budget.priceOf({ pricePerSecond: 0.1 }, { duration: 4 }, { duration: 4, cost: 0.5 })).toBe(0.5);
+    expect(Budget.priceOf({ pricePerSecond: 0.1 }, { duration: 4 }, { url: 'x' })).toBeCloseTo(0.4);
+    // An Apify actor: its start fee and a price per dataset item.
+    const apify = { pricing: { free: false, startUsd: 0.01, perResultUsd: 0.002, primaryEventUsd: 0.005 } };
+    expect(Budget.priceOf(apify, {}, [1, 2, 3])).toBeCloseTo(0.016);
+    expect(Budget.priceOf({ pricing: { free: true } }, {}, [1, 2])).toBe(0);
+    expect(Budget.priceOf({ pricing: { perCall: 0.25 } }, {}, {})).toBe(0.25);
+    expect(Budget.priceOf({ title: 'free' }, {}, {})).toBe(0);
+  });
+
+  test('a recorded subject wins over the attribution of whoever reads the trace', ({ expect }) => {
+    const events: Trace.Event[] = [
+      {
+        timestamp: 1,
+        type: Trace.ServiceCall.key,
+        data: { service: 's', method: 'm', costUsd: 1, subject: 'session-b', start: 1, end: 2 },
+      },
+    ];
+    expect(Budget.fromTrace(events, { subject: 'session-a' })[0].subject).toBe('session-b');
+  });
 });
