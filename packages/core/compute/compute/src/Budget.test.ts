@@ -1,0 +1,88 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Option from 'effect/Option';
+import { describe, test } from 'vitest';
+
+import { Obj } from '@dxos/echo';
+import { Task } from '@dxos/types';
+
+import * as Budget from './Budget.ts';
+import * as Trace from './Trace.ts';
+
+const record = (props: Partial<Budget.CostRecord> & Pick<Budget.CostRecord, 'costUsd'>): Budget.CostRecord => ({
+  service: 'cloudflare-ai/video',
+  method: 'generate',
+  timestamp: 0,
+  ...props,
+});
+
+describe('Budget', () => {
+  test('is an aspect of any object, set and cleared without changing its type', ({ expect }) => {
+    const task = Task.make({ title: 'Make a trailer' });
+    expect(Option.isNone(Budget.get(task))).toBe(true);
+
+    Budget.set(task, { limitUsd: 5, policy: 'block' });
+    expect(Budget.get(task).pipe(Option.getOrUndefined)).toEqual({ limitUsd: 5, policy: 'block' });
+    expect(Obj.instanceOf(Task.Task, task)).toBe(true);
+
+    Budget.set(task, undefined);
+    expect(Option.isNone(Budget.get(task))).toBe(true);
+  });
+
+  test('rejects a negative limit', ({ expect }) => {
+    const task = Task.make({ title: 'Make a trailer' });
+    expect(() => Budget.set(task, { limitUsd: -1 })).toThrow();
+  });
+
+  test('a task is charged for the runs working on it', ({ expect }) => {
+    const task = Task.make({ title: 'Make a trailer' });
+    const taskUri = Obj.getURI(task);
+    const records = [
+      record({ costUsd: 1.5, subject: 'session-a', tasks: [taskUri] }),
+      record({ costUsd: 0.5, subject: 'session-b', tasks: [taskUri] }),
+      record({ costUsd: 3, subject: 'session-a' }),
+    ];
+    expect(Budget.spent(records, task)).toBe(2);
+    expect(Budget.spent(records, 'session-a')).toBe(4.5);
+  });
+
+  test('lines group a tool call’s records by service and method, costliest first', ({ expect }) => {
+    const records = [
+      record({ costUsd: 0.01, service: 'apis.guru/weather', method: 'forecast', toolCallId: 'tc-1' }),
+      record({ costUsd: 0.4, toolCallId: 'tc-1' }),
+      record({ costUsd: 0.4, toolCallId: 'tc-1' }),
+      record({ costUsd: 9, toolCallId: 'tc-2' }),
+    ];
+    expect(Budget.lines(Budget.forToolCall(records, 'tc-1'))).toEqual([
+      { service: 'cloudflare-ai/video', method: 'generate', calls: 2, costUsd: 0.8 },
+      { service: 'apis.guru/weather', method: 'forecast', calls: 1, costUsd: 0.01 },
+    ]);
+  });
+
+  test('status warns near the limit and reports it exceeded past it', ({ expect }) => {
+    expect(Budget.status(undefined, 3).level).toBe('unbudgeted');
+    expect(Budget.status({ limitUsd: 10 }, 3).level).toBe('ok');
+    expect(Budget.status({ limitUsd: 10 }, 8).level).toBe('warning');
+    expect(Budget.status({ limitUsd: 10 }, 12).level).toBe('exceeded');
+    expect(Budget.status({ limitUsd: 0 }, 0).level).toBe('ok');
+  });
+
+  test('admit applies the policy only to a call that would cross the limit', ({ expect }) => {
+    expect(Budget.admit(undefined, 100, 100)).toBe('allow');
+    expect(Budget.admit({ limitUsd: 10 }, 8, 2)).toBe('allow');
+    expect(Budget.admit({ limitUsd: 10 }, 8, 3)).toBe('ask');
+    expect(Budget.admit({ limitUsd: 10, policy: 'block' }, 8, 3)).toBe('block');
+  });
+
+  test('cost records are read from service-call trace events', ({ expect }) => {
+    const events: Trace.Event[] = [
+      { timestamp: 1, type: Trace.ServiceCall.key, data: { service: 's', method: 'm', costUsd: 2, start: 1, end: 5 } },
+      { timestamp: 2, type: Trace.ScriptPrint.key, data: {} },
+    ];
+    expect(Budget.fromTrace(events, { subject: 'session-a' })).toEqual([
+      { service: 's', method: 'm', costUsd: 2, toolCallId: undefined, timestamp: 5, subject: 'session-a' },
+    ]);
+  });
+});

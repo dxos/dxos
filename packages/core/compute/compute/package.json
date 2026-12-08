@@ -23,6 +23,11 @@
       "types": "./dist/types/src/AiMetering.d.ts",
       "import": "./dist/lib/AiMetering.mjs"
     },
+    "./Budget": {
+      "source": "./src/Budget.ts",
+      "types": "./dist/types/src/Budget.d.ts",
+      "import": "./dist/lib/Budget.mjs"
+    },
     "./AgentIdentity": {
       "source": "./src/AgentIdentity.ts",
       "types": "./dist/types/src/AgentIdentity.d.ts",

@@ -836,6 +836,26 @@ export const ModelCall = EventType('ai.modelCall', {
 });
 
 /**
+ * One call a script or agent made to a paid service through the broker, priced at the listing's rate. Durable so a
+ * run's spend can be read back from its trace, as {@link ModelCall} is for tokens.
+ */
+export const ServiceCall = EventType('service.call', {
+  schema: Schema.Struct({
+    /** The listing key the broker resolved (e.g. `cloudflare-ai/video`). */
+    service: Schema.String,
+    method: Schema.String,
+    /** The tool call whose code made the call, so the cost lands on that row. */
+    toolCallId: Schema.optional(Schema.String),
+    /** USD at the listing's price; zero for a free call. */
+    costUsd: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Emitted when an MCP server connection fails for a request turn.
  * Ephemeral so that misconfigured/unreachable servers don't pollute the durable feed,
  * but can still be surfaced to the user via the live ephemeral event stream.
