@@ -226,6 +226,15 @@ export class AutomergeHost extends Resource {
   /** The oversize level last reported per document, so a growing document warns once per doubling. */
   readonly #oversizeReported = new Map<DocumentId, number>();
 
+  /** Engine heads per sedimentree (null when it holds none): the engine's own lookup grows faster than linearly. */
+  readonly #treeHeads = new Map<string, Heads | null>();
+  /** Bumped per tree by every save or removal, so a read that overlapped one does not cache what it read. */
+  readonly #treeHeadsVersion = new Map<string, number>();
+  /** Trees dropped from {@link #treeHeads} since it last held every stored tree, which a listing reads afresh. */
+  readonly #staleTreeHeads = new Set<string>();
+  #treeHeadsComplete = false;
+  #treeHeadsTick = 0;
+
   /** Queries already watched for a failed load, so re-resolving a lease does not subscribe again. */
   readonly #watchedQueries = new WeakSet<DocumentQuery<unknown, SubductionExtensions>>();
 
@@ -469,6 +478,10 @@ export class AutomergeHost extends Resource {
     );
     await this._echoNetworkAdapter.close();
     this._savedTrees.clear();
+    this.#treeHeads.clear();
+    this.#treeHeadsVersion.clear();
+    this.#staleTreeHeads.clear();
+    this.#treeHeadsComplete = false;
     this._syncTask = undefined;
     this._onHeadsChangedTask = undefined;
     this._accessReviewTask = undefined;
@@ -957,6 +970,7 @@ export class AutomergeHost extends Resource {
     );
     // Drains the stores accepted before it and removes any that landed after the wipe.
     await this._repo.delete(documentId);
+    this.#invalidateTreeHeads(treeId);
 
     // A removed document never converges, so neither of the other cleanups (convergence of its
     // collection, or its peer disconnecting) is guaranteed to reach its entry.
@@ -1103,6 +1117,7 @@ export class AutomergeHost extends Resource {
     }
     for (const treeId of treeIds) {
       this._savedTrees.add(treeId);
+      this.#invalidateTreeHeads(treeId);
       const documentId = sedimentreeHexToDocumentId(treeId);
       const doc = this._readyHandle(documentId)?.doc();
       if (doc) {
@@ -1156,8 +1171,31 @@ export class AutomergeHost extends Resource {
 
   /** The heads the engine holds for a sedimentree, sorted as `getHeads` sorts them; undefined when it holds none. */
   async #storedTreeHeads(treeId: string): Promise<Heads | undefined> {
+    const cached = this.#treeHeads.get(treeId);
+    // Copies, since callers own the heads they get back and a cached array is shared.
+    if (cached !== undefined) {
+      return cached ? [...cached] : undefined;
+    }
+    const version = this.#treeHeadsVersion.get(treeId);
     const heads = await this._backend.subduction.getHeads(treeId);
-    return heads && heads.length > 0 ? [...heads].sort() : undefined;
+    const sorted = heads && heads.length > 0 ? [...heads].sort() : undefined;
+    if (this.isOpen && this.#treeHeadsVersion.get(treeId) === version) {
+      this.#cacheTreeHeads(treeId, sorted && [...sorted]);
+    }
+    return sorted;
+  }
+
+  #cacheTreeHeads(treeId: string, heads: Heads | undefined): void {
+    this.#treeHeads.set(treeId, heads ?? null);
+    this.#staleTreeHeads.delete(treeId);
+  }
+
+  #invalidateTreeHeads(treeId: string): void {
+    this.#treeHeads.delete(treeId);
+    this.#treeHeadsVersion.set(treeId, ++this.#treeHeadsTick);
+    if (this.#treeHeadsComplete) {
+      this.#staleTreeHeads.add(treeId);
+    }
   }
 
   private async _isDocumentInRemoteCollection(params: RemoteDocumentExistenceCheckProps): Promise<boolean> {
@@ -1268,12 +1306,41 @@ export class AutomergeHost extends Resource {
   }
 
   /**
-   * Iterate over all document heads stored on disk.
+   * Iterate over all document heads stored on disk: one engine pass on the first call, the heads cache after it.
    */
   async *listDocumentHeads(): AsyncGenerator<{ documentId: DocumentId; heads: Heads }> {
-    for (const { id, heads } of await this._backend.subduction.getAllHeads()) {
-      if (heads.length > 0) {
-        yield { documentId: sedimentreeHexToDocumentId(id), heads: [...heads].sort() };
+    if (!this.#treeHeadsComplete) {
+      const tick = this.#treeHeadsTick;
+      const all = await this._backend.subduction.getAllHeads();
+      if (!this.isOpen) {
+        return;
+      }
+      for (const { id, heads } of all) {
+        if ((this.#treeHeadsVersion.get(id) ?? 0) <= tick) {
+          this.#cacheTreeHeads(id, heads.length > 0 ? [...heads].sort() : undefined);
+        } else {
+          this.#staleTreeHeads.add(id);
+        }
+      }
+      // Trees saved during the pass may be missing from it; the listing reads them afresh.
+      for (const [id, version] of this.#treeHeadsVersion) {
+        if (version > tick && !this.#treeHeads.has(id)) {
+          this.#staleTreeHeads.add(id);
+        }
+      }
+      this.#treeHeadsComplete = true;
+    }
+
+    const stale = Array.from(this.#staleTreeHeads);
+    const fresh = new Map(await Promise.all(stale.map(async (id) => [id, await this.#storedTreeHeads(id)] as const)));
+    for (const [id, heads] of Array.from(this.#treeHeads)) {
+      if (heads && !fresh.has(id)) {
+        yield { documentId: sedimentreeHexToDocumentId(id), heads: [...heads] };
+      }
+    }
+    for (const [id, heads] of fresh) {
+      if (heads) {
+        yield { documentId: sedimentreeHexToDocumentId(id), heads };
       }
     }
   }
