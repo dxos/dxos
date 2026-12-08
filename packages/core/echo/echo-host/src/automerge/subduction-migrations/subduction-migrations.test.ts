@@ -373,18 +373,31 @@ describe('subduction migrations', () => {
 
     // A loaded tree keeps the fragment it holds for a head, so the rewrite is invisible to any engine that read the
     // tree before it: the repair has to land before the host's engine exists.
-    // Whether an engine that already holds the tree sees a later rewrite is engine-internal and varies under load, so
-    // the claims tested are that the rewrite reaches storage and that the host builds its engine after it.
-    test('the rewrite reaches storage, and the host, whose engine comes after the repair, sees the head', async ({
+    // Between two fragments with the same head the engine keeps one by a content tie-break, whatever the order they
+    // arrive in, so the test picks content for which it keeps the old one: a serving engine then misses the rewrite.
+    test('an engine that loaded the tree misses the rewrite; the host, whose engine comes after it, does not', async ({
       expect,
     }) => {
-      const { head, blob } = syntheticDocument();
-      const valid: FragmentInput = { head, boundary: [], checkpoints: [], blob };
       const storage = createMemoryStorage();
-      const engine = new Subduction({ signer: createMemorySigner(), storage });
       const tree = randomTree();
+      let candidate: { head: string; blob: Uint8Array } | undefined;
+      for (let attempt = 0; attempt < 64 && !candidate; attempt++) {
+        const { head, blob } = syntheticDocument();
+        const probe = new Subduction({ signer: createMemorySigner(), storage: createMemoryStorage() });
+        await probe.add(tree, { fragments: [oldShape({ head, blob })] }, { sync: 'localOnly' });
+        await probe.add(tree, { fragments: [{ head, boundary: [], checkpoints: [], blob }] }, { sync: 'localOnly' });
+        if (((await probe.getHeads(tree)) ?? []).length === 0) {
+          candidate = { head, blob };
+        }
+      }
+      invariant(candidate, 'no content for which the engine keeps the held fragment');
+      const { head, blob } = candidate;
+
+      const engine = new Subduction({ signer: createMemorySigner(), storage });
       await engine.add(tree, { fragments: [oldShape({ head, blob })] }, { sync: 'localOnly' });
-      await engine.add(tree, { fragments: [valid] }, { sync: 'localOnly' });
+      await engine.add(tree, { fragments: [{ head, boundary: [], checkpoints: [], blob }] }, { sync: 'localOnly' });
+      expect(await engine.getAllHeads()).toEqual([{ id: tree, heads: [] }]);
+      // The rewrite shares the old record's key, so storage holds only the repaired fragment.
       const fresh = new Subduction({ signer: createMemorySigner(), storage });
       expect(await fresh.getAllHeads()).toEqual([{ id: tree, heads: [head] }]);
 
