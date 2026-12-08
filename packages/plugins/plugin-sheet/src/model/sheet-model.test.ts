@@ -207,6 +207,60 @@ describe('SheetModel', () => {
     expect(model.getValue(addressFromA1Notation('B2'))).toBe(6);
   });
 
+  test('a copy-paste stores the pasted formulas, and leaves the formulas that refer to the pasted cells', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    // The graph's function query settles first; its update resets the engine and drops the clipboard.
+    await sleep(100);
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('A2'), 3);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.setValue(addressFromA1Notation('C3'), '=A3+1');
+    model.copy({ from: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('B2'));
+    model.copy({ from: addressFromA1Notation('A2') });
+    model.paste(addressFromA1Notation('A3'));
+
+    model.reset();
+    model.setValue(addressFromA1Notation('A2'), 4);
+    model.setValue(addressFromA1Notation('A3'), 5);
+    expect(model.getValue(addressFromA1Notation('B2'))).toBe(8);
+    expect(model.getValue(addressFromA1Notation('C3'))).toBe(6);
+  });
+
+  test('a cut-paste stores the formulas that refer to the cut cells as the engine rewrote them', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    // The graph's function query settles first; its update resets the engine and drops the clipboard.
+    await sleep(100);
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.setValue(addressFromA1Notation('D1'), '=A1+B1');
+    model.cut({ from: addressFromA1Notation('A1'), to: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('A3'));
+
+    model.reset();
+    model.setValue(addressFromA1Notation('A3'), 4);
+    expect(model.getValue(addressFromA1Notation('B3'))).toBe(8);
+    expect(model.getValue(addressFromA1Notation('D1'))).toBe(12);
+  });
+
   test('a cut that a later write aborts leaves its cells in place, with a second model on the sheet', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);

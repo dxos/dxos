@@ -11,7 +11,6 @@ import {
   type ComputeNode,
   type ComputeNodeEvent,
   DetailedCellError,
-  ExportedCellChange,
   type SimpleCellAddress,
   type SimpleCellRange,
   type SimpleDate,
@@ -105,6 +104,9 @@ export class SheetModel extends Resource {
    * engine aborts (on any later write, from this model or another) loses nothing.
    */
   private _cut?: CellRange;
+
+  /** The range this model last copied; a paste writes the cells of the same size at its target. */
+  private _copied?: CellRange;
 
   constructor(
     private readonly _graph: ComputeGraph,
@@ -390,12 +392,14 @@ export class SheetModel extends Resource {
     invariant(this._node);
     this._node.graph.hf.cut(toModelRange(this._node.sheetId, range));
     this._cut = range;
+    this._copied = undefined;
   }
 
   copy(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.copy(toModelRange(this._node.sheetId, range));
     this._cut = undefined;
+    this._copied = range;
   }
 
   paste(cell: CellAddress): void {
@@ -405,21 +409,47 @@ export class SheetModel extends Resource {
     if (this._node.graph.hf.isClipboardEmpty()) {
       return;
     }
-    const changes = this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
+    this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
     if (cut) {
       this._moveStored(cut, cell);
       return;
     }
+    if (!this._copied) {
+      return;
+    }
+    // The pasted cells hold what the engine made of the copied ones: formulas with their references shifted.
+    const { from, to = from } = this._copied;
+    const pasted = {
+      from: cell,
+      to: { row: cell.row + Math.abs(to.row - from.row), col: cell.col + Math.abs(to.col - from.col) },
+    };
     Obj.update(this._sheet, (obj) => {
-      for (const change of changes) {
-        if (change instanceof ExportedCellChange) {
-          const { address, newValue } = change;
-          const idx = SheetUtil.addressToIndex(this._sheet, { row: address.row, col: address.col });
-          this._ownWrites.set(idx, newValue);
-          obj.cells[idx] = { value: newValue };
+      this._iterRange(pasted, (target) => {
+        if (target.row >= this._sheet.rows.length || target.col >= this._sheet.columns.length) {
+          return;
         }
-      }
+        const idx = SheetUtil.addressToIndex(this._sheet, target);
+        const value = this._storedValue(target);
+        this._ownWrites.set(idx, value ?? undefined);
+        if (value === null) {
+          delete obj.cells[idx];
+        } else {
+          obj.cells[idx] = { value };
+        }
+      });
     });
+  }
+
+  /** A cell's content in the engine, in the form the sheet stores it; `null` for an empty cell. */
+  private _storedValue(cell: CellAddress): CellScalarValue {
+    invariant(this._node);
+    const native = this._node.graph.hf.getCellSerialized(toSimpleCellAddress(this._node.sheetId, cell));
+    if (isFormula(native)) {
+      return this._graph.mapFunctionBindingToId(
+        SheetUtil.mapFormulaRefsToIndices(this._sheet, this._graph.mapFormulaFromNative(native)),
+      );
+    }
+    return typeof native === 'string' || typeof native === 'number' || typeof native === 'boolean' ? native : null;
   }
 
   /** Moves the stored cells of a cut range to the range starting at `to`, as the engine's paste moved them. */
@@ -443,6 +473,19 @@ export class SheetModel extends Resource {
         if (value !== undefined && value !== null) {
           this._ownWrites.set(target, value);
           obj.cells[target] = { value };
+        }
+      }
+      // The engine rewrote each reference to a cut cell or to a cell the paste overwrote, in every formula of the sheet.
+      const touched = new Set(moved.flatMap(({ source, target }) => [source, target]));
+      for (const [idx, { value }] of Object.entries(obj.cells)) {
+        if (!isFormula(value) || ![...value.matchAll(CELL_INDEX)].some(([ref]) => touched.has(ref))) {
+          continue;
+        }
+        const cell = SheetUtil.addressFromIndex(this._sheet, idx);
+        const rewritten = cell.col < 0 || cell.row < 0 ? undefined : this._storedValue(cell);
+        if (isFormula(rewritten) && rewritten !== value) {
+          this._ownWrites.set(idx, rewritten);
+          obj.cells[idx] = { value: rewritten };
         }
       }
     });
