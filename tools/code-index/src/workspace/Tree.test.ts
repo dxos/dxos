@@ -542,3 +542,30 @@ describe('Tree', () => {
     expect(await withTree((tree) => tree.source(box.children[1].id))).toMatchObject({ title: 'Box.grow', line: 4 });
   });
 });
+
+describe('isFunctionInitializer', () => {
+  test('a value is a function when its initializer is one, whatever its parameters and return type hold', ({
+    expect,
+  }) => {
+    const functions = [
+      // A default parameter calls a function: its parentheses do not end the parameter list.
+      'export const open = (dir: string = defaultDir()): Effect.Effect<Api, IssuesError, Scope.Scope> =>',
+      'export const formatId = (number: number): string => `${PREFIX}${number}`;',
+      'export const t = (f: (x: number) => void): Promise<() => void> => f;',
+      'export const u = <T extends (a: string) => void>(f: T) => f;',
+      'export const f = async <T,>(x: T) => x;',
+      'export const g = function* () {}',
+      'export const id = x => x;',
+      'export const m: (x: number) => number = (x) => x;',
+    ];
+    const values = [
+      'export const v = { a: 1 };',
+      'export const w = a == b;',
+      'export const k: Map<string, (x: number) => void> = new Map();',
+      'export const n = (1 + 2) * 3;',
+    ];
+    expect(functions.filter((snippet) => !Tree.isFunctionInitializer(snippet))).toEqual([]);
+    expect(values.filter(Tree.isFunctionInitializer)).toEqual([]);
+    expect(Tree.semanticKind({ kind: 'variable', snippet: functions[0] })).toBe('function');
+  });
+});

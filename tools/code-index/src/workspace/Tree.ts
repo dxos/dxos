@@ -249,9 +249,96 @@ const memberNodes = (symbol: string, literal: string | undefined): Protocol.Tree
       }),
   );
 
-/** A value whose initializer is a function: `= (…) =>`, `= async x =>`, `= function`. */
-const FUNCTION_INITIALIZER =
-  /=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)/;
+const OPENERS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '<': '>' };
+
+/** The index just past the bracket closing the one at `start`, or -1 when the snippet ends first. */
+const closeOf = (text: string, start: number): number => {
+  const stack: string[] = [];
+  for (let index = start; index < text.length; index++) {
+    const char = text[index];
+    // `=>` inside a parameter's function type is an arrow, not a closing angle bracket.
+    if (char === '>' && text[index - 1] === '=') {
+      continue;
+    }
+    if (OPENERS[char]) {
+      stack.push(OPENERS[char]);
+    } else if (char === stack.at(-1)) {
+      stack.pop();
+      if (stack.length === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return -1;
+};
+
+/**
+ * Whether a declaration's snippet initializes it with a function: `= (…) =>`, `= async x =>`,
+ * `= <T>(…): R =>`, `= function`. Brackets are matched, so a default parameter or a parameter of
+ * function type (`(dir = defaultDir())`, `(f: (x: number) => void)`) does not end the parameter list.
+ */
+export const isFunctionInitializer = (snippet: string): boolean => {
+  // The initializer's `=`: the first at depth zero that is no `=>`, `==` or part of one.
+  let depth = 0;
+  let at = -1;
+  for (let index = 0; index < snippet.length && at < 0; index++) {
+    const char = snippet[index];
+    if ('([{'.includes(char)) {
+      depth++;
+    } else if (')]}'.includes(char)) {
+      depth--;
+    } else if (
+      char === '=' &&
+      depth === 0 &&
+      !'=>'.includes(snippet[index + 1] ?? '') &&
+      !'=!<>'.includes(snippet[index - 1])
+    ) {
+      at = index;
+    }
+  }
+  if (at < 0) {
+    return false;
+  }
+  let rest = snippet.slice(at + 1).trimStart();
+  rest = rest.replace(/^async\b\s*/, '');
+  if (/^function\b/.test(rest) || /^[A-Za-z_$][\w$]*\s*=>/.test(rest)) {
+    return true;
+  }
+  if (rest.startsWith('<')) {
+    const end = closeOf(rest, 0);
+    rest = end < 0 ? '' : rest.slice(end).trimStart();
+  }
+  if (!rest.startsWith('(')) {
+    return false;
+  }
+  const end = closeOf(rest, 0);
+  if (end < 0) {
+    return false;
+  }
+  rest = rest.slice(end).trimStart();
+  if (rest.startsWith('=>')) {
+    return true;
+  }
+  if (!rest.startsWith(':')) {
+    return false;
+  }
+  // A return type, then the arrow: the first `=>` outside its brackets.
+  depth = 0;
+  for (let index = 1; index < rest.length; index++) {
+    const char = rest[index];
+    if (char === '=' && rest[index + 1] === '>') {
+      if (depth === 0) {
+        return true;
+      }
+      index++;
+    } else if ('([{<'.includes(char)) {
+      depth++;
+    } else if (')]}>'.includes(char)) {
+      depth--;
+    }
+  }
+  return false;
+};
 
 /**
  * What a declaration is, which is what the tree and the palette label and draw it by: a `const` holding
@@ -273,7 +360,7 @@ export const semanticKind = (row: {
   if (typeKind === 'function') {
     return 'function';
   }
-  return (typeKind === undefined || typeKind === 'unresolved') && FUNCTION_INITIALIZER.test(row.snippet ?? '')
+  return (typeKind === undefined || typeKind === 'unresolved') && isFunctionInitializer(row.snippet ?? '')
     ? 'function'
     : kind;
 };
