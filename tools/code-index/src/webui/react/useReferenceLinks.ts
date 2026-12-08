@@ -19,8 +19,14 @@ const mountStyle = () => {
   }
 };
 
+/** The attribute that marks a part of a card that is no code, such as its relation lists: nothing in it is a reference. */
+export const NO_REFERENCES = 'data-no-references';
+
 /** Line numbers, diff markers, comments and strings are text in the code but no reference. */
-const SKIP = '.linenumber, .select-none, .token.comment, .token.string, .token.template-string';
+const SKIP = `.linenumber, .select-none, .token.comment, .token.string, .token.template-string, [${NO_REFERENCES}]`;
+
+/** Whether text inside `element` can be a reference, rather than a line number, a comment or a card's own chrome. */
+export const isReferenceText = (element: Element): boolean => !element.closest(SKIP);
 
 /** A line of code as one string, with each text node's offset in it, so a word split across tokens reads whole. */
 const textOf = (scope: Element) => {
@@ -28,7 +34,7 @@ const textOf = (scope: Element) => {
   let text = '';
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof Text && !node.parentElement?.closest(SKIP)) {
+    if (node instanceof Text && node.parentElement && isReferenceText(node.parentElement)) {
       nodes.push({ node, offset: text.length });
       text += node.data;
     }
@@ -55,7 +61,7 @@ const linkAt = (container: HTMLElement, x: number, y: number): Link | undefined 
   }
   // The caret lands in the nearest text even past a line's end; only a word actually under the pointer is a link.
   const element = caret.node.parentElement;
-  if (!element || element.closest(SKIP)) {
+  if (!element || !isReferenceText(element)) {
     return undefined;
   }
   // A diff line is its own element with no newline between it and the next, so it bounds the chain itself.

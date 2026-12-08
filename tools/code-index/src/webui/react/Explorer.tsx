@@ -47,7 +47,7 @@ import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
 import { markColumns } from './changeMarks.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
-import { useReferenceLinks } from './useReferenceLinks.ts';
+import { NO_REFERENCES, useReferenceLinks } from './useReferenceLinks.ts';
 
 /**
  * The tree tab: the repository's file tree down to each package, then each package's entrypoints and
@@ -535,7 +535,12 @@ const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: P
     return null;
   }
   return (
-    <div className='border-separator grid grid-cols-2 gap-2 border-t py-1' data-testid='tree-relations'>
+    // The lists sit in the card's body but are no code: ⌘ over a name there must not make it a reference.
+    <div
+      className='border-separator grid grid-cols-2 gap-2 border-t py-1'
+      data-testid='tree-relations'
+      {...{ [NO_REFERENCES]: '' }}
+    >
       <RelationList title='Uses' relations={relations.dependencies} testId='tree-dependencies' onOpen={onOpen} />
       <RelationList title='Used by' relations={relations.dependants} testId='tree-dependants' onOpen={onOpen} />
     </div>
