@@ -44,6 +44,12 @@ describe('glyphs', () => {
     expect(glyphOf(test)?.icon).toBe('ph--flask--regular');
   });
 
+  test('a type alias and an interface share a glyph', ({ expect }) => {
+    const declaration = (detail: string) =>
+      new Protocol.TreeNode({ id: `sym:${detail}`, label: detail, kind: 'symbol', branch: false, detail });
+    expect(glyphOf(declaration('type'))).toEqual(glyphOf(declaration('interface')));
+  });
+
   test('a non-code entry keeps its name and file glyph', ({ expect }) => {
     const entry = node('entry', './styles.css');
     expect(displayName(entry)).toBe('./styles.css');

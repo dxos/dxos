@@ -24,7 +24,8 @@ const SYMBOL_GLYPHS: Record<string, { readonly icon: string; readonly className?
   getter: { icon: 'symbol-field', className: 'text-[#007acc] dark:text-[#75beff]' },
   setter: { icon: 'symbol-field', className: 'text-[#007acc] dark:text-[#75beff]' },
   constructor: { icon: 'symbol-method', className: 'text-[#652d90] dark:text-[#b180d7]' },
-  type: { icon: 'symbol-structure' },
+  // A type alias and an interface are written interchangeably, so they read alike.
+  type: { icon: 'symbol-interface', className: 'text-[#007acc] dark:text-[#75beff]' },
   namespace: { icon: 'symbol-namespace' },
 };
 
