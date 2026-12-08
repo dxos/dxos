@@ -6,10 +6,11 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
+import * as RoutineOperation from '@dxos/plugin-routine/RoutineOperation';
 
 import { DeployPipeline } from './definitions.ts';
 
-export default DeployPipeline.pipe(
+const handler: Operation.WithHandler<typeof DeployPipeline> = DeployPipeline.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ routine: routineRef, enabled = true }) {
       const routine = yield* Database.load(routineRef);
@@ -18,6 +19,11 @@ export default DeployPipeline.pipe(
       }
       if (routine.triggers.length === 0) {
         return yield* Effect.die(new Error('This pipeline has no trigger to deploy.'));
+      }
+      // A remote trigger runs on EDGE, which invokes only a deployed function: publish the script first.
+      const triggers = yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref));
+      if (enabled && triggers.some((trigger) => trigger.remote === true)) {
+        yield* Operation.invoke(RoutineOperation.PublishRoutine, { routine: routineRef });
       }
       for (const ref of routine.triggers) {
         const trigger = yield* Database.load(ref);
@@ -29,3 +35,5 @@ export default DeployPipeline.pipe(
     }),
   ),
 );
+
+export default handler;

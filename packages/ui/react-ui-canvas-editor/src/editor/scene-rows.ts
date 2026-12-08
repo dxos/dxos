@@ -2,7 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type ViewPlace, type ViewTreeItem, between } from '@dxos/react-ui-canvas';
+import {
+  type TreeExpansion,
+  type ViewPlace,
+  type ViewTreeItem,
+  between,
+  deferred,
+  expandTree,
+} from '@dxos/react-ui-canvas';
 import {
   type ElementEndpoint,
   type Layer,
@@ -158,6 +165,19 @@ export const selectedElement = (
   return undefined;
 };
 
+/** Whether a layout has elements to list: one with none queues no rows, so the budget can never mark it `truncated`. */
+const hasElements = (layout: Scene.LayoutRecord): boolean => hasKey(layout.elements);
+
+/** Whether `record` has a key of its own, stopping at the first. */
+const hasKey = (record: object): boolean => {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The hull a row's element is inside, and the scene that hull is drawn in. */
 type Held = { scene: string; group: string };
 
@@ -166,16 +186,28 @@ type Held = { scene: string; group: string };
  * element whose parts are a View is that View's row, with the View's path and its contents as children; an element
  * placing a composite shows the composite's parts read-only, each selected inside the composite opened on its own.
  * A hull is the exception among composites: its shapes are drawn and edited in the scene that places it, so their
- * rows are not read-only and select where they stand.
+ * rows are not read-only and select where they stand. Rows past `MAX_VIEW_TREE_ROWS` are `truncated`.
  */
 export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): ViewTreeItem => {
   const root = sceneLayout(doc, scene);
+  // Cached per layout, as `for...in` lists a record's keys before its first step and a layout recurs on many paths.
+  const filled = new Map<string, boolean>();
+  const isFilled = (layout: Scene.LayoutRecord): boolean => {
+    const known = filled.get(layout.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const has = hasElements(layout);
+    filled.set(layout.id, has);
+    return has;
+  };
   const rowsOf = (
     layout: Scene.LayoutRecord,
     path: string[],
     prefix: string,
     object: ViewPlace | undefined,
     seen: Set<string>,
+    defer: (expansion: TreeExpansion) => void,
     held?: Held,
   ): ViewTreeItem[] => {
     const resolved = resolveLayout(doc, layout);
@@ -205,31 +237,47 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
             ...row,
             kind: 'view',
             path: view,
-            children: rowsOf(parts, view, `${id}/`, object && { ...object, path: [...object.path, parts.id] }, inside),
+            children: deferred(
+              defer,
+              isFilled(parts)
+                ? (next) =>
+                    rowsOf(
+                      parts,
+                      view,
+                      `${id}/`,
+                      object && { ...object, path: [...object.path, parts.id] },
+                      inside,
+                      next,
+                    )
+                : undefined,
+            ),
           };
         }
         return {
           ...row,
           kind: element.kind === 'link' ? 'link' : parts ? 'instance' : 'node',
           path,
-          children:
-            !parts || !inside
-              ? []
+          children: deferred(
+            defer,
+            !parts || !inside || !isFilled(parts)
+              ? undefined
               : isHull(element)
-                ? rowsOf(parts, path, `${id}/`, object, inside, { scene: held?.scene ?? layout.id, group: element.id })
-                : rowsOf(parts, path, `${id}/`, { path: [parts.id], isolate: parts.id }, inside),
+                ? (next) =>
+                    rowsOf(parts, path, `${id}/`, object, inside, next, {
+                      scene: held?.scene ?? layout.id,
+                      group: element.id,
+                    })
+                : (next) => rowsOf(parts, path, `${id}/`, { path: [parts.id], isolate: parts.id }, inside, next),
+          ),
         };
       });
   };
-  return root
-    ? {
-        id: root.id,
-        kind: 'view',
-        path: [root.id],
-        label: root.name ?? scene?.name ?? root.id,
-        children: rowsOf(root, [root.id], '', undefined, new Set([root.id])),
-      }
-    : { id: 'empty', kind: 'view', path: [], label: '', children: [] };
+  if (!root) {
+    return { id: 'empty', kind: 'view', path: [], label: '', children: [] };
+  }
+  const children: ViewTreeItem[] = [];
+  expandTree({ into: children, rows: (defer) => rowsOf(root, [root.id], '', undefined, new Set([root.id]), defer) });
+  return { id: root.id, kind: 'view', path: [root.id], label: root.name ?? scene?.name ?? root.id, children };
 };
 
 /** The document as drawn: each layout without its hidden layers' elements, or the links bound to them. */

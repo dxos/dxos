@@ -314,10 +314,12 @@ const renderEffectTools = (operations: readonly SandboxOperation[]): string => {
 
 /**
  * What `search` returns: the host's search, as text the model prints, each hit with the code that goes further — reads
- * the whole document, enables the skill, or calls the operation.
+ * the whole document, enables the skill, or calls the operation. An operation hidden in code mode is left out: this
+ * dialect changes objects itself, so `Database.resolve` does not find it.
  */
 const search = (query: string): Effect.Effect<string, never, Operation.Service> =>
   Operation.invoke(SkillManagerSkill.Operations.Search, { query }).pipe(
+    Effect.map((found) => found.filter((hit) => !(hit.kind === 'operation' && hit.hiddenInCodeMode))),
     Effect.map((hits) =>
       hits.length === 0
         ? `Nothing matches ${JSON.stringify(query)}; try other words.`

@@ -4,12 +4,19 @@
 
 import { describe, test } from 'vitest';
 
+import { Confidence, Documents, Facts, Support, Terms } from '@dxos/pipeline-support';
+
 import { CORPUS } from '../generators/corpus.ts';
-import { CANONICAL_DOCUMENTS, passagesOf, toMarkdown } from '../generators/documents.ts';
-import { Support } from '../types/index.ts';
-import { DEFAULT_THRESHOLD, coverage, decide, findEvidence } from './confidence.ts';
-import { actionable, extractFacts, readSentences, sentenceOf } from './facts.ts';
-import { terms, topicsOf } from './terms.ts';
+import { CANONICAL_DOCUMENTS, toMarkdown } from '../generators/documents.ts';
+import { topicsOf } from '../generators/topics.ts';
+
+const { DEFAULT_THRESHOLD, coverage, decide } = Confidence;
+const { actionable, extractFacts, readSentences, sentenceOf } = Facts;
+const { passagesOf } = Documents;
+const { terms } = Terms;
+
+const findEvidence = (query: { question: string; context?: string }, passages: readonly Support.Passage[]) =>
+  Confidence.findEvidence(query, passages, topicsOf);
 
 const passage = (text: string, title = 'Workers KV'): Support.Passage => ({
   document: `echo:///${title}`,

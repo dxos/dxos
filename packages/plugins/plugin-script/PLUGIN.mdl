@@ -1052,6 +1052,68 @@ test QA-9: Ask for a routine over the Inbox in Composer
     source. The agent's guidance shows a script of this shape as its example.
 ```
 
+```mdl
+test QA-10: Grow a support pipeline from its stages, one at a time, in the support story
+  desc: |
+    The agent builds a support inbox's pipeline from the stages of `@dxos/pipeline-support`, and the user grows
+    it a stage at a time: first the senders matched to people and organizations, then the facts, then a task for
+    each request. Each test reads only the mail that arrived since the last run, so new mail comes in between
+    the steps, and each message's card in the routine shows the stages it went through.
+  actors: human
+  covers: [F-10]
+  status: unverified        # driven by stories-assistant/autocue/support-pipeline.mjs
+  given:
+    - the story `stories/stories-assistant/chat/SupportPipeline` Default, opened in isolation mode, with no
+      messages, no pipeline, an empty Support task list and an empty chat bound to the mailbox and the list
+  steps:
+    - name: Mail arrives
+      do: Click "Send next message" three times.
+      expect: three messages in the Messages column; no pipeline yet
+    - name: Ask for a pipeline that matches the senders
+      do: Ask the chat for a pipeline over the support inbox that only matches each sender to a person and an
+        organization.
+      expect: the prompt in the chat
+    - name: The agent builds it and tests it
+      do: Wait for the agent to finish.
+      expect: the routine is tested; its script uses `Source.feed` with the ingest and entities stages; a card
+        per message shows both stages done; the people and organizations are in the Objects cell
+    - name: Add the facts stage
+      do: Send two more messages, then ask the chat to add the facts stage.
+      expect: the script gains `SupportStage.facts()`; the test reads only the two new messages, whose cards
+        show three stages; the Facts cell fills
+    - name: Add triage
+      do: Send two more messages, then ask the chat to file a task for each request in the Support list.
+      expect: the script gains `SupportStage.triage`; the new messages' cards show four stages; the Tasks cell
+        holds a task for each request they made
+  note: What the agent writes is model-behavioural; the checks read the routine's cards, the script's source
+    for each stage's call, and the cells, not the exact code.
+```
+
+```mdl
+test QA-11: Grow a support pipeline a stage at a time in Composer
+  desc: |
+    QA-10 in the app: the support stages are among the script modules Composer serves, and the agent builds the
+    pipeline over a mailbox a stage at a time from the companion chat.
+  actors: human
+  covers: [F-10]
+  status: unverified        # driven by composer-app/autocue/support-pipeline.mjs
+  given:
+    - an identity exists, with the assistant, inbox, script, routine and tasks plugins enabled
+    - a space with a mailbox of support mail and a task list
+  steps:
+    - name: Ask for a pipeline that matches the senders
+      do: Open the mailbox's companion chat and ask for a pipeline that only matches each sender to a person
+        and an organization.
+      expect: the routine is tested with the ingest and entities stages, a card per message
+    - name: Add the facts stage
+      do: Add mail, then ask the chat to add the facts stage.
+      expect: the new messages' cards show three stages
+    - name: Add triage
+      do: Add mail, then ask the chat to file a task for each request.
+      expect: the new messages' cards show four stages, and the task list holds the tasks
+  note: Shares QA-10's checks.
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -1563,7 +1625,15 @@ decision D-57: QA-4's setup has the mailbox's eight messages positioned in its f
 ```
 
 ```mdl
-decision D-58: QA-9 grows the routine one stage at a time after its first test: the user asks the Inbox's chat for each stage, and the agent rewrites the script and tests it again. The first added stage saves each sender as a contact with an organization for their company, so the Follow-ups senders write from company domains. The Pipeline skill tells the agent to add a stage to the one chain, as a pass-through Stage.map placed before the filters, and to dedupe per key inside the stage.
+decision D-58: A pipeline keeps its own position in its feed (`Source.feed` of `@dxos/pipeline`) instead of taking the trigger's batch, and each stage reports every item it handles as a trace event that the routine shows as a card per item. QA-10 and QA-11 grow a support pipeline from the `@dxos/pipeline-support` stages a stage at a time.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-10, QA-10, QA-11]
+  why: A batch from the trigger breaks manual runs and cursor resets; the cards need their data from the run's trace.
+```
+
+```mdl
+decision D-59: QA-9 grows the routine one stage at a time after its first test: the user asks the Inbox's chat for each stage, and the agent rewrites the script and tests it again. The first added stage saves each sender as a contact with an organization for their company, so the Follow-ups senders write from company domains. The Pipeline skill tells the agent to add a stage to the one chain, as a pass-through Stage.map placed before the filters, and to dedupe per key inside the stage.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1572,7 +1642,7 @@ decision D-58: QA-9 grows the routine one stage at a time after its first test: 
 ```
 
 ```mdl
-decision D-59: A script uses the language model as an operation does: it declares `AiService.AiService` in its `services`, and the runner provides each declared service the process does not already hold from the process's service broker for the length of the run. Scripts may import `@dxos/ai`, `effect/Layer` and `effect/ai/LanguageModel`.
+decision D-60: A script uses the language model as an operation does: it declares `AiService.AiService` in its `services`, and the runner provides each declared service the process does not already hold from the process's service broker for the length of the run. Scripts may import `@dxos/ai`, `effect/Layer` and `effect/ai/LanguageModel`.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1581,7 +1651,7 @@ decision D-59: A script uses the language model as an operation does: it declare
 ```
 
 ```mdl
-decision D-60: QA-9's contacts stage saves only the people the user corresponds with, using the Inbox skill's `contacts` resource and `@dxos/extractor-lib`'s strict gate, which scripts may now import. The Follow-ups mailbox is named after its address, me@example.com, as the app reads the user's own address from a mailbox's name, and adds a newsletter, a cold pitch and a message the user sent to Carol; the stage saves 3 people and 3 organizations and skips the other two. The Pipeline skill tells the agent to use another skill's rules for a stage's work when it has them. Refines [D-58].
+decision D-61: QA-9's contacts stage saves only the people the user corresponds with, using the Inbox skill's `contacts` resource and `@dxos/extractor-lib`'s strict gate, which scripts may now import. The Follow-ups mailbox is named after its address, me@example.com, as the app reads the user's own address from a mailbox's name, and adds a newsletter, a cold pitch and a message the user sent to Carol; the stage saves 3 people and 3 organizations and skips the other two. The Pipeline skill tells the agent to use another skill's rules for a stage's work when it has them. Refines [D-59].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1590,7 +1660,7 @@ decision D-60: QA-9's contacts stage saves only the people the user corresponds 
 ```
 
 ```mdl
-decision D-61: QA-9's second added stage summarizes each email from a contact. The script asks the language model through its declared AiService and saves each summary with plugin-inbox's `inbox.addSummary`, which writes the mailbox annotation the message view shows and keeps a message to its first summary. After each added stage the demo opens CRM's People, where the contacts and their summarized mail show what the stage made; the flow enables the CRM plugin for it.
+decision D-62: QA-9's second added stage summarizes each email from a contact. The script asks the language model through its declared AiService and saves each summary with plugin-inbox's `inbox.addSummary`, which writes the mailbox annotation the message view shows and keeps a message to its first summary. After each added stage the demo opens CRM's People, where the contacts and their summarized mail show what the stage made; the flow enables the CRM plugin for it.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1599,7 +1669,7 @@ decision D-61: QA-9's second added stage summarizes each email from a contact. T
 ```
 
 ```mdl
-decision D-62: QA-9 runs the original routine first (build, test, inspect, enable, a new email, reset) and adds the stages after it, with the routine live. The mailbox's chat stays open from one request to the next. After the summaries stage the demo opens a thread from a contact, which shows the summaries themselves.
+decision D-63: QA-9 runs the original routine first (build, test, inspect, enable, a new email, reset) and adds the stages after it, with the routine live. The mailbox's chat stays open from one request to the next. After the summaries stage the demo opens a thread from a contact, which shows the summaries themselves.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1608,7 +1678,7 @@ decision D-62: QA-9 runs the original routine first (build, test, inspect, enabl
 ```
 
 ```mdl
-decision D-63: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
+decision D-64: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1617,7 +1687,7 @@ decision D-63: The summaries stage summarizes conversations, not single emails, 
 ```
 
 ```mdl
-decision D-64: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
+decision D-65: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1626,7 +1696,7 @@ decision D-64: QA-9 adds a drafts stage after the summaries stage. It drafts a r
 ```
 
 ```mdl
-decision D-65: The drafts stage sits right after the routine's question filter, not with the contacts and summaries stages before the filters: a reply is follow-up work for the emails that filter keeps. The Pipeline skill places a stage by the items it acts on, and QA-9 checks the order.
+decision D-66: The drafts stage sits right after the routine's question filter, not with the contacts and summaries stages before the filters: a reply is follow-up work for the emails that filter keeps. The Pipeline skill places a stage by the items it acts on, and QA-9 checks the order.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1635,7 +1705,7 @@ decision D-65: The drafts stage sits right after the routine's question filter, 
 ```
 
 ```mdl
-decision D-66: QA-9 adds a research stage after the drafts stage. For each contact who writes, it keeps a research document for their organization with `crm.researchOrganization`, which creates the Profile document and its ProfileOf relation the first time and refreshes the relation after that; the CRM skill's new `research` resource shows the stage. The demo opens Lumenlabs from Organizations, under CRM, and its research document from the organization's related objects.
+decision D-67: QA-9 adds a research stage after the drafts stage. For each contact who writes, it keeps a research document for their organization with `crm.researchOrganization`, which creates the Profile document and its ProfileOf relation the first time and refreshes the relation after that; the CRM skill's new `research` resource shows the stage. The demo opens Lumenlabs from Organizations, under CRM, and its research document from the organization's related objects.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1644,14 +1714,14 @@ decision D-66: QA-9 adds a research stage after the drafts stage. For each conta
 ```
 
 ```mdl
-decision D-67: QA-9 adds a funnel stage after the research stage. The Follow-ups template now holds an empty Sales funnel kanban whose columns are the funnel's stages; for each contact who writes, the stage asks the model which column their company's mail suggests and adds the organization there, or moves it when the answer changes. The CRM skill's new `funnel` resource shows the stage. The demo ends on the board.
+decision D-68: QA-9 adds a funnel stage after the research stage. The Follow-ups template now holds an empty Sales funnel kanban whose columns are the funnel's stages; for each contact who writes, the stage asks the model which column their company's mail suggests and adds the organization there, or moves it when the answer changes. The CRM skill's new `funnel` resource shows the stage. The demo ends on the board.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-9]
   why: Keeping a sales funnel for each organization on a kanban is the last stage the user asked for. `Organization` has no stage field, so the board's arrangement places each card, as the Fieldstone sample's Sales pipeline does.
 
-decision D-68: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
+decision D-69: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
