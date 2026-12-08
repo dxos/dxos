@@ -119,8 +119,37 @@ const ADDED_STAGES = [
       await page.waitForTimeout(BEAT * 4);
     },
   },
+  {
+    name: 'research',
+    prompt: 'Add a stage that keeps a research document for the company of each contact who writes to me.',
+    caption: "A research document for each contact's company",
+    holds: async (page) => (await countOf(page, PROFILE_OF)) === CORRESPONDENTS,
+    describe: async (page) =>
+      `The space holds ${await countOf(page, PROFILE_OF)} research documents, not one for each of the ${CORRESPONDENTS} organizations.`,
+    // It needs the organization the contacts stage saves, so it runs after that stage.
+    order: (stages) => {
+      const research = stages.findIndex((id) => /research|profile/i.test(id));
+      const contacts = stages.findIndex((id) => /contact|correspondent/i.test(id));
+      return contacts >= 0 && research > contacts;
+    },
+    // The document is one of the organization's related objects, and opens under it.
+    show: async ({ demo, page }) => {
+      await openTreeItem(demo, page, [], 'Organizations');
+      await demo.click({ selector: `${PLANK} :text-is("Lumenlabs") >> nth=0`, label: 'Lumenlabs' });
+      const research = `${PLANK} [role="button"]:has(:text("Overview")) >> nth=0`;
+      await page.locator(research).waitFor({ timeout: 30_000 });
+      await caption(demo, 'Lumenlabs lists its research document among its related objects');
+      await page.waitForTimeout(BEAT * 2);
+      await demo.click({ selector: research, label: 'Research document' });
+      await page.locator(`${PLANK} .cm-content:has-text("Key Links")`).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'The research document, under Organizations › Lumenlabs');
+      await page.waitForTimeout(BEAT * 4);
+    },
+  },
 ];
 
+/** The relation that links a research document to the organization it is about. */
+const PROFILE_OF = 'org.dxos.relation.plugin-crm.profileOf';
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
 /** The Pipeline tab's panel, which carries the same counts as the Overview's section. */

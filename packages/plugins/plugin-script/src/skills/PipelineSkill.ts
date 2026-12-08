@@ -72,7 +72,8 @@ export const make = (): Skill.Skill =>
         repeating its test. A stage sees its items before the sink does, so a stage that makes one object per key (a
         document per organization) keeps its own record of the keys it has made, filled as it makes them, rather than
         reading what the sink writes. When another skill has instructions or a resource for the stage's work (the
-        Inbox skill's for saving contacts, writing summaries or drafting replies), read them and use the functions they name rather than writing your own rules.
+        Inbox skill's for saving contacts, writing summaries or drafting replies; the CRM skill's for research
+        documents), read them and use the functions they name rather than writing your own rules.
         Call DeployPipeline only when the user asks you to enable or disable one.
       `,
     }),

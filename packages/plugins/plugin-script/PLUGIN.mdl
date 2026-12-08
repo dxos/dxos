@@ -1025,6 +1025,16 @@ test QA-9: Ask for a routine over the Inbox in Composer
         none for Bob's invoice, which he settled; nothing is sent; the Pipeline tab's chain has the new stage right
         after the filter that keeps the emails asking something;
         Carol's Lunch on Thursday thread ends in a draft that answers her, addressed to her with a Re: subject
+    - name: Ask for a research stage
+      do: In the mailbox's companion chat, type "Add a stage that keeps a research document for the company of each
+        contact who writes to me." and send it.
+      expect: the prompt in the chat
+    - name: The agent adds the research stage
+      do: Wait for the agent to finish, then open the routine's Pipeline tab.
+      expect: the space holds 3 research documents, one each for Lumenlabs, Northwind and Quantahealth, each linked to
+        its organization; the Pipeline tab's chain has the new stage after the contacts stage; Follow-ups still holds
+        4 tasks; Lumenlabs, opened from Organizations under CRM, lists its research document among its related
+        objects, and the document opens with Organizations › Lumenlabs in its heading
   note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
     source. The agent's guidance shows a script of this shape as its example.
 ```
@@ -1609,6 +1619,15 @@ decision D-65: The drafts stage sits right after the routine's question filter, 
   for: user:wittjosiah
   affects: [QA-9]
   why: The user saw the drafts stage before the filters in the recording and pointed out that a reply belongs after them, on the emails that need a follow-up. The skill had told the agent to put every stage that does its own work before the filters.
+```
+
+```mdl
+decision D-66: QA-9 adds a research stage after the drafts stage. For each contact who writes, it keeps a research document for their organization with `crm.researchOrganization`, which creates the Profile document and its ProfileOf relation the first time and refreshes the relation after that; the CRM skill's new `research` resource shows the stage. The demo opens Lumenlabs from Organizations, under CRM, and its research document from the organization's related objects.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: Keeping a research document for the sending organization is the fourth stage the user asked for. The user asked that the document be reached from its organization's related objects, with the path in the plank heading, rather than from a list of documents.
 ```
 
 ---
