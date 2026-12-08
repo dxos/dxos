@@ -189,8 +189,9 @@ describe('CanvasController', () => {
       // One level, animated: the drill into l4 is still flying when the jump comes.
       controller.navigation.openView(['root', 'l1', 'l2', 'l3', 'l4'], { animate: true });
       expect(pending).toBeDefined();
+      const before = cancelled;
       controller.navigation.openView(['root'], { animate: true });
-      expect(cancelled).toBe(1);
+      expect(cancelled).toBe(before + 1);
       pending?.();
       expect(registry.get(atoms.path)).toEqual(['root']);
       expect(registry.get(atoms.cut)).toBe(1);
@@ -199,9 +200,12 @@ describe('CanvasController', () => {
       // Two levels still zoom.
       controller.navigation.openView(['root', 'l1', 'l2'], { animate: true });
       expect(registry.get(atoms.cut)).toBe(1);
-      // A target with a missing frame on the way goes as far as it can, with no cut that would land nowhere new.
-      pending?.();
+      // A target with a missing frame on the way goes as far as it can, with no cut that would land nowhere new; the
+      // drill into l2 still flying is stopped all the same, so it does not land on the root.
+      expect(pending).toBeDefined();
       controller.navigation.openView(['root', 'missing', 'l2', 'l3'], { animate: true });
+      pending?.();
+      expect(registry.get(atoms.path)).toEqual(['root']);
       expect(registry.get(atoms.cut)).toBe(1);
     });
 

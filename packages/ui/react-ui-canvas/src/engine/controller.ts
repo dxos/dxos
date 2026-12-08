@@ -683,8 +683,8 @@ export const createCanvasController = ({
     const reachable = descend.every((id, index) => portalTo(index === 0 ? target[shared - 1] : descend[index - 1], id));
     const cut = animate && reachable && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
     const zoom = animate && !cut;
-    if (cut) {
-      // An animated drill still in flight would complete onto the new path and push its scene there.
+    if (shared < current.length || descend.length > 0) {
+      // A drill still in flight would complete onto the new path and push its scene there, whatever the path becomes.
       camera().cancel?.();
     }
     if (shared < current.length) {
