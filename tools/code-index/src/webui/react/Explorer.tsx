@@ -518,8 +518,16 @@ const RelationList = ({
   );
 };
 
+const RELATIONS_OPEN_KEY = 'code-index.tree.relations';
+
 /** Under a declaration's card: what it uses and what uses it, read from the index once the card is added. */
 const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: Protocol.TreeNode) => void }) => {
+  // Each card folds its own lists; a card added later opens as the last one was left.
+  const [open, setOpenState] = useState(() => localStorage.getItem(RELATIONS_OPEN_KEY) !== 'closed');
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    localStorage.setItem(RELATIONS_OPEN_KEY, next ? 'open' : 'closed');
+  };
   const [relations, setRelations] = useState<Protocol.TreeRelations>();
   useEffect(() => {
     let live = true;
@@ -541,8 +549,22 @@ const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: P
       data-testid='tree-relations'
       {...{ [NO_REFERENCES]: '' }}
     >
-      <RelationList title='Uses' relations={relations.dependencies} testId='tree-dependencies' onOpen={onOpen} />
-      <RelationList title='Used by' relations={relations.dependants} testId='tree-dependants' onOpen={onOpen} />
+      <button
+        type='button'
+        className='text-fg-muted hover:text-fg col-span-2 flex items-center gap-1 px-2 text-start text-xs'
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        data-testid='tree-relations-toggle'
+      >
+        <Icon.Icon icon={open ? 'ph--caret-down--regular' : 'ph--caret-right--regular'} />
+        Uses {relations.dependencies.length} · Used by {relations.dependants.length}
+      </button>
+      {open && (
+        <>
+          <RelationList title='Uses' relations={relations.dependencies} testId='tree-dependencies' onOpen={onOpen} />
+          <RelationList title='Used by' relations={relations.dependants} testId='tree-dependants' onOpen={onOpen} />
+        </>
+      )}
     </div>
   );
 };
