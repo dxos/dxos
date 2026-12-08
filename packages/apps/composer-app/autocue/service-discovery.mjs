@@ -7,8 +7,9 @@
  * (Apify, APIs.guru, the MCP Registry and the Composer Plugin Registry) and searches them, then the assistant, on a real
  * model in code mode with a $2 budget on the chat, plans a weekend in Victoria, BC from services it was never written
  * against. It finds a Google Maps scraper on the Apify Store through the service broker and runs it, makes a
- * 3-second teaser with a Cloudflare video model. The budget strip by the prompt carries the cap; it reads $0.00 spent,
- * since nothing in the app yet records a broker call's cost (no `Trace.ServiceCall` emitter feeds plugin-budget's ledger).
+ * 3-second teaser with a Cloudflare video model. Every broker call writes a priced `Trace.ServiceCall` to the space's
+ * trace, so each tool row that made a paid call shows what it cost, a run of several calls shows their total in its
+ * header, and the budget strip by the prompt shows what the chat spent against its $2.
  *
  * @title Service discovery in Composer
  * @mdl packages/plugins/plugin-registry/PLUGIN.mdl test QA-1
@@ -243,13 +244,15 @@ export const steps = [
       } finally {
         await demo.speed({ factor: 1 });
       }
+      // A paid call's cost reaches its row once the trace feed is indexed, a few seconds after the call.
+      await visible(page, '[data-testid="budget.cost-badge"]', 60_000);
     },
   },
   {
     name: 'Scroll the run: the programs it wrote and what it said between them',
     run: async ({ demo, page }) => {
       await demo.caption({
-        value: 'Each tool row is a program that found a service through the broker and called it',
+        value: 'Each tool row is a program that called a service through the broker, with what the call cost',
         subtitle: SUBTITLE,
         position: 'top',
       });
@@ -273,7 +276,7 @@ export const steps = [
     name: 'Hold the plan',
     run: async ({ demo, page }) => {
       await demo.caption({
-        value: 'Places scraped live from Google Maps and a teaser clip, under a $2 budget the chat carries',
+        value: 'Places scraped live from Google Maps and a teaser clip; the strip shows what they cost against $2',
         subtitle: SUBTITLE,
         position: 'top',
       });

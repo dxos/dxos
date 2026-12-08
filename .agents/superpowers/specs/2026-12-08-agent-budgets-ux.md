@@ -1,7 +1,8 @@
 # Agent budgets: cost on tool rows, a budget strip, budgets on tasks
 
-Status: prototype (PR #14776). Built against mocked services; the metering broker that writes real cost records is
-the next step.
+Status: prototype (PR #14776). The metering broker and the ledger that reads its records are built: a code-mode
+agent's broker calls write priced `Trace.ServiceCall` events, and the aspects read them from the space's trace feed.
+Enforcement at the limit and per-task attribution are not built yet.
 
 Agents in code mode reach paid services through the `ServiceBroker` (APIs.guru, MCP, Apify, the Cloudflare video
 generators priced per second). Nothing in Composer shows what a turn spent or how much it may spend. This design adds
@@ -9,11 +10,13 @@ three views of one thing — spend against a budget — and keeps all of it out 
 
 ## Decisions
 
-1. **Cost comes from the broker as trace events.** A metering broker writes one durable `Trace.ServiceCall` per paid
-   call — service, method, `toolCallId`, `costUsd`, start and end — the way `AiMetering.metered` writes
-   `Trace.ModelCall` per model call. The price is the listing's `pricing` metadata (or `pricePerSecond`), or the
-   result's own `cost` where the contract returns one, as the VideoGenerator contract does. `Budget.fromTrace` turns
-   those events into `Budget.CostRecord`s, attributed at write time to the session and to the tasks it was working on.
+1. **Cost comes from the broker as trace events.** A metering broker (`Budget.meter`) writes one durable
+   `Trace.ServiceCall` per call that answers — service, method, `toolCallId`, the session as `subject`, `costUsd`,
+   start and end — the way `AiMetering.metered` writes `Trace.ModelCall` per model call. The price (`Budget.priceOf`) is
+   the result's own cost where the call reports one (a VideoGenerator clip's `cost`, `costUsd`, `usageTotalUsd`), else
+   the listing's price times the units used: `pricePerSecond` × seconds, an Apify actor's start fee plus its per-result
+   price × items, or a flat per-call price. `Budget.fromTrace` turns those events into `Budget.CostRecord`s, attributed
+   at write time to the session (and, once built, to the tasks it was working on).
 2. **A budget is an ECHO annotation, not a field.** `Budget.BudgetAnnotation` (`org.dxos.annotation.budget`,
    `{ limitUsd, policy? }`) sits in the object's meta. Task, `Agent.Session`, Routine and every other type stay
    unchanged.
@@ -37,14 +40,19 @@ ServiceBroker (metered) ──Trace.ServiceCall──▶ trace feed ──Budget
    ToolCallCost (by toolCallId)  PromptBudget (session)   TaskBudget (task)
 ```
 
-- The eval tool already passes `toolCallId` into the script process's trace meta, so a `ServiceCall` written while that
-  script runs names the tool row it belongs to. No change to `ContentBlock.ToolResult` is needed.
-- `BudgetCapabilities.CostLedger` is an atom of the client's cost records. The plugin contributes an empty one today;
-  the real one subscribes to the space's trace feed and maps it through `Budget.fromTrace`.
+- The eval tool meters the broker it hands each `eval` call's script process (`Budget.meter` in `eval-tool.ts`), with
+  the call's `toolCallId` and the session from the turn's `Process.SessionAnnotation`, and writes to that process's
+  trace. In-process and worker sandboxes both reach services through that broker (the worker's `Sandbox.serviceCall`
+  resolves on the host), so both are metered. No change to `ContentBlock.ToolResult` is needed.
+- `BudgetCapabilities.CostLedger` maps a space's database to an atom of its cost records. The plugin contributes
+  `traceLedger`: one shared atom per database over the newest 5,000 messages of every trace feed in the space, mapped
+  through `Budget.fromTrace`. A record older than that window drops out of a session's spend.
+- A run of several calls sums its calls' cost in its header through a fourth slot, `AppSurface.ToolRunAspect`, which
+  `ToolWidget` renders for a run of more than one call and `plugin-budget` fills with the same `CostBadge`.
 - The broker reads the same model before it dispatches: `Budget.admit(budget, spent, quote)` returns `allow` or the
   policy to apply.
 
-Mocked: the metering broker and the ledger's producer. `plugin-budget/testing` has `MockServices`: priced listings
+For stories, `plugin-budget/testing` has `MockServices`: priced listings
 built with `ServiceRegistry.listing` (video per second, a scraper and a search per call, a free database), a `price`
 that reads their `pricing` metadata, and `call(name, …)`, which returns the cost record a metering broker would write.
 
@@ -110,7 +118,8 @@ admitted and charged afterwards. Enforcement is not built in this prototype; `Bu
 
 1. Should a task's budget also cap each session working on it, or only their sum?
 2. Do model tokens (`Trace.ModelCall` priced by `AiMetering`) count against the same budget, or only service calls?
-3. Where does the real ledger live: a per-space query over trace feeds, or an index the edge maintains?
+3. The ledger is a per-space query over the newest trace messages. Does a long-lived session need an index the edge
+   maintains, so spend older than the window still counts?
 4. Should a budget reset (per month, per run), or is it always a lifetime cap?
 5. Which currency, when a registry prices in credits rather than USD?
 6. Should `ItemAspect` show budgets on objects other than tasks (projects, routines) in the same row shape?
