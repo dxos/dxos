@@ -175,6 +175,38 @@ describe('SheetModel', () => {
     expect(model.getValue(addressFromA1Notation('C1'))).toBe(10);
   });
 
+  test('a row another writer appends leaves pasted formulas and the formulas a cut moved computing', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    // The graph's function query settles first; its update resets the engine and drops the clipboard.
+    await sleep(100);
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('A2'), 0);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.copy({ from: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('B2'));
+    model.cut({ from: addressFromA1Notation('A1') });
+    model.paste(addressFromA1Notation('C1'));
+
+    const synced = new Trigger();
+    onTestFinished(Obj.subscribe(sheet, () => synced.wake()));
+    Obj.update(sheet, (sheet) => {
+      sheet.rows.push('appended');
+    });
+    await synced.wait();
+    model.setValue(addressFromA1Notation('A2'), 3);
+    expect(model.getValue(addressFromA1Notation('B1'))).toBe(2);
+    expect(model.getValue(addressFromA1Notation('B2'))).toBe(6);
+  });
+
   test('a cut that a later write aborts leaves its cells in place, with a second model on the sheet', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);

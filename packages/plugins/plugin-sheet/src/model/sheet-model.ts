@@ -65,6 +65,15 @@ export type SheetModelOptions = {
   readonly?: boolean;
 };
 
+/** A cell reference in a stored formula: its column's id and its row's id. */
+const CELL_INDEX = /([a-zA-Z0-9]+)@([a-zA-Z0-9]+)/g;
+
+/** The ids `after` adds at the end of `before`; `undefined` where it changes or removes any of `before`'s. */
+const appended = (before: readonly string[], after: readonly string[]): string[] | undefined =>
+  after.length >= before.length && before.every((id, index) => after[index] === id)
+    ? after.slice(before.length)
+    : undefined;
+
 /**
  * Spreadsheet data model.
  *
@@ -82,8 +91,8 @@ export class SheetModel extends Resource {
   /** The sheet's cell values as of the last sync, keyed by cell index, so a sync acts only on what changed since. */
   private _synced: Record<string, unknown> = {};
 
-  /** The sheet's rows and columns as of the last reset; the engine's cells are placed by them. */
-  private _axes = '';
+  /** The sheet's columns and rows as of the last sync; the engine's cells are placed by them. */
+  private _axes: { columns: string[]; rows: string[] } = { columns: [], rows: [] };
 
   /**
    * The value this model last stored in each cell it wrote (`undefined` for a cell it deleted), keyed by cell index.
@@ -165,18 +174,34 @@ export class SheetModel extends Resource {
     invariant(this._node);
     const { hf } = this._node.graph;
     const sheetId = this._node.sheetId;
-    // A row or column that changed elsewhere moves cells and the formulas that refer to them, so the engine reloads.
-    if (this._axesKey() !== this._axes) {
+    // Rows and columns added at the end move no cell, but a formula that refers to one of them was loaded with a broken
+    // reference, so it is sent again. Any other change moves cells, which only a reload places.
+    const columns = appended(this._axes.columns, this._sheet.columns);
+    const rows = appended(this._axes.rows, this._sheet.rows);
+    if (columns === undefined || rows === undefined) {
       this.reset();
       return;
     }
+    const added = new Set([...columns, ...rows]);
+    this._axes = this._axesNow();
     const current = this._placedValues();
+    const refers = new Set(
+      added.size === 0
+        ? []
+        : Object.entries(current)
+            .filter(
+              ([, value]) =>
+                isFormula(value) &&
+                [...value.matchAll(CELL_INDEX)].some(([, column, row]) => added.has(column) || added.has(row)),
+            )
+            .map(([key]) => key),
+    );
     for (const key of new Set([...Object.keys(this._synced), ...Object.keys(current)])) {
       const value = current[key];
-      if (value === this._synced[key]) {
+      if (value === this._synced[key] && !refers.has(key)) {
         continue;
       }
-      const own = this._ownWrites.has(key) && this._ownWrites.get(key) === value;
+      const own = this._ownWrites.has(key) && this._ownWrites.get(key) === value && !refers.has(key);
       this._ownWrites.delete(key);
       const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
       if (own || col < 0 || row < 0) {
@@ -209,8 +234,8 @@ export class SheetModel extends Resource {
     );
   }
 
-  private _axesKey(): string {
-    return `${this._sheet.columns.join(',')}|${this._sheet.rows.join(',')}`;
+  private _axesNow(): { columns: string[]; rows: string[] } {
+    return { columns: [...this._sheet.columns], rows: [...this._sheet.rows] };
   }
 
   /** A stored cell value as the engine holds it; `undefined` for a formula whose function binding is not loaded yet. */
@@ -232,7 +257,7 @@ export class SheetModel extends Resource {
     this._ownWrites.clear();
     this._cut = undefined;
     this._synced = this._placedValues();
-    this._axes = this._axesKey();
+    this._axes = this._axesNow();
     this._node.graph.hf.clearSheet(this._node.sheetId);
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
       invariant(this._node);
