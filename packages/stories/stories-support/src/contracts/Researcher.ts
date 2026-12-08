@@ -6,7 +6,8 @@
 
 import * as Schema from 'effect/Schema';
 
-import { Support } from '../types/index.ts';
+import { Support } from '@dxos/pipeline-support';
+
 import * as Contract from './Contract.ts';
 
 /** Returns what the space's canonical documents say about the topics a question mentions. */

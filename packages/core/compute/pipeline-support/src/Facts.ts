@@ -2,23 +2,30 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 import { Fact } from '@dxos/echo-memory';
 
-import { type RecordedFact } from '../generators/corpus.ts';
-import { Support } from '../types/index.ts';
+import * as Support from './Support.ts';
+
+/**
+ * One fact as an extraction of the message recorded it. A question or request carries the sentence; a statement
+ * carries its triple as well.
+ */
+export type RecordedFact =
+  | { readonly kind: 'question' | 'request'; readonly text: string }
+  | {
+      readonly kind: 'statement';
+      readonly text: string;
+      readonly subject: string;
+      readonly predicate: string;
+      readonly object: string;
+    };
 
 /** What fact extraction needs to know about a message. */
-export type FactSource = {
-  /** Stable key the fact ids derive from, so a re-run writes the same facts. */
-  readonly key: string;
-  readonly text: string;
-  /** The message's URI, stored as each fact's provenance. */
-  readonly source: string;
-  readonly created: string;
-  readonly sender: { readonly email: string; readonly name?: string };
-};
+export type FactSource = Pick<Support.Item, 'key' | 'text' | 'source' | 'created' | 'sender'>;
 
-const EXTRACTOR = { id: 'org.dxos.stories.support', model: 'recorded', version: '1' };
+const EXTRACTOR = { id: 'org.dxos.pipeline.support', model: 'recorded', version: '1' };
 
 /** An entity key for a name: lowercased words joined by hyphens. */
 export const slug = (name: string): string =>
@@ -27,8 +34,9 @@ export const slug = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-/** The sender's entity key: the `mailto:` IRI a Person's address also yields. */
-export const senderKey = (email: string): string => `mailto:${email.toLowerCase()}`;
+/** The sender's entity key: the `mailto:` IRI a Person's address also yields, or the name where there is no address. */
+export const senderKey = ({ email, name }: Support.Sender): string =>
+  email ? `mailto:${email.toLowerCase()}` : `person:${slug(name ?? 'unknown')}`;
 
 const REQUEST = /^(please\b|(can|could|would|will) you\b)/i;
 
@@ -53,7 +61,7 @@ const base = ({ key, source, created, sender }: FactSource, index: number) => ({
   id: `support:${key}:${index}`,
   factuality: { value: 'CT+', polarity: '+', confidence: 1 } as const,
   attribution: {
-    agent: senderKey(sender.email),
+    agent: senderKey(sender),
     agentLabel: sender.name,
     source,
     generatedAtTime: created,
@@ -70,7 +78,7 @@ const base = ({ key, source, created, sender }: FactSource, index: number) => ({
 export const extractFacts = (source: FactSource, recorded?: readonly RecordedFact[]): Fact.Fact[] => {
   const sender: Fact.EncodedEntityTerm = {
     kind: 'entity',
-    entity: senderKey(source.sender.email),
+    entity: senderKey(source.sender),
     label: source.sender.name,
     type: 'person',
   };
@@ -108,7 +116,7 @@ export const mentionFact = (source: FactSource, topic: string): Fact.Fact =>
     ...base(source, 0),
     id: `support:${source.key}:mentions:${slug(topic)}`,
     assertion: {
-      subject: { kind: 'entity', entity: senderKey(source.sender.email), label: source.sender.name, type: 'person' },
+      subject: { kind: 'entity', entity: senderKey(source.sender), label: source.sender.name, type: 'person' },
       predicate: 'mentions',
       object: { kind: 'entity', entity: slug(topic), label: topic, type: 'concept' },
     },

@@ -7,9 +7,9 @@ import * as Effect from 'effect/Effect';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { DXN } from '@dxos/keys';
+import { type Confidence } from '@dxos/pipeline-support';
 
 import { EntityExtractor, Researcher, Responder } from '../contracts/index.ts';
-import { type DecideOptions } from '../processors/confidence.ts';
 import { makeEntityExtractor } from '../processors/entities.ts';
 import { type ResearchOptions, makeResearcher } from '../processors/research.ts';
 import { makeResponder } from '../processors/responder.ts';
@@ -45,7 +45,7 @@ export const ResearchPlugin = (options: ResearchOptions = {}) => {
 };
 
 /** Drafts replies to questions the space's documents answer. */
-export const ResponderPlugin = (options: DecideOptions = {}) => {
+export const ResponderPlugin = (options: Confidence.DecideOptions = {}) => {
   const provider: SupportCapabilities.Provider<typeof Responder.Responder> = {
     contract: Responder.Responder,
     provide: (host) => makeResponder(host, options),

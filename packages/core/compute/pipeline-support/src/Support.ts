@@ -9,6 +9,32 @@ import * as Schema from 'effect/Schema';
 import { type Fact } from '@dxos/echo-memory';
 
 //
+// Items.
+//
+
+/** Who sent a message. Mail has an address; a Discord post has only the author's name. */
+export const Sender = Schema.Struct({
+  email: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+});
+export interface Sender extends Schema.Schema.Type<typeof Sender> {}
+
+/** One message as every stage reads it, whichever feed it came from. */
+export type Item = {
+  /** Stable key the fact ids derive from, so a re-run writes the same facts. */
+  readonly key: string;
+  /** The message's id. */
+  readonly id: string;
+  /** The message's URI, stored as each fact's provenance. */
+  readonly source: string;
+  readonly text: string;
+  readonly subject: string;
+  readonly created: string;
+  readonly threadId?: string;
+  readonly sender: Sender;
+};
+
+//
 // Facts.
 //
 
@@ -92,10 +118,10 @@ export type Decision = Schema.Schema.Type<typeof Decision>;
 // Pipeline progress.
 //
 
-export const StageId = Schema.Literals(['ingest', 'entities', 'facts', 'research', 'respond', 'triage']);
+export const StageId = Schema.Literals(['ingest', 'entities', 'facts', 'research', 'respond', 'update', 'triage']);
 export type StageId = Schema.Schema.Type<typeof StageId>;
 
-/** The stages in the order they run. */
+/** Every stage, in the order they run when all are picked. */
 export const STAGES: readonly StageId[] = StageId.literals;
 
 /** The four values of `StatusListStatus` in `@dxos/react-ui-list`. */
@@ -119,11 +145,11 @@ export const MessageRun = Schema.Struct({
 });
 export interface MessageRun extends Schema.Schema.Type<typeof MessageRun> {}
 
-/** A run with every stage waiting. */
-export const makeRun = (message: string, title: string): MessageRun => ({
+/** A run with every picked stage waiting; `ingest` always runs. */
+export const makeRun = (message: string, title: string, stages: readonly StageId[] = STAGES): MessageRun => ({
   message,
   title,
-  stages: STAGES.map((id) => ({ id, status: 'not-started' })),
+  stages: STAGES.filter((id) => id === 'ingest' || stages.includes(id)).map((id) => ({ id, status: 'not-started' })),
 });
 
 /** The run with one stage's status replaced. */
