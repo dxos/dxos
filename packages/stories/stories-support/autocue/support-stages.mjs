@@ -113,10 +113,13 @@ export const steps = [
       'The same inbox with three stages picked: with no research and no drafts, the question goes to a person.',
     run: async ({ demo, page }) => {
       await demo.clearCaption();
+      // The story loads on camera, so the blank page is played fast.
+      await demo.speed({ factor: 10 });
       await demo.goto({ url: story('picked'), hud: false });
       await page.locator(`${STEP}:not([disabled])`).waitFor({ timeout: 120_000 });
       // The story's own play test sends the first message as it loads.
       await rows(page, 'tasks', 1);
+      await demo.speed({ factor: 1 });
       await caption(demo, 4, 'Open the Picked story and click "Send next message"');
       await demo.click({ selector: STEP, label: 'Send next message' });
       await rows(page, 'tasks', 2);
@@ -134,7 +137,7 @@ export const steps = [
     narration: 'Each stage is a plain pipeline stage over the same message, so mail and Discord posts share them.',
     run: async ({ demo }) => {
       await demo.caption({
-        value: 'Entities, facts, research, drafts, document updates and tasks: any subset composes',
+        value: 'Any subset of the six stages composes',
         subtitle: '@dxos/pipeline-support',
       });
       await demo.sleep({ ms: 10_000 });
