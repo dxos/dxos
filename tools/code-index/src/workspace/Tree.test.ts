@@ -563,6 +563,28 @@ describe('Tree', () => {
   });
 });
 
+describe('semanticKind', () => {
+  test('a class that extends an error is an error; any other class is a class', ({ expect }) => {
+    const kindOf = (snippet: string) => Tree.semanticKind({ kind: 'class', snippet });
+    expect(
+      [
+        "export class IssuesError extends Data.TaggedError('code-index/IssuesError')<{ readonly message: string }> {}",
+        "export class NotFound extends Schema.TaggedError<NotFound>()('NotFound', {}) {}",
+        "export class Invalid extends BaseError.extend('Invalid', 'An invalid input.') {}",
+        'export class Plain extends Error {}',
+        'class Narrower<T> extends IssuesError {}',
+      ].map(kindOf),
+    ).toEqual(['error', 'error', 'error', 'error', 'error']);
+    expect(
+      [
+        'export class Box {}',
+        'export class Store extends Context.Service<Store, Api>()("Store") {}',
+        'export class ErrorList extends Array<string> {}',
+      ].map(kindOf),
+    ).toEqual(['class', 'class', 'class']);
+  });
+});
+
 describe('isFunctionInitializer', () => {
   test('a value is a function when its initializer is one, whatever its parameters and return type hold', ({
     expect,

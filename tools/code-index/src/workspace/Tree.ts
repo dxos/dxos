@@ -342,10 +342,17 @@ export const isFunctionInitializer = (snippet: string): boolean => {
 };
 
 /**
+ * A class that is an error: it extends `Error`, an Effect tagged error (`Data.TaggedError(…)`,
+ * `Schema.TaggedError<…>()(…)`), `BaseError.extend(…)`, or another class named as one (`…Error`) —
+ * the classes `rules/10-effect.n3` types `deus:DomainError`, and plain JavaScript errors besides.
+ */
+const ERROR_CLASS = /\bclass\s+[\w$]+(?:\s*<[^{]*?>)?\s+extends\s+(?:[\w$]+\.)*(?:[\w$]*Error\b|BaseError\.extend\b)/;
+
+/**
  * What a declaration is, which is what the tree and the palette label and draw it by: a `const` holding
  * a function is a function. Its inferred type says so (`deus:typeTerm`'s kind); where inference gave up,
  * the declaring statement still shows a function initializer. Anything else keeps the kind it was
- * declared as, a named re-export the kind of what it resolves to.
+ * declared as, a named re-export the kind of what it resolves to; a class that is an error is an `error`.
  */
 export const semanticKind = (row: {
   readonly kind: string;
@@ -354,6 +361,9 @@ export const semanticKind = (row: {
   readonly snippet?: string;
 }): string => {
   const kind = row.realKind ?? row.kind;
+  if (kind === 'class' && ERROR_CLASS.test(row.snippet ?? '')) {
+    return 'error';
+  }
   if (kind !== 'variable') {
     return kind;
   }

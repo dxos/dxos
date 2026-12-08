@@ -55,6 +55,13 @@ describe('glyphs', () => {
     expect(new Set([folder?.icon, tests?.icon, stories?.icon, glyphOf(group('x', 'test'))?.icon]).size).toBe(3);
   });
 
+  test('an error class has a glyph of its own, not a class one', ({ expect }) => {
+    const declaration = (detail: string) =>
+      new Protocol.TreeNode({ id: `sym:${detail}`, label: detail, kind: 'symbol', branch: true, detail });
+    expect(glyphOf(declaration('error'))?.icon).toBe('ph--warning-octagon--regular');
+    expect(glyphOf(declaration('class'))?.icon).not.toBe(glyphOf(declaration('error'))?.icon);
+  });
+
   test('a type alias and an interface share a glyph', ({ expect }) => {
     const declaration = (detail: string) =>
       new Protocol.TreeNode({ id: `sym:${detail}`, label: detail, kind: 'symbol', branch: false, detail });
