@@ -144,6 +144,11 @@ export const steps = [
       if (await close.isVisible().catch(() => false)) {
         await close.click();
       }
+      // A fresh profile starts with the space's Settings branch folded, which hides the Services page.
+      const settings = page.locator('[role=treeitem][aria-expanded="false"]:has([data-testid="spacePlugin.settings"])');
+      if (await settings.isVisible().catch(() => false)) {
+        await settings.first().locator('[data-testid="spacePlugin.settings"]').click();
+      }
       await visible(page, 'text=Services');
     },
   },
