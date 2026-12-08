@@ -55,6 +55,7 @@ import {
   Invitation_State,
   InvitationEncoder,
 } from '@dxos/react-client/invitations';
+import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
@@ -74,6 +75,9 @@ const ROOM_ID = 'storybook:plugin-meeting:standup';
 /** The meeting's own space: an identity's default space is locked to its owner, so it cannot be shared. */
 const MEETING_SPACE_NAME = 'Standup';
 
+/** Each tab's identity takes one of these, so its transcript lines carry a speaker name. */
+const DISPLAY_NAMES = ['Astrid Holm', 'Bruno Okafor', 'Chiara Rossi', 'Dev Malhotra', 'Elif Kaya', 'Felix Wagner'];
+
 type StoryArgs = {
   /** A `Meeting` invite code: the tab joins the inviter's space instead of using a meeting of its own. */
   invitation?: string;
@@ -81,12 +85,14 @@ type StoryArgs = {
 
 const CallView = () => {
   const account = useTestAccount(HUB_URL);
+  // In the app the plank carries the attendable attribute; without it the article's toolbar stays disabled.
+  const attentionAttrs = useAttentionAttributes(ROOM_ID);
   if (account !== 'bound') {
     return <Loading data={{ account: describeAccount(account) }} />;
   }
 
   return (
-    <Layout.Flex column grow>
+    <Layout.Flex column grow {...attentionAttrs}>
       <Surface.Surface
         type={AppSurface.Article}
         data={{ subject: { roomId: ROOM_ID }, attendableId: ROOM_ID }}
@@ -100,6 +106,7 @@ const CallTranscriptionView = () => {
   const space = useMeetingSpace();
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
   const callManager = Hooks.useCapabilities(CallsCapabilities.Manager)[0];
+  const attentionAttrs = useAttentionAttributes(meeting && Obj.getURI(meeting));
   if (!meeting || !callManager) {
     return <Loading data={{ meeting: !!meeting, callManager: !!callManager }} />;
   }
@@ -111,11 +118,13 @@ const CallTranscriptionView = () => {
       </Toolbar.Root>
       <Layout.Grid cols={2} gap='sm' grow>
         <CallView />
-        <Surface.Surface
-          type={AppSurface.Article}
-          data={{ subject: meeting, attendableId: Obj.getURI(meeting) }}
-          limit={1}
-        />
+        <Layout.Flex column grow {...attentionAttrs}>
+          <Surface.Surface
+            type={AppSurface.Article}
+            data={{ subject: meeting, attendableId: Obj.getURI(meeting) }}
+            limit={1}
+          />
+        </Layout.Flex>
       </Layout.Grid>
     </Layout.Flex>
   );
@@ -167,12 +176,13 @@ const MeetingView = ({ invitation }: StoryArgs) => {
   const account = useTestAccount(HUB_URL);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
+  const attentionAttrs = useAttentionAttributes(meeting && Obj.getURI(meeting));
   if (account !== 'bound' || !space || !meeting) {
     return <Loading data={{ account: describeAccount(account), space: !!space, meeting: !!meeting }} />;
   }
 
   return (
-    <Layout.Flex column grow>
+    <Layout.Flex column grow {...attentionAttrs}>
       <Toolbar.Root>
         <InviteActions space={space} />
       </Toolbar.Root>
@@ -280,7 +290,9 @@ const meta = {
           }),
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
-              yield* initializeIdentity(client);
+              yield* initializeIdentity(client, {
+                displayName: DISPLAY_NAMES[Math.floor(Math.random() * DISPLAY_NAMES.length)],
+              });
               if (args.invitation) {
                 // The inviter's space already holds the meeting; a failed join leaves the story loading, with the cause logged.
                 const invitation = decodeInvitation(args.invitation);

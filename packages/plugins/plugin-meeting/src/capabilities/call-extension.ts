@@ -73,8 +73,11 @@ export default Capability.makeModule(
             registry.get(callManager.activityAtom(MeetingActivity.TRANSCRIPTION_KEY)),
           )
         ) {
-          const did = Option.getOrUndefined(identity.getSnapshot())?.did;
-          void callSink.write(segment, { identityDid: did }).catch((error) => log.catch(error));
+          const info = Option.getOrUndefined(identity.getSnapshot());
+          // The name keeps the byline readable where the speaker is not a member of the meeting's space.
+          void callSink
+            .write(segment, { identityDid: info?.did, name: info?.displayName })
+            .catch((error) => log.catch(error));
         }
       }),
       callManager.simulatedUtterance.on(({ speaker, text }) => {
