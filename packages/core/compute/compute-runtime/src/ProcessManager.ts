@@ -107,43 +107,53 @@ const processDefinition = <I, O, Rpcs extends Rpc.Any>(
 
 const scriptHandler = <I, O>(
   op: Operation.ScriptDefinition<I, O>,
-): Operation.Durable<I, O, ScriptRunner.Service | Operation.ScriptRequirements> =>
+): Operation.Durable<I, O, ScriptRunner.Requirements> =>
   Operation.makeDurable({
     key: DXN.getName(op.meta.key),
     name: op.meta.name ?? String(op.meta.key),
     // The operation's own codecs, so the process is typed as the operation a caller invoked.
     input: op.input,
     output: op.output,
-    // The backend, plus what it runs the script against: a script's calls and children are its own
-    // process's, which is what `Operation.ScriptRequirements` names.
-    services: [ScriptRunner.Service, Operation.Service, Process.ManagerService],
+    // What the script runs against: its calls, its children and what it prints are its own
+    // process's, which is what `ScriptRunner.Requirements` names.
+    services: [Operation.Service, Process.ManagerService, ServiceBroker.ServiceBroker, Trace.TraceService],
+    // Optional so a caller that hands its scripts a backend (`ScriptRunner.Override`) runs them on a
+    // runtime that installs none.
+    optionalServices: [ScriptRunner.Service],
     // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime
     // that was running it, which a restart has already lost.
     resumable: false,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
-        const runner = yield* ScriptRunner.Service;
+        const installed = yield* Effect.serviceOption(ScriptRunner.Service);
+        const runner = Option.orElse(yield* ScriptRunner.Override, () => installed);
         return {
-          onInput: (input: I) =>
-            Effect.gen(function* () {
+          onInput: Effect.fnUntraced(
+            function* (input: I) {
               yield* Trace.write(Trace.OperationStart, {
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
               });
-              // The script's own process, so what its code invokes and spawns belongs to this
+              if (Option.isNone(runner)) {
+                return yield* Effect.fail(
+                  new Operation.ScriptError({
+                    message: `Script operation '${op.meta.key}' cannot run: this runtime has no script backend.`,
+                  }),
+                );
+              }
+              // The script's own process, so what its code invokes, spawns and prints belongs to this
               // process rather than to whoever asked for the script.
-              const context = yield* Effect.context<Operation.ScriptRequirements>();
-              const result = yield* runner.run(Operation.scriptRequest(op, input), { context });
-              // Decoded against the operation's declared output, which defaults to
-              // `Operation.ScriptResult`: an operation that declares something else is declaring a
-              // value no backend produces, and this is where that is said rather than inferred.
-              const output = yield* Schema.decodeUnknownEffect(Schema.toType(op.output))(result).pipe(
+              const context = yield* Effect.context<ScriptRunner.Requirements>();
+              const value = yield* runner.value.run(ScriptRunner.request(op, input), { context });
+              // Decoded against the operation's declared output: a script that answers with another
+              // value is told so here rather than its caller reading a mistyped one.
+              const output = yield* Schema.decodeUnknownEffect(Schema.toType(op.output))(value).pipe(
                 Effect.mapError(
                   (error) =>
-                    new Operation.ScriptError({
-                      message: `Script operation '${op.meta.key}' declares an output its run does not produce: ${String(error)}`,
+                    new Operation.ScriptFailure({
+                      message: `Script operation '${op.meta.key}' declares an output its run did not produce: ${String(error)}`,
                     }),
                 ),
               );
@@ -153,15 +163,23 @@ const scriptHandler = <I, O>(
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
-                outcome: result.error === undefined ? 'success' : 'failure',
-                ...(result.error !== undefined ? { error: result.error } : {}),
+                outcome: 'success',
               });
-            }).pipe(
-              // A backend failure (no runner for the dialect, a source that will not resolve) is the
-              // deployment's fault, not the script's, so it fails the process rather than being
-              // reported as output a caller would read as the script's own error.
-              Effect.catchTag('ScriptError', (error) => Effect.die(error)),
+            },
+            // A script that failed and one that could not be run both fail the process, as a
+            // handler's failure does: the caller reads the cause, and a trigger retries the run.
+            Effect.orDie,
+            Effect.catchDefect((defect) =>
+              Trace.write(Trace.OperationEnd, {
+                key: String(op.meta.key),
+                name: op.meta.name,
+                icon: op.meta.icon,
+                outcome: 'failure',
+                error: defect instanceof Error ? defect.message : String(defect),
+                ...(defect instanceof Error ? { errorCode: defect.name } : {}),
+              }).pipe(Effect.andThen(Effect.die(defect))),
             ),
+          ),
         };
       }),
     ),
@@ -602,6 +620,20 @@ export class Impl implements Manager {
   }
 
   /**
+   * The broker, bound to this process's resolution context, for a definition that declares it: code a
+   * process runs (a script, a code-mode `eval`) resolves services it cannot name up front. Only when
+   * declared, so an ordinary handler still states every service it uses.
+   */
+  #brokerService(
+    definition: { readonly services: readonly Context.Key<any, any>[] },
+    context: ServiceBroker.ResolutionContext,
+  ): Context.Context<never> {
+    return definition.services.some((tag) => tag.key === ServiceBroker.ServiceBroker.key)
+      ? Context.make(ServiceBroker.ServiceBroker, ServiceBroker.bind(this.#serviceBroker, context))
+      : Context.empty();
+  }
+
+  /**
    * The admission check of a process: every authority it is held to must admit a call that declares requirements. A
    * refusal of a consentable requirement is put to the process's {@link Consent.Service}, when one resolves; granted
    * permissions are added to the refusing authority's owner, so they hold for later calls too.
@@ -821,6 +853,7 @@ export class Impl implements Manager {
       );
 
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -833,6 +866,7 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 
@@ -1062,6 +1096,7 @@ export class Impl implements Manager {
         });
       }
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -1074,6 +1109,7 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 

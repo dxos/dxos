@@ -100,6 +100,9 @@
       "path": "../../core/compute/compute"
     },
     {
+      "path": "../../core/compute/pipeline-support"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -140,6 +143,9 @@
     },
     {
       "path": "../../plugins/plugin-autocue"
+    },
+    {
+      "path": "../../plugins/plugin-bitcoin"
     },
     {
       "path": "../../plugins/plugin-blogger"
@@ -226,6 +232,12 @@
       "path": "../../plugins/plugin-duffel"
     },
     {
+      "path": "../../plugins/plugin-edgar"
+    },
+    {
+      "path": "../../plugins/plugin-ethereum"
+    },
+    {
       "path": "../../plugins/plugin-excalidraw"
     },
     {
@@ -236,6 +248,9 @@
     },
     {
       "path": "../../plugins/plugin-file-system"
+    },
+    {
+      "path": "../../plugins/plugin-finance"
     },
     {
       "path": "../../plugins/plugin-freeq"
@@ -469,10 +484,16 @@
       "path": "../../plugins/plugin-video"
     },
     {
+      "path": "../../plugins/plugin-viewport"
+    },
+    {
       "path": "../../plugins/plugin-voxel"
     },
     {
       "path": "../../plugins/plugin-wnfs"
+    },
+    {
+      "path": "../../plugins/plugin-yahoo"
     },
     {
       "path": "../../plugins/plugin-zen"

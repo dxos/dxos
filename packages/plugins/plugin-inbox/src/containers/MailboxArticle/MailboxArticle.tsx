@@ -15,12 +15,13 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Aggregate, Database, Ref as EchoRef, Filter, Obj, Order, Query, Scope, Tag } from '@dxos/echo';
 import { formatTag } from '@dxos/echo-query';
 import { usePagination, useQuery, useResolveRef } from '@dxos/echo-react';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { type EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { AtomState, useAtomState } from '@dxos/react-hooks';
-import { Attention, useArticleKeyboardNavigation, useSelection } from '@dxos/react-ui-attention';
+import { Attention, useArticleKeyboardNavigation, useManager, useSelection } from '@dxos/react-ui-attention';
 import { ProgressMeter } from '@dxos/react-ui-components';
 import {
   ActionToolbar,
@@ -42,6 +43,7 @@ import {
   type InboxStackItem,
   type InboxStackSection,
   type MessageTagsFamily,
+  TopicBoard,
   isMessageGroup,
 } from '#components';
 import {
@@ -60,6 +62,7 @@ import { getFeedObjectPath, getMailboxPath } from '../../paths.ts';
 import { buildSearchSelection, getSearchText, messageMatchesQuery } from '../../util/index.ts';
 import { InitializeMailbox } from './InitializeMailbox.tsx';
 import { buildSystemTagSelection, buildThreadSemiJoin } from './mailbox-search.ts';
+import { type MailboxLayout, mailboxLayoutAspect, useTopicBoard } from './useTopicBoard.ts';
 
 /** Messages per page for the lazily-loaded message window. */
 const MAILBOX_PAGE_SIZE = 10;
@@ -109,6 +112,10 @@ export const MailboxArticle = ({
 
   // Menu state.
   const sortDescending = useAtomState(true);
+  const viewState = useManager();
+  const layoutAtom = useMemo(() => viewState.atom(mailboxLayoutAspect, id), [viewState, id]);
+  const layout = useAtomValue(layoutAtom);
+  const setLayout = useCallback((next: MailboxLayout) => viewState.set(mailboxLayoutAspect, id, next), [viewState, id]);
 
   const tagMap = useTagMap(db);
   const feed = useResolveRef(mailbox.feed);
@@ -123,6 +130,10 @@ export const MailboxArticle = ({
   // Inbox membership drives the tile menu's archive direction; archiving is this tag coming off.
   const inboxUri = useSystemTagUri(db, 'inbox');
   const inboxAtom = useMemo(() => SystemTags.tagAtom(tagIndex, inboxUri), [tagIndex, inboxUri]);
+
+  // Read state: a message is unread while it carries the `unread` tag, which opening it removes.
+  const unreadUri = useSystemTagUri(db, 'unread');
+  const unreadAtom = useMemo(() => SystemTags.tagAtom(tagIndex, unreadUri), [tagIndex, unreadUri]);
 
   // This view's canonical system tag, resolved by id (`undefined` until sync/first draft creates it).
   const systemTagUri = useSystemTagUri(db, systemTag);
@@ -232,10 +243,24 @@ export const MailboxArticle = ({
     [items, priorityRanks],
   );
 
-  // Flat message list backing keyboard navigation and message-id lookups in action handlers.
+  // Flat message list backing message-id lookups in action handlers.
   const messages = useMemo(
     () => rankedItems.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
     [rankedItems],
+  );
+
+  // The board lays out the same entries by topic rather than by priority band.
+  const topicBoard = useTopicBoard({ mailbox, db, tagIndex, tagMap, items, scopes });
+
+  // j/k walk the messages in the order the current layout shows them: column by column on the board.
+  const navigationMessages = useMemo(
+    () =>
+      layout === 'board'
+        ? topicBoard.columns.flatMap((column) =>
+            column.items.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
+          )
+        : messages,
+    [layout, topicBoard.columns, messages],
   );
 
   // Drives an in-flow spinner in the list, never a full-panel fallback — a page fetch or a
@@ -256,16 +281,20 @@ export const MailboxArticle = ({
   });
   const handleNavigate = useCallback(
     (messageId: string, newPlank = false) => {
-      if (!db || !messages.some((message) => message.id === messageId)) {
+      const message = messages.find((message) => message.id === messageId);
+      if (!db || !message) {
         return;
       }
 
       openDetail(messageId, { modified: newPlank });
+      EffectEx.runPromise(
+        SystemTags.removeTag(mailbox, [message], 'unread').pipe(Effect.provide(Database.layer(db))),
+      ).catch((error) => log.catch(error));
     },
-    [db, messages, openDetail],
+    [db, mailbox, messages, openDetail],
   );
 
-  useArticleKeyboardNavigation({ articleId: id, items: messages, currentId, onSelect: handleNavigate });
+  useArticleKeyboardNavigation({ articleId: id, items: navigationMessages, currentId, onSelect: handleNavigate });
 
   const handleAction = useCallback<InboxStackActionHandler>(
     (action) => {
@@ -284,6 +313,16 @@ export const MailboxArticle = ({
           if (message && db) {
             void Effect.runFork(
               SystemTags.toggleTag(mailbox, message, 'starred').pipe(Effect.provide(Database.layer(db))),
+            );
+          }
+          break;
+        }
+
+        case 'toggle-read': {
+          const message = messages.find((message) => message.id === action.messageId);
+          if (message && db) {
+            void Effect.runFork(
+              SystemTags.toggleTag(mailbox, message, 'unread').pipe(Effect.provide(Database.layer(db))),
             );
           }
           break;
@@ -362,6 +401,8 @@ export const MailboxArticle = ({
 
   const menuActions = useMailboxActions(mailbox, {
     sortDescending,
+    layout,
+    setLayout,
     nodeId: id,
     filterElement,
     hideFilterEditor: systemTag === 'draft',
@@ -374,23 +415,48 @@ export const MailboxArticle = ({
       </Panel.Header>
       <Panel.Body>
         <Status.Deferred pending={showEmptyState} fallback={() => <InitializeMailbox mailbox={mailbox} />}>
-          <InboxStack
-            id={id}
-            items={rankedItems}
-            getSection={getSection}
-            animateReorder
-            currentId={currentId}
-            tagsAtom={tagsAtom}
-            starredAtom={starredAtom}
-            inboxAtom={inboxAtom}
-            pagination={pagination}
-            loading={loading}
-            enableArchive
-            enableIgnoreSender
-            enableCreateTopic
-            searchQuery={searchQuery}
-            onAction={handleAction}
-          />
+          {layout === 'board' ? (
+            <TopicBoard
+              id={id}
+              columns={topicBoard.columns}
+              db={db}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
+              inboxAtom={inboxAtom}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              hasMore={pagination.hasMore}
+              onLoadMore={pagination.getNext}
+              atHead={pagination.atHead}
+              onJumpToHead={pagination.jumpToHead}
+              onAction={handleAction}
+              onMove={topicBoard.onMove}
+              onColumnMove={topicBoard.onColumnMove}
+              onColumnDelete={topicBoard.onColumnDelete}
+            />
+          ) : (
+            <InboxStack
+              id={id}
+              items={rankedItems}
+              getSection={getSection}
+              animateReorder
+              currentId={currentId}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
+              inboxAtom={inboxAtom}
+              pagination={pagination}
+              loading={loading}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              onAction={handleAction}
+            />
+          )}
         </Status.Deferred>
       </Panel.Body>
       <Panel.Footer>
@@ -581,6 +647,8 @@ const useTaggedIds = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string | 
 
 type MailboxActionsOptions = {
   sortDescending: AtomState<boolean>;
+  layout: MailboxLayout;
+  setLayout: (layout: MailboxLayout) => void;
   /** The mailbox's graph node id (the article's `attendableId`); contributed actions hang off it. */
   nodeId: string;
   /** Search box, custom-rendered as a toolbar item so the connect group can sit to its right. */
@@ -591,7 +659,7 @@ type MailboxActionsOptions = {
 
 const useMailboxActions = (
   mailbox: Mailbox.Mailbox,
-  { sortDescending, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
+  { sortDescending, layout, setLayout, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
 ) => {
   const { graph } = ToolkitHooks.useAppGraph();
   const invoker = Hooks.useOperationInvoker();
@@ -629,6 +697,19 @@ const useMailboxActions = (
             label: ['mailbox-toolbar-sort.menu', { ns: InboxNamespace.key }],
           },
           () => sortDescending.set((value) => !value),
+        )
+        .action(
+          'layout',
+          {
+            type: 'layout',
+            icon: layout === 'board' ? 'ph--rows--regular' : 'ph--kanban--regular',
+            label: [
+              layout === 'board' ? 'mailbox-toolbar-layout-list.menu' : 'mailbox-toolbar-layout-board.menu',
+              { ns: InboxNamespace.key },
+            ],
+            testId: 'inbox.mailbox.layout',
+          },
+          () => setLayout(layout === 'board' ? 'list' : 'board'),
         )
         .action(
           'loadRemoteImages',
@@ -712,6 +793,8 @@ const useMailboxActions = (
       filterElement,
       hideFilterEditor,
       sortDescending,
+      layout,
+      setLayout,
       loadRemoteImages,
       setSettings,
       handleCompose,

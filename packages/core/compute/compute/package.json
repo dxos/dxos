@@ -63,6 +63,11 @@
       "types": "./dist/types/src/types/Instructions.d.ts",
       "import": "./dist/lib/types/Instructions.mjs"
     },
+    "./MachineService": {
+      "source": "./src/MachineService.ts",
+      "types": "./dist/types/src/MachineService.d.ts",
+      "import": "./dist/lib/MachineService.mjs"
+    },
     "./Operation": {
       "source": "./src/Operation.ts",
       "types": "./dist/types/src/Operation.d.ts",
@@ -123,11 +128,6 @@
       "source": "./src/ServiceBroker.ts",
       "types": "./dist/types/src/ServiceBroker.d.ts",
       "import": "./dist/lib/ServiceBroker.mjs"
-    },
-    "./ShellService": {
-      "source": "./src/ShellService.ts",
-      "types": "./dist/types/src/ShellService.d.ts",
-      "import": "./dist/lib/ShellService.mjs"
     },
     "./Skill": {
       "source": "./src/types/Skill.ts",

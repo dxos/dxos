@@ -86,7 +86,7 @@ const gatedLayer = () =>
     operationHandlers: [handlers],
     skills: [GateSkill],
     aiService: scriptedAiService([
-      { parts: [toolCall(Operation.toolName(Gate), { label: 'gate' })] },
+      { parts: [toolCall(Skill.toolName(Gate), { label: 'gate' })] },
       ...Array.from({ length: 8 }, () => ({ parts: [text('Gate released.')] })),
     ]),
   });

@@ -10,12 +10,26 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
-import type { Database } from '@dxos/echo';
+import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as Trace from '@dxos/compute/Trace';
+import * as Echo from '@dxos/echo';
+import {
+  dxnExternalImportPlugin,
+  dxnImportValue,
+  findDxnImport,
+  parseDxnImportSpecifier,
+} from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
+import { Stage } from '@dxos/pipeline';
+
+import { formatValue } from './format.ts';
 
 /** Loads one module a script may import, by its specifier. */
 export type ModuleLoader = () => Promise<unknown>;
@@ -24,22 +38,38 @@ export type ModuleLoader = () => Promise<unknown>;
 export type Transpile = (source: string) => Promise<string>;
 
 /**
- * esbuild `transform` options every {@link Transpile} uses: lowering `import()` makes a dynamic import a `require`
- * too, so it loads from the module table like a static one instead of natively.
+ * A {@link Transpile} over esbuild's `build`, with every import left external.
+ * Lowering `import()` makes a dynamic import a `require` too, so it loads from the module table like a static one;
+ * a `dxn:` import keeps its `type` attribute by being rewritten to a `dxn-import:<kind>:<dxn>` specifier.
  */
-export const TRANSFORM_OPTIONS = {
-  loader: 'ts',
-  format: 'cjs',
-  target: 'es2022',
-  supported: { 'dynamic-import': false },
-} as const;
+export const makeTranspile =
+  (build: typeof esbuildBuild): Transpile =>
+  async (source) => {
+    const result = await build({
+      stdin: { contents: source, loader: 'ts', sourcefile: 'script.ts' },
+      bundle: true,
+      write: false,
+      format: 'cjs',
+      target: 'es2022',
+      platform: 'neutral',
+      logLevel: 'silent',
+      supported: { 'dynamic-import': false },
+      plugins: [dxnExternalImportPlugin()],
+    });
+    return result.outputFiles[0].text;
+  };
 
 export type Options = {
   /** The only modules a script can import, keyed by specifier; an import of anything else fails the script. */
   readonly modules: Readonly<Record<string, ModuleLoader>>;
   readonly transpile: Transpile;
   /** The space the script reads and writes: resolves an object source and serves `Database.Service` to the handler. */
-  readonly context: Context.Context<Database.Service>;
+  readonly context: Context.Context<Echo.Database.Service>;
+  /**
+   * The operations a script may resolve by key with `Database.resolve('dxn:<key>')`: the set its process invokes
+   * against. An operation is code beside its handler, not an object the space holds, so the database cannot resolve it.
+   */
+  readonly operations?: OperationHandlerSet.OperationHandlerSet;
   /**
    * Bound on one run when the request sets none. It ends a run that is waiting (on the database, an operation, a
    * timer), not one that never yields: the script runs on this thread, so a synchronous loop blocks until it returns.
@@ -56,17 +86,17 @@ export const DIALECTS: readonly Operation.ScriptDialect[] = [
 const DEFAULT_TIMEOUT: Duration.Input = '60 seconds';
 
 /** What a script's handler runs against: the space's database, and the invoker and process manager of its own process. */
-type HandlerServices = Database.Service | Operation.ScriptRequirements;
+type HandlerServices = Echo.Database.Service | ScriptRunner.Requirements;
 
 /**
- * A {@link Operation.ScriptRunner} for the operation-module dialect: the script is a whole module that
+ * A {@link ScriptRunner.ScriptRunner} for the operation-module dialect: the script is a whole module that
  * defines an operation with `Operation.make` and `export default`s it with its handler attached.
  *
  * The module runs in this process against the host's own copies of the modules it imports, so the
  * `Operation`, `Schema` and `Effect` the script builds with are the ones the runtime reads — a script
  * cannot bring its own. That is also why it is not a sandbox: it is the user's code in the user's app.
  */
-export const make = (options: Options): Operation.ScriptRunner => ({
+export const make = (options: Options): ScriptRunner.ScriptRunner => ({
   run: Effect.fnUntraced(function* (request, runtime) {
     const { code, dialect } = yield* ScriptRunner.resolveSource(request.source).pipe(Effect.provide(options.context));
     if (!DIALECTS.includes(dialect)) {
@@ -86,15 +116,30 @@ export const make = (options: Options): Operation.ScriptRunner => ({
       );
     }
 
-    const lines: string[] = [];
-    const print = (...values: unknown[]) => lines.push(values.map(formatValue).join(' '));
+    const writer = yield* ScriptRunner.printWriter(runtime);
+    const print = (...values: unknown[]) =>
+      writer.write(Trace.ScriptPrint, { _tag: 'text', text: values.map(formatValue).join(' ') });
     // One console for both the module's \`console\` and Effect's \`Console\`, so either reaches the output.
     const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
     const context = Context.merge(options.context, runtime.context);
     const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
+    // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
+    const trace = yield* Effect.serviceOption(Trace.TraceService);
+    const reportStage = Option.isSome(trace)
+      ? (metric: Stage.Metric) =>
+          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+    // And each item's progress through them, which a pipeline's page shows as a card per item.
+    const reportItem = Option.isSome(trace)
+      ? (event: Stage.ItemEvent) =>
+          Trace.write(Trace.PipelineItem, event).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provideService(Stage.Reporter, reportStage),
+      Effect.provideService(Stage.ItemReporter, reportItem),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -107,15 +152,13 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     );
 
     if (Exit.isSuccess(exit)) {
-      if (exit.value !== undefined) {
-        lines.push(formatValue(exit.value));
-      }
-      return { output: lines.join('\n') };
+      return exit.value;
     }
-
-    // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
-    const error = errorMessage(exit.cause);
-    return { output: [...lines, `Error: ${error}`].join('\n'), error };
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+      return yield* Effect.interrupt;
+    }
+    // In the script's own words, whatever it failed or died with: the person who wrote it reads the message.
+    return yield* Effect.fail(new Operation.ScriptFailure({ message: errorMessage(exit.cause) }));
   }),
 });
 
@@ -139,7 +182,9 @@ const runModule = Effect.fnUntraced(function* (
   });
 
   const specifiers = requiredModules(body);
-  const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);
+  const unavailable = specifiers.filter(
+    (specifier) => options.modules[specifier] === undefined && parseDxnImportSpecifier(specifier) === undefined,
+  );
   if (unavailable.length > 0) {
     return yield* Effect.fail(
       new ModuleError({
@@ -150,11 +195,24 @@ const runModule = Effect.fnUntraced(function* (
 
   const loaded = new Map<string, unknown>();
   for (const specifier of specifiers) {
+    const request = parseDxnImportSpecifier(specifier);
+    if (request !== undefined) {
+      const found = yield* findDxnImport(request);
+      if (found === undefined) {
+        return yield* Effect.fail(new ModuleError({ message: `No ${request.kind} found for "${request.dxn}".` }));
+      }
+      loaded.set(specifier, { __esModule: true, default: dxnImportValue(found) });
+      continue;
+    }
+
     const module = yield* Effect.tryPromise({
       try: () => options.modules[specifier](),
       catch: (error) => new ModuleError({ message: `Module '${specifier}' did not load: ${errorText(error)}` }),
     });
-    loaded.set(specifier, module);
+    loaded.set(
+      specifier,
+      specifier === '@dxos/echo' && options.operations ? withOperations(options.operations) : module,
+    );
   }
 
   const exported = yield* Effect.try({
@@ -175,12 +233,37 @@ const runModule = Effect.fnUntraced(function* (
     Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
-  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
+  // The services the script declares beyond those its process already supplies come from the process's broker, as an
+  // operation's do: without them a service it reads optionally is silently absent.
+  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.scoped(
+    Effect.gen(function* () {
+      const supplied = yield* Effect.context<never>();
+      const declared = (exported.services ?? []).filter((tag) => Option.isNone(Context.getOption(supplied, tag)));
+      const services = yield* ServiceBroker.resolveAll(declared, {});
+      return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(services));
+    }),
+  );
   const output = yield* program;
   return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
     Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),
   );
 });
+
+/** `@dxos/echo` whose `Database.resolve` answers an operation key from `operations` before asking the database. */
+const withOperations = (operations: OperationHandlerSet.OperationHandlerSet) => {
+  const resolve = (ref: Parameters<typeof Echo.Database.resolve>[0], schema?: Echo.Type.AnyEntity) =>
+    Effect.gen(function* () {
+      const operation =
+        typeof ref === 'string' && schema === undefined
+          ? yield* Effect.promise(() => operations.getHandlerFor(ref))
+          : undefined;
+      if (operation !== undefined) {
+        return operation;
+      }
+      return yield* schema === undefined ? Echo.Database.resolve(ref) : Echo.Database.resolve(ref, schema);
+    });
+  return { ...Echo, Database: { ...Echo.Database, resolve } };
+};
 
 /** Runs a CommonJS body and answers its default export (or the whole `module.exports` when it has none). */
 const evaluate = (body: string, require: (specifier: string) => unknown, scriptConsole: Console): unknown => {
@@ -202,14 +285,3 @@ const errorMessage = (cause: Cause.Cause<unknown>): string => {
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : formatValue(error);
-
-const formatValue = (value: unknown): string => {
-  if (typeof value === 'string') {
-    return value;
-  }
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    return String(value);
-  }
-};

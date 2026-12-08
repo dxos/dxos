@@ -49,7 +49,7 @@ export const RunTriggers = Operation.make({
 
 const operations = [MemoryOperation.Recall];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const key = 'org.dxos.skill.agentBrain';
 

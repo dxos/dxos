@@ -3,8 +3,8 @@
 //
 
 import { type ActiveTool, HAND_ICON, LINKS_GROUP, SELECT_ICON, SHAPES_GROUP } from '@dxos/react-ui-canvas';
+import { type Tool3D } from '@dxos/react-ui-canvas/3d';
 
-import { type Tool3D } from '../components/index.ts';
 import { type ToolDef } from '../editor/index.ts';
 
 const CREATE_KINDS = ['cube', 'sphere', 'cylinder', 'cone'] as const;

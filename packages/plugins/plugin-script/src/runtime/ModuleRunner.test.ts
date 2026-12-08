@@ -3,12 +3,13 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { transform } from 'esbuild-wasm';
+import { build } from 'esbuild-wasm';
 import { expect } from 'vitest';
 
 import {
@@ -23,30 +24,112 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Obj, Type } from '@dxos/echo';
+import * as Trigger from '@dxos/compute/Trigger';
+import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import { Text } from '@dxos/schema';
+import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS,
+  COUNT_EMAILS_SHEET,
+  FILE_FOLLOW_UPS,
+  FILE_FOLLOW_UPS_LIST,
+  SUPPORT_INBOX,
+} from '../skills/examples/index.ts';
+import {
+  CreatePipeline,
+  DeployPipeline,
+  ScriptHandlers,
+  TestPipeline,
+  WriteScript,
+} from '../skills/functions/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
+import { runOnce } from './run-once.ts';
+
+// Stand-ins for the inbox's mailbox and the sheet: the example script finds both by typename.
+const Mailbox = Type.makeObject(DXN.make('org.dxos.type.mailbox', '0.1.0'))(
+  Schema.Struct({ feed: Ref.Ref(Feed.Feed) }),
+);
+const Sheet = Type.makeObject(DXN.make('org.dxos.type.sheet', '0.1.0'))(Schema.Struct({ name: Schema.String }));
+
+/** The sheet operations the example calls by key, over one in-memory grid. */
+const sheetOperations = (cells: Record<string, string | number>) =>
+  OperationHandlerSet.make(
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.getRange'), name: 'Get range' },
+      input: Schema.Any,
+      output: Schema.Any,
+    }).pipe(
+      Operation.withHandler(() =>
+        Effect.sync(() => {
+          const rows = Math.max(1, ...Object.keys(cells).map((cell) => Number(cell.slice(1))));
+          return { values: Array.from({ length: rows }, (_, row) => [cells[`A${row + 1}`], cells[`B${row + 1}`]]) };
+        }),
+      ),
+    ),
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.setRange'), name: 'Set range' },
+      input: Schema.Any,
+      output: Schema.Void,
+    }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
+  );
+
+const message = (email: string, text = 'Hi') =>
+  Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text }] });
 
 const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
 );
 
-const transpile: ModuleRunner.Transpile = async (source) =>
-  (await transform(source, ModuleRunner.TRANSFORM_OPTIONS)).code;
+/** A service no operation wraps: a script reaches it only through its process's broker. */
+const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('com.example/Greeter');
 
-/** The runner over the test database, as the app's per-space service provider builds it. */
-const runnerLayer = Layer.effect(
-  ScriptRunner.Service,
-  Effect.map(Effect.context<Database.Service>(), (context) =>
-    ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context }),
-  ),
-);
+const transpile = ModuleRunner.makeTranspile(build);
+
+/** The runner over the test database and handler set, as the app's per-space service provider builds it. */
+const runnerLayer = (modules: Readonly<Record<string, ModuleRunner.ModuleLoader>>) =>
+  Layer.effect(
+    ScriptRunner.Service,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<Database.Service>();
+      const operations = yield* OperationHandlerSet.OperationHandlerProvider;
+      return ModuleRunner.make({ modules, transpile, context, operations });
+    }),
+  );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
-const testLayer = (types: Type.AnyEntity[] = []) =>
+// Every trace message the runs of a test wrote, so a test can read what each pipeline stage reported.
+const traced: Trace.Message[] = [];
+
+/** The stage events written since the last call, as `[id, in, out]`. */
+const takeStages = (): (string | number)[][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) => (Trace.isOfType(Trace.PipelineStage, event) ? [event.data] : []))
+    // A stage's created count follows its in and out only where the stage reported one.
+    .map((stage) => [stage.id, stage.in, stage.out, ...(stage.created !== undefined ? [stage.created] : [])]);
+
+/** The item events written since the last call, as `[item, stage, status]`. */
+const takeItems = (): string[][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) =>
+      Trace.isOfType(Trace.PipelineItem, event) ? [[event.data.item, event.data.stage, event.data.status]] : [],
+    );
+
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make(), modules = SCRIPT_MODULES) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -54,24 +137,27 @@ const testLayer = (types: Type.AnyEntity[] = []) =>
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
-    Layer.provide(runnerLayer),
+    Layer.provide(
+      ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service, Greeter, MemoryService.MemoryService),
+    ),
+    Layer.provide(runnerLayer(modules)),
+    Layer.provide(Layer.succeed(Greeter, { greet: (name: string) => `hello ${name}` })),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),
+    Layer.provideMerge(MemorySqlite.layerMemory),
+    Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
-    Layer.provide(Trace.layerNoop),
+    Layer.provide(Layer.succeed(Trace.TraceSink, { write: (message) => traced.push(message) })),
     Layer.provideMerge(TestDatabaseLayer({ types })),
   );
 
-/** Runs `code` as a TypeScript module script, invoked like any other operation. */
+/** Runs `code` as a TypeScript module script, as "Run once" does: what it printed and returned, or its error. */
 const run = (code: string, input?: unknown) =>
-  Operation.invoke(
+  runOnce(
     Operation.makeScript({
       meta: { key: DXN.make('com.example.operation.script.test') },
       source: Operation.inlineScript(code),
     }),
     input,
-    { on: 'local' },
   );
 
 const ECHO = `
@@ -152,6 +238,74 @@ export default Operation.make({
 );
 `;
 
+/**
+ * An operation another plugin would own: the script reaches it by key alone, without importing it.
+ * Its stub handler records each input in `calls`.
+ */
+const makeDouble = (calls: unknown[]) =>
+  Operation.make({
+    meta: { key: DXN.make('com.example.operation.double'), name: 'Double' },
+    input: Schema.Struct({ value: Schema.Number }),
+    output: Schema.Struct({ value: Schema.Number }),
+  }).pipe(
+    Operation.withHandler((input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { value: input.value * 2 };
+      }),
+    ),
+  );
+
+const RESOLVE = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.resolve') },
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.Number,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(({ key }) =>
+    Effect.gen(function* () {
+      const Double = yield* Database.resolve(key);
+      const { value } = yield* Operation.invoke(Double, { value: 21 }, { spaceId: yield* Database.spaceId });
+      return value;
+    }),
+  ),
+);
+`;
+
+const COUNT_DXN = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj } from '@dxos/echo';
+import StoredContact from 'dxn:com.example.type.storedContact' with { type: 'dx-type' };
+import AddNumbers from 'dxn:com.example.operation.addNumbers' with { type: 'dx-operation' };
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.countDxn') },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Number), operation: Schema.String }),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const contacts = yield* Database.query(Filter.type(StoredContact)).run;
+      for (const contact of contacts) {
+        Obj.update(contact, (contact) => {
+          contact.count = 3;
+        });
+      }
+      return { counts: contacts.map((contact) => contact.count), operation: AddNumbers.meta.name };
+    }),
+  ),
+);
+`;
+
 describe('ModuleRunner', () => {
   it.effect(
     'runs the default-exported operation and prints its output',
@@ -189,6 +343,78 @@ describe('ModuleRunner', () => {
       const result = yield* run(COUNT_STORED);
       expect(result.error).toBeUndefined();
       expect(JSON.parse(result.output)).toEqual([7]);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'resolves a dxn: import of a stored type and an operation from the space',
+    Effect.fnUntraced(
+      function* () {
+        const StoredContact = Type.makeObject(DXN.make('com.example.type.storedContact', '0.1.0'))(
+          Schema.Struct({ email: Schema.String, count: Schema.Number }),
+        );
+        const type = yield* Database.addType(StoredContact);
+        yield* Database.add(Obj.make(Type.assertObject(type), { email: 'alice@example.com', count: 0 }));
+        yield* Database.add(
+          Operation.serialize(
+            Operation.make({
+              meta: { key: DXN.make('com.example.operation.addNumbers'), name: 'Add numbers' },
+              input: Schema.Struct({ a: Schema.Number, b: Schema.Number }),
+              output: Schema.Number,
+            }),
+          ),
+        );
+        const result = yield* run(COUNT_DXN);
+        expect(result.error).toBeUndefined();
+        expect(JSON.parse(result.output)).toEqual({ counts: [3], operation: 'Add numbers' });
+      },
+      Effect.provide(testLayer([Operation.PersistentOperation])),
+    ),
+  );
+
+  it.effect(
+    'creates an object of a built-in type it resolves by DXN',
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Obj } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.addContact') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const Contact = yield* Database.resolve('dxn:com.example.type.contact');
+      const contact = yield* Database.add(Obj.make(Contact, { email: 'ada@example.com', count: 0 }));
+      return contact.email;
+    }),
+  ),
+);
+`);
+        expect(result.error).toBeUndefined();
+        expect(result.output).toContain('ada@example.com');
+        const contacts = yield* Database.query(Filter.type(Contact)).run;
+        expect(contacts.map((contact) => contact.email)).toEqual(['ada@example.com']);
+      },
+      Effect.provide(testLayer([Contact])),
+    ),
+  );
+
+  it.effect(
+    'fails a dxn: import with no type attribute or no match in the space',
+    Effect.fnUntraced(function* () {
+      const untyped = yield* run(`import X from 'dxn:com.example.type.storedContact';\nexport default X;`);
+      expect(untyped.error).toMatch(/needs an import attribute/);
+      const missing = yield* run(
+        `import X from 'dxn:com.example.type.missing' with { type: 'dx-type' };\nexport default X;`,
+      );
+      expect(missing.error).toMatch(/No type found for "dxn:com.example.type.missing"/);
     }, Effect.provide(testLayer())),
   );
 
@@ -243,6 +469,441 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'resolves a service no operation exposes through the service broker',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { DXN } from '@dxos/keys';
+
+const Greeter = Context.Service('com.example/Greeter');
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.greet') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const greeter = yield* ServiceBroker.get(Greeter);
+      return greeter.greet('module');
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('hello module');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'fails the script, naming the service, when the broker serves no such service',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.missingService') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Effect.asVoid(ServiceBroker.get(Context.Service('com.example/Missing')))));
+`);
+      expect(result.error).toMatch(/com\.example\/Missing/);
+    }, Effect.provide(testLayer())),
+  );
+
+  describe('logging', () => {
+    /** A module whose handler body is `body`, run as an `Effect.gen` with every module a logging script reaches. */
+    const handlerScript = (body: string) => `
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.logging') },
+  input: Schema.Struct({}),
+  output: Schema.Any,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+${body}
+    }),
+  ),
+);
+`;
+
+    it.effect(
+      'answers with what was printed even when the handler returns nothing',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(handlerScript(`console.log('ran');`));
+        expect(result).toEqual({ output: 'ran' });
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'prints console.log, info, warn, error and debug, in order',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('log');
+console.info('info');
+console.warn('warn');
+console.error('error');
+console.debug('debug');`),
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.output.split('\n')).toEqual(['log', 'info', 'warn', 'error', 'debug']);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      "prints what the handler logs through Effect's logger",
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+yield* Effect.log('logged');
+yield* Effect.logWarning('warned');`),
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.output).toContain('logged');
+        expect(result.output).toContain('warned');
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'keeps what was printed before the handler failed, and reports the failure',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('step 1');
+yield* Console.log('step 2');
+return yield* Effect.fail(new Error('parse failed'));`),
+        );
+        expect(result.error).toBe('parse failed');
+        expect(result.output.split('\n')).toEqual(['step 1', 'step 2', 'Error: parse failed']);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'reports a TypeError the handler throws, with what it printed first',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('entered');
+const input = undefined;
+return input.sender;`),
+        );
+        expect(result.error).toBe("Cannot read properties of undefined (reading 'sender')");
+        expect(result.output.startsWith('entered\n')).toBe(true);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'reports a throw inside a stream stage, with what earlier elements printed',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+yield* Stream.fromIterable([1, 2, 3]).pipe(
+  Stream.map((value) => {
+    if (value === 3) {
+      throw new Error('bad element ' + value);
+    }
+    console.log('element', value);
+    return value;
+  }),
+  Stream.runDrain,
+);
+console.log('unreachable');`),
+        );
+        expect(result.error).toBe('bad element 3');
+        expect(result.output.split('\n')).toEqual(['element 1', 'element 2', 'Error: bad element 3']);
+      }, Effect.provide(testLayer())),
+    );
+  });
+
+  const cells: Record<string, string | number> = {};
+  const companyCells: Record<string, string | number> = {};
+  const pipelineCells: Record<string, string | number> = {};
+  it.effect(
+    "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        // The app keeps its operations' records in the registry, where the example's `dxn:` import finds setRange.
+        const { db } = yield* Database.Service;
+        db.registry.add(
+          sheetOperations(cells)
+            .definitions()
+            .map((definition) => Operation.serialize(definition)),
+        );
+        yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
+        yield* Database.flush({ indexes: true });
+
+        const first = yield* run(COUNT_EMAILS);
+        expect(first.error).toBeUndefined();
+        expect(cells).toMatchObject({ A2: 'ada@example.com', B2: 2, A3: 'ben@example.com', B3: 1 });
+
+        yield* Feed.append(feed, [message('ben@example.com'), message('cy@example.com')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(COUNT_EMAILS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('counted 5 messages');
+        expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
+    ),
+  );
+
+  it.effect(
+    "counts each company's email and reports what every stage of the pipeline passed on",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [
+          message('ada@lumen.example'),
+          message('eli@gmail.com'),
+          message('ben@lumen.example'),
+          message('chen@northwind.example'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        takeStages();
+        const result = yield* run(COUNT_COMPANIES);
+        expect(result.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['company', 4, 4],
+          ['skip-free-mail', 4, 3],
+          ['sink', 3, 3],
+        ]);
+        expect(companyCells).toMatchObject({
+          A1: 'Company',
+          A2: 'lumen.example',
+          B2: 2,
+          A3: 'northwind.example',
+          B3: 1,
+        });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(companyCells))),
+    ),
+  );
+
+  it.effect(
+    'files a task for each message that asks a question, and the next run files only the new ones',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const followUps = yield* Database.add(TaskSet.make({ name: FILE_FOLLOW_UPS_LIST }));
+        yield* Feed.append(feed, [
+          message('ada@example.com', 'Can you resend the invoice?'),
+          message('ben@example.com', 'Thanks, all sorted.'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        takeStages();
+        const first = yield* run(FILE_FOLLOW_UPS);
+        expect(first.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 2, 1],
+          ['title', 1, 1],
+          ['not-filed', 1, 1],
+          // The sink reports under the list it files into, with the task it created.
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
+        ]);
+        expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
+          'Reply to ada@example.com: Can you resend the invoice?',
+        ]);
+
+        yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(FILE_FOLLOW_UPS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('filed 1 follow-ups');
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 3, 2],
+          ['title', 2, 2],
+          ['not-filed', 2, 1],
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
+        ]);
+        expect(followUps.tasks).toHaveLength(2);
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
+    ),
+  );
+
+  it.effect(
+    'runs the support stages over the mail past its own position, and reports each message in each stage',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const support = yield* Database.add(TaskSet.make({ name: 'Support' }));
+        const ada = message('ada@lumen.example', 'Please reset my password.');
+        yield* Feed.append(feed, [ada]);
+        yield* Database.flush({ indexes: true });
+
+        traced.splice(0);
+        const first = yield* run(SUPPORT_INBOX);
+        expect(first.error).toBeUndefined();
+        const statuses = takeItems().filter(([item]) => item === ada.id);
+        // Each stage says it is working on the message and then that it is done.
+        expect(statuses.filter(([, , status]) => status === 'success').map(([, stage]) => stage)).toEqual([
+          'ingest',
+          'entities',
+          'facts',
+          'triage',
+        ]);
+        expect(support.tasks).toHaveLength(1);
+        // The facts stage stores what it read in the space's memory, which the script lists in its services.
+        const memory = yield* MemoryService.MemoryService;
+        expect((yield* memory.query(MemoryQuery.facts())).length).toBeGreaterThan(0);
+        expect(
+          (yield* Database.query(Filter.type(Person.Person)).run).map((person) => person.emails?.[0]?.value),
+        ).toEqual(['ada@lumen.example']);
+
+        // A second run reads only what arrived since: the first message is not filed again.
+        const ben = message('ben@lumen.example', 'Can you add a seat to our plan?');
+        yield* Feed.append(feed, [ben]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(SUPPORT_INBOX);
+        expect(second.error).toBeUndefined();
+        expect(new Set(takeItems().map(([item]) => item))).toEqual(new Set([ben.id]));
+        expect(support.tasks).toHaveLength(2);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          OperationHandlerSet.make(),
+          { ...SCRIPT_MODULES, '@dxos/pipeline-support': () => import('@dxos/pipeline-support') },
+        ),
+      ),
+    ),
+  );
+
+  it.effect("resolves another plugin's operation with Database.resolve and invokes it", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.double' });
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toBe('42');
+    }).pipe(Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble(calls)))));
+  });
+
+  it.effect("imports the app's built-in type and operation by DXN, and creates and invokes with them", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      db.registry.add([Operation.serialize(makeDouble(calls))]);
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj } from '@dxos/echo';
+import Contact from 'dxn:com.example.type.contact' with { type: 'dx-type' };
+import Double from 'dxn:com.example.operation.double' with { type: 'dx-operation' };
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.imports') },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ contacts: Schema.Number, doubled: Schema.Number }),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      yield* Database.add(Obj.make(Contact, { email: 'ada@example.com', count: 0 }));
+      const contacts = yield* Database.query(Filter.type(Contact)).run;
+      const { value } = yield* Operation.invoke(Double, { value: 21 }, { spaceId: yield* Database.spaceId });
+      return { contacts: contacts.length, doubled: value };
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toContain('"doubled": 42');
+      expect(yield* Database.query(Filter.type(Contact)).run).toHaveLength(1);
+    }).pipe(Effect.provide(testLayer([Contact], OperationHandlerSet.make(makeDouble(calls)))));
+  });
+
+  it.effect(
+    'fails the script when Database.resolve finds no operation or object by the key',
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.missing' });
+        expect(result.error).toMatch(/com\.example\.operation\.missing/);
+      },
+      Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
+    ),
+  );
+
+  it.effect(
+    'a pipeline is created as a draft, tested over its feed, and deployed by switching its trigger on',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
+        yield* Database.flush({ indexes: true });
+
+        yield* Operation.invoke(
+          CreatePipeline,
+          { name: 'Email counts by company', source: Ref.make(mailbox), description: 'Count email by company.' },
+          { on: 'local' },
+        );
+        const [routine] = yield* Database.query(Filter.type(Routine.Routine)).run;
+        const [script] = yield* Database.query(Filter.type(Script.Script)).run;
+        const trigger = yield* Database.load(routine.triggers[0]);
+        expect(routine.description).toBe('Count email by company.');
+        expect(Routine.runnableRef(routine)?.uri).toBe(Ref.make(script).uri);
+        expect(trigger.enabled).toBe(false);
+        expect((yield* Database.load(script.source)).content).toBe('');
+
+        yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
+        takeStages();
+        const result = yield* Operation.invoke(TestPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(result.error).toBeUndefined();
+        expect(takeStages()).toEqual([
+          ['company', 2, 2],
+          ['skip-free-mail', 2, 1],
+          ['sink', 1, 1],
+        ]);
+        expect(pipelineCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
+        // Testing does not deploy: the trigger stays off until someone asks.
+        expect(trigger.enabled).toBe(false);
+
+        const deployed = yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(deployed).toEqual({ deployed: true });
+        expect(trigger.enabled).toBe(true);
+        yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine), enabled: false }, { on: 'local' });
+        expect(trigger.enabled).toBe(false);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
+        ),
+      ),
+    ),
   );
 
   it('lists each required module once', () => {

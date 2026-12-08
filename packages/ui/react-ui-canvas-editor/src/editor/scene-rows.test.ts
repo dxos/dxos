@@ -6,6 +6,8 @@ import { describe, expect, test } from 'vitest';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
+import { MAX_VIEW_TREE_ROWS, type ViewTreeItem, createNode, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { createFractalTree } from '@dxos/react-ui-canvas/testing';
 import { type Scene, applyIntent, applyModelIntent, findLayout } from '@dxos/scene';
 
 import {
@@ -39,6 +41,47 @@ describe('scene rows', () => {
     for (const part of team?.children ?? []) {
       expect(part).toMatchObject({ readonly: true, object: { path: ['cluster/team'], isolate: 'cluster/team' } });
     }
+  });
+
+  test('views that place each other on many paths stop at the row budget, the levels nearest the root whole', () => {
+    const fractal = createFractalTree(4);
+    const tree = layoutTree(fromRenderLists2D(fractal.views, { root: fractal.root }));
+    const levels: ViewTreeItem[][] = [tree.children];
+    while (levels[levels.length - 1].length > 0) {
+      levels.push(levels[levels.length - 1].flatMap((row) => row.children));
+    }
+    const rows = levels.flat();
+    expect(rows.length).toBeGreaterThanOrEqual(MAX_VIEW_TREE_ROWS);
+    expect(rows.length).toBeLessThan(MAX_VIEW_TREE_ROWS + 4);
+    expect(levels.slice(0, 5).map((level) => level.length)).toEqual([4, 16, 64, 256, 1024]);
+    expect(rows.some((row) => row.truncated)).toBe(true);
+    expect(
+      levels
+        .slice(0, 4)
+        .flat()
+        .some((row) => row.truncated),
+    ).toBe(false);
+  });
+
+  test('views onto an empty layout past the row budget are not marked truncated', () => {
+    const count = MAX_VIEW_TREE_ROWS + 1;
+    const nodes = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const id = `v${index}`;
+        return [id, createNode({ kind: 'view', id, z: `a${index}`, center: { x: 0, y: 0 }, scene: 'empty' })];
+      }),
+    );
+    const tree = layoutTree(
+      fromRenderLists2D(
+        [
+          { id: 'root', nodes, links: {} },
+          { id: 'empty', nodes: {}, links: {} },
+        ],
+        { root: 'root' },
+      ),
+    );
+    expect(tree.children).toHaveLength(count);
+    expect(tree.children.some((row) => row.truncated)).toBe(false);
   });
 
   test("a part of an Object edited in place is found in the Object's definition, where it is stored", () => {

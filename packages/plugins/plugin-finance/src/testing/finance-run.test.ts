@@ -7,8 +7,10 @@
 // fact store. Text items (news, press releases, central banks, Reddit, crypto) go through LLM extraction with the
 // finance ontology, the ticker mention index, sentiment and event classification; structured rows (prices, FINRA short
 // volume, Form 4, 13F, filings, House disclosures) become facts without a model. Reruns resume: ingest adds only new
-// items, extraction skips items whose cursor matches. Every model call is metered into trace.jsonl.
-//   [FINANCE_DIR=~/.local/share/dxos/finance] [FINANCE_STEPS=ingest,extract] [FINANCE_SOURCES=text,edgar,market,house]
+// items, extraction skips items whose cursor matches. Every model call is metered into trace.jsonl. SEC EDGAR and prices
+// are ingested into the same store by `moon run plugin-edgar:ingest` and `moon run plugin-yahoo:ingest`, since this
+// plugin cannot depend on those plugins; extraction here reads their feeds.
+//   [FINANCE_DIR=~/.local/share/dxos/finance] [FINANCE_STEPS=ingest,extract] [FINANCE_SOURCES=text,finra,house]
 //   [FINANCE_DAYS=31]
 //   [FINANCE_SAMPLE=n] [FINANCE_THINKING=1] [FINANCE_SENTIMENT=llm|lexicon]  moon run plugin-finance:run
 //
@@ -35,16 +37,10 @@ import * as Subscription from '@dxos/plugin-magazine/Subscription';
 
 import { Finance } from '#types';
 
+import * as Ledger from '../ledger/Ledger.ts';
 import * as FinancePipeline from '../pipeline/pipeline.ts';
 import { companyIri, ontology } from '../pipeline/vocabulary.ts';
-import {
-  DATA_FEEDS,
-  SOURCE_GROUPS,
-  type SourceGroup,
-  type SourceResult,
-  TEXT_FEEDS,
-  ingest,
-} from '../sources/ingest.ts';
+import { DATA_FEEDS, TEXT_FEEDS, formatResult, ingest } from '../sources/ingest.ts';
 import { type TextItem, fromPost } from '../sources/text-item.ts';
 import * as FinanceSpace from '../store/finance-space.ts';
 import { costReport, meter } from './metering.ts';
@@ -56,8 +52,6 @@ const factsPath = join(dir, 'facts.db');
 const days = Number(process.env.FINANCE_DAYS ?? 31);
 const hasKey = Boolean(process.env.DX_ANTHROPIC_API_KEY);
 
-const isSourceGroup = (name: string): name is SourceGroup => SOURCE_GROUPS.some((group) => group === name);
-
 /** The text items and observations the ECHO feeds hold. */
 const readFeeds = () =>
   Effect.gen(function* () {
@@ -65,12 +59,12 @@ const readFeeds = () =>
     const observations: Finance.Observation[] = [];
     const counts: Record<string, number> = {};
     for (const name of TEXT_FEEDS) {
-      const posts = yield* FinanceSpace.items(yield* FinanceSpace.feedFor(name), Subscription.Post);
+      const posts = yield* Ledger.items(yield* Ledger.feedFor(name), Subscription.Post);
       counts[name] = posts.length;
       text.push(...posts.flatMap((post) => fromPost(post) ?? []));
     }
     for (const name of DATA_FEEDS) {
-      const rows = yield* FinanceSpace.items(yield* FinanceSpace.feedFor(name), Finance.Observation);
+      const rows = yield* Ledger.items(yield* Ledger.feedFor(name), Finance.Observation);
       counts[name] = rows.length;
       observations.push(...rows);
     }
@@ -117,13 +111,8 @@ describe('finance pipeline', () => {
         Effect.gen(function* () {
           if (steps.has('ingest')) {
             const results = yield* ingest({
-              ...(process.env.FINANCE_SOURCES
-                ? { only: process.env.FINANCE_SOURCES.split(',').filter(isSourceGroup) }
-                : {}),
-              onResult: ({ feed, source, fetched, added, error }: SourceResult) =>
-                log(
-                  `  ${feed.padEnd(20)} ${source.padEnd(46)} ${error ? `FAILED ${error}` : `${String(fetched).padStart(5)} fetched ${String(added).padStart(5)} new`}`,
-                ),
+              ...(process.env.FINANCE_SOURCES ? { only: process.env.FINANCE_SOURCES.split(',') } : {}),
+              onResult: (result) => log(formatResult(result)),
             });
             const failed = results.filter(({ error }) => error);
             log(

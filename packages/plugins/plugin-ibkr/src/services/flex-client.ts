@@ -3,10 +3,12 @@
 //
 
 import { proxyFetchLegacy } from '@dxos/edge-client/cors-proxy';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
 import { Ibkr } from '#types';
 
 import { FLEX_BASE_URL } from '../constants.ts';
+import { IbkrUnexpectedFormatError } from '../errors.ts';
 
 export type FlexReport = {
   positions: Ibkr.Position[];
@@ -58,22 +60,75 @@ const num = (value: string | undefined): number | undefined => {
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
+type Row = Record<string, string>;
+
 /** Flex rows are attribute-only elements; pull `<tag ... />` attributes into objects. */
-const parseElements = (xml: string, tag: string): Record<string, string>[] => {
-  const elements: Record<string, string>[] = [];
+const parseElements = (xml: string, tag: string): Row[] => {
+  const elements: Row[] = [];
   const elementRe = new RegExp(`<${tag}\\b([^>]*?)/?>`, 'g');
   let element: RegExpExecArray | null;
   while ((element = elementRe.exec(xml))) {
-    const attrs: Record<string, string> = {};
-    const attrRe = /(\w+)="([^"]*)"/g;
-    let attr: RegExpExecArray | null;
-    while ((attr = attrRe.exec(element[1]))) {
-      attrs[attr[1]] = attr[2];
-    }
-    elements.push(attrs);
+    elements.push(parseAttributes(element[1]));
   }
   return elements;
 };
+
+const parseAttributes = (source: string): Row => {
+  const attrs: Row = {};
+  const attrRe = /(\w+)="([^"]*)"/g;
+  let attr: RegExpExecArray | null;
+  while ((attr = attrRe.exec(source))) {
+    attrs[attr[1]] = decodeEntities(attr[2]);
+  }
+  return attrs;
+};
+
+const decodeEntities = (value: string): string =>
+  value.includes('&')
+    ? value
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&')
+    : value;
+
+type StatementBlock = { attrs: Row; body: string };
+
+/** The `<FlexStatement>` blocks of a report, one per account; a document without any is treated as one block. */
+const statementBlocks = (xml: string): StatementBlock[] => {
+  const blocks: StatementBlock[] = [];
+  const blockRe = /<FlexStatement\b([^>]*)>([\s\S]*?)<\/FlexStatement>/g;
+  let block: RegExpExecArray | null;
+  while ((block = blockRe.exec(xml))) {
+    blocks.push({ attrs: parseAttributes(block[1]), body: block[2] });
+  }
+  return blocks.length > 0 ? blocks : [{ attrs: {}, body: xml }];
+};
+
+/** Rows of `tag` across every statement, each defaulting `accountId` to its statement's. */
+const rows = (xml: string, tag: string): Row[] =>
+  statementBlocks(xml).flatMap(({ attrs, body }) =>
+    parseElements(body, tag).map((row) =>
+      row.accountId || !attrs.accountId ? row : { ...row, accountId: attrs.accountId },
+    ),
+  );
+
+const text = (value: string | undefined): string | undefined =>
+  value === undefined || value === '' ? undefined : value;
+
+/** Attributes shared by every row type. */
+const rowFields = (row: Row) => ({
+  accountId: text(row.accountId),
+  conid: text(row.conid),
+  isin: text(row.isin),
+  listingExchange: text(row.listingExchange),
+  assetCategory: text(row.assetCategory),
+  subCategory: text(row.subCategory),
+  description: text(row.description),
+  currency: text(row.currency),
+  fxRateToBase: num(row.fxRateToBase),
+});
 
 /**
  * Open Positions come at two levels of detail: one aggregate row per instrument and, when the query
@@ -82,67 +137,188 @@ const parseElements = (xml: string, tag: string): Record<string, string>[] => {
  * aggregate (which spans every lot) and populated on each individual lot. `levelOfDetail` still wins
  * when present, so reports that do carry it keep working.
  */
-const isLotRow = (row: Record<string, string>): boolean =>
+const isLotRow = (row: Row): boolean =>
   row.levelOfDetail === 'LOT' || (row.levelOfDetail !== 'SUMMARY' && Boolean(row.openDateTime));
 
+/** The statements (one per account) a report holds, with their period and base currency. */
+export const parseStatements = (xml: string): Ibkr.Statement[] =>
+  statementBlocks(xml).map(({ attrs, body }) => {
+    const [info] = parseElements(body, 'AccountInformation');
+    const baseSummary = parseElements(body, 'CashReportCurrency').find((row) => row.currency === 'BASE_SUMMARY');
+    return {
+      accountId: text(attrs.accountId) ?? text(info?.accountId),
+      fromDate: text(attrs.fromDate),
+      toDate: text(attrs.toDate),
+      baseCurrency: text(info?.currency),
+      baseCash: num(baseSummary?.endingCash),
+    };
+  });
+
 export const parsePositions = (xml: string): Ibkr.Position[] =>
-  parseElements(xml, 'OpenPosition')
+  rows(xml, 'OpenPosition')
     // Lot rows are surfaced via parseOpenLots; keep only the aggregate row per instrument.
     .filter((row) => !isLotRow(row))
     .map((row) => ({
+      ...rowFields(row),
       symbol: row.symbol,
       quantity: num(row.position) ?? 0,
       markPrice: num(row.markPrice),
       positionValue: num(row.positionValue),
       costBasis: num(row.costBasisPrice) ?? num(row.costBasisMoney),
       unrealizedPnl: num(row.fifoPnlUnrealized) ?? num(row.unrealizedPnl),
-      currency: row.currency,
     }));
 
+/** `BUY`/`SELL` (with suffixes such as `BUY (Ca.)`); falls back to the quantity's sign. */
+const tradeSide = (row: Row): Ibkr.TradeSide => {
+  const side = row.buySell?.toUpperCase() ?? '';
+  if (side.startsWith('SELL')) {
+    return 'sell';
+  }
+  if (side.startsWith('BUY')) {
+    return 'buy';
+  }
+  return (num(row.quantity) ?? 0) < 0 ? 'sell' : 'buy';
+};
+
 export const parseTrades = (xml: string): Ibkr.Trade[] =>
-  parseElements(xml, 'Trade').map((row) => ({
+  rows(xml, 'Trade').map((row) => ({
+    ...rowFields(row),
     date: row.tradeDate ?? row.dateTime ?? '',
-    side: row.buySell ?? '',
+    side: tradeSide(row),
     quantity: num(row.quantity) ?? 0,
     symbol: row.symbol,
     price: num(row.tradePrice),
     commission: num(row.ibCommission),
-    currency: row.currency,
+    transactionId: text(row.transactionID),
+    tradeId: text(row.tradeID),
   }));
 
-/** `BASE_SUMMARY` is IBKR's base-currency rollup row — drop it. */
+/** `BASE_SUMMARY` is IBKR's base-currency rollup row — drop it (see {@link parseStatements}). */
 export const parseCash = (xml: string): Ibkr.Cash[] =>
-  parseElements(xml, 'CashReportCurrency')
+  rows(xml, 'CashReportCurrency')
     .filter((row) => row.currency && row.currency !== 'BASE_SUMMARY')
-    .map((row) => ({ currency: row.currency, endingCash: num(row.endingCash) ?? 0 }));
+    .map((row) => ({ ...rowFields(row), currency: row.currency, endingCash: num(row.endingCash) ?? 0 }));
 
 /** Open tax lots from the per-lot Open Positions rows (present only when the query emits lot detail). */
 export const parseOpenLots = (xml: string): Ibkr.LotSnapshot[] =>
-  parseElements(xml, 'OpenPosition')
+  rows(xml, 'OpenPosition')
     .filter(isLotRow)
     .map((row) => ({
+      ...rowFields(row),
       symbol: row.symbol,
       quantity: num(row.position) ?? 0,
-      acquired: row.openDateTime,
+      acquired: text(row.openDateTime),
       costBasis: num(row.costBasisMoney),
       markPrice: num(row.markPrice),
       value: num(row.positionValue),
       unrealizedPnl: num(row.fifoPnlUnrealized) ?? num(row.unrealizedPnl),
-      currency: row.currency,
+      originatingTransactionId: text(row.originatingTransactionID),
     }));
 
 /** Closed tax lots (realized disposals) from `<Lot>` rows in the Trades section, for capital-gains reporting. */
 export const parseClosedLots = (xml: string): Ibkr.LotSnapshot[] =>
-  parseElements(xml, 'Lot').map((row) => ({
+  rows(xml, 'Lot').map((row) => ({
+    ...rowFields(row),
     symbol: row.symbol,
-    acquired: row.openDateTime,
+    acquired: text(row.openDateTime),
     sold: row.tradeDate ?? row.dateTime ?? '',
     quantity: num(row.quantity) ?? 0,
     costBasis: num(row.cost),
     proceeds: num(row.proceeds),
     realizedPnl: num(row.fifoPnlRealized),
-    currency: row.currency,
+    transactionId: text(row.transactionID),
+    originatingTransactionId: text(row.originatingTransactionID),
   }));
+
+/** Maps an IBKR cash-transaction `type` (and the amount's sign, for deposits) to a transaction kind. */
+export const cashTransactionKind = (type: string, amount: number): Finance.TransactionKind => {
+  const normalized = type.toLowerCase();
+  if (normalized.startsWith('dividends') || normalized.startsWith('payment in lieu')) {
+    return 'dividend';
+  }
+  if (normalized.includes('withholding tax')) {
+    return 'tax';
+  }
+  if (normalized.includes('interest')) {
+    return 'interest';
+  }
+  if (normalized.startsWith('other fees') || normalized.startsWith('commission adjustments')) {
+    return 'fee';
+  }
+  if (normalized.startsWith('deposits')) {
+    return amount < 0 ? 'withdrawal' : 'deposit';
+  }
+  return 'other';
+};
+
+/** Cash Transactions rows: dividends, interest, withholding tax, fees, deposits and withdrawals. */
+export const parseCashTransactions = (xml: string): Ibkr.CashTransactionRow[] =>
+  rows(xml, 'CashTransaction')
+    // IBKR repeats the section's totals as rows without a type.
+    .filter((row) => text(row.type) !== undefined && num(row.amount) !== undefined)
+    .map((row) => {
+      const amount = num(row.amount) ?? 0;
+      return {
+        ...rowFields(row),
+        kind: cashTransactionKind(row.type, amount),
+        type: row.type,
+        date: text(row.dateTime) ?? text(row.reportDate) ?? text(row.settleDate) ?? '',
+        amount,
+        currency: row.currency ?? '',
+        symbol: text(row.symbol),
+        transactionId: text(row.transactionID),
+      };
+    });
+
+/**
+ * Position transfers from the Transfers section: one row per security moved in or out. `direction` gives the sign,
+ * else the quantity's own. Rows that move only cash are left out, since Cash Transactions already carries them.
+ */
+export const parseTransfers = (xml: string): Ibkr.TransferRow[] =>
+  rows(xml, 'Transfer').flatMap((row) => {
+    const shares = num(row.quantity) ?? 0;
+    const symbol = text(row.symbol);
+    if (!symbol || shares === 0) {
+      return [];
+    }
+    const direction = row.direction?.toUpperCase();
+    const quantity = direction === 'OUT' ? -Math.abs(shares) : direction === 'IN' ? Math.abs(shares) : shares;
+    const positionAmount = num(row.positionAmount);
+    return [
+      {
+        ...rowFields(row),
+        symbol,
+        date: text(row.date) ?? text(row.dateTime) ?? text(row.settleDate) ?? '',
+        quantity,
+        price: num(row.transferPrice) ?? (positionAmount === undefined ? undefined : Math.abs(positionAmount / shares)),
+        type: text(row.type),
+        transactionId: text(row.transactionID),
+      },
+    ];
+  });
+
+/** Net asset value per account per day, in base currency, from `<EquitySummaryByReportDateInBase>`. */
+export const parseEquitySummary = (xml: string): Ibkr.EquitySummaryRow[] =>
+  statementBlocks(xml).flatMap(({ attrs, body }) => {
+    const [info] = parseElements(body, 'AccountInformation');
+    return parseElements(body, 'EquitySummaryByReportDateInBase').flatMap((row) => {
+      const total = num(row.total);
+      const reportDate = text(row.reportDate);
+      if (total === undefined || reportDate === undefined) {
+        return [];
+      }
+      return [
+        {
+          accountId: text(row.accountId) ?? text(attrs.accountId),
+          currency: text(row.currency) ?? text(info?.currency),
+          reportDate,
+          total,
+          cash: num(row.cash),
+          stock: num(row.stock),
+        },
+      ];
+    });
+  });
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -162,6 +338,22 @@ const bodySnippet = (body: string): string => {
   return collapsed.length > BODY_SNIPPET_LENGTH ? `${collapsed.slice(0, BODY_SNIPPET_LENGTH)}…` : collapsed;
 };
 
+/** A header row of quoted or bare column names split by a delimiter Flex offers (comma, pipe, tab). */
+const DELIMITED_HEADER = /^(?:"[^"]*"|[^",|\t]+)(?:[,|\t](?:"[^"]*"|[^",|\t]*))+$/;
+
+/**
+ * Whether a GetStatement body is a statement in a format other than XML. Every Flex XML answer — report, error or
+ * "still generating" — and every proxy page starts with `<`, so text that does not is the statement itself.
+ */
+const nonXmlStatement = (body: string): { delimited: boolean } | undefined => {
+  const content = body.replace(/^﻿/, '').trim();
+  if (content === '' || content.startsWith('<')) {
+    return undefined;
+  }
+  const [firstLine = ''] = content.split(/\r?\n/, 1);
+  return { delimited: DELIMITED_HEADER.test(firstLine.trim()) };
+};
+
 /**
  * Reads a Flex response body, failing loudly on a non-2xx. The request goes through the CORS proxy,
  * which can answer with its own error page — parsing that as Flex XML yields `ErrorCode: undefined`
@@ -177,8 +369,9 @@ const readFlexBody = async (response: Response, step: string): Promise<string> =
 
 /**
  * Two-step Flex Web Service flow returning the raw report XML: SendRequest yields a reference code,
- * then GetStatement is polled until the report is generated (RETRYABLE_CODES and bodies that are not
- * Flex XML at all keep polling; RATE_LIMIT_CODES stop immediately; any other code fails fast).
+ * then GetStatement is polled until the report is generated (RETRYABLE_CODES and markup that is not
+ * Flex XML keep polling; RATE_LIMIT_CODES and a statement delivered as CSV or text stop immediately; any other code
+ * fails fast).
  *
  * Polling stays under IBKR's per-token cap (1 request/sec, 10/min): one SendRequest, a brief wait
  * to space the first poll, then a poll every `delayMs`. The default 8 polls spaced 7s span ~50s —
@@ -226,6 +419,11 @@ export const fetchFlexReportXml = async ({
     );
     if (xml.includes('<FlexQueryResponse')) {
       return xml;
+    }
+    // Polling again would fetch the same non-XML statement and spend the token's rate limit.
+    const nonXml = nonXmlStatement(xml);
+    if (nonXml) {
+      throw new IbkrUnexpectedFormatError({ ...nonXml, snippet: bodySnippet(xml) });
     }
     const code = tagText(xml, 'ErrorCode');
     if (code && RATE_LIMIT_CODES.has(code)) {

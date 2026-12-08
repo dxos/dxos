@@ -22,6 +22,9 @@
       "path": "../../common/async"
     },
     {
+      "path": "../../common/diagram"
+    },
+    {
       "path": "../../common/effect"
     },
     {
@@ -32,6 +35,9 @@
     },
     {
       "path": "../../common/log"
+    },
+    {
+      "path": "../../common/scene"
     },
     {
       "path": "../../common/util"
@@ -79,6 +85,15 @@
       "path": "../../ui/react-ui"
     },
     {
+      "path": "../../ui/react-ui-canvas"
+    },
+    {
+      "path": "../../ui/react-ui-canvas-editor"
+    },
+    {
+      "path": "../../ui/react-ui-explorer"
+    },
+    {
       "path": "../../ui/react-ui-introspect"
     },
     {
@@ -101,6 +116,9 @@
     },
     {
       "path": "../plugin-debug"
+    },
+    {
+      "path": "../plugin-illustrator"
     },
     {
       "path": "../plugin-script"

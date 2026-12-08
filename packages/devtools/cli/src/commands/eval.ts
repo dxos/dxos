@@ -17,9 +17,9 @@ import {
   type Dialect,
   EffectDialect,
   PlainDialect,
-  Runner,
   Sandbox,
   describeTypes,
+  evaluate,
   projectOperations,
 } from '@dxos/agent-code-mode';
 import { OpaqueToolkit } from '@dxos/ai';
@@ -89,30 +89,36 @@ export const evaluateCommand = Command.make(
 
     if (instructions) {
       const { db } = yield* Database.Service;
-      return yield* Console.log(dialect.instructions({ operations, types: describeTypes(db.registry.list()) }));
+      // A dialect with its own skill states the API there, which code mode puts beside these instructions.
+      const own = dialect.skill?.().instructions.source.target?.content;
+      return yield* writeDrained(
+        [dialect.instructions({ operations, types: describeTypes(db.registry.list()) }), own]
+          .filter((part) => part !== undefined)
+          .join('\n\n'),
+      );
     }
 
     const program = yield* readProgram(code, file);
-    // Through the script API: the program is a script in a dialect, and where it runs is the runner's
-    // to decide — here, in this process, against the space this command opened.
-    const runner = Runner.make({
+    // The text the eval tool hands a model, put together the same way: here, in this process, against the space
+    // this command opened.
+    const { ok, output } = yield* evaluate({
+      code: program,
+      dialect,
       sandbox: Sandbox.inProcess,
       runtime: yield* Effect.context<Database.Service | Operation.Service>(),
       operations,
-      dialects: { [dialectName]: dialect },
-    });
-    const result = yield* runner
-      .run({
-        source: Operation.inlineScript(program, { dialect: dialectName }),
-        ...(Option.isSome(maxOutput) ? { maxOutput: maxOutput.value } : {}),
-      })
-      .pipe(Effect.mapError((error) => new CliError({ message: error.message })));
-    const ok = result.error === undefined;
+      ...(Option.isSome(maxOutput) ? { maxOutput: maxOutput.value } : {}),
+    }).pipe(
+      Effect.match({
+        onSuccess: (output) => ({ ok: true, output }),
+        onFailure: (output) => ({ ok: false, output }),
+      }),
+    );
 
     if (json) {
-      yield* Console.log(JSON.stringify({ ok, output: result.output }, null, 2));
+      yield* Console.log(JSON.stringify({ ok, output }, null, 2));
     } else {
-      yield* Console.log(result.output);
+      yield* Console.log(output);
     }
 
     // After printing, so a failed flush cannot swallow output the program already produced.
@@ -166,3 +172,12 @@ const resolveSkills = Effect.fnUntraced(function* (keys: readonly string[]) {
   }
   return available.filter((skill) => keys.includes(keyOf(skill) ?? ''));
 });
+
+/**
+ * Writes `text` to stdout and waits until it is handed off: the CLI exits as soon as the command ends, which cut the
+ * instructions off at 128 KiB in CI, before the skill they end with.
+ */
+const writeDrained = (text: string): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    process.stdout.write(`${text}\n`, () => resume(Effect.void));
+  });

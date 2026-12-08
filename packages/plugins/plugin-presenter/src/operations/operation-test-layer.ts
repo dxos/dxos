@@ -38,6 +38,7 @@ export const OperationTestLayer = AssistantTestLayer({
     Skill.Skill,
     Presentation.Presentation,
     Presentation.Slide,
+    Presentation.Template,
     Text.Text,
     Markdown.Document,
   ],

@@ -7,6 +7,7 @@ import { type Components, toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import React, {
   type ComponentType,
   type MouseEvent,
+  type PropsWithChildren,
   type ReactNode,
   createContext,
   useCallback,
@@ -15,23 +16,35 @@ import React, {
 } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 
+import { type GridPath, GridView, type SizedGrid, gridAt, gridCellKey, sameGridPath } from '@dxos/react-ui-grid-layout';
 import { SyntaxHighlighter, type SyntaxHighlighterProps, renderRows } from '@dxos/react-ui-syntax-highlighter';
 import * as Icon from '@dxos/react-ui/Icon';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
 import {
+  CELL_ROLES,
+  DEFAULT_REGION,
+  IMAGE_REGION,
+  type ImageFit,
   LAYOUT_SLOTS,
   SLIDE_COLORS,
   type SlideFrontmatter,
   type SlotName,
   SURFACE_ROLES,
   type SurfaceRole,
+  isImageFit,
+  layoutRegions,
+  layoutTemplate,
+  layRegions,
+  leadingRegionKey,
   parseSlide,
   parseSourceRange,
+  parseTracks,
 } from '../../markdown/index.ts';
 import * as SlideFooter from '../../SlideFooter.ts';
 import * as SlideTheme from '../../SlideTheme.ts';
+import { type Template, TEMPLATE_REM_SIZE, templateRegions } from '../../template/index.ts';
 import { useSlideScrim } from '../scrim.ts';
 import { SlideCurrentNo, SlideFooterProvider, SlidesTotal, useSlideFooter } from '../SlideDeck/index.ts';
 import {
@@ -40,11 +53,18 @@ import {
   useSlideColorScheme,
   useSlideThemeStyle,
 } from '../SlideTheme/index.ts';
-import { ActiveSlotContext, layouts } from './layouts.tsx';
-import { SlideBackground } from './SlideBackground.tsx';
-import { theme } from './theme.ts';
+import { useAutosize } from './autosize.ts';
+import { SlideBackground, imageStyle } from './SlideBackground.tsx';
+import { fitImage, theme } from './theme.ts';
+
+const NO_PATH: GridPath = [];
+
+type GridRootProps = { 'classNames'?: string; 'data-layout'?: string };
 
 export type SlideSurfaceRole = SurfaceRole;
+
+/** The outline of the region the editor's cursor is in, in canvas pixels; only layouts with more than one draw it. */
+const ACTIVE_SLOT = 'outline-dashed outline-4 outline-offset-[16px] outline-focus';
 
 export type MarkdownSlideProps = Util.ThemedClassName<{
   /** One slide's markdown, optionally starting with a `---` frontmatter block. */
@@ -59,6 +79,13 @@ export type MarkdownSlideProps = Util.ThemedClassName<{
   onSourceClick?: (range: [start: number, end: number]) => void;
   /** The slide's own image (a generated artifact's URL), placed as frontmatter `image:` would be, over it. */
   image?: string;
+  /**
+   * The page the slide is laid out on: each of its cells holds what the slide says under the marker that names it,
+   * in place of the slide's `layout:`.
+   */
+  template?: Template;
+  /** A box of the template, by its first cell, that an editor is drawing in the slide's place: it keeps its room and shows nothing. */
+  hiddenRegion?: string;
 }>;
 
 /**
@@ -72,6 +99,8 @@ export const MarkdownSlide = ({
   activeSlot,
   onSourceClick,
   image,
+  template,
+  hiddenRegion,
 }: MarkdownSlideProps) => {
   const parsed = useMemo(() => parseSlide(content), [content]);
   const frontmatter = useMemo(
@@ -79,26 +108,72 @@ export const MarkdownSlide = ({
     [parsed.frontmatter, image],
   );
 
-  const slots = useMemo((): Record<SlotName, ReactNode> => {
+  // A slide is laid out on a page: the one it is given, or the one its layout is. `none` lays nothing out.
+  const laidOut = useMemo(
+    () => template ?? layoutTemplate(parsed.layout, parsed.frontmatter.bleed),
+    [template, parsed.layout, parsed.frontmatter.bleed],
+  );
+  const ownLayout = template === undefined;
+
+  // A box of the page is drawn from the template alone, so what it holds can never move another.
+  const boxes = useMemo(() => {
+    if (!laidOut) {
+      return undefined;
+    }
     const current = step ?? Number.POSITIVE_INFINITY;
-    // An empty slot is null so layouts can tell content from nothing.
-    const render = (slot: SlotName) =>
-      hasContent(parsed.slots[slot])
-        ? toJsxRuntime(prepareRoot(parsed.slots[slot], current), { Fragment, jsx, jsxs, components })
-        : null;
-    return {
-      'default': render('default'),
-      'left': render('left'),
-      'middle': render('middle'),
-      'right': render('right'),
-      'bottom-left': render('bottom-left'),
-      'bottom-right': render('bottom-right'),
+    const regions = ownLayout ? layoutRegions(laidOut, parsed.regions) : parsed.regions;
+    const { boxes, unplaced } = layRegions(laidOut, regions);
+    const leading = leadingRegionKey(laidOut);
+    const leaves = new Map(templateRegions(laidOut).map((region) => [gridCellKey(region.cell), region]));
+    // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
+    const unnamed = unplaced.map(({ content }) => content);
+    // A page with no cells has no leading cell, so what is said on it is drawn in one box that covers the page.
+    const whole = {
+      col: 0,
+      row: 0,
+      colSpan: Math.max(laidOut.cols.length, 1),
+      rowSpan: Math.max(laidOut.rows.length, 1),
     };
-  }, [parsed, step]);
+    const laid =
+      leading === undefined
+        ? [{ keys: [DEFAULT_REGION], path: NO_PATH, placement: whole, parts: unnamed }]
+        : boxes.map((box) => (box.keys.includes(leading) ? { ...box, parts: [...box.parts, ...unnamed] } : box));
+    return laid.map(({ keys, path, placement, parts }) => {
+      const written: Root = { type: 'root', children: parts.flatMap((part) => part.children) };
+      const picture = regionPicture(written);
+      const root = picture?.root ?? written;
+      const leaf = leaves.get(keys[0]);
+      return {
+        key: keys.join('+'),
+        hidden: keys[0] === hiddenRegion,
+        path,
+        placement,
+        cell: leaf?.cell,
+        role: leaf?.role,
+        fit: picture?.fit,
+        // An empty box is null so that a layout can tell content from nothing.
+        content: hasContent(root)
+          ? toJsxRuntime(prepareRoot(root, current), { Fragment, jsx, jsxs, components })
+          : null,
+      };
+    });
+  }, [laidOut, ownLayout, parsed, step, hiddenRegion]);
+
+  const unlaid = useMemo(
+    () =>
+      laidOut || !hasContent(parsed.slots.default)
+        ? null
+        : toJsxRuntime(prepareRoot(parsed.slots.default, step ?? Number.POSITIVE_INFINITY), {
+            Fragment,
+            jsx,
+            jsxs,
+            components,
+          }),
+    [laidOut, parsed, step],
+  );
 
   const deckStyle = useSlideThemeStyle();
   const themeStyle = useMemo(() => slideStyle(deckStyle, parsed.frontmatter), [deckStyle, parsed.frontmatter]);
-  const Layout = layouts[parsed.layout];
   // Layouts without a `left` slot render `::left::` content inside the first region.
   const outlinedSlot = activeSlot === 'left' && !LAYOUT_SLOTS[parsed.layout]?.includes('left') ? 'default' : activeSlot;
 
@@ -118,16 +193,78 @@ export const MarkdownSlide = ({
     [onSourceClick],
   );
 
+  const autosize = parsed.frontmatter.autosize === true;
+  const slideRef = useAutosize(autosize, boxes, themeStyle);
+
   // The scrim is painted by the canvas around this slide, which the slide's own variables never reach.
   useSlideScrim(parsed.frontmatter.scrim);
 
+  // One grid of the page: the boxes a slide fills, and each cell that holds a grid drawn as that grid in turn.
+  const drawGrid = (grid: SizedGrid, path: GridPath, props: GridRootProps): ReactNode => (
+    <GridView.Root grid={grid} {...props}>
+      {/* The picture is painted by `SlideBackground`; a scrim keeps any content on top of it readable. */}
+      {path.length === 0 && ownLayout && parsed.layout === 'image' && boxes?.some((box) => box.content !== null) && (
+        <div data-scrim aria-hidden className='dx-cover pointer-events-none bg-scrim-surface' />
+      )}
+      {grid.cells.map((cell) => {
+        const inner = cell.grid && gridAt(grid, [cell.id]);
+        return (
+          inner && (
+            <GridView.Cell key={cell.id} placement={cell} classNames={cell.classNames} data-grid={cell.id}>
+              {drawGrid(inner, [...path, cell.id], { classNames: 'size-full' })}
+            </GridView.Cell>
+          )
+        );
+      })}
+      {boxes
+        ?.filter((box) => sameGridPath(box.path, path))
+        .map(({ key, hidden, placement, cell, role, fit, content }) => {
+          const pictured = key === IMAGE_REGION;
+          // A layout's picture cell is the picture's alone; on a page the slide is given, it is also a region to fill.
+          const region = ownLayout && pictured ? undefined : { key, role, fit, content };
+          return (
+            <GridView.Cell
+              key={key}
+              placement={placement}
+              align={cell?.align}
+              justify={cell?.justify}
+              classNames={mx(
+                'gap-8',
+                cell?.classNames,
+                fitImage,
+                // The picture is the cell's own ground, which stays while an editor draws what the cell says.
+                hidden && (pictured ? '[&>*]:invisible' : 'invisible'),
+                ownLayout && key === outlinedSlot && ACTIVE_SLOT,
+              )}
+              style={
+                pictured
+                  ? imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)
+                  : undefined
+              }
+              data-image={pictured || undefined}
+              data-region={region?.key}
+              data-slot={ownLayout ? region?.key : undefined}
+              data-active={(ownLayout && key === outlinedSlot) || undefined}
+              data-role={region?.role}
+              data-fit={region?.fit}
+            >
+              {region?.content}
+            </GridView.Cell>
+          );
+        })}
+    </GridView.Root>
+  );
+
   return (
     <div
+      ref={slideRef}
       data-slide
+      data-autosize={autosize || undefined}
       className={mx(
         'relative size-full overflow-hidden',
         slideThemeClasses,
         theme.root,
+        autosize && theme.autosize,
         parsed.frontmatter.class,
         onSourceClick && 'cursor-text',
         classNames,
@@ -140,13 +277,45 @@ export const MarkdownSlide = ({
         {/* The footer is this slide's: a slide embedded in it is part of its content, and draws none of its own. */}
         <SlideFooterProvider>
           <RenderSurfaceContext.Provider value={renderSurface}>
-            <ActiveSlotContext.Provider value={outlinedSlot}>
-              <Layout slots={slots} frontmatter={frontmatter} />
-            </ActiveSlotContext.Provider>
+            {laidOut && boxes ? (
+              drawGrid(laidOut, NO_PATH, {
+                'classNames': 'size-full',
+                'data-layout': ownLayout ? parsed.layout : 'template',
+              })
+            ) : (
+              <div data-layout={parsed.layout} className='relative size-full'>
+                <div data-slot='default' className='contents'>
+                  {unlaid}
+                </div>
+              </div>
+            )}
           </RenderSurfaceContext.Provider>
         </SlideFooterProvider>
       </div>
       {SlideFooter.shownOn({ footer: parsed.frontmatter.footer, layout: parsed.layout }) && <SlideFooterLayer />}
+    </div>
+  );
+};
+
+export type MarkdownSlideFragmentProps = Util.ThemedClassName<{
+  /** Part of one slide's markdown, with no frontmatter. */
+  content: string;
+}>;
+
+/**
+ * Part of a slide's markdown drawn as the slide draws it, in canvas pixels, with no layout, background or footer
+ * around it: whatever draws it gives it the theme and the scale.
+ */
+export const MarkdownSlideFragment = ({ classNames, content }: MarkdownSlideFragmentProps) => {
+  const nodes = useMemo(() => {
+    const root = parseSlide(content).slots.default;
+    return hasContent(root)
+      ? toJsxRuntime(prepareRoot(root, Number.POSITIVE_INFINITY), { Fragment, jsx, jsxs, components })
+      : null;
+  }, [content]);
+  return (
+    <div data-slide-fragment className={mx(theme.root, classNames)}>
+      {nodes}
     </div>
   );
 };
@@ -175,8 +344,11 @@ export const SlideFooterLayer = () => {
   );
 };
 
-/** The deck's theme with this slide's own color overrides applied, as inline `--slide-*` variables. */
-const slideStyle = (style: SlideThemeStyle, frontmatter: SlideFrontmatter): SlideThemeStyle => {
+/**
+ * The deck's theme with this slide's own color overrides applied, as inline `--slide-*` variables; what stands over
+ * the slide rather than in it, such as its region editor, takes them to be set in the slide's type.
+ */
+export const slideStyle = (style: SlideThemeStyle, frontmatter: SlideFrontmatter): SlideThemeStyle => {
   const overrides = SLIDE_COLORS.filter((color) => frontmatter[color] !== undefined);
   if (overrides.length === 0) {
     return style;
@@ -219,9 +391,13 @@ type SlideSurfaceProps = { 'uri'?: string; 'role'?: string; 'className'?: string
 // `className` carries the classes the card's variant gives its icon.
 type SlideIconProps = { icon?: string; className?: string };
 
+// A written grid's track lists, where it sizes its tracks one by one; a count is laid down by the theme's classes.
+type SlideGridProps = PropsWithChildren<{ 'data-cols'?: string; 'data-rows'?: string }>;
+
 type SlideComponents = Partial<Components> & {
   [tag: `slide-${string}`]:
     | ComponentType<SlideCodeProps>
+    | ComponentType<SlideGridProps>
     | ComponentType<SlideSurfaceProps>
     | ComponentType<SlideIconProps>
     | ComponentType;
@@ -247,6 +423,23 @@ const SlideSurface = ({ uri = '', role, className, 'data-step': dataStep }: Slid
     </div>
   );
 };
+
+/** A `<Grid>` written in a slide: the same view a template's grid is drawn by, with the tracks the markup states. */
+const SlideGrid = ({ children, ...props }: SlideGridProps) => {
+  const { 'data-cols': cols, 'data-rows': rows } = props;
+  const grid = useMemo(() => {
+    const [colTracks, rowTracks] = [cols ? parseTracks(cols) : undefined, rows ? parseTracks(rows) : undefined];
+    return colTracks || rowTracks ? { cols: colTracks ?? [], rows: rowTracks ?? [], cells: [] } : undefined;
+  }, [cols, rows]);
+  return (
+    <GridView.Root {...props} grid={grid} rem={TEMPLATE_REM_SIZE}>
+      {children}
+    </GridView.Root>
+  );
+};
+
+/** A `<Cell>` of a written grid, which takes the next free track or the tracks its span asks for. */
+const SlideCell = ({ children, ...props }: PropsWithChildren) => <GridView.Cell {...props}>{children}</GridView.Cell>;
 
 /** A card's icon: decorative, since the title beside it already names the card. */
 const SlideIcon = ({ icon = '', className }: SlideIconProps) => <Icon.Icon icon={icon} classNames={className} />;
@@ -300,6 +493,8 @@ const CodeBlock = ({ language, meta, source = '', 'data-source': dataSource }: S
 const components: SlideComponents = {
   'slide-code': CodeBlock,
   'slide-surface': SlideSurface,
+  'slide-grid': SlideGrid,
+  'slide-cell': SlideCell,
   'slide-icon': SlideIcon,
   'slide-current-no': SlideCurrentNo,
   'slide-total': SlidesTotal,
@@ -412,6 +607,15 @@ const TRACK_PROPERTIES: Record<string, Record<string, string>> = {
   'slide-card': { colSpan: '--slide-col-span', rowSpan: '--slide-row-span' },
 };
 
+/** The track lists a written grid states, and the `data-*` each is handed to its view as. */
+const TRACK_LISTS: Record<string, string> = { colTracks: 'dataCols', rowTracks: 'dataRows' };
+
+/** The attributes a layout tag's classes read as `data-*`. */
+const PLACEMENT_PROPERTIES: Record<string, Record<string, string>> = {
+  'slide-grid': { align: 'dataAlign' },
+  'slide-cell': { align: 'dataAlign', fit: 'dataFit', cellRole: 'dataRole' },
+};
+
 /** The headings a card takes as its title. */
 const TITLE_TAGS = new Set(['h1', 'h2', 'h3']);
 
@@ -486,6 +690,33 @@ const renderInline = (markdown: string | undefined): ReactNode => {
   });
 };
 
+/** What a node holds that is drawn: its elements and its text, but for the white space between blocks. */
+const drawnChildren = (children: readonly ElementContent[] | Root['children']) =>
+  children.filter((child) => child.type === 'element' || (child.type === 'text' && child.value.trim().length > 0));
+
+/**
+ * The picture a region gives its box to: one image is all the region holds, and its title says how it fits. The
+ * title is the region's, not the picture's, so it is not drawn as one.
+ */
+const regionPicture = (root: Root): { fit: ImageFit; root: Root } | undefined => {
+  const [paragraph, ...others] = drawnChildren(root.children);
+  if (others.length > 0 || paragraph?.type !== 'element' || paragraph.tagName !== 'p') {
+    return undefined;
+  }
+  const [image, ...beside] = drawnChildren(paragraph.children);
+  if (beside.length > 0 || image?.type !== 'element' || image.tagName !== 'img') {
+    return undefined;
+  }
+  const { title, ...properties } = image.properties;
+  if (!isImageFit(title)) {
+    return undefined;
+  }
+  return {
+    fit: title,
+    root: { type: 'root', children: [{ ...paragraph, children: [{ ...image, properties }] }] },
+  };
+};
+
 const prepareRoot = (root: Root, step: number): Root => ({
   ...root,
   children: root.children.map((child) => (child.type === 'element' ? prepareElement(child, step, false) : child)),
@@ -515,13 +746,16 @@ const prepareElement = (element: Element, step: number, inPre: boolean, variant?
     tagName = element.children.some((child) => child.type === 'element' && BLOCK_TAGS.has(child.tagName))
       ? 'div'
       : 'span';
-  } else if (
-    tagName === 'slide-box' ||
-    tagName === 'slide-grid' ||
-    tagName === 'slide-cell' ||
-    tagName === 'slide-body'
-  ) {
+  } else if (tagName === 'slide-box' || tagName === 'slide-body') {
     tagName = 'div';
+  } else if (tagName === 'slide-grid') {
+    // A written grid keeps its tag, which is drawn by the view every grid is drawn by; its track lists go with it.
+    for (const [attribute, property] of Object.entries(TRACK_LISTS)) {
+      if (typeof properties[attribute] === 'string') {
+        properties[property] = properties[attribute];
+      }
+      delete properties[attribute];
+    }
   } else if (tagName === 'slide-card') {
     // An article: a card is a titled, self-contained piece, which is what the element means.
     tagName = 'article';
@@ -580,17 +814,21 @@ const prepareElement = (element: Element, step: number, inPre: boolean, variant?
       declarations.push(`${property}: ${count}`);
     }
   }
+  const role = element.tagName === 'slide-cell' ? CELL_ROLES.find((role) => role === properties.cellRole) : undefined;
+  if (role) {
+    declarations.push(`--slide-cell-text: ${theme.cellText[role]}px`);
+  }
   if (declarations.length > 0) {
     properties.style = declarations.join('; ');
   }
 
-  // Where a grid stands in the space left to it, which its classes read.
-  const align = element.tagName === 'slide-grid' ? asVariant(properties.align) : undefined;
-  if (element.tagName === 'slide-grid') {
-    delete properties.align;
-  }
-  if (align) {
-    properties.dataAlign = align;
+  // Where a grid stands in the space left to it, or a cell sets its text and its image, which their classes read.
+  for (const [attribute, property] of Object.entries(PLACEMENT_PROPERTIES[element.tagName] ?? {})) {
+    const value = asVariant(properties[attribute]);
+    delete properties[attribute];
+    if (value) {
+      properties[property] = value;
+    }
   }
 
   // A card's icon joins its title; the card says it has one, so its variant can set the bullets under it.

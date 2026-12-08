@@ -13,8 +13,8 @@ import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as WebSearchSkill from '@dxos/assistant-toolkit/WebSearchSkill';
 import * as Agent from '@dxos/compute/Agent';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
@@ -252,7 +252,7 @@ const subAgentRoute = ({ title, expression, result }: (typeof EXECUTABLE_TASKS)[
   match: (request: ScriptedLanguageModel.ScriptedRequest) =>
     promptIncludes('non-interactive mode')(request) && promptIncludes(title)(request),
   turns: [
-    { parts: [toolCall(Operation.toolName(Calculate), { expression })] },
+    { parts: [toolCall(Skill.toolName(Calculate), { expression })] },
     { parts: [toolCall('completeJob', { success: result })] },
     { parts: [text('Done.')] },
   ],
@@ -502,7 +502,7 @@ export const TestPlanningScripted: Story = {
           {
             parts: [
               text('Here is the plan.'),
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), {
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), {
                 changes: [
                   { create: true, title: 'Source the beans', status: 'started' },
                   { create: true, title: 'Dial in the roast' },
@@ -513,7 +513,7 @@ export const TestPlanningScripted: Story = {
           },
           {
             parts: [
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
                 changes: ['Source the beans', 'Dial in the roast', 'Print the labels'].map((title) => ({
                   task: checklistRef(title),
                   status: 'done',
@@ -598,7 +598,7 @@ export const TestDelegationScripted: Story = {
           {
             parts: [
               text('On it — delegating.'),
-              toolCall(Operation.toolName(DelegationSkill.Operations.DelegateTask), { title: TASK_TITLE }),
+              toolCall(Skill.toolName(DelegationSkill.Operations.DelegateTask), { title: TASK_TITLE }),
             ],
           },
           { parts: [text('Delegated. I will report back when it completes.')] },
@@ -654,15 +654,15 @@ export const TestTaskExecutionScripted: Story = {
           {
             parts: [
               text('Starting task 1.'),
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
                 changes: [{ task: checklistRef(EXECUTABLE_TASKS[0].title), status: 'started' }],
               })),
             ],
           },
-          { parts: [toolCall(Operation.toolName(Calculate), { expression: EXECUTABLE_TASKS[0].expression })] },
+          { parts: [toolCall(Skill.toolName(Calculate), { expression: EXECUTABLE_TASKS[0].expression })] },
           {
             parts: [
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
                 changes: [{ task: checklistRef(EXECUTABLE_TASKS[0].title), status: 'done' }],
               })),
             ],
@@ -712,7 +712,7 @@ export const TestTaskDelegationScripted: Story = {
           {
             parts: [
               text('Delegating task 1.'),
-              toolCall(Operation.toolName(DelegationSkill.Operations.DelegateTasks), { tasks: [1] }),
+              toolCall(Skill.toolName(DelegationSkill.Operations.DelegateTasks), { tasks: [1] }),
             ],
           },
           { parts: [text('Task 1 delegated. I will report back when it completes.')] },
@@ -774,7 +774,7 @@ export const TestTaskDrainScripted: Story = {
           {
             parts: [
               text('Delegating all three tasks; they will run in dependency order.'),
-              toolCall(Operation.toolName(DelegationSkill.Operations.DelegateTasks), { tasks: [1, 2, 3] }),
+              toolCall(Skill.toolName(DelegationSkill.Operations.DelegateTasks), { tasks: [1, 2, 3] }),
             ],
           },
           { parts: [text('All three delegated; the sub-agents will report back as each completes.')] },
@@ -847,14 +847,14 @@ export const TestProjectTaskDelegationScripted: Story = {
           // the opening prompt deliberately does not restate it.
           {
             parts: [
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
                 changes: [{ task: checklistRef(POEM_TASK_TITLE), status: 'started' }],
               })),
             ],
           },
           {
             parts: [
-              toolCall(Operation.toolName(MarkdownOperation.Create), {
+              toolCall(Skill.toolName(MarkdownOperation.Create), {
                 name: POEM_DOC_NAME,
                 content: POEM_CONTENT,
               }),
@@ -865,7 +865,7 @@ export const TestProjectTaskDelegationScripted: Story = {
           // the task attachment.
           {
             parts: [
-              toolCall(Operation.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
+              toolCall(Skill.toolName(PlanningSkill.Operations.UpdateTasks), () => ({
                 changes: [{ task: checklistRef(POEM_TASK_TITLE), status: 'done' }],
               })),
             ],
@@ -905,7 +905,7 @@ export const TestProjectTaskDelegationScripted: Story = {
 /** Calculator calls per user prompt before the closing answer; the spec waits for that line. */
 const PERF_TOOL_TURNS = 20;
 
-const PERF_CALCULATE = Operation.toolName(Calculate);
+const PERF_CALCULATE = Skill.toolName(Calculate);
 
 /** Tool calls since the latest user prompt, which is how far through the loop the session is. */
 const countToolCallsSincePrompt = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): number => {

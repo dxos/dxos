@@ -15,7 +15,7 @@ type TriggerInputs = Record<string, Trigger.Trigger['input']>;
 
 /**
  * The last action of each kind the editor switched a routine away from, with its triggers' inputs (by trigger id);
- * owned by the editing session.
+ * kept per routine by `RoutineForm`.
  */
 export type ActionStash = {
   routine?: Routine.Routine;

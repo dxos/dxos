@@ -94,10 +94,10 @@
       "types": "./dist/types/src/samples/demo/DemoSpace.d.ts",
       "import": "./dist/lib/DemoSpace.mjs"
     },
-    "./EmailCountsSpace": {
-      "source": "./src/samples/email-counts/EmailCountsSpace.ts",
-      "types": "./dist/types/src/samples/email-counts/EmailCountsSpace.d.ts",
-      "import": "./dist/lib/EmailCountsSpace.mjs"
+    "./FollowUpsSpace": {
+      "source": "./src/samples/follow-ups/FollowUpsSpace.ts",
+      "types": "./dist/types/src/samples/follow-ups/FollowUpsSpace.d.ts",
+      "import": "./dist/lib/FollowUpsSpace.mjs"
     },
     "./FieldstoneSpace": {
       "source": "./src/samples/fieldstone/FieldstoneSpace.ts",
@@ -257,8 +257,10 @@
     "@dxos/react-ui-components": "workspace:*",
     "@dxos/react-ui-debug": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
+    "@dxos/react-ui-grid-layout": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
+    "@dxos/react-ui-slides": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/react-ui-table": "workspace:*",
     "@dxos/react-ui-terminal": "workspace:*",

@@ -168,6 +168,10 @@ export type CanvasGesture = {
   createFrame: Bounds | undefined;
   /** Where the nodes of a move in flight will land, while they follow the pointer. */
   landing: readonly Bounds[] | undefined;
+  /** The hull a move in flight will put nodes into, outlined as the drop target. */
+  dropHull: string | undefined;
+  /** The scene as a move in flight will land it, whose routes its links take. */
+  landedScene: RenderList2D | undefined;
   handlers: ElementHandlers;
   /** The current scene's frame, kept for the visit (the controller's `navigation.frame`). */
   bounds: Bounds;

@@ -5,11 +5,19 @@
 // Hierarchical drawings shared by the canvas's stories and tests: one square, a lattice, nested views shallow and deep,
 // a labelled frame, and objects placed across views.
 
-import { type InstanceNode, MAJOR_GRID, MAJOR_GRID_RATIO, type Node, type ViewId, formatColor } from '@dxos/scene';
+import {
+  type InstanceNode,
+  MAJOR_GRID,
+  MAJOR_GRID_RATIO,
+  type Node,
+  type ViewId,
+  type ViewNode,
+  formatColor,
+} from '@dxos/scene';
 
 import { type Box, ViewBuilder, type ViewTree } from '../builder/index.ts';
 import { type RenderList2D } from '../model/index.ts';
-import { DEFAULT_LATTICE, DEFAULT_SHAPE_SIZE, TONES, cellBounds } from '../utils/index.ts';
+import { DEFAULT_LATTICE, DEFAULT_LAYER, DEFAULT_SHAPE_SIZE, TONES, cellBounds } from '../utils/index.ts';
 
 /**
  * A square centred on the origin, with an unlabelled circle to its left and polygon to its right: something to
@@ -250,4 +258,59 @@ export const createObjectsTree = (): ViewTree => {
     ),
   });
   return { root: drawing.root, views: [...drawing.views, ...composites].map(toInstances) };
+};
+
+/** The four places of a two-by-two grid about the origin, in reading order. */
+const QUADRANTS = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: -1, y: 1 },
+  { x: 1, y: 1 },
+] as const;
+
+/** One hue per place in the grid, so a square's colour says which of its parent's four it is at every level. */
+const QUADRANT_HUES = ['blue', 'teal', 'amber', 'violet'] as const;
+
+/**
+ * Scene A and its views, `levels` deep, as four squares in a two-by-two grid on every level: A holds A1 to A4, and a
+ * view `id` holds `id-1` to `id-4`. A view on the last level holds A1 to A4 rather than views of its own, so the
+ * drawing closes on itself and zooming through the levels reaches the first views again.
+ */
+export const createFractalTree = (levels: number): ViewTree => {
+  const root: ViewId = 'A';
+  // A square's side and the gap between squares, whole major grid cells so the squares sit on the grid.
+  const side = 6 * MAJOR_GRID;
+  const offset = (side + MAJOR_GRID) / 2;
+  const view = (id: ViewId, scenes: readonly ViewId[]): RenderList2D => {
+    const nodes = scenes.map((scene, index): ViewNode => ({
+      kind: 'view',
+      id: scene,
+      z: `a${index}`,
+      layer: DEFAULT_LAYER.id,
+      center: { x: QUADRANTS[index].x * offset, y: QUADRANTS[index].y * offset },
+      size: { width: side, height: side },
+      scene,
+      overrides: { color: QUADRANT_HUES[index] },
+    }));
+    return {
+      id,
+      name: id,
+      nodes: Object.fromEntries(nodes.map((node) => [node.id, node])),
+      links: {},
+      layers: { [DEFAULT_LAYER.id]: DEFAULT_LAYER },
+    };
+  };
+  const top = QUADRANTS.map((_, index) => `${root}${index + 1}`);
+  const views: RenderList2D[] = [view(root, top)];
+  const visit = (id: ViewId, level: number) => {
+    if (level >= levels) {
+      views.push(view(id, top));
+      return;
+    }
+    const children = QUADRANTS.map((_, index) => `${id}-${index + 1}`);
+    views.push(view(id, children));
+    children.forEach((child) => visit(child, level + 1));
+  };
+  top.forEach((id) => visit(id, 1));
+  return { root, views };
 };

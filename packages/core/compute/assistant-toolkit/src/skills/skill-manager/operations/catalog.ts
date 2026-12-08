@@ -3,14 +3,16 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 import { AiContext } from '@dxos/assistant';
 import { describeInput } from '@dxos/assistant/Describe';
-import type * as Agent from '@dxos/compute/Agent';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Process from '@dxos/compute/Process';
-import type * as Skill from '@dxos/compute/Skill';
-import { type Database, Obj } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, type Entity, Filter, Obj, Query, Registry } from '@dxos/echo';
 
 import type { ListedOperation, ListedSkill } from './definitions.ts';
 
@@ -22,6 +24,22 @@ export const enabledSkills: Effect.Effect<
 > = AiContext.useCurrentBinder((binder) =>
   Effect.promise(() => binder.sync()).pipe(Effect.map(() => binder.getSkills())),
 ).pipe(Effect.orElseSucceed((): Skill.Skill[] => []));
+
+/**
+ * {@link enabledSkills} where an agent's conversation is bound, and none elsewhere: an MCP script reads skills with
+ * no conversation behind it.
+ */
+export const enabledSkillsIfBound: Effect.Effect<Skill.Skill[], never, Database.Service> = Effect.gen(function* () {
+  const agent = yield* Effect.serviceOption(Agent.Service);
+  const manager = yield* Effect.serviceOption(Process.ManagerService);
+  if (Option.isNone(agent) || Option.isNone(manager)) {
+    return [];
+  }
+  return yield* enabledSkills.pipe(
+    Effect.provideService(Agent.Service, agent.value),
+    Effect.provideService(Process.ManagerService, manager.value),
+  );
+});
 
 /** A skill's key, or for a space-authored skill with none its URI. */
 export const skillKey = (skill: Skill.Skill): string => Obj.getMeta(skill).key ?? String(Obj.getURI(skill));
@@ -63,7 +81,7 @@ export const operationCandidates = (
   const byTool = new Map(
     records.flatMap((record) => {
       const key = Operation.getKey(record);
-      const tool = key === undefined ? undefined : Operation.tryToolNameFromKey(key);
+      const tool = key === undefined ? undefined : Skill.tryToolNameFromKey(key);
       return key === undefined || tool === undefined ? [] : [[tool, { key, record }] as const];
     }),
   );
@@ -142,3 +160,83 @@ export const brief = (listed: ListedOperation): ListedOperation =>
         ...listed,
         description: (/^.*?[.!?](?=\s|$)/s.exec(listed.description)?.[0] ?? listed.description).slice(0, 200),
       };
+
+/** A search's words: lower-case, split as {@link ranked} splits them, each once. */
+export const searchTerms = (text: string): string[] => [...new Set(words(text))];
+
+/** The characters of a passage a search returns at most. */
+const PASSAGE_LENGTH = 1_200;
+
+/**
+ * The passage of `text` that holds the most of `terms`: a section (up to the next heading) or a list entry, so a hit
+ * carries the code and explanation around the words. Cut to {@link PASSAGE_LENGTH}, marked when cut.
+ */
+export const matchedPassage = (text: string, terms: readonly string[]): string => {
+  const passages = text
+    .split(/\n(?=#{1,4} |- `)/)
+    .map((passage) => passage.trim())
+    .filter((passage) => passage.length > 0);
+  const best = passages
+    .map((passage) => {
+      const lower = passage.toLowerCase();
+      return { passage, score: terms.filter((term) => lower.includes(term)).length };
+    })
+    .reduce<{ passage: string; score: number } | undefined>(
+      (top, entry) => (top === undefined || entry.score > top.score ? entry : top),
+      undefined,
+    );
+  const passage = best?.passage ?? '';
+  return passage.length > PASSAGE_LENGTH
+    ? `${passage.slice(0, PASSAGE_LENGTH)}…[+${passage.length - PASSAGE_LENGTH} chars]`
+    : passage;
+};
+
+/**
+ * The registered entities a query selects, from the registry service and the database's registry: a host may provide
+ * them apart, as tests do.
+ */
+export const registered = Effect.fnUntraced(function* <T extends Entity.Unknown>(query: Query.Query<T>) {
+  const fromService = yield* Registry.runQuery(query);
+  const { db } = yield* Database.Service;
+  const seen = new Set(fromService.map((entity) => entity.id));
+  return [...fromService, ...db.registry.query(query).results.filter((entity) => !seen.has(entity.id))];
+});
+
+/**
+ * The app registry's operation listing the plugins installed but not enabled. Named by key rather than imported: the
+ * registry plugin sits above this package, and the agent may run in a host that does not have it.
+ */
+const QUERY_DISABLED_PLUGINS = 'dxn:org.dxos.operation.registry.queryDisabledPlugins';
+
+const DisabledPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)),
+  core: Schema.Boolean,
+});
+
+/** A plugin installed on the host but not enabled, as the app registry describes it. */
+export interface DisabledPlugin extends Schema.Schema.Type<typeof DisabledPlugin> {}
+
+const DisabledPlugins = Schema.Struct({ plugins: Schema.Array(DisabledPlugin) });
+
+/**
+ * The plugins installed on this host but not enabled, or none where the host has no plugin registry (an agent running
+ * outside the app window): a missing catalogue only narrows the search, so it never fails it.
+ */
+export const disabledPlugins: Effect.Effect<
+  readonly DisabledPlugin[],
+  never,
+  Registry.Service | Database.Service | Operation.Service
+> = Effect.gen(function* () {
+  const [record] = yield* registered(
+    Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(QUERY_DISABLED_PLUGINS))),
+  );
+  if (record === undefined) {
+    return [];
+  }
+  const { plugins } = yield* Schema.decodeUnknownEffect(DisabledPlugins)(yield* Operation.invoke(record, {}));
+  // A core plugin is always on; one listed off is mid-startup, not something to offer.
+  return plugins.filter((plugin) => !plugin.core);
+}).pipe(Effect.catchCause(() => Effect.succeed([])));

@@ -28,7 +28,13 @@
       "path": "../agent-code-mode"
     },
     {
+      "path": "../assistant-toolkit"
+    },
+    {
       "path": "../compute"
+    },
+    {
+      "path": "../compute-runtime"
     }
   ]
 }

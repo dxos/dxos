@@ -419,7 +419,7 @@ export type HookRecord = {
   readonly key: string;
   /** Id of the plugin that contributes the hook; settings turn hooks on and off by plugin. */
   readonly plugin: string;
-  readonly event: 'end-request';
+  readonly event: 'end-request' | 'failed-request';
   /** Key of the skill that must be bound for the hook to fire; absent fires for every conversation. */
   readonly skill?: string;
   /** Key of the operation the hook runs. */

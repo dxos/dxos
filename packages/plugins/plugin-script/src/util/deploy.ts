@@ -9,7 +9,7 @@ import { Context } from '@dxos/context';
 import { type Database, Obj, Ref } from '@dxos/echo';
 import { type EdgeHttpClient } from '@dxos/edge-client';
 import { FunctionsServiceClient, incrementSemverPatch } from '@dxos/edge-compute';
-import { bundleFunction, getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
+import { bundleFunction, getScriptRuntimeUrl, makeDatabaseDxnResolver } from '@dxos/edge-compute/bundler';
 import { log } from '@dxos/log';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
@@ -57,6 +57,7 @@ export const deployScript = async ({
     const buildResult = await bundleFunction({
       source: script.source!.target!.content,
       runtimeUrl: getScriptRuntimeUrl(edgeHttpClient.baseUrl),
+      resolveDxn: makeDatabaseDxnResolver(db),
     });
     if ('error' in buildResult) {
       throw buildResult.error || new Error('Bundle creation failed');
