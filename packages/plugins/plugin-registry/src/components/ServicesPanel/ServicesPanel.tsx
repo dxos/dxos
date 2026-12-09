@@ -17,7 +17,7 @@ import { type CredentialState, type RegistryRow, type VisibleServices } from '..
 import { ServiceDetail } from './ServiceDetail.tsx';
 import { ServiceResults } from './ServiceResults.tsx';
 
-/** The selected listing's pane is this wide, in rem, beside the cards; the cards keep their width and reflow. */
+/** The selected listing's pane is this wide, in rem, beside the cards, which reflow into the room left. */
 export const SERVICE_DETAIL_WIDTH = 24;
 
 export type ServicesPanelProps = {
@@ -39,8 +39,8 @@ export type ServicesPanelProps = {
 
 /**
  * The services a space's agents can reach: one toolbar with a search over every registry, the recommended services
- * until something is typed, the services as a masonry of fixed-width cards, and the selected listing in a fixed-width
- * pane beside them, so selecting a card reflows the columns without resizing any card.
+ * until something is typed, the services in the plugin registry's card grid, and the selected listing in a fixed-width
+ * pane beside them.
  *
  * Presentational: the container reads the registries from the app's capabilities and searches through its broker.
  */

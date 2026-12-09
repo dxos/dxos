@@ -21,7 +21,6 @@ import {
   mockRegistries,
 } from '../../testing/services.ts';
 import { ServiceRegistries } from './ServiceRegistries.tsx';
-import { SERVICE_CARD_WIDTH } from './ServiceResults.tsx';
 import { ServicesPanel } from './ServicesPanel.tsx';
 
 const SPACE = SpaceId.random();
@@ -55,16 +54,16 @@ const DefaultStory = ({ query, selected, failing, latency, tokens, companion }: 
   );
   const credentials = useCredentials({ broker, space: SPACE, sources: credentialSources });
 
-  const panel = <ServicesPanel registries={registries} {...page} />;
-  return companion ? (
-    <Layout.Grid grow cols={['fill', '24rem']} classNames='divide-x divide-separator'>
-      {panel}
-      <ServiceRegistries registries={registries} credentials={credentials} />
+  return (
+    <Layout.Grid grow cols={companion ? [MAIN_WIDTH, '24rem'] : [MAIN_WIDTH]} classNames='divide-x divide-separator'>
+      <ServicesPanel registries={registries} {...page} />
+      {companion && <ServiceRegistries registries={registries} credentials={credentials} />}
     </Layout.Grid>
-  ) : (
-    panel
   );
 };
+
+/** The deck's main column on a laptop with the navigation and the companion open: three cards at their 18rem minimum. */
+const MAIN_WIDTH = '60rem';
 
 const meta = {
   title: 'plugins/plugin-registry/components/ServicesPanel',
@@ -76,8 +75,6 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
-
-const widthOf = (element: HTMLElement) => Math.round(element.getBoundingClientRect().width);
 
 /** Before a search: the recommended services as a grid of cards, each marked recommended. */
 export const Recommended: Story = {
@@ -119,9 +116,10 @@ export const Results: Story = {
     const canvas = within(canvasElement);
     const guru = await canvas.findByTestId('services.result.apis.guru/weather.gov');
     await expect(guru).toHaveTextContent('APIs.guru');
-    await expect(within(guru).getByTestId('services.result.methods')).toHaveTextContent('getAlertsActive, getPoint');
+    await expect(within(guru).getByTestId('services.result.methods')).toHaveTextContent(/^\d+ methods$/);
     await canvas.findByTestId('services.result.org.dxos.service.weather');
-    await expect(canvas.getByTestId('services.result.apify.com/apify/weather-scraper')).toHaveTextContent('Free');
+    const scraper = canvas.getByTestId('services.result.apify.com/apify/weather-scraper');
+    await expect(within(scraper).getByTestId('services.result.cost')).toHaveTextContent('Free');
   },
 };
 
@@ -137,24 +135,18 @@ export const FailingRegistry: Story = {
   },
 };
 
-/** A selected listing opens beside the cards in a fixed-width pane, and no card changes width. */
+/** A selected listing opens beside the cards in a fixed-width pane. */
 export const Selected: Story = {
   args: { tokens: ['apify.com'] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const scraper = await canvas.findByTestId('services.result.apify.com/compass/crawler-google-places');
-    await waitFor(() => expect(widthOf(scraper)).toBeGreaterThan(0));
-    const before = widthOf(scraper);
     await userEvent.click(scraper);
     const detail = await canvas.findByTestId('services.detail');
     await expect(within(detail).getByTestId('services.method.run')).toHaveTextContent('run()');
     await waitFor(() =>
       expect(within(detail).getByTestId('services.detail.credential')).toHaveAttribute('data-state', 'present'),
     );
-    await waitFor(() =>
-      expect(widthOf(canvas.getByTestId('services.result.apify.com/compass/crawler-google-places'))).toBe(before),
-    );
-    await expect(before).toBeLessThanOrEqual(SERVICE_CARD_WIDTH * 16);
   },
 };
 

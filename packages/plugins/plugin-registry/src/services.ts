@@ -51,6 +51,8 @@ export type ServiceView = {
   readonly auth?: string;
   /** One line on what a call costs; absent for a listing that states no price. */
   readonly price?: string;
+  /** Whether a call is free or paid; absent for a listing that states no price. */
+  readonly cost?: 'free' | 'paid';
   /** Every pricing field the listing states, as label and value. */
   readonly pricing: readonly (readonly [string, string])[];
   /** Whether it is one of the page's recommended services. */
@@ -196,6 +198,7 @@ export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string)
     }),
     auth: stringOf(metadata.auth),
     price: priceOf(metadata, pricing),
+    cost: costOf(metadata, pricing),
     pricing: pricing === undefined ? [] : pricingRows(pricing),
   };
 };
@@ -234,6 +237,20 @@ const priceOf = (
     return model ? `${formatUsd(price)} · ${humanize(model)}` : formatUsd(price);
   }
   return model ? humanize(model) : undefined;
+};
+
+const costOf = (
+  metadata: Readonly<Record<string, unknown>>,
+  pricing: Readonly<Record<string, unknown>> | undefined,
+): 'free' | 'paid' | undefined => {
+  if (pricing?.free === true) {
+    return 'free';
+  }
+  const price = numberOf(metadata.pricePerSecond) ?? numberOf(metadata.priceUsd);
+  if (price !== undefined) {
+    return price > 0 ? 'paid' : 'free';
+  }
+  return (stringOf(metadata.pricingModel) ?? stringOf(pricing?.model)) !== undefined ? 'paid' : undefined;
 };
 
 /** Each pricing field as a row; a field in US dollars (`…Usd`, or under `events`) is formatted as a price. */

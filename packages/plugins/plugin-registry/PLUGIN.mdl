@@ -59,13 +59,13 @@ component ServicesPanel
     │ ┌──────────┐ ┌──────────┐ ┌──────────┐│ (24rem, only while   │
     │ │ServiceCrd│ │ServiceCrd│ │ServiceCrd││  one is selected)    │
     │ └──────────┘ └──────────┘ └──────────┘│                      │
-    │   masonry of fixed 20rem columns      │                      │
+    │   plugin registry card grid (18rem+)  │                      │
     └───────────────────────────────────────┴──────────────────────┘
 ```
 
 ```mdl
 component ServiceRegistries
-  desc: The Services page's companion. One row per source a search reaches, in a standard list — the registry's icon, name, site and the plugin that added it, its size or that it states none, a warning when it did not answer, and for a registry that calls with a credential whether the space holds one.
+  desc: The Services page's companion. One row per source a search reaches, as the plugin registry's cards — the registry's icon, name, site and the plugin that added it, its size as "N services", a warning when it did not answer, and for a registry that calls with a credential whether the space holds one.
   props:
     registries: RegistryRow[]
     credentials?: Record<string, CredentialState>   # by AccessToken source
@@ -110,8 +110,8 @@ feat F-1: The Services page of a space's settings
     enabled plugin, one row each in a standard list, with the registry's name, the icon of the plugin that contributed
     it, its id as its site and that plugin's name. The page itself shows no registry strip.
 
-  req F-1.3: A registry's row shows its size as the registry states it, with `+` where the size is a lower bound. A
-    registry that states no size says so; one whose size fails to load is marked as not answering and shows why. A
+  req F-1.3: A registry's row shows its size as the registry states it, as "N services", with `+` where the size is a
+    lower bound. A registry that states no size shows none; one whose size fails to load is marked as not answering and shows why. A
     registry that reads a credential when it calls shows whether the space holds one under the `AccessToken` source it
     states.
 
@@ -122,7 +122,7 @@ feat F-1: The Services page of a space's settings
     (`ServiceBroker.search({ text })`), bound to the space, once typing pauses for 300 ms. The last results stay on
     screen while a newer search runs.
 
-  req F-1.6: Results are one masonry of fixed-width cards: with a query, the recommended listings it matches first,
+  req F-1.6: Results are one card grid, the plugin registry's: with a query, the recommended listings it matches first,
     marked recommended, then the other results in the order the sources are listed, each listing once. A listing belongs to
     the registry whose id is its host, and every other listing to the Composer Plugin Registry.
 
@@ -377,4 +377,9 @@ decision D-19: The page has no tabs: the recommended services show while the sea
   date: 2026-12-09
   by: user:dmaretskyi
   affects: [F-1.5, F-1.6, F-1.11, F-1.12, ServicesPanel]
+
+decision D-20: The services and the registries use the plugin registry's card grid and cards, which fill the row, in place of a masonry of fixed-width cards; a registry's size reads "N services", a registry that states no size shows no chip, and a held token reads "BYOK". A service card's tile takes a hue from its key rather than its registry, its cost is a labelled row with a Free or Paid chip, and its first method is a button at the bottom right; the companion's label sits in a toolbar and each registry's chips sit beside its title. Replaces the masonry of [D-18].
+  date: 2026-12-09
+  by: user:dmaretskyi
+  affects: [F-1.3, F-1.6, ServicesPanel, ServiceRegistries]
 ```

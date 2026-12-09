@@ -2,9 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { type MouseEvent } from 'react';
 
-import { Masonry } from '@dxos/react-ui-masonry';
 import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -12,13 +11,11 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Typography from '@dxos/react-ui/Typography';
-import { ACCENT_HUES, cardDefaultInlineSize } from '@dxos/ui-theme';
+import { ACCENT_HUES } from '@dxos/ui-theme';
 
 import { RegistryNamespace } from '../../namespace.ts';
 import { type RegistryRow, type ServiceView, type SourceError, needsCredential } from '../../services.ts';
-
-/** Every card is this wide, in rem, so the columns that fit change with the room and a card never does. */
-export const SERVICE_CARD_WIDTH = cardDefaultInlineSize;
+import { CardGrid } from '../CardGrid/index.ts';
 
 export type ServiceResultsProps = {
   services: readonly ServiceView[];
@@ -29,52 +26,36 @@ export type ServiceResultsProps = {
   onSelect: (key: string | undefined) => void;
 };
 
-type CardOptions = Pick<ServiceResultsProps, 'registries' | 'selected' | 'onSelect'>;
-
-const CardOptionsContext = createContext<CardOptions>({ registries: [], onSelect: () => {} });
-
 /**
- * The listings as the standard masonry of fixed-width cards, each tagged with the registry that listed it, and a banner
- * above for each source that could not answer.
+ * The listings in the plugin registry's card grid, each tagged with the registry that listed it, and a banner above for
+ * each source that could not answer.
  */
 export const ServiceResults = ({ services, errors = [], registries, selected, onSelect }: ServiceResultsProps) => {
-  const options = useMemo(() => ({ registries, selected, onSelect }), [registries, selected, onSelect]);
   return (
     <Layout.Flex column gap='md'>
       {errors.map((error) => (
         <SourceErrorBanner key={error.registry} error={error} />
       ))}
       {services.length > 0 && (
-        <CardOptionsContext.Provider value={options}>
-          <Masonry.Root
-            Tile={ServiceTile}
-            minColumnWidth={SERVICE_CARD_WIDTH}
-            maxColumnWidth={SERVICE_CARD_WIDTH}
-            centered={false}
-          >
-            <Masonry.Viewport items={services} getId={getKey} scroll={false} data-testid='services.results' />
-          </Masonry.Root>
-        </CardOptionsContext.Provider>
+        <div data-testid='services.results'>
+          <CardGrid label='services'>
+            {services.map((service) => (
+              <ServiceCard
+                key={service.key}
+                service={service}
+                registry={registries.find((row) => row.id === service.registry)}
+                selected={service.key === selected}
+                onSelect={onSelect}
+              />
+            ))}
+          </CardGrid>
+        </div>
       )}
     </Layout.Flex>
   );
 };
 
 ServiceResults.displayName = 'ServiceResults';
-
-const getKey = (service: ServiceView): string => service.key;
-
-const ServiceTile = ({ data: service }: { data: ServiceView }) => {
-  const { registries, selected, onSelect } = useContext(CardOptionsContext);
-  return (
-    <ServiceCard
-      service={service}
-      registry={registries.find((row) => row.id === service.registry)}
-      selected={service.key === selected}
-      onSelect={onSelect}
-    />
-  );
-};
 
 const SourceErrorBanner = ({ error }: { error: SourceError }) => {
   const { t } = Hooks.useTranslation(RegistryNamespace.key);
@@ -86,8 +67,6 @@ const SourceErrorBanner = ({ error }: { error: SourceError }) => {
   );
 };
 
-const MAX_METHODS = 4;
-
 export type ServiceCardProps = {
   service: ServiceView;
   /** The source that listed it. */
@@ -96,19 +75,23 @@ export type ServiceCardProps = {
   onSelect: (key: string | undefined) => void;
 };
 
-/** A listing as a catalog card: what it is, the methods a script calls, what a call costs and needs, and where from. */
+/** A listing as a catalog card: what it is, what a call costs and needs, where from, and the method a script calls. */
 export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCardProps) => {
   const { t } = Hooks.useTranslation(RegistryNamespace.key);
   const titleId = `service-${service.key}-title`;
-  // A plugin's hue is a free string; only a palette hue reaches the tile.
-  const hue = ACCENT_HUES.find((candidate) => candidate === registry?.hue);
-  const methods = service.methods.map((method) => method.name);
-  const more = methods.length - MAX_METHODS;
+  const hue = hueOf(service.key);
+  const [method, ...others] = service.methods;
+  const handleSelect = (event: MouseEvent) => {
+    // The card is clickable too, so a button inside it must not toggle the selection a second time.
+    event.stopPropagation();
+    onSelect(selected ? undefined : service.key);
+  };
   return (
     <Card.Root
+      role='listitem'
       aria-labelledby={titleId}
       selected={selected}
-      onClick={() => onSelect(selected ? undefined : service.key)}
+      onClick={handleSelect}
       data-testid={`services.result.${service.key}`}
     >
       <Card.Tile icon={registry?.icon ?? 'ph--plug--regular'} hue={hue} />
@@ -118,19 +101,16 @@ export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCa
             {service.title}
           </Card.Title>
         </Card.Header>
-        <Typography.Text mono tone='muted' truncate>
-          {service.key}
-        </Typography.Text>
         {service.description && (
-          <Typography.Text tone='muted' lines={2}>
+          <Typography.Text tone='muted' lines={3}>
             {service.description}
           </Typography.Text>
         )}
-        {methods.length > 0 && (
-          <Typography.Text mono lines={2} classNames='text-sm' data-testid='services.result.methods'>
-            {methods.slice(0, MAX_METHODS).join(', ')}
-            {more > 0 && <span className='text-fg-subtle'>{` +${more}`}</span>}
-          </Typography.Text>
+        {service.price && (
+          <Layout.Flex gap='sm' data-testid='services.result.price'>
+            <Typography.Text tone='muted'>{t('services.price.label')}</Typography.Text>
+            <Typography.Text truncate>{service.price}</Typography.Text>
+          </Layout.Flex>
         )}
         <Button.Group>
           {service.recommended && (
@@ -139,16 +119,50 @@ export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCa
             </Tag.Tag>
           )}
           {registry && <Tag.Tag hue='info'>{registry.name}</Tag.Tag>}
-          {service.price && <Tag.Tag hue='amber'>{service.price}</Tag.Tag>}
+          {service.cost && (
+            <Tag.Tag hue={service.cost === 'free' ? 'green' : 'amber'} data-testid='services.result.cost'>
+              {t(`services.cost.${service.cost}.label`)}
+            </Tag.Tag>
+          )}
           {needsCredential(service) && (
             <Tag.Tag hue='neutral' title={t('services.auth.label')}>
               {authLabel(service.auth, t)}
             </Tag.Tag>
           )}
         </Button.Group>
+        <Card.Footer justify='between' classNames='flex-nowrap gap-2'>
+          <Typography.Link asChild variant='neutral'>
+            <button type='button' onClick={handleSelect}>
+              {t('services.details.label')}
+            </button>
+          </Typography.Link>
+          {method && (
+            <Button.Root
+              variant='primary'
+              // A long method name truncates rather than pushing the button under the Details link.
+              classNames='overflow-hidden'
+              label={
+                others.length > 0
+                  ? t('services.methods.count.label', { count: service.methods.length })
+                  : `${method.name}()`
+              }
+              onClick={handleSelect}
+              data-testid='services.result.methods'
+            />
+          )}
+        </Card.Footer>
       </Card.Body>
     </Card.Root>
   );
+};
+
+/** A palette hue picked by the listing's key, so neighbouring cards differ and a card keeps its colour. */
+const hueOf = (key: string) => {
+  let hash = 0;
+  for (const char of key) {
+    hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  }
+  return ACCENT_HUES[Math.abs(hash) % ACCENT_HUES.length];
 };
 
 ServiceCard.displayName = 'ServiceCard';
