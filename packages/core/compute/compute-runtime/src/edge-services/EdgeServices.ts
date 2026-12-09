@@ -60,22 +60,48 @@ export const tags = [
 
 export type Services = Context.Service.Identifier<(typeof tags)[number]>;
 
-/** Builds {@link providers} over `roots`; the stack is destroyed when the layer's scope closes. */
-export const layer = (roots: Context.Context<never>): Layer.Layer<Services> =>
-  ServiceBroker.provide({}, ...tags).pipe(
-    Layer.provide(
-      Layer.effect(
-        ServiceBroker.ServiceBroker,
-        Effect.gen(function* () {
-          const stack = new LayerStack.LayerStack({ layers: [...providers], services: roots, hostId: 'edge' });
-          yield* Effect.addFinalizer(() => stack.destroy());
-          return stack.getServiceBroker();
-        }),
-      ),
+/**
+ * A host's own providers, built beside {@link providers} over the same roots. A provider whose requirement the host
+ * lacks is pruned, and its tag is then not provided at all, since a host-specific service has no `notAvailable` form.
+ */
+export type Extension = {
+  readonly providers: readonly Service.AnyProvider[];
+  readonly roots: Context.Context<never>;
+};
+
+/** Builds {@link providers}, and the host's `extension`, over `roots`; the stack is destroyed when the layer's scope closes. */
+export const layer = (roots: Context.Context<never>, extension?: Extension): Layer.Layer<Services> => {
+  const extraTags = extension?.providers.map((provider) => provider.tag) ?? [];
+  const none: Context.Context<never> = Context.empty();
+  const broker = Layer.effect(
+    ServiceBroker.ServiceBroker,
+    Effect.gen(function* () {
+      const stack = new LayerStack.LayerStack({
+        layers: [...providers, ...(extension?.providers ?? [])],
+        services: extension === undefined ? roots : Context.merge(roots, extension.roots),
+        hostId: 'edge',
+      });
+      yield* Effect.addFinalizer(() => stack.destroy());
+      return stack.getServiceBroker();
+    }),
+  );
+  const extras = Layer.effectContext(
+    Effect.reduce(
+      extraTags,
+      () => none,
+      (context, tag) =>
+        ServiceBroker.resolve(tag, {}).pipe(
+          Effect.map((service): Context.Context<never> => Context.add(context, tag, service)),
+          Effect.catchTag('ServiceNotAvailable', () => Effect.succeed(context)),
+        ),
     ),
-    // Unreachable: every provider is always active, so each tag resolves.
+  );
+  return Layer.mergeAll(ServiceBroker.provide({}, ...tags), extras).pipe(
+    Layer.provide(broker),
+    // Unreachable: every provider in {@link providers} is always active, so each of its tags resolves.
     Layer.orDie,
   );
+};
 
 export * as HostContext from './HostContext.ts';
 export * from './working-set.ts';

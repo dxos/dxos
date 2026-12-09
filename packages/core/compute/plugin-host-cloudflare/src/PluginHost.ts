@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Schema from 'effect/Schema';
@@ -14,6 +15,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManifest from '@dxos/app-framework/PluginManifest';
+import { EdgeServices } from '@dxos/compute-runtime';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
@@ -35,6 +37,7 @@ import * as PluginCatalog from './PluginCatalog.ts';
 import * as PluginService from './PluginService.ts';
 import * as RegistrySource from './RegistrySource.ts';
 import * as RequestContext from './RequestContext.ts';
+import * as HostProviders from './services/index.ts';
 import * as TypeSource from './TypeSource.ts';
 
 /**
@@ -170,20 +173,12 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         pid,
         idSeed: scope.idSeed,
       });
-      const contextual = RequestContext.withAgentService(
-        RequestContext.withCancellation(
-          withCapabilities(
-            HostServices.withHostServices(withOperations, scope.services, [
-              ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
-              ...HostServices.builtinAdapters,
-            ]),
-            activation.capabilities,
-          ),
-          cancellation.signal,
-        ),
-        scope.agent,
-        spaceId,
-        async () => serviceContainer?.refreshWorkingSet(),
+      const contextual = withCapabilities(
+        HostServices.withHostServices(withOperations, scope.services, [
+          ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
+          ...HostServices.builtinAdapters,
+        ]),
+        activation.capabilities,
       );
       // Inside the try: it serializes the operation's schema, and a throw must still dispose the cancel listener.
       const func = wrapFunctionHandler(contextual, {
@@ -196,6 +191,15 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
         resolveObjectReferences: true,
+        services: {
+          providers: HostProviders.providers,
+          roots: callRoots({
+            spaceId,
+            signal: cancellation.signal,
+            agent: scope.agent,
+            refresh: async () => serviceContainer?.refreshWorkingSet(),
+          }),
+        },
       });
       const made = await makeContext(env, scope, spaceId, serviceScope);
       serviceContainer = made.serviceContainer;
@@ -317,6 +321,26 @@ const memoizeActivation = (
     );
     return pending;
   };
+};
+
+/** The call roots {@link HostProviders} read: the call's space, cancellation and agent session. */
+const callRoots = ({
+  spaceId,
+  signal,
+  agent,
+  refresh,
+}: {
+  spaceId: SpaceId | undefined;
+  signal: AbortSignal;
+  agent: PluginProtocol.AgentSession | undefined;
+  refresh: () => Promise<void>;
+}): EdgeServices.HostContext.Subset<EdgeServices.HostContext.CallTags> => {
+  const { HostContext } = EdgeServices;
+  let roots = HostContext.addIf(Context.empty(), HostContext.Abort, { signal });
+  roots = HostContext.addIf(roots, HostContext.Space, spaceId === undefined ? undefined : { spaceId });
+  roots = HostContext.addIf(roots, HostContext.AgentSession, agent);
+  roots = HostContext.addIf(roots, HostContext.WorkingSetRefresh, { refresh });
+  return roots;
 };
 
 const makeContext = async (

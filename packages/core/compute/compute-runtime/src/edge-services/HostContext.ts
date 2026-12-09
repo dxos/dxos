@@ -8,7 +8,8 @@ import * as Context from 'effect/Context';
 
 import { type OpaqueToolkit } from '@dxos/ai';
 import { type DatabaseImpl, type EchoClient } from '@dxos/echo-client';
-import { type EdgeFunctionEnv, type FunctionProtocol, type TraceProtocol } from '@dxos/protocols';
+import { type SpaceId } from '@dxos/keys';
+import { type EdgeFunctionEnv, type FunctionProtocol, type PluginProtocol, type TraceProtocol } from '@dxos/protocols';
 
 /**
  * The root inputs EDGE's service providers are built from, as tags: each host (a plugin bundle's isolate, a process
@@ -56,6 +57,30 @@ export class Toolkits extends Context.Service<Toolkits, readonly OpaqueToolkit.O
   '@dxos/compute-runtime/HostContext/Toolkits',
 ) {}
 
+//
+// Call: what a bundle's host is handed with each call (`PluginProtocol.InvocationScope`).
+//
+
+/** The space the call runs in. */
+export class Space extends Context.Service<Space, { readonly spaceId: SpaceId }>()(
+  '@dxos/compute-runtime/HostContext/Space',
+) {}
+
+/** Aborts when the caller cancels the call. */
+export class Abort extends Context.Service<Abort, { readonly signal: AbortSignal }>()(
+  '@dxos/compute-runtime/HostContext/Abort',
+) {}
+
+/** The agent session the call works for, served by the EDGE process that hosts it. */
+export class AgentSession extends Context.Service<AgentSession, PluginProtocol.AgentSession>()(
+  '@dxos/compute-runtime/HostContext/AgentSession',
+) {}
+
+/** Brings the call's documents up to date with EDGE, after another call may have written them. */
+export class WorkingSetRefresh extends Context.Service<WorkingSetRefresh, { readonly refresh: () => Promise<void> }>()(
+  '@dxos/compute-runtime/HostContext/WorkingSetRefresh',
+) {}
+
 /**
  * A context holding some of `_Tags`, so it promises none of them statically: the providers read each with
  * `Effect.serviceOption`, and `LayerStack` hands the context to them as its ambient services.
@@ -71,8 +96,10 @@ export type ConnectionTags =
   | TraceWriter
   | Toolkits;
 
+export type CallTags = Space | Abort | AgentSession | WorkingSetRefresh;
+
 /** Adds `value` under `tag` unless it is undefined. */
-const addIf = <Self, Shape>(
+export const addIf = <Self, Shape>(
   context: Context.Context<never>,
   tag: Context.Key<Self, Shape>,
   value: Shape | undefined,

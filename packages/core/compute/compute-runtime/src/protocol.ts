@@ -73,6 +73,12 @@ export interface FunctionWrappingOptions {
    * nested call to another plugin's operation sends one.
    */
   resolveObjectReferences?: boolean;
+
+  /**
+   * The host's own service providers and the roots they read, built beside the shared ones in `edge-services/`, e.g.
+   * the `Agent.Service` a plugin bundle's host serves from the call's agent session.
+   */
+  services?: EdgeServices.Extension;
 }
 
 /** A blob backend a host registers under `name`; `default` makes it the storage `Blob.fromBytes` picks when none is named. */
@@ -364,6 +370,7 @@ export class FunctionContext extends Resource {
         db: this.db,
         toolkits: this.opts.toolkits,
       }),
+      this.opts.services,
     );
   }
 }
