@@ -289,4 +289,35 @@ describe('ParticipantControl', () => {
         }).pipe(Effect.provide(makeLayer(calls.client)));
       }),
   );
+
+  it.live('a start right after a stop spawns anew rather than reusing the stopping process', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        const [first] = yield* processesOf(meeting);
+
+        // The first process is still ending when the second start arrives.
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' })).toBe(
+          true,
+        );
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+
+        expect((yield* untilEnded(yield* manager.attach(first.pid)))._tag).toBe('Success');
+        const running = (yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state));
+        expect(running.map((process) => process.pid)).not.toContain(first.pid);
+        expect(running).toHaveLength(1);
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
 });

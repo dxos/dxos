@@ -33,6 +33,12 @@ type Listener = {
 const listeners = new Map<string, Listener>();
 
 /**
+ * Processes this app has sent `stop`: one keeps running until its alarm notices, and a start meanwhile must not reuse it.
+ * A Stop from another device is not seen here; the process then ignores the `listen`.
+ */
+const stopping = new Set<string>();
+
+/**
  * The meeting's participant processes the manager lists as not ended, each hydrated with the definition: a listed
  * process on EDGE takes input only once it has one. Naming the space makes the manager re-read EDGE rather than its
  * cache, so a process another device started is found.
@@ -90,8 +96,8 @@ const submit = (process: Process.Process<MeetingParticipantProcess.Input>, input
     ),
   );
 
-/** A new participant process on EDGE in the meeting's space, or in this host when EDGE cannot run it. */
-const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | undefined) =>
+/** A new participant process on EDGE in the meeting's space, or in this host when EDGE cannot run it or `local` is set. */
+const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | undefined, local = false) =>
   Effect.gen(function* () {
     const definition = MeetingParticipantProcess.make();
     const options = {
@@ -101,9 +107,9 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
       // Detached: the listener outlives whatever started it.
       parentProcessId: undefined,
     };
-    const local = manager.spawn(definition, { ...options, location: { kind: 'local' } });
-    if (!space) {
-      return yield* local;
+    const here = manager.spawn(definition, { ...options, location: { kind: 'local' } });
+    if (!space || local) {
+      return yield* here;
     }
     const onEdge = yield* manager.spawn(definition, { ...options, location: { kind: 'edge', space } }).pipe(
       Effect.flatMap((process) =>
@@ -127,7 +133,7 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
       return onEdge;
     }
     log.warn('starting the participant process here');
-    return yield* local;
+    return yield* here;
   });
 
 /**
@@ -147,10 +153,12 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
   const listener: Listener = { meeting: uri, space, cancelled: false };
   listeners.set(roomId, listener);
 
-  const running = union(
-    previous?.process && !Process.isTerminal(previous.process.status.state) ? previous.process : undefined,
-    yield* listed(manager, uri, space),
-  );
+  // The tracked process only for the same meeting: a process writes to the feed of the meeting it was started for.
+  const tracked =
+    previous?.meeting === uri && previous.process && !Process.isTerminal(previous.process.status.state)
+      ? previous.process
+      : undefined;
+  const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
   for (const process of running) {
     if (yield* submit(process, { _tag: 'listen', meetingId })) {
       listener.process = process;
@@ -158,9 +166,17 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
     }
   }
   if (!listener.process) {
-    const process = yield* spawn(manager, uri, space);
+    let process = yield* spawn(manager, uri, space);
+    // EDGE can still refuse the process after the spawn looked accepted; the tab's own process takes over then.
+    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+      yield* process.terminate();
+      process = yield* spawn(manager, uri, space, true);
+      if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+        listener.process = process;
+        return false;
+      }
+    }
     listener.process = process;
-    yield* submit(process, { _tag: 'listen', meetingId });
   }
 
   if (listener.cancelled) {
@@ -189,6 +205,7 @@ export const stop = Effect.fn('ParticipantControl.stop')(function* (
   }
   const space = listener?.space ?? (meeting && Obj.getDatabase(meeting)?.spaceId);
   for (const process of union(listener?.process, yield* listed(manager, uri, space))) {
+    stopping.add(process.pid);
     yield* submit(process, { _tag: 'stop' });
   }
 });

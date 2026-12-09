@@ -142,8 +142,8 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
         const calls = yield* CallsService.Contract;
 
         /**
-         * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably. A
-         * failed append keeps it stored, so the next alarm, or a restart, appends it.
+         * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably.
+         * Reports whether it landed; a failed append keeps it stored, so the next alarm, or a restart, appends it.
          */
         const appendOne = (accepted: Accepted) =>
           Effect.gen(function* () {
@@ -155,17 +155,22 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
             yield* Database.flush();
             const pending = yield* PendingCell.get;
             yield* PendingCell.set(pending.filter((entry) => entry.id !== accepted.id));
+            return true;
           }).pipe(
             Effect.catchCause((cause) =>
-              Effect.sync(() =>
-                log.warn('transcript line kept for a retry', { id: accepted.id, cause: Cause.pretty(cause) }),
-              ),
+              Effect.sync(() => {
+                log.warn('transcript line kept for a retry', { id: accepted.id, cause: Cause.pretty(cause) });
+                return false;
+              }),
             ),
           );
 
+        /** Appends what is stored, in arrival order, stopping at the first that fails so no later line overtakes it. */
         const appendPending = Effect.gen(function* () {
           for (const accepted of yield* PendingCell.get) {
-            yield* appendOne(accepted);
+            if (!(yield* appendOne(accepted))) {
+              return;
+            }
           }
         });
 
@@ -180,7 +185,7 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
             const accepted: Accepted = { id: EntityId.random(), key, event };
             yield* PendingCell.set([...(yield* PendingCell.get), accepted]);
             yield* SeenCell.set([...seen, key].slice(-SEEN_LIMIT));
-            yield* appendOne(accepted);
+            yield* appendPending;
           });
 
         /**
@@ -269,6 +274,10 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
             Effect.gen(function* () {
               switch (input._tag) {
                 case 'listen':
+                  // A process that accepted `stop` is ending; listening again would outlive the Stop.
+                  if (stopped || (yield* StoppedCell.get)) {
+                    return;
+                  }
                   yield* MeetingIdCell.set(input.meetingId);
                   yield* ctx.setAlarm(alarmDelayMs);
                   return;

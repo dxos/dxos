@@ -321,17 +321,22 @@ feat F-2: CallsService
           human is in the call it closes the socket at once and completes, because a connected agent keeps
           a session open and billed; otherwise it yields the socket's final segments
   req F-2.7:
-    when: the process closes its stream, the last human leaves, RealtimeKit reports `session.ended`, the stream is
-          cancelled, or a step fails that a reconnect cannot repair, including the initial roster read; a drop of
-          the agent WebSocket is not such a failure, and F-2.8 recovers it
+    when: the last human leaves, RealtimeKit reports `session.ended`, or a step fails that a reconnect cannot repair,
+          including the initial roster read; a drop of the agent WebSocket is not such a failure, and F-2.8
+          recovers it
     then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
           its billed minutes stop, and the stream completes
+  req F-2.11:
+    when: the consumer stops reading the stream, as a process does when its listening window ends or it is stopped
+    then: the implementation closes the agent WebSocket with code 4000 and keeps its connection for the meeting, so
+          the meeting's next `transcript` resumes it within the grace period; when none comes, RealtimeKit removes the
+          agent as the grace period ends [D-63]
   req F-2.8:
     when: the agent WebSocket drops
     then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
-          `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s; when the
-          grace period has passed, it connects afresh while a human remains in the call and yields a
-          `TranscriptGap` in arrival order, so readers see where speech may be missing, and otherwise completes;
+          `connection_id`; it pings every 3 s and reconnects when a ping goes unanswered for 2 s, inside the grace
+          period; when the grace period has passed, it connects afresh while a human remains in the call and yields
+          a `TranscriptGap` from the last signal received, in arrival order, so readers see where speech may be missing, and otherwise completes;
           a reconnect attempt that fails closes its own socket with code 1000 before the next attempt
   req F-2.9:
     when: the EDGE implementation's `joinRoom` is called
@@ -1144,7 +1149,7 @@ decision D-63: A listening window's end no longer drops the agent. When its cons
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
-  affects: [F-2.8, F-3.5]
+  affects: [F-2.7, F-2.8, F-2.11, F-3.5]
   why: Review of dxos/dxos#14818: closing every window with 1000 made the visible agent leave and rejoin every 10 minutes and lost the speech in between with no gap marker.
 ```
 
@@ -1167,7 +1172,7 @@ decision D-65: The app tracks the listener it started by the call's room, so Sto
 ```
 
 ```mdl
-decision D-66: The agent is named Kai, as the user asked. Its `custom_participant_id` is under a reserved `dxos-agent-` prefix that calls-service's proxy drops from client requests, and calls-service takes a participant for the agent only by its id and the agent preset together, which no client can set. A grant carries the agent's custom id, so a listener never counts a join under it as a human. compute-service hosts the participant process only where it binds `CALLS_SERVICE`, every mode but prod until prod's RealtimeKit app has the agent preset; elsewhere a spawn is refused and the app transcribes from the tab. Revises [D-58], [D-60].
+decision D-66: The agent's `custom_participant_id` is under a reserved `dxos-agent-` prefix that calls-service's proxy drops from client requests, and calls-service takes a participant for the agent only by its id and the agent preset together, which no client can set. A grant carries the agent's custom id, so a listener never counts a join under it as a human. compute-service hosts the participant process only where it binds `CALLS_SERVICE`, every mode but prod until prod's RealtimeKit app has the agent preset; elsewhere a spawn is refused and the app transcribes from the tab. Revises [D-58], [D-60]; its name follows [D-68].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1180,4 +1185,11 @@ decision D-67: The Meeting stories show the space's processes and trace beside t
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [T-3]
+```
+
+```mdl
+decision D-68: The transcription agent is named Kai.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-2.6, D-66]
 ```

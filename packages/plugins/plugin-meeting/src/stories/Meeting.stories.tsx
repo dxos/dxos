@@ -98,22 +98,41 @@ type StoryArgs = {
 const microphoneUrl = ({ audioFile }: StoryArgs): string =>
   (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || SAMPLE_AUDIO_URL;
 
-/** Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. */
-const useAudioFileMicrophone = (url: string | undefined) => {
+/**
+ * Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. Reports whether
+ * the file is in place, so the call is not shown, and cannot capture the real microphone, until it is.
+ */
+const useAudioFileMicrophone = (url: string | undefined): 'ready' | 'pending' | Error => {
+  const [state, setState] = useState<'ready' | 'pending' | Error>(url ? 'pending' : 'ready');
   useEffect(() => {
     if (!url) {
+      setState('ready');
       return;
     }
+    setState('pending');
     let restore: (() => void) | undefined;
     let disposed = false;
     void audioFileMicrophone(url)
-      .then((microphone) => (disposed ? microphone.restore() : (restore = microphone.restore)))
-      .catch((error) => log.catch(error));
+      .then((microphone) => {
+        if (disposed) {
+          microphone.restore();
+          return;
+        }
+        restore = microphone.restore;
+        setState('ready');
+      })
+      .catch((error) => {
+        log.catch(error);
+        if (!disposed) {
+          setState(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
     return () => {
       disposed = true;
       restore?.();
     };
   }, [url]);
+  return state;
 };
 
 /**
@@ -134,15 +153,24 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
 /** The meeting with the device's microphone, or with an audio file as the microphone when `microphone` is set. */
 const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string }) => {
   const { invitation } = args;
-  useAudioFileMicrophone(microphone);
+  const microphoneState = useAudioFileMicrophone(microphone);
   const account = useTestAccount(new URL('hub/', edgeUrl(args)).href);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
   const attendableId = meeting && Obj.getURI(meeting);
   // The article is an attention target, as a plank is in the app, so its toolbars enable when focused.
   const attention = useAttentionAttributes(attendableId);
-  if (account !== 'bound' || !space || !meeting || !attendableId) {
-    return <Loading data={{ account: describeAccount(account), space: !!space, meeting: !!meeting }} />;
+  if (account !== 'bound' || !space || !meeting || !attendableId || microphoneState !== 'ready') {
+    return (
+      <Loading
+        data={{
+          account: describeAccount(account),
+          space: !!space,
+          meeting: !!meeting,
+          microphone: microphoneState instanceof Error ? microphoneState.message : microphoneState,
+        }}
+      />
+    );
   }
 
   return (
