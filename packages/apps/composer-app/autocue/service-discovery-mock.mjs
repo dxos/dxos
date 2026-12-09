@@ -154,6 +154,8 @@ export const steps = [
         await settings.first().locator('[data-testid="spacePlugin.settings"]').click();
       }
       await visible(page, 'text=Services');
+      // The preparation is not part of the demo.
+      await demo.cut();
     },
   },
   {
@@ -222,7 +224,13 @@ export const steps = [
         subtitle: SUBTITLE,
         position: 'top',
       });
-      await agentIdle(page);
+      // The scripted model pauses between turns, which reads as dead air at full speed.
+      await demo.speed({ factor: 4 });
+      try {
+        await agentIdle(page);
+      } finally {
+        await demo.speed({ factor: 1 });
+      }
       // A paid call's cost reaches its row once the trace feed is indexed, a few seconds after the call.
       await visible(page, '[data-testid="budget.cost-badge"]', 60_000);
     },
@@ -240,7 +248,7 @@ export const steps = [
       }, VIEWPORT);
       await page.waitForTimeout(BEAT);
       // Stepped scrolling reads as a pan, where one smooth jump would skip past the rows.
-      for (let index = 0; index < 8; index++) {
+      for (let index = 0; index < 5; index++) {
         await page.evaluate((selector) => {
           const element = [...document.querySelectorAll(selector)].pop();
           element?.scrollBy({ top: element.clientHeight / 3, behavior: 'smooth' });
