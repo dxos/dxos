@@ -1072,3 +1072,44 @@ decision D-56: The Meeting story spawns the process through the app's `Process.M
   affects: [F-3.1, T-1, T-3]
   why: A story that already asks EDGE shows where the remaining work is, and proves the spawn's target, space and input are what compute-service will receive.
 ```
+
+```mdl
+decision D-57: compute-service hosts the Meeting Participant Process: its key is in compute-service's process table, and the process's Durable Object adds a broker that provides `CallsService` built with `EdgeCallsService.make` over a `CALLS_SERVICE` binding to calls-service's `CallsServiceEntrypoint`. plugin-meeting is published to pkg.pr.new only, as plugin-host-cloudflare is, so edge can import the process. Answers [Q-9].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5, F-3.6]
+  why: The socket then lives exactly as long as the process, and the process needs nothing EDGE-specific; a `HostServiceAdapter` would add a wire service whose only caller is this process.
+```
+
+```mdl
+decision D-58: calls-service's entrypoint takes the caller's space with every call and refuses a meeting whose title, the room id, is not an object of that space. It adds the agent once per meeting under a fixed `custom_participant_id` with the `CF_REALTIME_KIT_AGENT_PRESET` preset (`dxos_call_agent`, hidden), refreshes its token after that, and reads the live roster from the meeting's active session, dropping participants that have left and marking the agent hidden. Fills in [D-40], [D-51].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.2, F-2.6, F-2.7]
+  why: A binding carries no user, and compute-service checked the spawner's membership of the process's space, so the space is what a meeting is checked against. RealtimeKit's meeting participants list everyone ever added; only the active session says who is in the call.
+  source: https://developers.cloudflare.com/api/realtime/kit/sessions/participants/methods/list/
+```
+
+```mdl
+decision D-59: The Meeting Participant Process listens inside its alarm: `listen` arms an alarm now, and each alarm reads the transcript for a 10-minute window, keeping a watchdog alarm one minute past it, then arms the next alarm. The process ends from the alarm that saw the stream end. Fills in [F-3.5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-55
+  affects: [F-3.4, F-3.5]
+  why: On dev EDGE, a listener forked from the spawn's input died with that invocation and the agent left after two seconds; compute-service holds an alarm open for up to 14 minutes and keeps the socket an alarm opened alive until it returns. Each window's end closes the socket with 1000 and the next alarm connects afresh, so up to a few seconds of speech per window can be missed.
+```
+
+```mdl
+question Q-10: Who creates the hidden `dxos_call_agent` preset in the dev and production RealtimeKit apps?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, D-58]
+  context: Neither app has a hidden preset with that name; until one exists, calls-service cannot add the agent. The dev verification ran with `CF_REALTIME_KIT_AGENT_PRESET` pointed at `dxos_call_participant`, so the agent showed as a visible "Transcription" participant.
+  options:
+    - Create it through RealtimeKit's preset API with `permissions.hidden_participant` set, once per app. Recommended.
+    - Create it in the Cloudflare dashboard.
+```
