@@ -323,22 +323,38 @@ export const steps = [
     run: async ({ demo, page }) => {
       // Each line is captioned as it is spoken, and each shared screen maximized once it appears, from the timeline
       // the tracks were cut to.
+      // A line's caption is held until the next event: still tiles give the trimmer nothing that moves, and without
+      // the hold it would cut the pauses and the sound laid under the take would drift.
+      const at = (seconds) => state.joinedAt + seconds * 1_000;
+      let spoken;
+      const hold = (line, until) =>
+        demo.caption({
+          value: line.text,
+          subtitle: CONVERSATION.participants[line.speaker].name,
+          hold: Math.max(0, at(until) - Date.now() - 100),
+        });
       const events = [
         ...TIMELINE.lines.map((line) => ({
           at: line.start,
-          run: () => caption(demo, line.text, CONVERSATION.participants[line.speaker].name),
+          run: (until) => hold((spoken = line), until),
         })),
+        // The shared screen opens on a still frame, so the line being spoken keeps its hold past the click.
         ...(TIMELINE.screenshares ?? []).map(({ start }) => ({
           at: start + SCREENSHARE_SETTLE,
-          run: () => demo.click({ selector: SCREENSHARE_EXPAND, label: 'Expand' }),
+          run: async (until) => {
+            await demo.click({ selector: SCREENSHARE_EXPAND, label: 'Expand' });
+            if (spoken) {
+              await hold(spoken, until);
+            }
+          },
         })),
       ].sort((a, b) => a.at - b.at);
-      for (const event of events) {
-        const wait = state.joinedAt + event.at * 1_000 - Date.now();
+      for (const [index, event] of events.entries()) {
+        const wait = at(event.at) - Date.now();
         if (wait > 0) {
           await page.waitForTimeout(wait);
         }
-        await event.run();
+        await event.run(events[index + 1]?.at ?? TIMELINE.lines.at(-1).end + 0.5);
       }
       const wait = state.joinedAt + (TIMELINE.lines.at(-1).end + 0.5) * 1_000 - Date.now();
       if (wait > 0) {
