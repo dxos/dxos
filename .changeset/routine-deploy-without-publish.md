@@ -1,4 +1,5 @@
 ---
+'@dxos/compute-runtime': patch
 '@dxos/plugin-routine': patch
 ---
 

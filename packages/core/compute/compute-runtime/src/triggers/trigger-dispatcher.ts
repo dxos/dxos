@@ -166,6 +166,11 @@ interface RuntimeTriggerState {
      * Pid of the run's first invocation, stamped on the retry's trace so it shows as the same run.
      */
     runId?: string;
+
+    /**
+     * Whether a person asked for the run being continued, so the retry runs a trigger that is switched off.
+     */
+    manual?: boolean;
   };
 
   /**
@@ -744,7 +749,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         // `RunAgainError` is a request to re-invoke the trigger, not a genuine failure: skip the
         // cooldown and enqueue a pending retry at the tail of the queue.
         runtimeState.cooldownUntil = undefined;
-        runtimeState.retry = { event, enqueuedAt: this._retrySequence++, runId: runId ?? spawnedPid };
+        runtimeState.retry = { event, enqueuedAt: this._retrySequence++, runId: runId ?? spawnedPid, manual };
         log('trigger requested re-invocation', { triggerId: trigger.id });
       } else if (isStaleReferenceCause(result.cause)) {
         // The reference, not the run, is broken: re-running cannot repair it, so park the trigger
@@ -1073,8 +1078,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         const pending: (InvokeTriggerOptions & { enqueuedAt: number })[] = [];
         for (const entry of this._runtimeState.values()) {
           if (entry.retry) {
-            const { enqueuedAt, event, runId } = entry.retry;
-            pending.push({ trigger: entry.trigger, enqueuedAt, event, runId });
+            const { enqueuedAt, event, runId, manual } = entry.retry;
+            pending.push({ trigger: entry.trigger, enqueuedAt, event, runId, manual });
           }
         }
         if (pending.length === 0) {
@@ -1089,12 +1094,12 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
         // Clear the pending flags before invoking; `invokeTrigger` re-sets `retry` (with a fresh
         // sequence number) if the trigger requests yet another re-run.
-        const batch = pending.map(({ trigger, event, runId }): InvokeTriggerOptions => {
+        const batch = pending.map(({ trigger, event, runId, manual }): InvokeTriggerOptions => {
           const entry = this._runtimeState.get(trigger.id);
           if (entry) {
             entry.retry = undefined;
           }
-          return { trigger, event, runId };
+          return { trigger, event, runId, manual };
         });
 
         invocations.push(
