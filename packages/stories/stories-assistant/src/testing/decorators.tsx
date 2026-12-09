@@ -108,6 +108,8 @@ export const config = {
           signaling: true,
           subductionReplicator: true,
           feedReplicator: true,
+          // EDGE runs a space's remote triggers through the identity's agent.
+          agents: true,
         },
       },
       services: {

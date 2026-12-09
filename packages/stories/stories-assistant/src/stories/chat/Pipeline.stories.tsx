@@ -21,6 +21,7 @@ import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import { translations as sheetTranslations } from '@dxos/plugin-sheet/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
+import { type Client, type Config } from '@dxos/react-client';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { TagIndex } from '@dxos/schema';
 import { SupportProvider, SupportRole, seed, moduleSurfaces as supportSurfaces } from '@dxos/stories-support/testing';
@@ -30,7 +31,7 @@ import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlu
 import { Message, Organization, Person } from '@dxos/types';
 
 import { StoryRole } from '../../modules/index.ts';
-import { createDecorators, storyParameters } from '../../testing/index.ts';
+import { config, createDecorators, storyParameters } from '../../testing/index.ts';
 
 const TIMEOUT = { timeout: 60_000 };
 
@@ -66,10 +67,12 @@ type Seeded = { sheet: Sheet.Sheet; script?: Script.Script; routine?: Routine.Ro
 type SeedOptions = {
   /** Whether the pipeline exists already, built and not yet deployed, or is left for the agent to build. */
   readonly pipeline?: boolean;
+  /** Whether the pipeline's trigger runs on EDGE rather than in this page. */
+  readonly remote?: boolean;
 };
 
 /** The support mailbox and the sheet, and (when asked) the pipeline as the agent would leave it before a test. */
-const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Promise<Seeded> => {
+const seedSpace = async (db: Database.Database, { pipeline, remote }: SeedOptions): Promise<Seeded> => {
   const { mailbox } = await seed(db);
   const sheet = db.add(Sheet.make({ name: PipelineSkill.COUNT_EMAILS_SHEET }));
   if (!pipeline) {
@@ -81,6 +84,7 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
     runnable: Ref.make(script),
     spec: Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE }),
     enabled: false,
+    ...(remote ? { remote } : {}),
   });
   const routine = db.add(
     Routine.make({
@@ -95,8 +99,29 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
   return { sheet, script, routine };
 };
 
-const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleContainer.Layout, skills?: string[]) =>
+/**
+ * Registers the identity's EDGE agent and admits it to the HALO: EDGE runs a space's triggers only through that
+ * agent, which joins each replicated space once its feed is notarized there.
+ */
+const provisionEdgeAgent = async (client: Client) => {
+  const service = client.services.services.EdgeAgentService;
+  if (!service) {
+    throw new Error('The client exposes no EdgeAgentService; the story config enables no EDGE features.');
+  }
+  await service.createAgent(undefined, { timeout: 30_000 });
+};
+
+type DecoratorOptions = SeedOptions & {
+  readonly config?: Config;
+};
+
+const decorators = (
+  { config: storyConfig, ...options }: DecoratorOptions,
+  layout: (seeded: Seeded) => ModuleContainer.Layout,
+  skills?: string[],
+) =>
   createDecorators({
+    config: storyConfig,
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -118,7 +143,12 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
       SheetPlugin.make(),
       ModuleSurfacesPlugin.make('org.dxos.stories.support.modules', supportSurfaces),
     ],
-    onInit: async ({ space }) => layout(await seedSpace(space.db, options)),
+    onInit: async ({ client, space }) => {
+      if (options.remote) {
+        await provisionEdgeAgent(client);
+      }
+      return layout(await seedSpace(space.db, options));
+    },
     onChatCreated: async ({ db, binder }) => {
       const objects = [
         ...(await db.query(Filter.type(Mailbox.Mailbox)).run()),
@@ -222,4 +252,23 @@ export const Flow: Story = {
       await waitFor(() => expect(outputs()).toBe(8), TIMEOUT);
     });
   },
+};
+
+/**
+ * {@link Flow} against a local EDGE stack (`pnpm stack start` in dxos/edge, on :8787): the trigger is remote, so
+ * once enabled each run happens on EDGE, through the identity's agent, and its writes replicate back to the sheet.
+ * Live, so excluded from CI.
+ *
+ * 1. Click Run: the pipeline runs here, by hand, over the mail so far.
+ * 2. Click Enable, then send more messages: EDGE runs the pipeline on each, and the sheet follows.
+ * 3. Edit the script and send another message: the next run on EDGE uses the edit.
+ * 4. Click Reset: EDGE reads the feed again from the start.
+ */
+export const Edge: Story = {
+  decorators: decorators({ config: config.edgeLocal, pipeline: true, remote: true }, ({ sheet }) => [
+    [SupportRole.Messages, Cell.article(sheet)],
+    [SupportRole.Routine],
+    [SupportRole.Script],
+  ]),
+  tags: ['!test'],
 };
