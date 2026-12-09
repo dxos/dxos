@@ -3,16 +3,19 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { useCallback } from 'react';
+import * as Atom from 'effect/reactivity/Atom';
+import React, { useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { useSoundEffect } from '@dxos/react-ui-audio';
+import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { Call, Lobby } from '#components';
 import { CallsCapabilities } from '#types';
+
+import { CallsNamespace } from '../../namespace.ts';
 
 export type CallArticleProps = {
   role?: string;
@@ -25,7 +28,7 @@ export type CallArticleProps = {
  * Video/participant grid for a call room. Shows the live grid only when joined to *this* `roomId`;
  * otherwise the lobby (join), even while another call is in progress.
  */
-export const CallArticle = ({ roomId }: CallArticleProps) => {
+export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
   const callManager = Hooks.useCapability(CallsCapabilities.Manager);
   const provider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const joined = useAtomValue(callManager.joinedAtom);
@@ -45,11 +48,36 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
     void provider?.leave();
   }, [provider, callManager, leaveSound]);
 
+  // Other plugins' items for this room (e.g. transcription), so the call knows nothing about them.
+  const menus = Hooks.useCapabilities(CallsCapabilities.CallMenu);
+  const itemsAtom = useMemo(
+    () => Atom.make((get) => menus.flatMap((menu) => get(menu.items(roomId)))),
+    [menus, roomId],
+  );
+  const items = useAtomValue(itemsAtom);
+  const menuActions = useMenuBuilder(
+    () =>
+      MenuBuilder.make()
+        .root({ label: ['call-toolbar.menu', { ns: CallsNamespace.key }] })
+        .subgraph((builder) => {
+          for (const item of items) {
+            builder.action(
+              item.id,
+              item.properties,
+              () => void Promise.resolve(item.run()).catch((error) => log.catch(error)),
+            );
+          }
+          return builder;
+        })
+        .build(),
+    [items],
+  );
+
   return (
     <Call.Root>
       <Panel.Root>
         <Panel.Header>
-          <Toolbar.Root />
+          <ActionToolbar {...menuActions} attendableId={attendableId} />
         </Panel.Header>
         <Panel.Body asChild>
           <Call.Viewport>

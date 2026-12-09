@@ -3,30 +3,21 @@
 //
 
 /**
- * Live meeting stories against the preview EDGE, with the meeting plugin and everything it builds on loaded, and the
+ * A live meeting against the preview EDGE, with the meeting plugin and everything it builds on loaded, and the
  * client's EDGE features set as Composer sets them.
  *
- * Each tab boots its own identity and its own space, and its calls appear once the identity is bound to a
- * `test+*@dxos.org` account, since calls-service serves account holders only.
- *
- * - `Default`: the call alone in the shared room `ROOM_ID`, so a window per participant makes a multi-party call — the
- *   lobby, then the participant grid with its hover toolbar (mic, camera, screenshare, raised hand, leave).
- * - `Transcription`: the shared-room call beside this tab's own meeting; Start transcription makes that meeting the
- *   call's and shares the flag. The meeting stays per tab, and since the call's meeting is call-wide, the transcript
- *   lands in the meeting of the tab that last started transcription.
- * - `SharedMeeting` (shown as Meeting): the meeting as Composer shows it, one article whose Call tab joins the meeting's own room. A fresh load
- *   makes a new space; its invite link opens the story as a guest that joins that space, so every tab shows the same
- *   meeting, its call and its transcript.
+ * The meeting is on the left and its call (the meeting's own room) on the right; Start transcription is in the call's
+ * menu once joined. Each tab boots its own identity, and its call appears once the identity is bound to a
+ * `test+*@dxos.org` account, since calls-service serves account holders only. A fresh load makes a new space; its
+ * invite link opens the story as a guest that joins that space, so every tab shows the same meeting, its call and
+ * its transcript.
  *
  * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`.
  */
-
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -37,7 +28,6 @@ import { useQuery } from '@dxos/echo-react';
 import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
@@ -64,13 +54,10 @@ import { Text } from '@dxos/schema';
 import { Transcript } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
-import { Meeting, MeetingActivity, MeetingOperation } from '#types';
+import { Meeting } from '#types';
 
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
-
-/** The swarm topic and the RealtimeKit meeting title, so every tab running these stories lands in one call. */
-const ROOM_ID = 'storybook:plugin-meeting:standup';
 
 /** The meeting's own space: an identity's default space is locked to its owner, so it cannot be shared. */
 const MEETING_SPACE_NAME = 'Standup';
@@ -81,80 +68,6 @@ const DISPLAY_NAMES = ['Astrid Holm', 'Bruno Okafor', 'Chiara Rossi', 'Dev Malho
 type StoryArgs = {
   /** A `Meeting` invite code: the tab joins the inviter's space instead of using a meeting of its own. */
   invitation?: string;
-};
-
-const CallView = () => {
-  const account = useTestAccount(HUB_URL);
-  // In the app the plank carries the attendable attribute; without it the article's toolbar stays disabled.
-  const attentionAttrs = useAttentionAttributes(ROOM_ID);
-  if (account !== 'bound') {
-    return <Loading data={{ account: describeAccount(account) }} />;
-  }
-
-  return (
-    <Layout.Flex column grow {...attentionAttrs}>
-      <Surface.Surface
-        type={AppSurface.Article}
-        data={{ subject: { roomId: ROOM_ID }, attendableId: ROOM_ID }}
-        limit={1}
-      />
-    </Layout.Flex>
-  );
-};
-
-const TranscriptionView = () => {
-  const space = useMeetingSpace();
-  const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
-  const callManager = Hooks.useCapabilities(CallsCapabilities.Manager)[0];
-  const attentionAttrs = useAttentionAttributes(meeting && Obj.getURI(meeting));
-  if (!meeting || !callManager) {
-    return <Loading data={{ meeting: !!meeting, callManager: !!callManager }} />;
-  }
-
-  return (
-    <Layout.Flex column grow>
-      <Toolbar.Root>
-        <TranscriptionToggle meeting={meeting} />
-      </Toolbar.Root>
-      <Layout.Grid cols={2} gap='sm' grow>
-        <CallView />
-        <Layout.Flex column grow {...attentionAttrs}>
-          <Surface.Surface
-            type={AppSurface.Article}
-            data={{ subject: meeting, attendableId: Obj.getURI(meeting) }}
-            limit={1}
-          />
-        </Layout.Flex>
-      </Layout.Grid>
-    </Layout.Flex>
-  );
-};
-
-/** The meeting article offers this toggle only in the meeting's own room, which `ROOM_ID` is not. */
-const TranscriptionToggle = ({ meeting }: { meeting: Meeting.Meeting }) => {
-  const callManager = Hooks.useCapability(CallsCapabilities.Manager);
-  const { invokePromise } = Hooks.useOperationInvoker();
-  const joined = useAtomValue(callManager.joinedAtom);
-  const enabled = MeetingActivity.isTranscriptionEnabled(
-    useAtomValue(callManager.activityAtom(MeetingActivity.TRANSCRIPTION_KEY)),
-  );
-
-  const handleToggle = useCallback(async () => {
-    if (!enabled) {
-      // The transcript sink writes to the call's active meeting, and joining a room does not choose one.
-      await invokePromise(MeetingOperation.SetActive, { object: meeting });
-    }
-    await invokePromise(MeetingOperation.SetTranscription, { enabled: !enabled });
-  }, [enabled, invokePromise, meeting]);
-
-  return (
-    <Button.Root
-      icon={enabled ? 'ph--subtitles-slash--regular' : 'ph--subtitles--regular'}
-      label={enabled ? 'Stop transcription' : 'Start transcription'}
-      disabled={!joined}
-      onClick={handleToggle}
-    />
-  );
 };
 
 /**
@@ -176,21 +89,32 @@ const MeetingView = ({ invitation }: StoryArgs) => {
   const account = useTestAccount(HUB_URL);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
-  const attentionAttrs = useAttentionAttributes(meeting && Obj.getURI(meeting));
-  if (account !== 'bound' || !space || !meeting) {
+  // A call is identified by its anchor's URI, so the meeting's own room is shared by everyone in its space.
+  const roomId = meeting && Obj.getURI(meeting);
+  // Each column is its own attention target, as a plank is in the app, so its toolbar enables when focused.
+  const meetingAttention = useAttentionAttributes(roomId);
+  const callAttention = useAttentionAttributes(roomId && `${roomId}#call`);
+  if (account !== 'bound' || !space || !meeting || !roomId) {
     return <Loading data={{ account: describeAccount(account), space: !!space, meeting: !!meeting }} />;
   }
 
   return (
-    <Layout.Flex column grow {...attentionAttrs}>
+    <Layout.Flex column grow>
       <Toolbar.Root>
         <InviteActions space={space} />
       </Toolbar.Root>
-      <Surface.Surface
-        type={AppSurface.Article}
-        data={{ subject: meeting, attendableId: Obj.getURI(meeting) }}
-        limit={1}
-      />
+      <Layout.Grid cols={2} gap='sm' grow>
+        <Layout.Flex column grow {...meetingAttention}>
+          <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId: roomId }} limit={1} />
+        </Layout.Flex>
+        <Layout.Flex column grow {...callAttention}>
+          <Surface.Surface
+            type={AppSurface.Article}
+            data={{ subject: { roomId }, attendableId: `${roomId}#call` }}
+            limit={1}
+          />
+        </Layout.Flex>
+      </Layout.Grid>
     </Layout.Flex>
   );
 };
@@ -343,14 +267,6 @@ export default meta;
 type Story = StoryObj<StoryArgs>;
 
 export const Default: Story = {
-  render: () => <CallView />,
-};
-
-export const Transcription: Story = {
-  render: () => <TranscriptionView />,
-};
-
-export const SharedMeeting: Story = {
   name: 'Meeting',
   render: (args) => <MeetingView {...args} />,
   argTypes: { invitation: { control: 'text' } },

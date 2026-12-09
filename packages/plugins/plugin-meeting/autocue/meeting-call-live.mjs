@@ -3,9 +3,9 @@
 //
 
 /**
- * A live call fills a meeting's transcript: the Meeting story's Transcription variant joins the stories' shared
- * RealtimeKit room on the preview EDGE, turns transcription on, and each segment RealtimeKit transcribes from the
- * speaker's microphone lands in the meeting's Transcript tab.
+ * A live call fills a meeting's transcript: the Meeting story joins its meeting's own RealtimeKit room on the preview
+ * EDGE, turns transcription on from the call's menu, and each segment RealtimeKit transcribes from the speaker's
+ * microphone lands in the meeting's Transcript tab.
  *
  * @title Transcribe a live call into its meeting
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-4
@@ -14,11 +14,11 @@
  *   DX_STORIES=plugins/plugin-meeting VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve
  *   MEETING_TRACK=$PWD/temp/meeting-live/speaker.webm node .agents/skills/autocue/scripts/driver.mjs --port 7333 \
  *     --out /tmp/demo \
- *     --url 'http://localhost:9009/iframe.html?id=plugins-plugin-meeting-stories-meeting--transcription&viewMode=story' \
+ *     --url 'http://localhost:9009/iframe.html?id=plugins-plugin-meeting-stories-meeting--default&viewMode=story' \
  *     --chromium-args --autoplay-policy=no-user-gesture-required,--force-webrtc-ip-handling-policy=disable_non_proxied_udp
  *
  * The microphone is `fake-media.mjs` playing `MEETING_TRACK`, a VP8/VP9 + Opus WebM that opens on 3 s of silence. The
- * take used the Transcription story's hosted London clip:
+ * take used the hosted London clip:
  *
  *   curl -sS -o london.m4a https://media.dxos.network/audio-london.m4a
  *   ffmpeg -f lavfi -i color=c=0x1f2937:s=1280x720:r=25 -f lavfi -t 3 -i anullsrc=r=48000:cl=mono -i london.m4a \
@@ -39,9 +39,9 @@ const SPEAKER = 'Alice';
 const JOIN_CALL = 'button:text-is("Join")';
 const LEAVE_CALL = 'button:text-is("Leave")';
 const UNMUTE = 'button[aria-label="Unmute"]';
-/** The story toolbar's toggle carries its label as text; the call toolbar's twin is icon-only. */
-const START_TRANSCRIPTION = 'button:has-text("Start transcription")';
-const STOP_TRANSCRIPTION = 'button:has-text("Stop transcription")';
+/** The call menu's toggle is icon-only, so it is found by its label. */
+const START_TRANSCRIPTION = 'button[aria-label="Start transcription"]';
+const STOP_TRANSCRIPTION = 'button[aria-label="Stop transcription"]';
 const TRANSCRIPT_TAB = 'button[aria-label="Transcript"]';
 /** Each transcript row starts with its offset into the meeting. */
 const ROW_TIME = /^\d\d:\d\d:\d\d$/;

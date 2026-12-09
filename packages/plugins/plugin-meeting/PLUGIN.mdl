@@ -58,7 +58,6 @@ component MeetingArticle
   actions:
     generateSummary() → void          # invokes op:Summarize
     regenerateSummary() → void        # same as generateSummary; label differs
-    toggleTranscription() → void      # invokes op:SetTranscription; offered while in this meeting's own call
   layout: |
     ┌─────────────────────────┐
     │  Notes section          │
@@ -143,10 +142,11 @@ op SetTranscription
   desc: Turns transcription on or off for everyone in the call, as its own call activity (`TranscriptionPayload`), apart from the meeting activity.
   input:
     enabled: boolean
+    roomId?: string             # the call's anchor URI; when starting, activates the room's meeting (a new one for a channel)
   output: void
-  effects: [calls:activity]
+  effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: Both toggles invoke it, the channel call's and the one on MeetingArticle's toolbar.
+  note: The only toggle is the call menu's item (capability:CallsCapabilities.CallMenu), offered while joined to that room.
 ```
 
 ```mdl
@@ -219,9 +219,10 @@ feat F-3: Real-Time Transcription
       never reorders the feed and a meeting selected mid-call still receives the segments that follow
 
   req F-3.6:
-    when: the user is in a Meeting's own call (started from its Call tab)
-    then: MeetingArticle's toolbar offers Start transcription (Stop once on), which invokes op:SetTranscription, as the
-      channel call's toggle does
+    when: the user is joined to a call (a Meeting's own room or a channel's)
+    then: the call article's menu offers Start transcription (Stop once on), contributed through
+      capability:CallsCapabilities.CallMenu; it invokes op:SetTranscription with the room, which makes the room's
+      meeting active first (a channel's call creates one when none is active and opens the transcript companion)
 
   req F-3.7:
     when: a transcript source other than a call writes (a simulated call)
@@ -477,14 +478,14 @@ test QA-2: A four-person meeting call, with notes taken during it
 ```mdl
 test QA-4: A live call's transcript fills the meeting
   desc: |
-    The call path end to end against the preview EDGE: the Meeting story's `Transcription` variant joins the stories'
-    shared call room, turns transcription on, and RealtimeKit's transcript of the local speaker lands in the meeting's
+    The call path end to end against the preview EDGE: the Meeting story joins its meeting's own call room, turns
+    transcription on from the call's menu, and RealtimeKit's transcript of the local speaker lands in the meeting's
     Transcript tab. The story binds its identity to a test account itself. Needs a network and a microphone.
   actors: human
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/Meeting` `Transcription` in isolation mode
+    - storybook serves `plugins/plugin-meeting/stories/Meeting` `Default` in isolation mode
   steps:
     - name: Join the call
       do: Point at the call, and click Join in its toolbar.
@@ -493,7 +494,7 @@ test QA-4: A live call's transcript fills the meeting
       do: Click Unmute in the call's toolbar.
       expect: the tile no longer shows the muted marker
     - name: Start transcription
-      do: Click Start transcription in the story's toolbar.
+      do: Click Start transcription in the call's toolbar.
       expect: the button turns to Stop transcription
     - name: Read the transcript
       do: Speak, and watch the meeting's Transcript tab.
@@ -519,11 +520,11 @@ test QA-5: Two tabs share one meeting through an invitation
       do: Click Open as guest in the story's toolbar.
       expect: a new tab opens the same story, and its Notes read "Agenda" once the space has joined
     - name: Join the meeting's call from both tabs
-      do: In each tab, open the Call tab and click Join.
+      do: In each tab, click Join in the call beside the meeting.
       expect: each tab's grid shows two participants
     - name: Start transcription
-      do: In the host tab, click Start transcription in the meeting's toolbar.
-      expect: both tabs' toolbars turn to Stop transcription
+      do: In the host tab, click Start transcription in the call's toolbar.
+      expect: both tabs' call toolbars turn to Stop transcription
 ```
 
 ---
@@ -694,6 +695,32 @@ decision D-19: The meetings list component is named `MeetingList`, matching the 
   date: 2026-12-08
   by: user:richburdon
   affects: [MeetingList]
+```
+
+```mdl
+decision D-20: The Meeting stories are one story: the meeting on the left and its call on the right, with no CallSidebar; the call article's menu starts and stops transcription, and the duplicate toggles (MeetingArticle's toolbar item and the channel call's floating action) are removed.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-3.6, MeetingArticle, QA-4, QA-5]
+  supersedes: D-18
+```
+
+```mdl
+decision D-21: The story's call is the meeting's own room (its URI), so every tab joined to the space shares one call, and QA-4 runs the `Default` story. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-4]
+  why: A fixed shared room would separate the call from the meeting the transcript is written to.
+```
+
+```mdl
+decision D-22: op:SetTranscription takes the call's room: starting transcription makes the room's meeting active, or, for a channel's room with no active meeting, creates and adds one and opens the transcript companion, as the removed channel action did. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SetTranscription, F-3.6]
+  why: The call menu's item only knows the room id, and the sink writes to the active meeting, so activation must follow from the room.
 ```
 
 ## Appendix: Extension Definitions
