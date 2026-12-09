@@ -9,6 +9,7 @@ import * as Stream from 'effect/Stream';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as ModuleImport from '@dxos/app-framework/ModuleImport';
 import type * as PluginManager from '@dxos/app-framework/PluginManager';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
@@ -35,6 +36,8 @@ const UNDO_TOAST_DURATION = 10_000;
  *   on start / success / failure.
  * - Undo toasts come from the history tracker's `undoable` stream (it owns the undo registry lookup);
  *   the toast action triggers `historyTracker.undoPromise()`.
+ * - Module import failures come from the framework's `ModuleImport` channel; the toast offers a reload,
+ *   which fetches the current build.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -136,13 +139,18 @@ export default Capability.makeModule(
     //
 
     let hasShownFailureToast = false;
+    let hasShownImportFailureToast = false;
 
     const handleFailures = (failures: readonly PluginManager.PluginFailure[]) => {
       if (failures.length === 0) {
         hasShownFailureToast = false;
         return;
       }
-      if (hasShownFailureToast) {
+      // A failed import is already offered a reload, which the registry cannot fix.
+      if (
+        hasShownFailureToast ||
+        (hasShownImportFailureToast && failures.every((failure) => ModuleImport.isImportFailure(failure.error)))
+      ) {
         return;
       }
       hasShownFailureToast = true;
@@ -166,6 +174,34 @@ export default Capability.makeModule(
     };
 
     const unsubscribeFailures = registry.subscribe(manager.failed, handleFailures);
+
+    //
+    // Module import failures — one persistent toast prompting a reload.
+    //
+
+    const handleImportFailure = () => {
+      if (hasShownImportFailureToast) {
+        return;
+      }
+      hasShownImportFailureToast = true;
+      const state = registry.get(ephemeralAtom);
+      const toast: LayoutOperation.Toast = {
+        id: 'module-import-failure',
+        title: ['module-import-failure.title', { ns: DeckNamespace.key }],
+        description: ['module-import-failure.description', { ns: DeckNamespace.key }],
+        icon: 'ph--arrow-clockwise--regular',
+        // Stays until acted on: the failed part of the app stays broken until the page reloads.
+        duration: Number.POSITIVE_INFINITY,
+        actionLabel: ['module-import-failure-action.label', { ns: DeckNamespace.key }],
+        actionAlt: ['module-import-failure-action.alt', { ns: DeckNamespace.key }],
+        onAction: () => window.location.reload(),
+      };
+      // The plugin-failure toast would point at the registry for what the reload fixes.
+      const toasts = state.toasts.filter(({ id }) => id !== 'plugin-failure');
+      registry.set(ephemeralAtom, { ...state, toasts: upsertToast(toasts, toast) });
+    };
+
+    const unsubscribeImportFailures = ModuleImport.subscribe(handleImportFailure);
 
     //
     // Undo — driven by the history tracker's `undoable` stream (it owns the registry lookup).
@@ -210,6 +246,7 @@ export default Capability.makeModule(
       Effect.gen(function* () {
         unsubscribeMonitor();
         unsubscribeFailures();
+        unsubscribeImportFailures();
         yield* Fiber.interrupt(undoFiber);
       }),
     );

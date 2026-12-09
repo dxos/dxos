@@ -436,7 +436,7 @@ class ManagerImpl implements PluginManager {
     }
     const pluginId = this._state.pluginIdOfModule(message.module);
     if (pluginId !== undefined) {
-      this._catalog.scheduleAutoDisable(pluginId);
+      this._catalog.scheduleAutoDisable(pluginId, message.error);
     }
   }
 

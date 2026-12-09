@@ -34,6 +34,7 @@ import {
   MissingProviderError,
   ProvidesMismatchError,
 } from '../errors.ts';
+import * as ModuleImport from '../module-import.ts';
 import * as Plugin from '../plugin.ts';
 import { PluginManagerError } from './errors.ts';
 import * as PluginManager from './plugin-manager.ts';
@@ -1965,6 +1966,64 @@ describe('PluginManager', () => {
         // The plugin was added to `enabled` before the lazy resolution failed,
         // so the auto-disable fork should clear it.
         yield* waitFor(registry, manager.enabled, (ids) => !ids.includes(lazyMeta.profile.key));
+      }),
+    );
+
+    it.effect('reports a failed lazy plugin import and keeps the plugin enabled for a reload', () =>
+      Effect.gen(function* () {
+        ModuleImport.clear();
+        const lazyMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleChunk'), name: 'Stale Chunk' });
+        const LazyTest = Plugin.lazy(lazyMeta, () =>
+          // @effect-diagnostics-next-line globalErrorInEffectFailure:off
+          Promise.reject<{ default: Plugin.PluginFactory }>(
+            new TypeError('Failed to fetch dynamically imported module'),
+          ),
+        );
+        plugins = [LazyTest()];
+
+        const reported: ModuleImport.Failure[] = [];
+        const unsubscribe = ModuleImport.subscribe((failure) => reported.push(failure));
+        const registry = Registry.make();
+        const manager = PluginManager.make({ pluginLoader, registry });
+        yield* manager.add(lazyMeta.profile.key);
+        const exit = yield* Effect.exit(manager.enable(lazyMeta.profile.key));
+        unsubscribe();
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.strictEqual(reported.length, 1);
+        assert.strictEqual(reported[0].id, lazyMeta.profile.key);
+        assert.strictEqual(reported[0].source, 'plugin');
+        assert.strictEqual(manager.getFailed()[0].id, lazyMeta.profile.key);
+        assert.isTrue(ModuleImport.isImportFailure(manager.getFailed()[0].error));
+        assert.include(registry.get(manager.enabled), lazyMeta.profile.key);
+      }),
+    );
+
+    it.effect('reports a failed module body import as a ModuleImportError', () =>
+      Effect.gen(function* () {
+        ModuleImport.clear();
+        const meta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleModule'), name: 'Stale Module' });
+        const StalePlugin = Plugin.define(meta).pipe(
+          Plugin.addModule(
+            Capability.lazyModule('Stale', { activatesOn: ActivationEvents.Startup, provides: [] }, () =>
+              // @effect-diagnostics-next-line globalErrorInEffectFailure:off
+              Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+            ),
+          ),
+          Plugin.make,
+        );
+        plugins = [StalePlugin()];
+
+        const manager = PluginManager.make({ pluginLoader });
+        yield* manager.add(meta.profile.key);
+        yield* manager.enable(meta.profile.key);
+        yield* Effect.exit(manager.activate(ActivationEvents.Startup));
+
+        const [failure] = ModuleImport.getFailures();
+        assert.isDefined(failure);
+        assert.strictEqual(failure.source, 'module');
+        assert.isTrue(ModuleImport.ModuleImportError.is(failure.error));
+        assert.instanceOf(failure.error.cause, TypeError);
       }),
     );
 
