@@ -151,6 +151,14 @@ type SpeakerSegment
 ```
 
 ```mdl
+type TranscriptGap
+  desc: A span of the call whose speech may be missing, because the agent reconnected after RealtimeKit's resume grace period.
+  fields:
+    from: string                   # ISO-8601: when the agent WebSocket dropped
+    to: string                     # ISO-8601: when the fresh connection subscribed
+```
+
+```mdl
 type MediaState
   desc: The device's call, as the UI renders it.
   fields:
@@ -220,7 +228,7 @@ service CallsService
     joinRoom(roomId: string, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
     findMeeting(roomId: string) → string?                       # the room's meeting id, never creating one [F-2.10]
     participants(meetingId: string) → Participant[]             # [F-2.3]
-    transcript(meetingId: string) → Stream<SpeakerSegment>      # every speaker's final segments [F-2.4]
+    transcript(meetingId: string) → Stream<SpeakerSegment | TranscriptGap>  # every speaker's final segments, and each gap [F-2.4, F-2.8]
   errors:
     CallsError: calls-service or RealtimeKit refused or failed
     NotAllowed: the caller is not a member of the space of the room's object
@@ -313,15 +321,16 @@ feat F-2: CallsService
           human is in the call it closes the socket at once and completes, because a connected agent keeps
           a session open and billed; otherwise it yields the socket's final segments
   req F-2.7:
-    when: the process closes its stream, the last human leaves, or RealtimeKit reports `session.ended`
+    when: the process closes its stream, the last human leaves, RealtimeKit reports `session.ended`, or any step
+          fails or is cancelled after the agent WebSocket connects, including the roster read
     then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
           its billed minutes stop, and the stream completes
   req F-2.8:
     when: the agent WebSocket drops
     then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
           `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s; when the
-          grace period has passed, it connects afresh while a human remains in the call, writes a gap
-          marker to the feed so readers see where speech may be missing, and otherwise completes
+          grace period has passed, it connects afresh while a human remains in the call and yields a
+          `TranscriptGap` in arrival order, so readers see where speech may be missing, and otherwise completes
   req F-2.9:
     when: the EDGE implementation's `joinRoom` is called
     then: it fails with `NotSupported`, because a process on EDGE listens to a call and never joins one
@@ -342,7 +351,8 @@ feat F-3: Meeting Participant Process
   req F-3.2:
     when: the process runs
     then: it listens through `CallsService.transcript(meetingId)` and appends each segment to the
-          `Meeting`'s transcript feed once, in arrival order, with the segment's speaker as the message's sender
+          `Meeting`'s transcript feed once, in arrival order, with the segment's speaker as the message's sender;
+          it appends each `TranscriptGap` as a gap marker at its place in that order
   req F-3.3:
     when: the same segment arrives twice, or the process restarts between an append and its bookkeeping
     then: the feed holds the segment once: the process stores each accepted segment with its message id
@@ -948,4 +958,35 @@ decision D-46: `CallsService` is a `Service.make` contract whose methods take re
   supersedes: D-18
   affects: [CallsService, MediaService, RealtimeKitSession]
   why: The repo builds services through `Service.make` (rule `service-via-shared-factory`), and `@dxos/compute/Service` keeps a contract for what crosses hosts and a plain tag for what stays in one.
+```
+
+```mdl
+decision D-47: The EDGE `transcript` closes the agent WebSocket with code 1000 on every failure or cancellation after the socket connects, including a failed roster read. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.7]
+  why: A connected agent keeps a RealtimeKit session open and billed, and a failed roster read otherwise left the socket open with no rule to close it.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-48: The transcript stream carries gaps: its elements are `SpeakerSegment | TranscriptGap`, and the process appends each gap to the feed as a marker in arrival order. Fills in [D-41].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [TranscriptGap, CallsService, F-2.8, F-3.2]
+  why: The listener detects the gap but the process owns the feed, so the gap needs a declared channel; the stream the process already reads keeps it in order with the speech around it.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-49: The EDGE `transcript` subscribes the agent WebSocket before it reads the roster and closes the socket at once when no human is in the call.
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-38
+  affects: [F-2.6]
+  why: [D-40] moved the roster read after the subscription, so a leave between them is reported; D-38's connect-only-when-occupied rule cannot hold with that order.
+  source: https://github.com/dxos/dxos/pull/14811
 ```
