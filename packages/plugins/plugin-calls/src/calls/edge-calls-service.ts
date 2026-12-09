@@ -6,6 +6,7 @@ import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
@@ -23,17 +24,20 @@ export const AGENT_WS_PROTOCOL = 'realtimekit.v1';
 
 /** RealtimeKit keeps a dropped agent's connection, and queues its events, for this long. */
 export const RESUME_GRACE = Duration.seconds(5);
-export const PING_INTERVAL = Duration.seconds(20);
-export const PING_TIMEOUT = Duration.seconds(10);
+/** Pings notice a silent drop inside the grace period, while the connection can still resume. */
+export const PING_INTERVAL = Duration.seconds(3);
+export const PING_TIMEOUT = Duration.seconds(2);
 /** How long a fresh connection may take to report `session.started` before the attempt counts as failed. */
 export const SESSION_START_TIMEOUT = Duration.seconds(10);
 const RESUME_BACKOFF = Duration.millis(500);
 const RECONNECT_BACKOFF_MAX = Duration.seconds(30);
+/** Fresh tokens RealtimeKit may refuse in a row before the listener fails rather than minting another. */
+const MAX_TOKEN_REFUSALS = 3;
 
 /** A client close that makes RealtimeKit remove the agent at once, with no grace period. */
 export const CLOSE_LEAVE = 1000;
 /** A client close that keeps the agent's connection for the grace period, so it can resume. */
-const CLOSE_RESUMABLE = 4000;
+export const CLOSE_RESUMABLE = 4000;
 
 /** The agent's participant, as calls-service added it for one meeting. */
 export type AgentGrant = {
@@ -41,6 +45,8 @@ export type AgentGrant = {
   token: string;
   /** The agent's own RealtimeKit participant id, so its own join is not counted as a human. */
   participantId: string;
+  /** The agent's `custom_participant_id`: whoever joins under it is an agent, never a human. */
+  customParticipantId: string;
 };
 
 /**
@@ -49,11 +55,11 @@ export type AgentGrant = {
  */
 export type EdgeCallsBackend = {
   findMeeting: (roomId: string) => Effect.Effect<string | undefined, Service.CallError>;
-  /** The meeting's live roster, hidden participants marked. */
+  /** The meeting's live roster, its agent marked `hidden`. */
   participants: (meetingId: string) => Effect.Effect<readonly CallsService.Participant[], Service.CallError>;
   /**
-   * Adds the agent to the meeting as a hidden participant and returns its token. Fails with `NotAllowed` unless the
-   * meeting's room is in the process's own space.
+   * Adds the agent to the meeting, or mints a new token for the one already added, and returns the token. Fails with
+   * `NotAllowed` unless the meeting is titled with a room in the process's own space.
    */
   grantAgent: (meetingId: string) => Effect.Effect<AgentGrant, Service.CallError>;
 };
@@ -102,8 +108,9 @@ const hasWebSocket = (response: Response): response is Response & { webSocket: W
  */
 export const workerdAgentSocket: AgentSocketConnect = ({ url, token }, handlers) =>
   Effect.tryPromise({
-    try: () =>
+    try: (signal) =>
       fetch(url.replace(/^wss:/, 'https:'), {
+        signal,
         headers: {
           'Upgrade': 'websocket',
           'Authorization': `Bearer ${token}`,
@@ -216,6 +223,22 @@ type Signal =
 type Outcome = { _tag: 'complete'; reason: string } | { _tag: 'reconnect'; fresh: boolean };
 
 /**
+ * A socket closed resumably because its consumer stopped reading, as at the end of a process's listening window, kept
+ * so the meeting's next listener resumes it within the grace period.
+ */
+type Parked = {
+  grant: AgentGrant;
+  connectionId: string;
+  /** When the socket was closed: the grace period runs from here. */
+  closedAt: number;
+  /** When its last signal arrived: if the resume fails, the gap starts here. */
+  lastSignalAt: number;
+  peers: ReadonlyMap<string, string>;
+};
+
+const isoTime = (millis: number) => new Date(millis).toISOString();
+
+/**
  * One listener: the agent's socket for one meeting, kept alive across drops, yielding final segments and gaps to
  * `output`. Runs until the meeting ends, the last human leaves, or a failure a reconnect cannot repair.
  */
@@ -224,20 +247,25 @@ const listen = ({
   connect,
   meetingId,
   output,
+  parked,
 }: EdgeCallsServiceOptions & {
   meetingId: string;
   output: Queue.Queue<CallsService.TranscriptEvent, Service.CallError | Cause.Done>;
+  parked: Map<string, Parked>;
 }) =>
   Effect.gen(function* () {
+    const previous = parked.get(meetingId);
+    parked.delete(meetingId);
     const signals = yield* Queue.unbounded<Signal>();
-    let grant = yield* backend.grantAgent(meetingId);
+    let grant = previous?.grant ?? (yield* backend.grantAgent(meetingId));
     let connectionNumber = 0;
     let socket: AgentSocket | undefined;
-    let connectionId: string | undefined;
+    let connectionId = previous?.connectionId;
+    let lastSignalAt = 0;
     let requestNumber = 0;
     const humans = new Set<string>();
     /** Peers seen joining, so a leave that carries only a peer id still finds its human. */
-    const peers = new Map<string, string>();
+    const peers = new Map<string, string>(previous?.peers);
 
     const closeCurrent = (code: number, reason: string) => {
       socket?.close(code, reason);
@@ -258,6 +286,7 @@ const listen = ({
           },
         );
         socket = opened;
+        lastSignalAt = yield* Clock.currentTimeMillis;
         return number;
       });
 
@@ -277,29 +306,50 @@ const listen = ({
         }
       });
 
+    /** The connection once it reports `session.started`, skipping what arrives first; none if it closes or times out. */
+    const awaitSessionStart = (connection: number) =>
+      Effect.gen(function* () {
+        const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(SESSION_START_TIMEOUT);
+        while (true) {
+          const remaining = deadline - (yield* Clock.currentTimeMillis);
+          const signal = remaining > 0 ? yield* nextSignal(connection, Duration.millis(remaining)) : Option.none();
+          if (Option.isNone(signal)) {
+            return Option.none<number>();
+          }
+          if (signal.value._tag === 'closed') {
+            const { code, reason } = signal.value;
+            // A refusal or a takeover is final however often it is retried; anything else is a startup miss.
+            if (code === CLOSE_LEAVE || code === 4403 || code === 4409) {
+              socket = undefined;
+              return yield* Effect.fail(
+                callsFailure('RealtimeKit closed the agent before the session started.', { code, reason }),
+              );
+            }
+            return Option.none<number>();
+          }
+          if (Option.getOrUndefined(decodeEnvelope(signal.value.text))?.name === 'session.started') {
+            return Option.some(connection);
+          }
+        }
+      });
+
     /**
      * A fresh connection, subscribed once RealtimeKit reports `session.started`. A failed attempt closes its own socket
      * with 1000 before the next one.
      */
     const subscribeFresh = Effect.gen(function* () {
       let backoff = RESUME_BACKOFF;
+      let refusedTokens = 0;
       while (true) {
-        const attempt = yield* open().pipe(
-          Effect.flatMap((connection) =>
-            nextSignal(connection, SESSION_START_TIMEOUT).pipe(
-              Effect.map((signal) =>
-                Option.isSome(signal) &&
-                signal.value._tag === 'message' &&
-                Option.getOrUndefined(decodeEnvelope(signal.value.text))?.name === 'session.started'
-                  ? Option.some(connection)
-                  : Option.none(),
-              ),
-            ),
-          ),
+        const opened = yield* open().pipe(
+          Effect.map(Option.some),
           Effect.catch((error: AgentConnectError) =>
             Effect.gen(function* () {
-              // An expired token is minted again; a refused grant is not something a retry repairs.
+              // An expired token is minted again, a few times; a refused grant is not something a retry repairs.
               if (error.status === 401) {
+                if (++refusedTokens > MAX_TOKEN_REFUSALS) {
+                  return yield* Effect.fail(callsFailure('RealtimeKit refused every agent token.', { status: 401 }));
+                }
                 grant = yield* backend.grantAgent(meetingId);
               } else if (error.status !== undefined && error.status >= 400 && error.status < 500) {
                 return yield* Effect.fail(callsFailure('RealtimeKit refused the agent.', { status: error.status }));
@@ -308,6 +358,7 @@ const listen = ({
             }),
           ),
         );
+        const attempt = Option.isSome(opened) ? yield* awaitSessionStart(opened.value) : Option.none<number>();
         if (Option.isSome(attempt)) {
           connectionId = undefined;
           socket?.send(request(nextRequestId('connection.get'), 'connection.get'));
@@ -322,12 +373,17 @@ const listen = ({
     /** Resumes the dropped connection within the grace period, or reports that the grace period has passed. */
     const resume = (droppedAt: number) =>
       Effect.gen(function* () {
-        while (connectionId && (yield* Clock.currentTimeMillis) - droppedAt < Duration.toMillis(RESUME_GRACE)) {
+        while (connectionId) {
+          const remaining = Duration.toMillis(RESUME_GRACE) - ((yield* Clock.currentTimeMillis) - droppedAt);
+          if (remaining <= 0) {
+            break;
+          }
+          // An upgrade still pending when the grace period ends is abandoned, so a fresh connection can follow.
           const attempt = yield* open(connectionId).pipe(
-            Effect.map((number) => Option.some(number)),
+            Effect.timeoutOption(Duration.millis(remaining)),
             Effect.catch((error: AgentConnectError) => {
-              // RealtimeKit no longer holds the connection: only a fresh one can follow.
-              if (error.status === 404) {
+              // RealtimeKit no longer holds the connection, or the token expired: only a fresh one can follow.
+              if (error.status === 404 || error.status === 401) {
                 connectionId = undefined;
               }
               return Effect.succeed(Option.none<number>());
@@ -353,7 +409,9 @@ const listen = ({
       }
     });
 
-    const isAgent = (participant: PresenceParticipant) => participant.participant_id === grant.participantId;
+    const isAgent = (participant: PresenceParticipant) =>
+      participant.participant_id === grant.participantId ||
+      participant.custom_participant_id === grant.customParticipantId;
 
     /** Handles one message of the current connection; returns an outcome when the listener must stop or reconnect. */
     const handleMessage = (text: string, pending: { ping?: { id: string; deadline: number } }) =>
@@ -463,6 +521,7 @@ const listen = ({
             // A queue overflow lost events: only a fresh connection can follow.
             return { _tag: 'reconnect', fresh: reason === 'queue_overflow' };
           }
+          lastSignalAt = yield* Clock.currentTimeMillis;
           const outcome = yield* handleMessage(signal.value.text, pending);
           if (Option.isSome(outcome)) {
             return outcome.value;
@@ -474,11 +533,58 @@ const listen = ({
     const start = Effect.gen(function* () {
       const connection = yield* subscribeFresh;
       yield* readRoster;
+      // A join that arrived while the roster was read counts before the call is judged empty.
+      while (humans.size === 0) {
+        const queued = yield* Queue.poll(signals);
+        if (Option.isNone(queued)) {
+          break;
+        }
+        if (queued.value._tag === 'message' && queued.value.connection === connection) {
+          const outcome = yield* handleMessage(queued.value.text, {});
+          if (Option.isSome(outcome) && outcome.value._tag === 'complete') {
+            return Option.none<number>();
+          }
+        }
+      }
       return humans.size === 0 ? Option.none<number>() : Option.some(connection);
     });
 
+    /**
+     * Continues after a drop: resumes within the grace period from `droppedAt`, else connects afresh and yields the gap
+     * from `gapFrom`, the last signal received. `rosterAfterResume` re-reads the humans a new listener does not know.
+     */
+    const recover = ({
+      droppedAt,
+      gapFrom,
+      rosterAfterResume = false,
+    }: {
+      droppedAt?: number;
+      gapFrom: number;
+      rosterAfterResume?: boolean;
+    }) =>
+      Effect.gen(function* () {
+        if (droppedAt !== undefined) {
+          const resumed = yield* resume(droppedAt);
+          if (Option.isSome(resumed)) {
+            if (rosterAfterResume) {
+              yield* readRoster;
+              return humans.size === 0 ? Option.none<number>() : resumed;
+            }
+            return resumed;
+          }
+        }
+        const connection = yield* start;
+        if (Option.isSome(connection)) {
+          const to = yield* Clock.currentTimeMillis;
+          yield* Queue.offer(output, { _tag: 'TranscriptGap', from: isoTime(gapFrom), to: isoTime(to) });
+        }
+        return connection;
+      });
+
     const run = Effect.gen(function* () {
-      let connection = yield* start;
+      let connection = previous
+        ? yield* recover({ droppedAt: previous.closedAt, gapFrom: previous.lastSignalAt, rosterAfterResume: true })
+        : yield* start;
       while (Option.isSome(connection)) {
         const outcome = yield* pump(connection.value);
         if (outcome._tag === 'complete') {
@@ -487,60 +593,71 @@ const listen = ({
         }
 
         const droppedAt = yield* Clock.currentTimeMillis;
-        if (!outcome.fresh) {
+        const gapFrom = lastSignalAt;
+        if (outcome.fresh) {
+          closeCurrent(CLOSE_LEAVE, 'reconnecting afresh');
+          connection = yield* recover({ gapFrom });
+        } else {
           // Not 1000: RealtimeKit keeps a resumable close for the grace period.
           closeCurrent(CLOSE_RESUMABLE, 'reconnecting');
-          const resumed = yield* resume(droppedAt);
-          if (Option.isSome(resumed)) {
-            connection = resumed;
-            continue;
-          }
-        } else {
-          closeCurrent(CLOSE_LEAVE, 'reconnecting afresh');
-        }
-
-        connection = yield* start;
-        if (Option.isSome(connection)) {
-          const to = yield* Clock.currentTimeMillis;
-          yield* Queue.offer(output, {
-            _tag: 'TranscriptGap',
-            from: new Date(droppedAt).toISOString(),
-            to: new Date(to).toISOString(),
-          });
+          connection = yield* recover({ droppedAt, gapFrom });
         }
       }
       log.info('no human in the call; agent left', { meetingId });
     });
 
-    // Every way out, cancellation included, closes the socket with 1000, so the agent leaves at once and its billed
-    // minutes stop.
-    yield* run.pipe(Effect.ensuring(Effect.sync(() => closeCurrent(CLOSE_LEAVE, 'listener ended'))));
+    // A stopped consumer, such as a process whose listening window ended, closes resumably and parks the socket for the
+    // meeting's next listener; if none comes within the grace period the agent leaves then. Every other way out closes
+    // with 1000, so the agent leaves at once and its billed minutes stop.
+    yield* run.pipe(
+      Effect.onExit((exit) =>
+        Effect.gen(function* () {
+          if (Exit.hasInterrupts(exit) && socket && connectionId) {
+            parked.set(meetingId, {
+              grant,
+              connectionId,
+              closedAt: yield* Clock.currentTimeMillis,
+              lastSignalAt,
+              peers,
+            });
+            closeCurrent(CLOSE_RESUMABLE, 'listener paused');
+          } else {
+            closeCurrent(CLOSE_LEAVE, 'listener ended');
+          }
+        }),
+      ),
+    );
   });
 
 /**
  * `CallsService` for EDGE: listens to a meeting through RealtimeKit's agent WebSocket, opened from the process's host
  * with an agent token from calls-service. A process on EDGE never joins a call, so `joinRoom` fails with `NotSupported`.
+ * Keep one instance for the process's life: a listener its consumer stops parks the socket here, and the meeting's next
+ * `transcript` resumes it.
  */
-export const makeEdgeCallsService = (options: EdgeCallsServiceOptions): CallsService.Client => ({
-  joinRoom: () =>
-    Effect.fail(
-      callFailure(
-        new CallsService.NotSupportedError({ message: 'A process on EDGE listens to a call and never joins one.' }),
+export const makeEdgeCallsService = (options: EdgeCallsServiceOptions): CallsService.Client => {
+  const parked = new Map<string, Parked>();
+  return {
+    joinRoom: () =>
+      Effect.fail(
+        callFailure(
+          new CallsService.NotSupportedError({ message: 'A process on EDGE listens to a call and never joins one.' }),
+        ),
       ),
-    ),
 
-  findMeeting: ({ roomId }) => options.backend.findMeeting(roomId),
+    findMeeting: ({ roomId }) => options.backend.findMeeting(roomId),
 
-  participants: ({ meetingId }) => options.backend.participants(meetingId).pipe(Effect.map((roster) => [...roster])),
+    participants: ({ meetingId }) => options.backend.participants(meetingId).pipe(Effect.map((roster) => [...roster])),
 
-  transcript: ({ meetingId }) =>
-    Stream.callback<CallsService.TranscriptEvent, Service.CallError>((output) =>
-      listen({ ...options, meetingId, output }).pipe(
-        Effect.matchCauseEffect({
-          onSuccess: () => Queue.end(output),
-          onFailure: (cause) => Queue.failCause(output, cause),
-        }),
-        Effect.forkScoped,
+    transcript: ({ meetingId }) =>
+      Stream.callback<CallsService.TranscriptEvent, Service.CallError>((output) =>
+        listen({ ...options, meetingId, output, parked }).pipe(
+          Effect.matchCauseEffect({
+            onSuccess: () => Queue.end(output),
+            onFailure: (cause) => Queue.failCause(output, cause),
+          }),
+          Effect.forkScoped,
+        ),
       ),
-    ),
-});
+  };
+};

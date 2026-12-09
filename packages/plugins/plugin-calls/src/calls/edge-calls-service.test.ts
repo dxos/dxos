@@ -20,6 +20,7 @@ import {
   type AgentSocketConnect,
   type AgentSocketHandlers,
   CLOSE_LEAVE,
+  CLOSE_RESUMABLE,
   type EdgeCallsBackend,
   makeEdgeCallsService,
 } from './edge-calls-service.ts';
@@ -128,7 +129,8 @@ const until = (condition: () => boolean) =>
 const backendWith = (overrides: Partial<EdgeCallsBackend> = {}): EdgeCallsBackend => ({
   findMeeting: () => Effect.succeed('meeting-1'),
   participants: () => Effect.succeed([ALICE, AGENT]),
-  grantAgent: () => Effect.succeed({ token: 'agent-token', participantId: 'agent-participant' }),
+  grantAgent: () =>
+    Effect.succeed({ token: 'agent-token', participantId: 'agent-participant', customParticipantId: 'agent' }),
   ...overrides,
 });
 
@@ -165,8 +167,87 @@ describe('EDGE CallsService', () => {
         { speaker: 'did:halo:alice', text: 'hello', started: '2026-12-09T12:00:00Z', ended: '2026-12-09T12:00:02Z' },
         { speaker: 'did:halo:bob', text: 'hi', started: '2026-12-09T12:00:00Z', ended: '2026-12-09T12:00:02Z' },
       ]);
-      // The consumer stopped listening: the agent leaves at once.
-      expect(rtk.connections[0].closed?.code).toBe(CLOSE_LEAVE);
+      // The consumer stopped reading, as a process's window ends: the socket closes resumably for the next listener.
+      expect(rtk.connections[0].closed?.code).toBe(CLOSE_RESUMABLE);
+    }),
+  );
+
+  it.effect(
+    'the next listener of the meeting resumes the parked socket within the grace period, with no new grant',
+    () =>
+      Effect.gen(function* () {
+        const rtk = fakeRealtimeKit();
+        let grants = 0;
+        const backend = backendWith({
+          grantAgent: () =>
+            Effect.sync(() => {
+              grants++;
+              return { token: 'agent-token', participantId: 'agent-participant', customParticipantId: 'agent' };
+            }),
+        });
+        const service = makeEdgeCallsService({ backend, connect: rtk.connect });
+        const first = yield* Stream.runCollect(
+          service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1)),
+        ).pipe(Effect.forkChild);
+        yield* until(() => rtk.connections.length === 1);
+        yield* rtk.start('conn-1');
+        rtk.say('did:halo:alice', 'first window');
+        yield* Fiber.join(first);
+
+        const second = yield* Stream.runCollect(
+          service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1)),
+        ).pipe(Effect.forkChild);
+        yield* until(() => rtk.connections.length === 2);
+        rtk.say('did:halo:alice', 'second window');
+
+        expect(yield* Fiber.join(second)).toMatchObject([{ text: 'second window' }]);
+        expect(rtk.connections[1].url.searchParams.get('connection_id')).toBe('conn-1');
+        expect(grants).toBe(1);
+      }),
+  );
+
+  it.effect('the next listener connects afresh with a gap from the last signal when the parked socket expired', () =>
+    Effect.gen(function* () {
+      const rtk = fakeRealtimeKit();
+      const service = makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect });
+      const first = yield* Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1))).pipe(
+        Effect.forkChild,
+      );
+      yield* until(() => rtk.connections.length === 1);
+      yield* rtk.start('conn-1');
+      rtk.say('did:halo:alice', 'first window');
+      yield* Fiber.join(first);
+      yield* TestClock.adjust('10 seconds');
+
+      const second = yield* Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(2))).pipe(
+        Effect.forkChild,
+      );
+      yield* until(() => rtk.connections.length === 2);
+      expect(rtk.current().url.searchParams.has('connection_id')).toBe(false);
+      yield* rtk.start('conn-2');
+      rtk.say('did:halo:alice', 'second window');
+
+      const events = yield* Fiber.join(second);
+      expect(events).toMatchObject([{ _tag: 'TranscriptGap' }, { text: 'second window' }]);
+      const [gap] = events;
+      if (CallsService.isTranscriptGap(gap)) {
+        expect(Date.parse(gap.to) - Date.parse(gap.from)).toBeGreaterThanOrEqual(10_000);
+      }
+    }),
+  );
+
+  it.effect('a join under the agent id is the agent, not a human', () =>
+    Effect.gen(function* () {
+      const rtk = fakeRealtimeKit();
+      const fiber = yield* collect(makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect }));
+      yield* until(() => rtk.connections.length === 1);
+      yield* rtk.start('conn-1');
+      // Another agent joins under the agent's custom id with a different participant id; Alice then leaves.
+      rtk.presence('participant.join', { ...AGENT, identity: 'did:halo:other-agent' });
+      rtk.presence('participant.leave', ALICE);
+
+      expect(yield* Fiber.join(fiber)).toEqual([]);
+      expect(rtk.current().closed?.code).toBe(CLOSE_LEAVE);
     }),
   );
 
@@ -217,6 +298,44 @@ describe('EDGE CallsService', () => {
 
       expect(yield* Fiber.join(fiber)).toMatchObject([{ text: 'bye' }]);
       expect(rtk.current().closed?.code).toBe(CLOSE_LEAVE);
+    }),
+  );
+
+  it.effect('a join queued while an empty roster is read keeps the listener', () =>
+    Effect.gen(function* () {
+      const rtk = fakeRealtimeKit();
+      const rosterRequested = yield* Deferred.make<void>();
+      const roster = yield* Deferred.make<readonly CallsService.Participant[]>();
+      const backend = backendWith({
+        participants: () => Deferred.succeed(rosterRequested, undefined).pipe(Effect.andThen(Deferred.await(roster))),
+      });
+      const fiber = yield* Stream.runCollect(
+        makeEdgeCallsService({ backend, connect: rtk.connect })
+          .transcript({ meetingId: 'meeting-1' })
+          .pipe(Stream.take(1)),
+      ).pipe(Effect.forkChild);
+      yield* until(() => rtk.connections.length === 1);
+      yield* rtk.start('conn-1');
+      yield* Deferred.await(rosterRequested);
+      // Alice joins after the socket subscribed but before the (stale, empty) roster answers.
+      rtk.presence('participant.join', ALICE);
+      yield* Deferred.succeed(roster, [AGENT]);
+      rtk.say('did:halo:alice', 'still here');
+
+      expect(yield* Fiber.join(fiber)).toMatchObject([{ text: 'still here' }]);
+    }),
+  );
+
+  it.effect('fails when RealtimeKit refuses the agent with a close before the session starts', () =>
+    Effect.gen(function* () {
+      const rtk = fakeRealtimeKit();
+      const fiber = yield* collect(makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect }));
+      yield* until(() => rtk.connections.length === 1);
+      rtk.current().handlers.onClose(4403, 'forbidden');
+
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(rtk.connections).toHaveLength(1);
     }),
   );
 
@@ -287,16 +406,16 @@ describe('EDGE CallsService', () => {
     }),
   );
 
-  it.effect('reconnects when a ping goes unanswered for 10 s', () =>
+  it.effect('reconnects when a ping goes unanswered for 2 s, inside the grace period', () =>
     Effect.gen(function* () {
       const rtk = fakeRealtimeKit();
       yield* collect(makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect }));
       yield* until(() => rtk.connections.length === 1);
       yield* rtk.start('conn-1');
 
-      yield* TestClock.adjust('20 seconds');
+      yield* TestClock.adjust('3 seconds');
       yield* until(() => rtk.current().sent.some((request) => request.name === 'connection.ping'));
-      yield* TestClock.adjust('10 seconds');
+      yield* TestClock.adjust('2 seconds');
       yield* until(() => rtk.connections.length === 2);
 
       expect(rtk.connections[0].closed?.code).not.toBe(CLOSE_LEAVE);

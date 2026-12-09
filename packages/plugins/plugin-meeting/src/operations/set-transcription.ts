@@ -94,11 +94,10 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
         (request) =>
           Effect.gen(function* () {
             if (!enabled) {
-              // The participant process writes the transcript; stopping it makes its agent leave the call.
+              // The participant process writes the transcript; stopping it makes its agent leave the call. The process this
+              // app started is found by the room, whatever meeting is selected now.
               const meeting = yield* roomMeeting(roomId);
-              if (meeting) {
-                yield* ParticipantControl.stop(manager, meeting);
-              }
+              yield* ParticipantControl.stop(manager, { roomId, meeting });
               if (request.current()) {
                 setActivity();
               }
@@ -114,9 +113,11 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
               }
               return;
             }
-            if (request.current()) {
-              yield* ParticipantControl.start(manager, { meeting, meetingId });
-              setActivity();
+            // A Stop issued while the process was spawning has stopped it already, so only a still-wanted start shows.
+            if (request.current() && (yield* ParticipantControl.start(manager, { roomId, meeting, meetingId }))) {
+              if (request.current()) {
+                setActivity();
+              }
             }
           }),
         (request) => Effect.sync(() => request.dispose()),

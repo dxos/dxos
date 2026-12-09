@@ -27,6 +27,7 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
 import { Message, Transcript } from '@dxos/types';
@@ -120,6 +121,9 @@ const segment = (speaker: string, text: string, started: string): CallsService.S
   started,
 });
 
+const ALICE = IdentityDid.random();
+const BOB = IdentityDid.random();
+
 describe('MeetingParticipantProcess', () => {
   it.live('appends each segment once, in arrival order, with the speaker as sender, and a gap as a marker', () =>
     Effect.gen(function* () {
@@ -130,12 +134,14 @@ describe('MeetingParticipantProcess', () => {
         const handle = yield* spawn(meeting);
 
         yield* Queue.offerAll(events, [
-          segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z'),
-          segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z'),
+          segment(ALICE, 'hello', '2026-12-09T12:00:00Z'),
+          segment(ALICE, 'hello', '2026-12-09T12:00:00Z'),
           { _tag: 'TranscriptGap', from: '2026-12-09T12:00:01Z', to: '2026-12-09T12:00:09Z' },
-          segment('did:halo:bob', 'hi', '2026-12-09T12:00:10Z'),
+          segment(BOB, 'hi', '2026-12-09T12:00:10Z'),
           // Same speaker and second as the first line, different words: a different line.
-          segment('did:halo:alice', 'again', '2026-12-09T12:00:00Z'),
+          segment(ALICE, 'again', '2026-12-09T12:00:00Z'),
+          // A participant RealtimeKit names with something other than a DID keeps that name.
+          segment('Guest', 'hello all', '2026-12-09T12:00:11Z'),
         ]);
         yield* Queue.end(events);
         const exit = yield* untilEnded(handle);
@@ -144,16 +150,18 @@ describe('MeetingParticipantProcess', () => {
         expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
         const messages = yield* feedMessages(feed);
         expect(messages.map((message) => message.sender)).toEqual([
-          { identityDid: 'did:halo:alice' },
+          { identityDid: ALICE },
           { name: 'Transcription' },
-          { identityDid: 'did:halo:bob' },
-          { identityDid: 'did:halo:alice' },
+          { identityDid: BOB },
+          { identityDid: ALICE },
+          { name: 'Guest' },
         ]);
         expect(messages.map((message) => message.blocks[0])).toMatchObject([
           { _tag: 'transcript', text: 'hello', started: '2026-12-09T12:00:00Z' },
           { _tag: 'status' },
           { _tag: 'transcript', text: 'hi' },
           { _tag: 'transcript', text: 'again' },
+          { _tag: 'transcript', text: 'hello all' },
         ]);
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),
@@ -237,6 +245,8 @@ describe('MeetingParticipantProcess', () => {
 });
 
 describe('ParticipantControl', () => {
+  const ROOM = 'echo://room';
+
   /** The meeting's participant processes, as the app's process manager lists them. */
   const processesOf = (meeting: Meeting.Meeting) =>
     Effect.flatMap(Process.ManagerService, (manager) =>
@@ -254,8 +264,8 @@ describe('ParticipantControl', () => {
           const manager = yield* Process.ManagerService;
 
           // The test host has no EDGE process control, as a client without EDGE has none.
-          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
-          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
           for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
             yield* Effect.sleep('10 millis');
           }
@@ -263,19 +273,19 @@ describe('ParticipantControl', () => {
           expect(started).toHaveLength(1);
           expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
 
-          yield* ParticipantControl.stop(manager, meeting);
+          yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
           const handle = yield* manager.attach(started[0].pid);
           expect((yield* untilEnded(handle))._tag).toBe('Success');
           expect(calls.record.closed).toBe(1);
 
           // Starting again after a stop spawns a fresh process rather than reusing the stopped one.
-          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
           for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
             yield* Effect.sleep('10 millis');
           }
           expect(calls.record.meetingIds).toEqual(['rtk-meeting', 'rtk-meeting']);
           expect((yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state))).toHaveLength(1);
-          yield* ParticipantControl.stop(manager, meeting);
+          yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
         }).pipe(Effect.provide(makeLayer(calls.client)));
       }),
   );

@@ -1118,6 +1118,7 @@ question Q-10: Who creates the hidden `dxos_call_agent` preset in the dev and pr
 decision D-60: The transcription agent is a visible participant: the `dxos_call_agent` preset does not hide it, produces no media and does not transcribe the agent itself. The roster still marks it `hidden` by its fixed `custom_participant_id`, so no listener counts it as a human. The dev RealtimeKit app has the preset; the production app does not yet. Answers [Q-10] for dev.
   date: 2026-12-09
   by: user:mykola-vrmchk
+  supersedes: D-58
   affects: [F-2.6, F-5.1, D-58]
 ```
 
@@ -1133,6 +1134,50 @@ decision D-62: Start transcription spawns the process on EDGE through the app's 
   date: 2026-12-09
   by: agent:claude-code
   for: user:mykola-vrmchk
+  supersedes: D-53
   affects: [F-3.1, F-3.4, F-3.5, F-3.6]
   why: An operation runs as a process whose own manager spawns only local children. compute-service runs an alarm due within 500 ms inside the request that set it, which it holds for at most 10 s, so a zero-delay alarm dropped the agent socket; `stop` awaiting the alarm's fiber held its request open and stalled the client's command queue; and the manager's listing of a process on EDGE lags, so a restart reused the stopped one. Two devices can still each start a process for one room; an EDGE spawn idempotency key per room would stop that.
+```
+
+```mdl
+decision D-63: A listening window's end no longer drops the agent. When its consumer stops reading, the EDGE `CallsService` closes the socket with 4000 and parks its connection id, grant and peers for the meeting; the next window's `transcript` resumes it within RealtimeKit's 5 s grace, and otherwise connects afresh and yields a `TranscriptGap` from the last signal received. Pings run every 3 s with a 2 s timeout, so a silent drop is noticed inside the grace period. A Stop parks the socket too, so the agent leaves when the grace period ends. Revises [D-59], [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.8, F-3.5]
+  why: Review of dxos/dxos#14818: closing every window with 1000 made the visible agent leave and rejoin every 10 minutes and lost the speech in between with no gap marker.
+```
+
+```mdl
+decision D-64: `stop` sets a flag that the listening alarm polls every 200 ms, and a stored flag, so the alarm closes the socket and ends the process from its own invocation. The process removes a pending event only after `Database.flush` confirms the feed has it, keeps it when an append fails, and appends what is pending before it ends. A speaker that is not an identity DID keeps the name RealtimeKit has. Revises [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2, F-3.4, F-3.5]
+  why: Review of dxos/dxos#14818: edge resolves no promise across requests, an append can return before the write lands, and ending a process clears its storage.
+```
+
+```mdl
+decision D-65: The app tracks the listener it started by the call's room, so Stop reaches it whatever meeting is selected; a Stop during a pending start makes the start stop what it spawned. Start reuses any running participant process the manager lists for the meeting, listing by the meeting's space so EDGE is re-read, and Stop reaches all of them. A queued EDGE spawn is trusted only once EDGE accepts it; a refusal within 5 s starts the process in the tab instead. Revises [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1, F-3.6]
+  why: Review of dxos/dxos#14818: the queued spawn returns before EDGE answers, and the app's own map missed another device's process. Two devices that press Start at the same moment can still each spawn one; an EDGE spawn keyed by room would close that.
+```
+
+```mdl
+decision D-66: The agent is named Kai, as the user asked. Its `custom_participant_id` is under a reserved `dxos-agent-` prefix that calls-service's proxy drops from client requests, and calls-service takes a participant for the agent only by its id and the agent preset together, which no client can set. A grant carries the agent's custom id, so a listener never counts a join under it as a human. compute-service hosts the participant process only where it binds `CALLS_SERVICE`, every mode but prod until prod's RealtimeKit app has the agent preset; elsewhere a spawn is refused and the app transcribes from the tab. Revises [D-58], [D-60].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, F-3.1]
+  why: Review of dxos/edge#1633: any account could add a participant under the agent's id. Prod has no agent preset yet, so an EDGE process there would fail where the tab's would work.
+```
+
+```mdl
+decision D-67: The Meeting stories show the space's processes and trace beside the meeting, from the app's process tree with the space re-listed every 2 s, so the participant process on EDGE is visible while it transcribes. The Audio file story plays the London recording into the call and aloud, and muting stops it.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [T-3]
 ```

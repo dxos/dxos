@@ -4,7 +4,7 @@
 
 // @import-as-namespace
 
-import * as Deferred from 'effect/Deferred';
+import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -17,7 +17,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as StorageService from '@dxos/compute/StorageService';
 import { Annotation, Database, Feed, Filter, Obj } from '@dxos/echo';
-import { EntityId } from '@dxos/keys';
+import { EntityId, IdentityDid } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Message, Transcript } from '@dxos/types';
@@ -54,12 +54,19 @@ const WATCHDOG_MARGIN_MS = 60_000;
  */
 export const ALARM_DELAY_MS = 1_000;
 
+/** How often a listening alarm checks whether `stop` arrived, in another invocation. */
+const STOP_POLL_MS = 200;
+
 /** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
 const SEEN_LIMIT = 500;
 
 const MeetingIdCell = StorageService.cell(Schema.fromJsonString(Schema.String), 'meetingId');
 const PendingCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Accepted)), 'pending').pipe(
   StorageService.withDefault((): readonly Accepted[] => []),
+);
+/** Set by `stop`, so an alarm after an eviction ends the process rather than listening again. */
+const StoppedCell = StorageService.cell(Schema.fromJsonString(Schema.Boolean), 'stopped').pipe(
+  StorageService.withDefault(() => false),
 );
 const SeenCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Schema.String)), 'seen').pipe(
   StorageService.withDefault((): readonly string[] => []),
@@ -91,7 +98,8 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
     : Obj.make(Message.Message, {
         id,
         created: event.started,
-        sender: { identityDid: event.speaker },
+        // calls-service names each participant by its verified DID; anyone else keeps the name RealtimeKit has.
+        sender: IdentityDid.isValid(event.speaker) ? { identityDid: event.speaker } : { name: event.speaker },
         blocks: [{ _tag: 'transcript', started: event.started, text: event.text }],
       });
 
@@ -133,16 +141,27 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
         const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
         const calls = yield* CallsService.Contract;
 
-        /** Appends a stored event unless the feed already holds its message, then forgets it. */
+        /**
+         * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably. A
+         * failed append keeps it stored, so the next alarm, or a restart, appends it.
+         */
         const appendOne = (accepted: Accepted) =>
           Effect.gen(function* () {
             const existing = yield* Feed.query(feed, Filter.id(accepted.id)).run;
             if (existing.length === 0) {
               yield* Feed.append(feed, [toMessage(accepted.id, accepted.event)]);
             }
+            // An append can return before the write lands; only a flush confirms it.
+            yield* Database.flush();
             const pending = yield* PendingCell.get;
             yield* PendingCell.set(pending.filter((entry) => entry.id !== accepted.id));
-          });
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.sync(() =>
+                log.warn('transcript line kept for a retry', { id: accepted.id, cause: Cause.pretty(cause) }),
+              ),
+            ),
+          );
 
         const appendPending = Effect.gen(function* () {
           for (const accepted of yield* PendingCell.get) {
@@ -164,13 +183,25 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
             yield* appendOne(accepted);
           });
 
-        /** Set by `stop`: the process is ending, so no alarm listens again. */
-        let stopped = false;
         /**
-         * Signalled by `stop`. The listener runs in the alarm's invocation, so `stop`, which arrives in another, only
-         * signals and returns: awaiting an interruption across invocations would hold its request open.
+         * Set by `stop`, which arrives in an invocation of its own. A listening alarm polls it rather than awaiting a promise
+         * the other invocation resolves: a host may drop a promise settled from another request.
          */
-        const stopSignal = yield* Deferred.make<void>();
+        let stopped = false;
+        /** Whether an alarm is listening now, so `stop` leaves ending the process to it. */
+        let listening = false;
+
+        const awaitStop = Effect.gen(function* () {
+          while (!stopped) {
+            yield* Effect.sleep(Duration.millis(STOP_POLL_MS));
+          }
+        });
+
+        /** Writes what is still pending and ends the process. */
+        const finish = Effect.gen(function* () {
+          yield* appendPending;
+          ctx.succeed();
+        });
 
         /**
          * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
@@ -182,21 +213,26 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
             const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
             const outcome = yield* Fiber.await(fiber).pipe(
               Effect.map((exit) => ({ _tag: 'ended' as const, exit })),
-              Effect.raceFirst(Deferred.await(stopSignal).pipe(Effect.as({ _tag: 'stopped' as const }))),
+              Effect.raceFirst(awaitStop.pipe(Effect.as({ _tag: 'stopped' as const }))),
               Effect.timeoutOption(Duration.millis(listenWindowMs)),
             );
             if (Option.isNone(outcome) || outcome.value._tag === 'stopped') {
               // Interrupting the stream closes the agent's socket from the invocation that opened it.
               yield* Fiber.interrupt(fiber);
-              if (Option.isNone(outcome) && !stopped) {
+              if (stopped) {
+                yield* finish;
+              } else {
                 yield* ctx.setAlarm(alarmDelayMs);
               }
               return;
             }
             const { exit } = outcome.value;
             if (stopped) {
+              yield* finish;
               return;
             }
+            // Ending clears the process's storage, so what a failed append kept goes in first.
+            yield* appendPending;
             if (Exit.isSuccess(exit)) {
               ctx.succeed();
             } else {
@@ -212,11 +248,22 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
           onAlarm: () =>
             Effect.gen(function* () {
               const meetingId = Option.getOrUndefined(yield* MeetingIdCell.get);
-              if (stopped || meetingId === undefined) {
+              if (stopped || (yield* StoppedCell.get)) {
+                yield* finish;
+                return;
+              }
+              if (meetingId === undefined) {
                 return;
               }
               yield* appendPending;
-              yield* listenWindow(meetingId);
+              listening = true;
+              yield* listenWindow(meetingId).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    listening = false;
+                  }),
+                ),
+              );
             }).pipe(Effect.orDie),
           onInput: (input: Input) =>
             Effect.gen(function* () {
@@ -227,9 +274,12 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
                   return;
                 case 'stop': {
                   stopped = true;
-                  yield* Deferred.succeed(stopSignal, undefined);
-                  yield* appendPending;
-                  ctx.succeed();
+                  yield* StoppedCell.set(true);
+                  // A listening alarm notices within a poll, closes the socket from its own invocation and ends the
+                  // process; with none listening, the process ends here.
+                  if (!listening) {
+                    yield* finish;
+                  }
                   return;
                 }
               }

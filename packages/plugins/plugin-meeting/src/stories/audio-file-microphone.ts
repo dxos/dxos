@@ -2,8 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-/** A short recorded stand-up update, so a story produces speech without a person at the microphone. */
-export const SAMPLE_AUDIO_URL = new URL('./assets/standup.m4a', import.meta.url).href;
+/**
+ * Plugin-transcription's File story recording, so a story produces speech without a person at the microphone.
+ * https://learnenglish.britishcouncil.org/general-english/audio-zone/living-london
+ */
+export const SAMPLE_AUDIO_URL = 'https://media.dxos.network/audio-london.m4a';
 
 const AUDIO_FILE_DEVICE = {
   deviceId: 'audio-file',
@@ -15,7 +18,8 @@ const AUDIO_FILE_DEVICE = {
 /**
  * Makes the browser's microphone an audio file: the file is decoded with Web Audio and each capture gets the track of
  * a `MediaStreamAudioDestinationNode` playing it from the start. plugin-calls publishes that track through RealtimeKit's
- * `enableAudio(customTrack)`, so RealtimeKit transcribes the file as the participant's speech. Cameras are untouched.
+ * `enableAudio(customTrack)`, so RealtimeKit transcribes the file as the participant's speech; it also plays aloud.
+ * Cameras are untouched.
  * `restore` puts the real microphone back.
  */
 export const audioFileMicrophone = async (url: string): Promise<{ restore: () => void }> => {
@@ -41,8 +45,19 @@ export const audioFileMicrophone = async (url: string): Promise<{ restore: () =>
     source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(destination);
+    // Also to the speakers, so whoever runs the story hears what the call receives.
+    source.connect(context.destination);
     await context.resume();
-    source.start();
+    const playing = source;
+    playing.start();
+    // Muting stops the track, so it stops the recording too, as a person stops speaking when they mute.
+    for (const track of destination.stream.getAudioTracks()) {
+      const stopTrack = track.stop.bind(track);
+      track.stop = () => {
+        playing.stop();
+        stopTrack();
+      };
+    }
     return destination.stream;
   };
 

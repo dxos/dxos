@@ -16583,6 +16583,9 @@ importers:
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
+      '@dxos/react-ui-trace':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-trace
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme

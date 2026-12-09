@@ -12,8 +12,9 @@
  * invite link opens the story as a guest that joins that space, so every tab shows the same meeting, its call and
  * its transcript.
  *
- * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. With `audioFile` or `sampleAudio` set, the
- * microphone is an audio file instead, so one participant produces speech with nobody speaking. Start transcription in
+ * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. The Audio file story makes the microphone an
+ * audio file instead (`audioFile`, else the hosted London recording), played aloud too, so one participant produces
+ * speech with nobody speaking. Start transcription in
  * the call's menu spawns the Meeting Participant Process on EDGE (in this tab when EDGE cannot host it); its agent joins
  * the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop transcription
  * ends the process and the agent leaves. `edge` picks the EDGE: preview, dev or a local stack.
@@ -22,11 +23,14 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
+import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
+import * as Trace from '@dxos/compute/Trace';
 import { Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { BaseError } from '@dxos/errors';
@@ -51,6 +55,7 @@ import {
   InvitationEncoder,
 } from '@dxos/react-client/invitations';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
+import { translations as traceTranslations } from '@dxos/react-ui-trace/translations';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
@@ -62,6 +67,7 @@ import * as MeetingPlugin from '#meta';
 import { Meeting } from '#types';
 
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
+import { ProcessTracePanel } from './ProcessTracePanel.tsx';
 
 /** The EDGEs the story can run against; a story URL's args cannot carry a URL, so the `edge` arg names one. */
 const EDGE_URLS = {
@@ -82,19 +88,15 @@ const DISPLAY_NAMES = ['Astrid Holm', 'Bruno Okafor', 'Chiara Rossi', 'Dev Malho
 type StoryArgs = {
   /** A `Meeting` invite code: the tab joins the inviter's space instead of using a meeting of its own. */
   invitation?: string;
-  /** An audio file the microphone plays instead of the device, as Storybook's file control gives it. */
+  /** The Audio file story's microphone, as Storybook's file control gives it; the London recording when none. */
   audioFile?: string | readonly string[];
-  /** Use the bundled stand-up recording as the microphone, when no `audioFile` is picked. */
-  sampleAudio?: boolean;
   /** The EDGE the story runs against; preview by default. */
   edge?: keyof typeof EDGE_URLS;
 };
 
-/** The URL the microphone plays, if the story mocks it. */
-const microphoneUrl = ({ audioFile, sampleAudio }: StoryArgs): string | undefined => {
-  const picked = typeof audioFile === 'string' ? audioFile : audioFile?.[0];
-  return picked || (sampleAudio ? SAMPLE_AUDIO_URL : undefined);
-};
+/** The URL the Audio file story's microphone plays: the picked file, else the London recording. */
+const microphoneUrl = ({ audioFile }: StoryArgs): string =>
+  (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || SAMPLE_AUDIO_URL;
 
 /** Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. */
 const useAudioFileMicrophone = (url: string | undefined) => {
@@ -129,9 +131,10 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
     : spaces.find((space) => space.properties.name === MEETING_SPACE_NAME);
 };
 
-const MeetingView = (args: StoryArgs) => {
+/** The meeting with the device's microphone, or with an audio file as the microphone when `microphone` is set. */
+const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string }) => {
   const { invitation } = args;
-  useAudioFileMicrophone(microphoneUrl(args));
+  useAudioFileMicrophone(microphone);
   const account = useTestAccount(new URL('hub/', edgeUrl(args)).href);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
@@ -143,15 +146,21 @@ const MeetingView = (args: StoryArgs) => {
   }
 
   return (
-    <Layout.Flex column grow>
-      <Layout.Flex column grow {...attention}>
-        <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />
-      </Layout.Flex>
+    <>
+      {/* The meeting as Composer shows it, and beside it the space's processes and trace: where EDGE is transcribing. */}
+      <div className='grid h-dvh w-dvw grid-cols-[minmax(0,40rem)_minmax(0,1fr)] divide-x divide-separator'>
+        <Layout.Flex column grow {...attention}>
+          <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />
+        </Layout.Flex>
+        <ProcessTracePanel space={space} />
+      </div>
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
-      <Toolbar.Root classNames='fixed top-2 left-2 z-10 w-fit rounded-sm bg-modal-surface shadow-md'>
-        <InviteActions space={space} />
-      </Toolbar.Root>
-    </Layout.Flex>
+      <div className='fixed bottom-2 left-2 z-10'>
+        <Toolbar.Root classNames='w-fit rounded-sm bg-modal-surface shadow-md'>
+          <InviteActions space={space} />
+        </Toolbar.Root>
+      </div>
+    </>
   );
 };
 
@@ -235,12 +244,14 @@ const joinSpace = (client: Client, invitation: Invitation) =>
 const meta = {
   title: 'plugins/plugin-meeting/stories/Meeting',
   decorators: [
-    withLayout({ layout: 'column' }),
+    withLayout({ layout: 'fullscreen' }),
     withPluginManager<StoryArgs>(({ args }) => ({
+      // The trace panel's labels; Composer gets them from the assistant plugin, which the story does not load.
+      capabilities: [Capability.contribute(AppCapabilities.Translations, traceTranslations)],
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Feed.Feed, Transcript.Transcript, Meeting.Meeting, Text.Text],
+          types: [Feed.Feed, Transcript.Transcript, Meeting.Meeting, Text.Text, Trace.Message],
           // As Composer sets them: the call's swarm needs EDGE signaling, and an invited tab receives the space's
           // objects and the transcript feed through the replicators.
           config: new Config({
@@ -304,13 +315,21 @@ export default meta;
 
 type Story = StoryObj<StoryArgs>;
 
+const argTypes = {
+  invitation: { control: 'text' },
+  edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
+} as const;
+
+/** The meeting with the device's microphone. */
 export const Default: Story = {
   name: 'Meeting',
   render: (args) => <MeetingView {...args} />,
-  argTypes: {
-    invitation: { control: 'text' },
-    audioFile: { control: { type: 'file', accept: 'audio/*' } },
-    sampleAudio: { control: 'boolean' },
-    edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
-  },
+  argTypes,
+};
+
+/** The same meeting with an audio file as the microphone, played aloud too, so a call has speech without a speaker. */
+export const AudioFile: Story = {
+  name: 'Audio file',
+  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args)} />,
+  argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };
