@@ -1,19 +1,49 @@
 # Edge as the single transcript writer
 
-Status: proposal. Spans `dxos/dxos` (plugin-meeting, plugin-calls, plugin-transcription) and `dxos/edge`
+Status: proposal. Spans `dxos/dxos` (plugin-meeting, plugin-calls, `@dxos/pipeline-transcription`) and `dxos/edge`
 (calls-service, compute-service).
 
 ## Decision sought
 
-Move the writing of a call's transcript from every participant's browser to one Durable Object in edge's
-calls-service. The Durable Object joins the RealtimeKit meeting as a hidden agent participant and receives every
-speaker's live transcript. It writes each final segment into the meeting's transcript feed through a compute-service
-operation. Browsers stop writing.
+Move the writing of a call's transcript from every participant's browser to one writer on edge, in two parts:
+
+- **calls-service** owns the RealtimeKit side. A `TranscriberDO`, one per meeting, joins the meeting as a hidden agent
+  participant, receives every speaker's live transcript, and forwards final segments.
+- **compute-service** owns the space side. A transcription process, one per meeting, runs in the meeting's space. It
+  runs the transcription pipeline (entity extraction included) and appends finished lines to the meeting's transcript
+  feed.
+
+Browsers stop writing.
 
 Optionally, in the same change, Start/Stop transcription also switches whether Cloudflare transcribes at all, by
 moving participants between two presets (see [Turning transcription off](#turning-transcription-off)).
 
 ![Architecture](diagrams/edge-transcript-writer.dx.svg)
+
+## Decisions
+
+| Decision | By | Status |
+| --- | --- | --- |
+| Hold each line until extraction has run, then append it once. One feed, a few seconds of delay. | user | Decided. |
+| Host the pipeline in a compute-service process, which has the space's `Database.Service`, rather than in calls-service. | user | Decided. |
+| Put `TranscriptWriter` and the process definition in `@dxos/pipeline-transcription`. edge registers it as a built-in process. | agent | Proposed, below. |
+
+### Proposed: the package
+
+`TranscriptWriter` and `TranscriptionProcess` live in `@dxos/pipeline-transcription`:
+
+1. **It already holds the parts.** `PipelineRuntime`, `runLivePipeline`, the stages, `makeDatabaseLookup` and
+   `linkTranscriptMessage` are there.
+2. **It runs on a worker.** Its dependencies are `@dxos/echo`, `@dxos/pipeline`, `@dxos/ai`, `@dxos/types` and a few
+   utilities. plugin-transcription would bring React and the app framework into compute-service.
+3. **It is published.** It is not `private`, so edge can depend on it.
+4. **edge already works this way.** compute-service hosts only built-in processes, named by key, because a process
+   definition cannot cross the wire. Its registry already imports `SessionProcess` from `@dxos/agent-runtime`.
+   `TranscriptionProcess` would be the second process registered the same way.
+
+It adds one dependency, `@dxos/compute`, for `Operation.makeDurable`.
+
+plugin-transcription keeps `EnrichMessage` for linking a single message on demand. It stops being on the live path.
 
 ## How it works today
 
@@ -44,12 +74,13 @@ Start/Stop transcription only decides whether browsers save their segments. Clou
 
 | Component | Repo | Change |
 | --- | --- | --- |
-| `TranscriptWriter` | dxos, plugin-transcription | New host-independent module: takes speaker segments, dedupes, maps speakers to identities, runs the transcription pipeline (entity extraction included), and appends ready blocks. Runs in the Durable Object and in the browser. |
-| `Transcriber` capability | dxos, plugin-meeting | New: `start(room)`, `stop(room)` and a state atom. `EdgeTranscriber` calls calls-service; `LocalTranscriber` runs `TranscriptWriter` in the browser. |
-| `TranscriberDO` | edge, calls-service | New Durable Object, one per RealtimeKit meeting. Holds the agent socket and runs `TranscriptWriter`. |
+| `TranscriptWriter` | dxos, `@dxos/pipeline-transcription` | New host-independent module: takes speaker segments, dedupes, runs the transcription pipeline (entity extraction included), holds each block until it is final, and appends it. |
+| `TranscriptionProcess` | dxos, `@dxos/pipeline-transcription` | New durable process (`Operation.makeDurable`) that runs `TranscriptWriter` against its space. Input: batches of speaker segments, then a stop. |
+| compute-service process registry | edge | Registers `TranscriptionProcess` under its key, with `services: true` so the host resolves the space's database, AI and operations. |
+| `TranscriberDO` | edge, calls-service | New Durable Object, one per RealtimeKit meeting. Holds the agent socket, maps speakers to identities, and forwards final segments to the process. |
 | calls-service API | edge | New routes `POST /transcription/start` and `POST /transcription/stop`, and a read of the current state. |
 | `agent` preset | Cloudflare dashboard | New preset for the hidden agent participant. |
-| transcript append operation | dxos, plugin-transcription | An operation that appends segments to a transcript feed, run by compute-service. `EnrichMessage` already exists. |
+| `Transcriber` capability | dxos, plugin-meeting | New: `start(room)`, `stop(room)` and a state atom. `EdgeTranscriber` calls calls-service; `LocalTranscriber` runs `TranscriptWriter` in the browser. |
 | plugin-meeting | dxos | The call-menu toggle calls calls-service instead of setting the swarm activity. `CallExtension` stops writing live segments. |
 | plugin-calls | dxos | `CallsServiceClient` gains the start/stop calls. |
 
@@ -62,9 +93,12 @@ Start/Stop transcription only decides whether browsers save their segments. Clou
    caller is a member of the space with `DataService.isSpaceMember`, as discord-service does.
 3. calls-service gets the meeting's `TranscriberDO`. If it is already running, the call is idempotent and returns
    its state.
-4. The Durable Object adds a participant with the `agent` preset and `hidden_participant: true`, then connects to
+4. The Durable Object spawns the transcription process in the space through compute-service
+   (`POST /processes/:spaceId`, `idempotencyKey` set to the meeting id), so a second start reaches the same process.
+   The spawn passes the feed DXN and the meeting's `PipelineConfig`.
+5. It adds a participant with the `agent` preset and `hidden_participant: true`, then connects to
    `wss://api.realtime.cloudflare.com/agent-ws/v1?subscriptions=transcript,participant` with that participant's
-   token. It stores the space, feed and `connection_id`.
+   token. It stores the space, the process id and `connection_id`.
 
 ### Each segment
 
@@ -74,17 +108,18 @@ Start/Stop transcription only decides whether browsers save their segments. Clou
    verified, so the participant record carries the DID.
 3. It drops a segment it has already written, keyed on speaker and `started_at`, because events can be delivered
    twice after a Cloudflare restart and carry no segment id.
-4. It pushes the segment into the meeting's transcription pipeline as a transcript block (see
-   [Entity extraction](#entity-extraction-in-the-pipeline)). The pipeline decides when a block is ready to append.
-5. It appends ready blocks through compute-service's `OperationService.invoke`, with the `spaceId`. That request
-   gives the append operation `Database.Service` and `Feed.FeedService`.
+4. It forwards the segment to the process with `submitInput`, batching what arrives within about 250 ms. Each batch
+   carries an idempotency key built from its first segment, so a retried batch is not taken twice.
+5. The process pushes each segment into its pipeline as a transcript block (see
+   [Entity extraction](#entity-extraction-in-the-pipeline)) and appends each block once it is final.
 
-One queue per Durable Object keeps segments in arrival order, as `TranscriptSink` does in the browser today.
+The Durable Object's queue keeps segments in arrival order, as `TranscriptSink` does in the browser today.
 
 ### Stop
 
-`POST /transcription/stop` closes the socket with code `1000`. The agent leaves the meeting, and its billed minutes
-stop. The Durable Object also stops when the session ends.
+`POST /transcription/stop` closes the socket with code `1000`, and the agent leaves the meeting, so its billed minutes
+stop. The Durable Object then submits a stop to the process, which drains the pipeline (`LivePipeline.end`), appends
+the held blocks, writes the last summary and ends. The same happens when the session ends.
 
 ### State the clients see
 
@@ -95,8 +130,8 @@ activity can be stale until someone toggles it again. See [Open questions](#open
 
 ## Entity extraction in the pipeline
 
-Entity extraction runs as a stage of `@dxos/pipeline-transcription`'s `PipelineRuntime`, inside the single writer,
-not per segment in each browser.
+Entity extraction runs as a stage of `@dxos/pipeline-transcription`'s `PipelineRuntime`, inside the transcription
+process, not per segment in each browser.
 
 ### Today
 
@@ -108,13 +143,13 @@ turns it on or off, so participants in one call can disagree.
 
 ### With a single writer
 
-The writer runs one live pipeline per meeting (`runLivePipeline`), fed by the speaker segments:
+The process runs one live pipeline per meeting (`runLivePipeline`), fed by the speaker segments:
 
 | Pipeline input | From |
 | --- | --- |
 | `block` events | Each final segment, as a `ContentBlock.Transcript` carrying its speaker. |
 | `silence` events | A gap in `transcript.received` longer than a threshold, which triggers `on-silence` stages. |
-| `lookup` | An `EntityLookup` over the space's people and organizations. |
+| `lookup` | `makeDatabaseLookup` over the process's `Database.Service`, limited to people and organizations, as `EnrichMessage` does. |
 | `stages` | Built with `buildStages` from the meeting's `PipelineConfig`. The `Meeting` preset is `correct`, `extract`, `summarize`. |
 | `commit` | The writer's commit function, below. |
 
@@ -130,7 +165,7 @@ same transcript.
 ### Committing into an immutable feed
 
 The stages patch blocks after they arrive, but a feed message cannot change once appended. The writer therefore
-holds each block until its per-block stages have run, then appends the final message:
+holds each block until its per-block stages have run, then appends the final message (decided above):
 
 1. A block enters a pending buffer when its segment arrives.
 2. The commit function applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live
@@ -140,21 +175,21 @@ holds each block until its per-block stages have run, then appends the final mes
 4. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
    object and can change.
 
-The cost is a few seconds of delay before a line appears in the Transcript tab. The alternative, appending raw
-lines at once and writing enrichment to a second annotations feed keyed by message id, shows lines sooner but makes
-every reader merge two feeds. See [Open questions](#open-questions).
+The cost is a few seconds of delay before a line appears in the Transcript tab. The pending buffer lives in the
+process's Durable Object storage, so an eviction does not lose held lines.
 
-### Where the lookup and the models run
+### What the process gets from its host
 
-The pipeline itself needs no database; its two outside needs are the lookup and the model calls.
+A compute-service process declared with `services: true` gets the space's service stack: database, AI, credentials
+and operations.
 
-- **Lookup.** On start, the writer loads the space's people and organizations once (names and DXNs) through a
-  compute-service operation, and builds an in-memory `EntityLookup` that applies the same ranking rule as
-  `makeDatabaseLookup`. It reloads on a timer so a person added during the call can be linked. Searching the space
-  through an operation per noun would also work but costs one invocation per name.
+- **Lookup.** `makeDatabaseLookup` queries the space directly, so a person added during the call can be linked on
+  the next block, with no snapshot to refresh.
+- **Append.** The process appends to the feed through `Feed.FeedService` itself, with no operation invocation per
+  line.
 - **Models.** `extract` needs no model. `correct` uses a model only when given a corrector
   (`correctWithLanguageModel`, `DEFAULT_STAGE_MODEL`), and `summarize` is deterministic until its model seam lands.
-  On edge the writer reaches a model through ai-service, which compute-service already binds (`AiServiceBinding`).
+  Either reaches the model through the host's AI service.
 
 ### Local and edge parity
 
@@ -168,9 +203,9 @@ by putting the writer's logic in dxos and making the host swappable.
 
 ### One writer, two hosts
 
-`TranscriptWriter` (plugin-transcription) holds everything the Durable Object does per segment: drop partials, dedupe
-on speaker and start time, map the speaker to an identity, run the transcription pipeline, and append ready blocks. It reads segments
-from a `TranscriptSource`:
+`TranscriptWriter` (`@dxos/pipeline-transcription`) holds everything done per segment once its speaker is known:
+dedupe on speaker and start time, run the transcription pipeline, hold blocks until final, and append them. It reads
+segments from a `TranscriptSource`:
 
 ```ts
 type SpeakerSegment = { speaker: string; text: string; final: boolean; started: string };
@@ -179,12 +214,14 @@ type TranscriptSource = { segments: Stream<SpeakerSegment> };
 
 | Source | Host | Used by |
 | --- | --- | --- |
-| RealtimeKit agent socket (`transcript.received`) | `TranscriberDO` on edge | Production. |
+| RealtimeKit agent socket, through `TranscriberDO` and `submitInput` | `TranscriptionProcess` in compute-service | Production. |
 | `CallManager.simulate` script (`simulatedUtterance`) | `LocalTranscriber` in the browser | Storybook, tests. |
-| A scripted array, played on a clock | Either | Unit tests of `TranscriptWriter` and of `TranscriberDO`. |
+| A scripted array, played on a clock | Either | Unit tests of `TranscriptWriter`, `TranscriptionProcess` and `TranscriberDO`. |
 
-The append operation is an ordinary `Operation`. On edge, compute-service runs it. In the browser, the
-`OperationInvoker` runs it against the story's own space, so a local run writes exactly the messages edge would.
+In the browser, `LocalTranscriber` runs `TranscriptWriter` with the story's own space as its database and feed, so a
+local run writes exactly the messages the process would. If `@dxos/compute-runtime`'s `ProcessManager` can run a
+durable process in the client, `LocalTranscriber` spawns `TranscriptionProcess` itself instead, and the browser and
+edge share the process wrapper too. Not checked.
 
 ### Which transcriber a story gets
 
@@ -205,12 +242,15 @@ once it ships. It stays tagged `!test`.
 
 ### Edge-side tests
 
-`TranscriberDO` is tested in edge's vitest (Miniflare) with a fake agent socket: a local WebSocket server that speaks
-the `realtimekit.v1` protocol and plays a scripted list of `transcript.received` events, including a partial, a
-duplicate and a disconnect inside the resume grace period. The append operation is stubbed at the
-`OperationService` binding, and the test asserts on the calls it receives. Because the per-segment logic is
-`TranscriptWriter`, most cases are covered once in dxos, and the edge test only covers the socket, the Durable
-Object's storage and the routes.
+- **`TranscriberDO`** is tested in edge's vitest (Miniflare) with a fake agent socket: a local WebSocket server that
+  speaks the `realtimekit.v1` protocol and plays a scripted list of `transcript.received` events, including a
+  partial, a duplicate and a disconnect inside the resume grace period. The process is stubbed at the compute-service
+  binding, and the test asserts on the batches it receives.
+- **`TranscriptionProcess`** is tested in compute-service as its other processes are (`TestProcess`,
+  `MandelbrotProcess`): spawn it in a test space, submit scripted batches and a stop, and assert on the feed.
+
+Because the per-segment logic is `TranscriptWriter`, most cases are covered once in dxos. The edge tests cover the
+socket, forwarding, process hosting and the routes.
 
 ## Turning transcription off
 
@@ -234,8 +274,9 @@ of the call briefly on each toggle, and we should not ship it.
 | --- | --- | --- |
 | The agent socket drops | Events sent while it is out are lost. RealtimeKit holds unsent events for a 5 s resume grace period. | Reconnect with the stored `connection_id` inside the grace period. |
 | Cloudflare restarts | Events can arrive twice. | Dedupe on speaker and `started_at`. |
-| compute-service fails an append | The segment is not written. | Retry from the Durable Object's queue. Persist the queue in Durable Object storage so an eviction does not lose it. |
-| The space is not replicated to edge | compute-service cannot open it. | Start fails with a clear error, and the client says the space must sync to edge. |
+| `submitInput` fails | The batch does not reach the process. | Retry from the Durable Object's queue under the same idempotency key. Persist the queue in Durable Object storage so an eviction does not lose it. |
+| The process is evicted | In-memory pipeline state is gone. | Held blocks are in its storage. On restart it rebuilds the window from them; extraction over the window is idempotent (`isLinked`). |
+| The space is not replicated to edge | compute-service cannot open it. | The spawn fails, start fails with a clear error, and the client says the space must sync to edge. |
 | Nobody stops it | The agent keeps the session alive and keeps billing. | Stop when the last human participant leaves (`participant.leave`). |
 
 ## Cost
@@ -243,29 +284,23 @@ of the call briefly on each toggle, and we should not ship it.
 - The agent is billed as a participant for as long as it is joined. Today's design has no such cost.
 - Workers AI transcription cost does not change, unless the preset switch is adopted, in which case it falls to the
   minutes transcription is on.
-- One compute-service invocation per final segment. Batching a few segments per invocation is the obvious lever if
-  this shows up.
+- Two Durable Objects per meeting while transcribing: `TranscriberDO` and the process host. Requests between them are
+  batched (about 250 ms), not per segment.
 
 ## Open questions
 
-1. **Which identity writes.** compute-service binds an operation to "the invoking agent process's working set" for the
-   space. Should segments be appended as edge's agent identity, with each message's `sender` naming the speaker, or
-   on behalf of the participant who started transcription?
-2. **Is the transcript operation available on edge.** compute-service resolves operation keys to plugin bundles
-   published to registry-service. plugin-transcription's bundle has to be published for `EnrichMessage` and the
-   append operation to resolve. Not checked.
+1. **Which identity writes.** Should the process append as edge's identity, with each message's `sender` naming the
+   speaker, or on behalf of the participant who started transcription?
+2. **Who may spawn the process.** compute-service's `POST /processes/:spaceId` checks that the caller is a member of
+   the space. calls-service calls it service-to-service, so it needs a binding that carries the starting
+   participant's identity, or its own grant.
 3. **Where the toggle's state lives.** Keep the swarm activity as the UI signal (above), or have clients read the
    Durable Object's state from calls-service so a stopped agent is never shown as running.
 4. **Live preset change.** Whether `PATCH participant preset_name` takes effect without a rejoin.
 5. **Room membership.** calls-service does not check that a caller may read the space a meeting belongs to (noted
    in its `api.ts`). Start checks space membership, but joining the call itself still does not.
-6. **Hold or annotate.** Hold blocks until extraction has run (a few seconds of delay, one feed), or append raw
-   lines at once and write enrichment to a second annotations feed (no delay, two feeds to merge).
-7. **Pipeline host on edge.** The Durable Object runs the pipeline and reaches the database through operations. A
-   long-running compute-service process with its own `Database.Service` would avoid the entity snapshot, if
-   compute-service can host one per meeting. Not checked.
-8. **Package for `TranscriptWriter`.** plugin-transcription (where `EnrichMessage` lives) or
-   `@dxos/pipeline-transcription` (where entity linking lives). edge consumes either as a published `@dxos` package.
+6. **Local process runtime.** Whether `@dxos/compute-runtime`'s `ProcessManager` can host `TranscriptionProcess` in
+   the browser, so stories run the process wrapper and not only `TranscriptWriter`.
 
 ## Alternatives considered
 
@@ -287,7 +322,9 @@ of the call briefly on each toggle, and we should not ship it.
   [webhooks](https://developers.cloudflare.com/realtime/realtimekit/webhooks/),
   [edit participant](https://developers.cloudflare.com/api/realtime/kit/meetings/participants/methods/edit/)
 - edge `origin/main` `e558124dc`: `packages/services/calls-service/src/worker/api.ts`,
-  `packages/sdk/edge-protocol/src/services/OperationService.ts`,
+  `packages/services/compute-service/src/processes/registry.ts`, `processes/spawn.ts`,
+  `plugins/process-manager-service.ts`, `packages/sdk/edge-protocol/src/services/OperationService.ts`,
   `packages/services/discord-service/src/agent-bot/api.ts`
-- dxos: `plugin-calls/src/calls/realtime-kit-transport.ts`, `plugin-meeting/src/capabilities/call-extension.ts`,
+- dxos: `pipeline-transcription/src/runtime/live.ts`, `pipeline-transcription/src/stages/extraction.ts`,
+  `plugin-calls/src/calls/realtime-kit-transport.ts`, `plugin-meeting/src/capabilities/call-extension.ts`,
   `plugin-meeting/src/transcript/transcript-sink.ts`, `sdk/client/src/calls/calls-service-client.ts`
