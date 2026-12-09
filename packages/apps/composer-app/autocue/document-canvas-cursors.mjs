@@ -12,11 +12,14 @@
  * @mdl packages/apps/composer-app/spec/APP.mdl test QA-18
  * @app composer-app `bundle-e2e` output, served by `vite preview` on 127.0.0.1:4173 (EDGE signaling)
  *
- * A flow for `pair.mjs`, not `driver.mjs`: every step receives both peers. Built and served from
+ * A flow for `pair.mjs`, not `driver.mjs`: every step receives both peers. Build and serve from
  * `packages/apps/composer-app`:
  *
  *   VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:bundle-e2e
  *   pnpm exec vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort
+ *
+ * Then record from the repository root:
+ *
  *   node .agents/skills/autocue/scripts/pair.mjs \
  *     --flow packages/apps/composer-app/autocue/document-canvas-cursors.mjs --out /tmp/cursors --width 1280
  *
@@ -515,14 +518,22 @@ export const steps = [
       await bob.page.keyboard.down('Control');
       // Small wheel steps, read back from the zoom readout: a full notch per tick overshoots by orders of magnitude.
       const zoom = async () => {
-        const texts = await bob.page.getByText(/^\d+%$/).allInnerTexts();
-        return Number.parseInt(texts.at(-1) ?? '100', 10);
+        const text = (await bob.page.getByText(/^\d+%$/).allInnerTexts()).at(-1);
+        if (!text) {
+          throw new Error("no zoom readout on Bob's canvas");
+        }
+        return Number.parseInt(text, 10);
       };
+      const before = await zoom();
       for (let tick = 0; tick < 40 && (await zoom()) < 150; tick++) {
         await bob.page.mouse.wheel(0, -10);
         await bob.page.waitForTimeout(60);
       }
       await bob.page.keyboard.up('Control');
+      const after = await zoom();
+      if (after < 150) {
+        throw new Error(`Bob's canvas zoomed from ${before}% to ${after}%, short of 150%`);
+      }
       await bob.page.waitForTimeout(500);
       await pointAt(alice, 'Press kit');
       await waitFor(() => pointerOn(bob.page, 'Alice', 'Press kit'), {
@@ -543,6 +554,10 @@ export const steps = [
         what: `${NEW_SHAPE.label} on Bob's canvas`,
       });
       await pointAt(alice, NEW_SHAPE.label);
+      await waitFor(() => pointerOn(bob.page, 'Alice', NEW_SHAPE.label), {
+        timeout: 15_000,
+        what: `Alice's pointer over ${NEW_SHAPE.label} on Bob's canvas`,
+      });
       await hold(alice);
     },
   },
@@ -551,7 +566,10 @@ export const steps = [
     subtitle: 'Every edit and every pointer reaches the other peer live, through the space both are members of',
     run: async ({ peers: { alice, bob } }) => {
       await pointAt(bob, NEW_SHAPE.label);
-      await expectPointer(alice.page, 'Bob', "Alice's canvas");
+      await waitFor(() => pointerOn(alice.page, 'Bob', NEW_SHAPE.label), {
+        timeout: 15_000,
+        what: `Bob's pointer over ${NEW_SHAPE.label} on Alice's canvas`,
+      });
       await alice.page.waitForTimeout(8_000);
     },
   },
