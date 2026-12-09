@@ -13,6 +13,7 @@ export const translations = [
         'plugin.name': 'Calls',
 
         'call-panel.label': 'Active Call',
+        'call-toolbar.menu': 'Call actions',
 
         'display-name.label': 'Display name',
         'display-name.description': 'Set your display name before joining a meeting.',
@@ -29,8 +30,6 @@ export const translations = [
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',
         'join-call.button': 'Join',
-        'transcribed-call.message':
-          'Calls are transcribed live by Cloudflare. A meeting keeps the text only while its transcription is on.',
         'leave-call.button': 'Leave',
         'mic-on.button': 'Unmute',
         'mic-off.button': 'Mute',

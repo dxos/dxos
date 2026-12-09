@@ -35,6 +35,7 @@ Appendix; the app terms (`node`, `deck`, `plank`, `companion`, `surface`, `menu`
 | `companion` | `org.dxos.mdl.companion@1.0`   |
 | `surface`   | `org.dxos.mdl.surface@1.0`     |
 | `menu`      | `org.dxos.mdl.menu@1.0`        |
+| `decision`  | `org.dxos.mdl.decision@1.0`    |
 
 ## External types
 
@@ -308,7 +309,7 @@ surface CalendarSurface
 surface EventSurface
   role: article | section
   subject: type:Event
-  component: component:EventArticle     # resolves calendar from node or parent
+  component: component:EventArticle     # calendar from the data's companionTo, else the parent graph node
 ```
 
 ```mdl
@@ -798,6 +799,18 @@ test QA-2: Create a draft calendar event and save it to Google
 ```
 
 ---
+
+## Changelog
+
+```mdl
+decision D-1: The event surface takes its calendar from the surface data's `companionTo` when it is a Calendar, and otherwise from the event's parent graph node.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [EventSurface]
+  why: An event embedded outside its calendar's graph path (a meeting, a story) has no parent calendar node, so the surface rendered nothing.
+  rejected: Requiring every embedding to build the calendar's graph path; that ties a plain embed to the app graph.
+```
 
 ## Appendix: Extension Definitions
 

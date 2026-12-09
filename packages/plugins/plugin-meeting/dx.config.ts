@@ -62,6 +62,15 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/call-extension.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
+      'MeetingCallMenu',
+      {
+        requires: [CallsCapabilities.Manager, Capabilities.OperationInvoker],
+        provides: [CallsCapabilities.CallMenu],
+        activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+      },
+      () => import('./src/capabilities/call-menu.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
       'MeetingSettings',
       { provides: [MeetingCapabilities.SettingsAtom], activatesOn: MeetingEvents.Start },
       () => import('./src/capabilities/settings.ts', { with: { type: 'module-url' } }),

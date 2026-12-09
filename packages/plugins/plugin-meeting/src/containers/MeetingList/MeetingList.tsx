@@ -20,8 +20,6 @@ import { Meeting, MeetingOperation } from '#types';
 
 import { MeetingNamespace } from '../../namespace.ts';
 
-// TODO(wittjosiah): Add a story which renders meetings alongside call?
-
 type MeetingItemProps = {
   meeting: Meeting.Meeting;
 };
@@ -48,9 +46,9 @@ const MeetingItem = ({ meeting }: MeetingItemProps) => {
   );
 };
 
-export type MeetingsListProps = AppSurface.ArticleProps<undefined, {}, Obj.Unknown>;
+export type MeetingListProps = AppSurface.ArticleProps<undefined, {}, Obj.Unknown>;
 
-export const MeetingsList = ({ companionTo: channel }: MeetingsListProps) => {
+export const MeetingList = ({ companionTo: channel }: MeetingListProps) => {
   const { t } = UiHooks.useTranslation(MeetingNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
   const db = Obj.getDatabase(channel);
@@ -94,4 +92,4 @@ export const MeetingsList = ({ companionTo: channel }: MeetingsListProps) => {
   );
 };
 
-MeetingsList.displayName = 'MeetingsList';
+MeetingList.displayName = 'MeetingList';

@@ -4,7 +4,10 @@
 
 // @import-as-namespace
 
+import type * as Atom from 'effect/reactivity/Atom';
+
 import * as Capability from '@dxos/app-framework/Capability';
+import { type MenuActionProperties } from '@dxos/ui-types';
 
 import { type CallManager as CallManagerImpl } from '../calls/index.ts';
 import { CallsNamespace } from '../namespace.ts';
@@ -35,3 +38,22 @@ export const CallTransportProvider = Capability.make<CallTransportProvider>()(
 );
 
 export type Call = { roomId: string };
+
+/** An item a plugin offers in a call's menu. */
+export type CallMenuItem = {
+  /** Unique among the call's items. */
+  id: string;
+  properties: MenuActionProperties;
+  run: () => void | Promise<void>;
+};
+
+/**
+ * Items another plugin adds to the menu of a call article (e.g. transcription), so calls need not know about them.
+ * The atom is empty for a room an item does not apply to.
+ */
+export type CallMenu = {
+  items: (roomId: string) => Atom.Atom<CallMenuItem[]>;
+};
+
+// Multi: every contributing plugin's items are shown.
+export const CallMenu = Capability.make<CallMenu>()(`${CallsNamespace.key}.capability.callMenu`);
