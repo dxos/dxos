@@ -4,6 +4,23 @@
 
 import { trim } from '@dxos/util';
 
+/** What a research document says, from the mail with the organization's people; the stage adds the transcript. */
+const PROFILE_PROMPT = trim`
+  Write a research note about the organization named below for the owner of this mailbox, from the email below that
+  the owner exchanged with people there. Use exactly these three sections, each opening with its heading line:
+
+  ## Overview
+  Two or three sentences: who they are, what they do, and why they write to the owner.
+  ## Relationship
+  Where things stand between the owner and them now: what was asked, proposed, agreed or paid. When messages
+  disagree, prefer the most recent.
+  ## Open items
+  One "- " bullet per thing someone is waiting on, saying who owes it and any deadline. Write "None." when nothing
+  is open.
+
+  State only what the email says; do not invent facts. No preamble, no title, nothing outside the three sections.
+`;
+
 /**
  * The CRM skill's `research` resource: how a pipeline script keeps a research document per organization with the
  * Research organization operation rather than documents of its own.
@@ -16,9 +33,10 @@ export const RESEARCH = trim`
   the people the space links to it) and links it with a ProfileOf relation. On a later run it finds that document
   and updates it, so it never makes a second one.
 
-  - Write the document from the mail: gather all the mail with the organization's people, ask the model for a note
-    with \`organizationProfilePrompt\` from \`@dxos/extractor-lib\`, read it back with \`profileSections\`, and pass
-    the sections to the operation. Each replaces its section in the document; the sections the user writes stay.
+  - Write the document from the mail: gather all the mail with the organization's people, give the model the prompt
+    below word for word with the organization's name and the mail, oldest first, then split its answer at the
+    \`## \` headings and pass the sections to the operation. Each replaces its section in the document; the sections
+    the user writes stay.
   - Research each organization once per run: keep a set of the organizations the stage has handled.
   - A message's organization is its sender's: the Person whose email matches, then that person's \`organization\`.
     A sender who is not a contact has none, so a newsletter or a cold pitch gets no document.
@@ -33,7 +51,20 @@ export const RESEARCH = trim`
   import * as LanguageModel from 'effect/ai/LanguageModel';
   import * as Layer from 'effect/Layer';
   import { AiService } from '@dxos/ai';
-  import { normalizeEmail, organizationProfilePrompt, profileSections } from '@dxos/extractor-lib';
+  import { normalizeEmail } from '@dxos/extractor-lib';
+
+  const PROFILE_PROMPT = ${JSON.stringify(PROFILE_PROMPT)};
+
+  // The \`## heading\` sections of the model's answer, skipping any text before the first and any empty one.
+  const sectionsOf = (text) =>
+    text
+      .split(/^##\\s+/m)
+      .slice(1)
+      .map((chunk) => {
+        const [heading, ...body] = chunk.split('\\n');
+        return { heading: heading.trim(), body: body.join('\\n').trim() };
+      })
+      .filter((section) => section.body.length > 0);
 
   const researched = new Set();
   const research = Stage.map('research-organization', (message) =>
@@ -54,18 +85,27 @@ export const RESEARCH = trim`
           (other.emails ?? []).forEach((entry) => members.add(normalizeEmail(entry.value)));
         }
       }
-      const mail = messages.filter((item) =>
-        [item.sender?.email, item.properties?.to].some((address) => members.has(normalizeEmail(address))),
-      );
-      const { text } = yield* LanguageModel.generateText({
-        prompt: organizationProfilePrompt({ organization: organization.name, messages: mail }),
-      }).pipe(
+      const mail = messages
+        .filter((item) => [item.sender?.email, item.properties?.to].some((address) => members.has(normalizeEmail(address))))
+        .sort((left, right) => left.created.localeCompare(right.created))
+        .map((item) =>
+          [
+            \`FROM: \${item.sender?.name ?? ''} <\${item.sender?.email ?? ''}>\`,
+            \`DATE: \${item.created}\`,
+            \`SUBJECT: \${item.properties?.subject ?? ''}\`,
+            '',
+            Message.extractText(item).slice(0, 2000),
+          ].join('\\n'),
+        )
+        .join('\\n\\n---\\n\\n');
+      const prompt = \`\${PROFILE_PROMPT}\\n\\nORGANIZATION: \${organization.name}\\n\\n\${mail}\`;
+      const { text } = yield* LanguageModel.generateText({ prompt }).pipe(
         Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)),
       );
 
       const { created } = yield* Operation.invoke(
         ResearchOrganization,
-        { subject: Ref.make(organization), sections: profileSections(text) },
+        { subject: Ref.make(organization), sections: sectionsOf(text) },
         { spaceId: yield* Database.spaceId },
       );
       if (created) {

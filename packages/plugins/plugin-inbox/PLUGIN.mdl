@@ -569,11 +569,12 @@ runnables, disabled by default, surfaced in the automations companion.
   mailbox management: AddSummary, ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
   resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
   machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
-  saves them with `deriveCorrespondents` and `buildContactGraph`. Its `summaries` resource shows a stage that
-  summarizes each conversation a contact writes in with `groupThreads` and `threadSummaryPrompt`, and saves the result
-  under the thread's newest message with AddSummary. Its `drafts` resource shows a stage that drafts a reply to each
-  conversation ending in a contact's question with `replyPrompt`, and saves it with DraftEmail as a reply that joins
-  the thread.
+  saves them with `deriveCorrespondents` and `buildContactGraph`. Its `summaries` resource carries the mailbox
+  summarizer's prompt and shows a stage that groups the mail into conversations, summarizes each one a contact writes
+  in, and saves the result under the thread's newest message with AddSummary. Its `drafts` resource carries the reply
+  generator's instructions and shows a stage that drafts a reply to each conversation ending in a contact's question,
+  and saves it with DraftEmail as a reply that joins the thread. The script writes the thread grouping and transcript
+  itself.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -838,7 +839,7 @@ decision D-3: `inbox.addSummary` saves one message's summary as an annotation on
 ```
 
 ```mdl
-decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with `threadSummaryPrompt`. That prompt and `groupThreads`/`threadSubject` move from the mailbox summarizer into `@dxos/extractor-lib`, which the summarizer now imports, so a script writes summaries the same way the app does.
+decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with the mailbox summarizer's prompt, which the resource carries as text, so a script writes summaries the way the app does.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -846,11 +847,20 @@ decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a
 ```
 
 ```mdl
-decision D-5: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource built on `replyPrompt`, plugin-brain's reply prompt moved to `@dxos/extractor-lib`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
+decision D-5: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource that carries the reply instructions plugin-brain's generator uses, now `ReplyGeneration.INSTRUCTIONS`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
   why: A draft the agent made with `replyTo` set only `inReplyTo`, so it never joined its thread and the conversation view did not show it. The user wants a drafts stage to reuse the app's code through a skill resource.
+```
+
+```mdl
+decision D-6: The summary prompt and the reply instructions stay with the plugin code that uses them: the summary prompt in the mailbox summarizer's module, the reply instructions in `ReplyGeneration`, which plugin-brain's generator reads. The `summaries` and `drafts` resources carry their text, and a pipeline script writes the thread grouping and the transcript itself rather than importing them. Refines [D-4], [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The user found prompts, thread grouping and transcripts out of place in `@dxos/extractor-lib`, whose job is contact and organization extraction, and chose to keep them with their plugins and let the agent generate the glue from the prompt text.
+  rejected: [moving them into `@dxos/extractor-lib` — not its job; a plugin module scripts import through `ScriptCapabilities.Modules` — kept as the fallback if generated glue proves unreliable]
 ```
 
 ## Appendix: Extension Definitions

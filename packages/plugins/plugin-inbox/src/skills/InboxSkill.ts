@@ -84,7 +84,7 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
 
         # Summaries
         Before writing summaries of email (a pipeline stage that summarizes messages), read this skill's \`summaries\`
-        resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`summaries\`). It names the prompt to use
+        resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`summaries\`). It gives the prompt to use
         and where a summary is saved so the mailbox shows it.
 
         # Reply drafts

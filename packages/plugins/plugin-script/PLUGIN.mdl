@@ -1737,7 +1737,7 @@ decision D-66: QA-9 runs the original routine first (build, test, inspect, enabl
 ```
 
 ```mdl
-decision D-67: The summaries stage summarizes conversations, not single emails, with the prompt and thread grouping the mailbox summarizer already uses (now in `@dxos/extractor-lib`, named by the Inbox skill's `summaries` resource). The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
+decision D-67: The summaries stage summarizes conversations, not single emails, with the prompt the mailbox summarizer already uses, which the Inbox skill's `summaries` resource carries. The follow-ups sample gives each message a `threadId`, as synced mail has, so a reply opens with its original; the delivered email has one too.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1746,7 +1746,7 @@ decision D-67: The summaries stage summarizes conversations, not single emails, 
 ```
 
 ```mdl
-decision D-68: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply prompt plugin-brain already used (now `replyPrompt` in `@dxos/extractor-lib`, named by the Inbox skill's `drafts` resource), and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
+decision D-68: QA-9 adds a drafts stage after the summaries stage. It drafts a reply to each conversation that ends in a contact's question, with the reply instructions plugin-brain's generator uses, which the Inbox skill's `drafts` resource carries, and saves it with `inbox.draftEmail`, which now builds a reply draft the way the composer does, so it joins its thread. The demo ends on Carol's lunch thread with its draft.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -1782,12 +1782,21 @@ decision D-71: QA-9 adds a funnel stage after the research stage. The Follow-ups
 ```
 
 ```mdl
-decision D-72: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with `organizationProfilePrompt` from `@dxos/extractor-lib`, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
+decision D-72: QA-9's research stage writes each document from the mail. It gathers the mail with the organization's people, asks the model for Overview, Relationship and Open items sections with the prompt the CRM skill's `research` resource carries, and passes them to `crm.researchOrganization`, whose new optional `sections` input writes each into the document on creation or on a later run. The sections the user writes are kept.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-9]
   why: The user found the skeleton document too thin and chose to write it from the mail rather than enrich the sample organizations.
+```
+
+```mdl
+decision D-73: The skill resources QA-9's added stages follow carry prompt text, not library functions: the agent writes the thread grouping, transcripts and section parsing into the script itself, and imports only `@dxos/extractor-lib`'s contact rules. Refines [D-67], [D-68], [D-72].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The user found prompts, thread grouping and transcripts out of place in `@dxos/extractor-lib` and chose to let the agent generate that code from the prompt text, with a clean recorded run as the test that it can.
 ```
 
 ---

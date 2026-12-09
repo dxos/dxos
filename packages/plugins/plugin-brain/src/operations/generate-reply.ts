@@ -11,10 +11,11 @@ import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
-import { replyPrompt } from '@dxos/extractor-lib';
 import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
 import { DraftMessage, Message } from '@dxos/types';
+import { trim } from '@dxos/util';
 
 import { BrainOperation } from '#types';
 
@@ -61,6 +62,16 @@ const factLine = (fact: Fact.Fact): string => {
   return `- ${term(subject)} — ${predicate} — ${term(object)} (${fact.factuality.value}, ${fact.recordedAt.slice(0, 10)})`;
 };
 
+const generatePrompt = (options: { thread: string; facts: string; sender: string }): string => trim`
+  Draft a reply to the email thread below, addressed to ${options.sender}.
+  ${options.facts.length > 0 ? 'Use the known facts where relevant, hedging non-certain ones (factuality codes: CT certain, PR probable, PS possible; trailing "-" means negated).' : ''}
+  ${ReplyGeneration.INSTRUCTIONS}
+
+  ${options.facts.length > 0 ? `Known facts about the participants:\n${options.facts}\n` : ''}
+  Thread (oldest first):
+  ${options.thread}
+`;
+
 /**
  * Drafts a grounded reply: gathers the message's thread (same normalized subject) from the mailbox
  * feed, looks up facts about the participants in the space fact store, and prompts the LLM for a
@@ -104,6 +115,9 @@ export const generateReply = (options: {
       .filter((candidate) => normalizeSubject(candidate.properties?.subject) === subjectKey)
       .sort((left, right) => Date.parse(left.created) - Date.parse(right.created))
       .slice(-BrainOperation.DEFAULT_GENERATE_REPLY_THREAD_LIMIT);
+    const threadText = (thread.length > 0 ? thread : [message])
+      .map((entry) => `From: ${entry.sender.name ?? entry.sender.email ?? 'unknown'}\n${Message.extractText(entry)}`)
+      .join('\n---\n');
 
     // Facts about the participants (sender + thread senders), deduped, bounded. Advisory: a failing
     // store must not block drafting.
@@ -122,8 +136,8 @@ export const generateReply = (options: {
     }
     const facts = [...factsById.values()].slice(0, BrainOperation.DEFAULT_GENERATE_REPLY_FACT_LIMIT);
 
-    const prompt = replyPrompt({
-      thread: thread.length > 0 ? thread : [message],
+    const prompt = generatePrompt({
+      thread: threadText,
       facts: facts.map(factLine).join('\n'),
       sender: message.sender.name ?? message.sender.email ?? 'the sender',
     });

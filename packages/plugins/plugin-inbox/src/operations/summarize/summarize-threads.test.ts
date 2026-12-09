@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import { Message } from '@dxos/types';
 
-import { groupThreads, threadSubject, threadSummaryPrompt } from './summary.ts';
+import { groupThreads, promptFor, threadSubject } from './summarize-mailbox.ts';
 
 const makeMessage = ({
   minutes,
@@ -39,8 +39,8 @@ describe('thread grouping', () => {
     // an older message after a newer one.
     const threads = groupThreads([reply, other, first]);
     expect(threads).toHaveLength(2);
-    const threadA = threads.find((thread) => thread[0].threadId === 'thread-a');
-    expect(threadA?.map((message) => message.id)).toEqual([first.id, reply.id]);
+    const threadA = threads.find((thread) => thread[0].threadId === 'thread-a')!;
+    expect(threadA.map((message) => message.id)).toEqual([first.id, reply.id]);
   });
 
   test('a message with no threadId is its own conversation', ({ expect }) => {
@@ -71,7 +71,7 @@ describe('thread prompt', () => {
       makeMessage({ minutes: 0, threadId: 't', subject: 'Contract review', body: 'Please review.', email: 'a@x.com' }),
       makeMessage({ minutes: 10, threadId: 't', body: 'Comments attached.', email: 'b@x.com' }),
     ];
-    const prompt = threadSummaryPrompt(thread);
+    const prompt = promptFor(thread);
     expect(prompt).toContain('SUBJECT: Contract review');
     expect(prompt).toContain('MESSAGES: 2');
     expect(prompt.indexOf('Please review.')).toBeLessThan(prompt.indexOf('Comments attached.'));
@@ -89,7 +89,7 @@ describe('thread prompt', () => {
         body: `${index === 0 ? 'OLDEST' : index === 11 ? 'NEWEST' : 'mid'} ${long}`,
       }),
     );
-    const prompt = threadSummaryPrompt(thread);
+    const prompt = promptFor(thread);
     expect(prompt).toContain('NEWEST');
     expect(prompt).not.toContain('OLDEST');
   });
