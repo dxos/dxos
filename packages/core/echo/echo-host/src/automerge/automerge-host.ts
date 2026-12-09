@@ -236,6 +236,11 @@ export class AutomergeHost extends Resource {
   readonly #staleTreeHeads = new Set<string>();
   #treeHeadsComplete = false;
   #treeHeadsTick = 0;
+  /**
+   * Heads last announced per sedimentree. A peer re-sends records the host already stores, and announcing those
+   * unchanged heads makes listeners load an evicted document, whose open fetches the same records again.
+   */
+  readonly #announcedTreeHeads = new Map<string, string>();
 
   /** Queries already watched for a failed load, so re-resolving a lease does not subscribe again. */
   readonly #watchedQueries = new WeakSet<DocumentQuery<unknown, SubductionExtensions>>();
@@ -347,7 +352,12 @@ export class AutomergeHost extends Resource {
         await Promise.all(
           treeIds.map(async (treeId): Promise<[DocumentId, Heads][]> => {
             const heads = await this.#storedTreeHeads(treeId);
-            return heads ? [[sedimentreeHexToDocumentId(treeId), heads]] : [];
+            const announced = heads?.join(',');
+            if (!heads || !announced || this.#announcedTreeHeads.get(treeId) === announced) {
+              return [];
+            }
+            this.#announcedTreeHeads.set(treeId, announced);
+            return [[sedimentreeHexToDocumentId(treeId), heads]];
           }),
         )
       ).flat();
@@ -483,6 +493,7 @@ export class AutomergeHost extends Resource {
     this.#treeHeads.clear();
     this.#treeHeadsVersion.clear();
     this.#staleTreeHeads.clear();
+    this.#announcedTreeHeads.clear();
     this.#treeHeadsComplete = false;
     this._syncTask = undefined;
     this._onHeadsChangedTask = undefined;
@@ -962,6 +973,7 @@ export class AutomergeHost extends Resource {
     this._syncPolicy.forget(documentId);
     const treeId = documentIdToSedimentreeIdHex(documentId);
     this._savedTrees.delete(treeId);
+    this.#announcedTreeHeads.delete(treeId);
 
     // One transaction before the engine forgets the tree: the orphan scan lists trees by their id markers, so a
     // partial wipe would strand records no later scan finds. It also takes a half record the engine never loaded.
@@ -1688,6 +1700,7 @@ export class AutomergeHost extends Resource {
     });
 
     const diverged = new Set<DocumentId>([...different, ...advertised]);
+    const onlyRemoteLacks = new Set<DocumentId>(missingOnRemote);
     for (const documentId of toReplicate) {
       const status = this._queryState(documentId);
       const open = status === 'ready' || status === 'loading' || status === 'unavailable';
@@ -1720,6 +1733,16 @@ export class AutomergeHost extends Resource {
           });
           this.resyncDocument(documentId);
         }
+      }
+      if (onlyRemoteLacks.has(documentId)) {
+        // Once per local heads, as for a diverged document: a remote state that is merely stale names every document
+        // of the space on every pass, and each open re-sends the document's records to a peer that may hold them.
+        const resyncKey = JSON.stringify([collectionId, peerId, documentId]);
+        const heads = (localState.documents[documentId] ?? []).join(',');
+        if (this._divergedResyncHeads.get(resyncKey)?.heads === heads) {
+          continue;
+        }
+        this._divergedResyncHeads.set(resyncKey, { collectionId, peerId, documentId, heads });
       }
       // Opening a document starts its sync round, and an open one syncs every connection it gains.
       this._leaseUntilSettled(documentId);
