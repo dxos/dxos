@@ -76,7 +76,7 @@ component MeetingArticle
 ```
 
 ```mdl
-component MeetingsList
+component MeetingList
   desc: Companion panel shown alongside a call channel; lists all meetings in the space.
   props:
     channel: Channel                  # the call channel object providing space context
@@ -165,13 +165,13 @@ op Summarize
 
 ```mdl
 feat F-1: Meeting Creation
-  uses: [Meeting, MeetingsList]
+  uses: [Meeting, MeetingList]
 
   req F-1.1: A new Meeting is created with an ISO timestamp and empty participants list.
   req F-1.2: The meeting is linked to a freshly created Transcript feed object.
   req F-1.3: Empty notes and summary Text objects are created and linked.
   req F-1.4:
-    when: meeting is created from the MeetingsList panel
+    when: meeting is created from the MeetingList panel
     then: meeting is immediately set as the active meeting
 ```
 
@@ -365,13 +365,13 @@ test QA-1: Create a meeting, set it active, and generate a summary
     - no Meeting named "QA Meeting" exists — ABORT rather than deleting one this test did not create
   steps:
     - name: Create the meeting
-      do: In the call's MeetingsList panel, click "Create Meeting" and name it "QA Meeting".
+      do: In the call's MeetingList panel, click "Create Meeting" and name it "QA Meeting".
       invoke: [op:Create] { name: "QA Meeting", channel: $given.channel }
       capture: created
       expect: a Meeting named "QA Meeting" is returned, linked to an empty Transcript, notes Text, and summary Text
       assert: return !!$created.object && !!$created.object.transcript && !!$created.object.notes;
     - name: Set it active
-      do: (the MeetingsList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
+      do: (the MeetingList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
       invoke: [op:SetActive] { object: $created.object }
       capture: active
       expect: MeetingArticle opens for "QA Meeting" and the call layer's activity payload carries its DXN
@@ -390,9 +390,9 @@ test QA-1: Create a meeting, set it active, and generate a summary
         error.
   after:
     - name: Delete the meeting
-      do: Right-click "QA Meeting" in the navtree (or its MeetingsList row) and choose Delete.
+      do: Right-click "QA Meeting" in the navtree (or its MeetingList row) and choose Delete.
       invoke: org.dxos.operation.space.removeObjects { objects: [$created.object], target: $given.space }
-      expect: the meeting leaves the MeetingsList and any open plank closes
+      expect: the meeting leaves the MeetingList and any open plank closes
 ```
 
 ```mdl
@@ -687,6 +687,13 @@ decision D-18: The Meeting stories' call variants are named `Default` (the call 
   date: 2026-12-08
   by: user:richburdon
   affects: [QA-4]
+```
+
+```mdl
+decision D-19: The meetings list component is named `MeetingList`, matching the singular `<Noun>List` naming of other list components.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [MeetingList]
 ```
 
 ## Appendix: Extension Definitions
