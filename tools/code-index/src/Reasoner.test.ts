@@ -661,6 +661,52 @@ describe('surface rules', () => {
   });
 });
 
+describe('plugin config rules', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'code-index-plugin-config-'));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("a package's `dx.config.ts` plugin is a plugin, and its package defines one", async () => {
+    const source = [
+      "import * as Plugin from '@dxos/app-framework/Plugin';",
+      "const config: Plugin.PluginConfig = Plugin.config({ plugin: { key: 'org.example.plugin.demo', name: 'Demo' } });",
+      'export const { meta, make } = config;',
+      'export default config;',
+    ].join('\n');
+    await writeFile(join(root, 'dx.config.ts'), source);
+    const document = analyzeTypeScript({
+      root,
+      path: 'dx.config.ts',
+      source,
+      mtime: 1,
+      resolve: createResolver(root),
+      packageOf: () => '@dxos/test',
+    });
+    const facts = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const store = yield* Store.Store;
+        yield* store.putDocument(document);
+        const [composer] = yield* Reasoner.loadFile(join(Reasoner.BUNDLED_DIR, '40-composer.n3'));
+        const derived = yield* store.reason(composer.name, composer.rules);
+        return derived
+          .filter((quad) => quad.object.value.endsWith('#Plugin') || quad.predicate.value.endsWith('#definesPlugin'))
+          .map(
+            (quad) =>
+              `${quad.subject.value.split('/').at(-1)} ${quad.predicate.value.split('#').at(-1)} ${quad.object.value.split('/').at(-1)}`,
+          )
+          .sort();
+      }).pipe(Effect.provide(Store.layer(join(root, 'store'))), Effect.scoped),
+    );
+    expect(facts).toEqual(['dx.config.ts#config type deus#Plugin', 'test definesPlugin dx.config.ts#config']);
+  });
+});
+
 describe('compute rules', () => {
   let root: string;
 

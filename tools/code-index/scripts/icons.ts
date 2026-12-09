@@ -52,6 +52,9 @@ const CODICONS = [
   'symbol-namespace',
   'symbol-field',
   'symbol-misc',
+  // The tree's own rows: the repository at its root, and the directories that group files outside a package.
+  'repo',
+  'folder',
 ];
 
 /**

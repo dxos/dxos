@@ -92,4 +92,6 @@ export const SYMBOL_ICONS: Record<string, string> = {
   'symbol-namespace': 'vsc--symbol-namespace--regular',
   'symbol-field': 'vsc--symbol-field--regular',
   'symbol-misc': 'vsc--symbol-misc--regular',
+  'repo': 'vsc--repo--regular',
+  'folder': 'vsc--folder--regular',
 };

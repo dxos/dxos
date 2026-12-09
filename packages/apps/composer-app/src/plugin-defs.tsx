@@ -14,6 +14,7 @@ import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
+import * as BitcoinPlugin from '@dxos/plugin-bitcoin/BitcoinPlugin';
 import * as BloggerPlugin from '@dxos/plugin-blogger/BloggerPlugin';
 import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
@@ -39,10 +40,13 @@ import * as DevtoolsPlugin from '@dxos/plugin-devtools/DevtoolsPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as DoctorPlugin from '@dxos/plugin-doctor/DoctorPlugin';
 import * as DuffelPlugin from '@dxos/plugin-duffel/DuffelPlugin';
+import * as EdgarPlugin from '@dxos/plugin-edgar/EdgarPlugin';
+import * as EthereumPlugin from '@dxos/plugin-ethereum/EthereumPlugin';
 import * as ExcalidrawPlugin from '@dxos/plugin-excalidraw/ExcalidrawPlugin';
 import * as ExplorerPlugin from '@dxos/plugin-explorer/ExplorerPlugin';
 import * as FileSystemPlugin from '@dxos/plugin-file-system/FileSystemPlugin';
 import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
+import * as FinancePlugin from '@dxos/plugin-finance/FinancePlugin';
 import * as FreeqPlugin from '@dxos/plugin-freeq/FreeqPlugin';
 import * as GamePlugin from '@dxos/plugin-game/GamePlugin';
 import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
@@ -101,12 +105,15 @@ import * as TypefullyPlugin from '@dxos/plugin-typefully/TypefullyPlugin';
 import * as TypeSafePlugin from '@dxos/plugin-typesafe/TypeSafePlugin';
 import * as UmlPlugin from '@dxos/plugin-uml/UmlPlugin';
 import * as VideoPlugin from '@dxos/plugin-video/VideoPlugin';
+import * as ViewportPlugin from '@dxos/plugin-viewport/ViewportPlugin';
 import * as VoxelPlugin from '@dxos/plugin-voxel/VoxelPlugin';
 import * as WnfsPlugin from '@dxos/plugin-wnfs/WnfsPlugin';
+import * as YahooPlugin from '@dxos/plugin-yahoo/YahooPlugin';
 import * as ZenPlugin from '@dxos/plugin-zen/ZenPlugin';
 import { isTruthy } from '@dxos/util';
 
 import { type PluginConfig, getCorePlugins } from './plugin-defs.core.tsx';
+import * as PipelineSupportPlugin from './plugins/PipelineSupportPlugin.ts';
 
 export type { PluginConfig, State } from './plugin-defs.core.tsx';
 
@@ -194,6 +201,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[
       TypefullyPlugin.meta.profile.key,
       UmlPlugin.meta.profile.key,
       VideoPlugin.meta.profile.key,
+      ViewportPlugin.meta.profile.key,
       ZenPlugin.meta.profile.key,
     ],
   ]
@@ -247,13 +255,16 @@ const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Ser
     ),
 });
 
-/** The two services the sandbox worker's ECHO client connects to, served from this tab's client. */
+/**
+ * The services the sandbox worker's ECHO client connects to, served from this tab's client. The feed service is what
+ * stores the code's writes to feed items, so it is passed whenever the client serves it.
+ */
 const echoServices = (rpc: ClientServicesRpc) => {
-  const { DataService, QueryService } = makeHandlersFromRpc(rpc);
+  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
   if (DataService === undefined || QueryService === undefined) {
     throw new Error('The client does not serve the data and query services.');
   }
-  return { DataService, QueryService };
+  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
 };
 
 /**
@@ -316,6 +327,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     isTauri && !isMobile && !isPopover && FileSystemPlugin.make(),
     PaymentsPlugin.make(),
     PipelinePlugin.make(),
+    // Not in a production build: the support stages are an unpublished package, served to scripts as a module.
+    (isDev || isLocal) && PipelineSupportPlugin.make(),
     PresenterPlugin.make(),
     QaPlugin.make(),
     // Records a presentation's voice-over; it asks for the microphone only when Record is pressed.
@@ -350,11 +363,15 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
 // TODO(wittjosiah): Consider factoring these out as standalone plugins published through the registry.
 const experimental: Plugin.Plugin[] = [
   AnimatorPlugin.make(),
+  BitcoinPlugin.make(),
   BloggerPlugin.make(),
   BlueskyPlugin.make(),
   BrainPlugin.make(),
   DuffelPlugin.make(),
+  EdgarPlugin.make(),
+  EthereumPlugin.make(),
   FilePlugin.make(),
+  FinancePlugin.make(),
   FreeqPlugin.make(),
   GitHubPlugin.make(),
   HandpanPlugin.make(),
@@ -378,7 +395,9 @@ const experimental: Plugin.Plugin[] = [
   TripPlugin.make(),
   TypefullyPlugin.make(),
   VideoPlugin.make(),
+  ViewportPlugin.make(),
   VoxelPlugin.make(),
   WnfsPlugin.make(),
+  YahooPlugin.make(),
   ZenPlugin.make(),
 ];

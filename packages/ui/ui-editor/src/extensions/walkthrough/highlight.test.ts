@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { markdown } from '@codemirror/lang-markdown';
 import { classHighlighter } from '@lezer/highlight';
 import { describe, test } from 'vitest';
 
@@ -33,6 +34,12 @@ describe('highlightLines', () => {
     expect(tokens(inContext?.[0]).model).toContain('tok-propertyName');
     expect(tokens(inContext?.[0]).string).toContain('tok-typeName');
     expect(tokens(inContext?.[1]).McpTarget).toContain('tok-typeName');
+  });
+
+  test('takes a support the caller built in place of a language name', async ({ expect }) => {
+    const lines = await highlightLines('# Title\n\nbody', markdown(), undefined, classHighlighter);
+    expect(lines).toHaveLength(3);
+    expect(Object.values(tokens(lines?.[0])).join(' ')).toContain('tok-heading');
   });
 
   test('leaves an unknown language to the caller', async ({ expect }) => {

@@ -10,8 +10,13 @@ import * as IndexState from '../workspace/IndexState.ts';
 import type * as Protocol from '../workspace/Protocol.ts';
 import { Canvas } from './Canvas.tsx';
 import { api } from './client.ts';
+import { registerCommands, registerState } from './commands.ts';
+import { compareFromUrl } from './compareParam.ts';
+import { pickedModel, pickModel } from './modelChoice.ts';
+import { CommandMenuIsland } from './react/CommandMenu.tsx';
 import { ExplorerIsland } from './react/Explorer.tsx';
 import { mount } from './react/Island.ts';
+import { IssueButtonIsland } from './react/IssueButton.tsx';
 import { type Tab, TabBarIsland } from './react/TabBar.tsx';
 import { ThreadIsland, type ThreadIslandProps } from './react/Thread.tsx';
 import { currentProject, lastProject, openProject } from './routing.ts';
@@ -86,6 +91,10 @@ const TAB_KEY = 'code-index:tab';
 
 /** The tab last shown in this browser; storage can be absent (a private window), which means the agent tab. */
 const storedTab = (): Tab => {
+  // A link to a comparison is a link to the tree.
+  if (compareFromUrl()) {
+    return 'tree';
+  }
   try {
     return localStorage.getItem(TAB_KEY) === 'tree' ? 'tree' : 'agent';
   } catch {
@@ -145,6 +154,30 @@ const ProjectRow = (props: {
     </div>
   );
 };
+
+/**
+ * The model the next prompt goes to. A server on a local model has nothing to pick, so it shows the model alone; one on
+ * Anthropic offers Composer's models, the server's default first.
+ */
+const ModelPicker = (props: { model: string; choices: readonly Protocol.Choice[] }) => (
+  <Show when={props.choices.length > 0} fallback={<p class='truncate'>{props.model}</p>}>
+    <select
+      data-testid='model-picker'
+      aria-label='Model'
+      class='-ms-1 max-w-full truncate border-none bg-transparent p-0 text-xs text-fg-muted hover:text-baseText'
+      onChange={(event) => pickModel(event.currentTarget.value === props.model ? undefined : event.currentTarget.value)}
+    >
+      {/* Selected per option: a `value` on the select is set before its options exist, and falls back to the first. */}
+      <For each={props.choices}>
+        {(choice) => (
+          <option value={choice.name} selected={choice.name === (pickedModel() ?? props.model)}>
+            {choice.label}
+          </option>
+        )}
+      </For>
+    </select>
+  </Show>
+);
 
 /** The indexer's line in the footer: a coloured dot and what it is doing. */
 const IndexLine = (props: { state: IndexState.State }) => {
@@ -209,7 +242,7 @@ const Sidebar = (props: {
         <Show when={info.latest}>
           {(server) => (
             <>
-              <p class='truncate'>{server().model}</p>
+              <ModelPicker model={server().model} choices={server().choices ?? []} />
               <p class='truncate'>
                 {server().files.toLocaleString()} files · {server().quads.toLocaleString()} quads
               </p>
@@ -260,6 +293,15 @@ export const App = () => {
     }
   };
 
+  onCleanup(
+    registerCommands([
+      { id: 'view.agent', label: 'Show agent', icon: 'ph--chat-circle--regular', run: () => selectTab('agent') },
+      { id: 'view.tree', label: 'Show tree', icon: 'ph--tree-structure--regular', run: () => selectTab('tree') },
+      { id: 'session.new', label: 'New session', icon: 'ph--plus--regular', run: () => void create() },
+    ]),
+  );
+  onCleanup(registerState('shell', () => ({ tab: tab(), project: resolved() })));
+
   const create = async () => {
     const project = await api.createProject();
     await refetch();
@@ -283,7 +325,10 @@ export const App = () => {
     <div class='flex h-screen flex-col'>
       <header class='border-separator flex shrink-0 items-center justify-between border-b px-2 py-1'>
         <Island component={TabBarIsland} props={{ value: tab(), onChange: selectTab }} />
-        <ConnectionDot />
+        <span class='flex items-center gap-1'>
+          <Island component={IssueButtonIsland} props={{}} />
+          <ConnectionDot />
+        </span>
       </header>
       {/* The session list belongs to the agent: sessions are agent conversations, and the tree has none. */}
       <div class={tab() === 'agent' ? 'flex dx-grow' : 'hidden'}>
@@ -323,6 +368,7 @@ export const App = () => {
           </Show>
         </div>
       </div>
+      <Island component={CommandMenuIsland} props={{}} class='contents' />
       {/* Kept mounted while hidden, so the tree keeps what is open and Cmd+P works from either tab. */}
       <Island
         component={ExplorerIsland}

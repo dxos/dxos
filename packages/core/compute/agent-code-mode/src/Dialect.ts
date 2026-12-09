@@ -8,8 +8,11 @@ import type * as Effect from 'effect/Effect';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import { ABRIDGED_UNION, type FieldDescription, type TypeDescription, renderFields } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import type { Database } from '@dxos/echo';
 import { trim } from '@dxos/util';
+
+import type { Attachment } from './attachments.ts';
 
 /**
  * An operation the sandbox exposes, projected from a skill-bound tool.
@@ -60,13 +63,13 @@ export type BindingsContext = {
    * type declares are missing. Absent where the host did not say, in which case none is called missing.
    */
   readonly skills?: readonly string[];
-  /**
-   * Each enabled skill's instructions by skill key, for a dialect that serves them on demand (see
-   * `Dialect.skillInstructions`) rather than in the system prompt.
-   */
-  readonly skillDocs?: Readonly<Record<string, string>>;
   /** Appends a line to this call's output — the only channel back to the model. */
   readonly print: (...values: unknown[]) => void;
+  /**
+   * Hands the model a file or image the code printed, after the call's text. Absent where the host cannot carry one, in
+   * which case a printed file prints as its fields.
+   */
+  readonly attach?: (attachment: Attachment) => void;
 };
 
 /**
@@ -87,11 +90,16 @@ export interface Dialect {
   readonly operations: (operations: readonly SandboxOperation[]) => string;
 
   /**
-   * Where the model's code finds one skill's instructions (an expression, for a skill key). Given, the producer
-   * states each enabled skill by name and description and serves its instructions in `skillDocs`,
-   * keeping long skills out of the system prompt.
+   * The code that reads one skill's instructions, for a skill key. Given, the producer states each enabled skill by
+   * name and description only, keeping long skills out of the system prompt; the code reads them on demand.
    */
   readonly skillInstructions?: (key: string) => string;
+
+  /**
+   * The dialect's own skill — how to write its code, with its reference as resources — which the producer states in
+   * every turn and registers so `search` finds its resources. Absent where the instructions say it all.
+   */
+  readonly skill?: () => Skill.Skill;
 
   /** Wraps the model's code into the body the sandbox evaluates. */
   readonly wrap: (code: string) => string;
@@ -130,10 +138,10 @@ export type InstructionsContext = {
 export const renderTypes = (
   types: readonly SandboxType[] | undefined,
   name: (type: SandboxType) => string = ({ typename }) => typename,
-  lookup: string = `\`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\``,
+  lookup: string = `the Skill Manager's \`${Skill.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
 ): string =>
   types === undefined
-    ? `### Types\n\nTypes are not listed here: find them, and their fields, with the Skill Manager's ${lookup}, which searches every registered type.`
+    ? `### Types\n\nTypes are not listed here: find them, and their fields, with ${lookup}.`
     : types.length === 0
       ? '### Types\n\nNo types are registered.'
       : trim`

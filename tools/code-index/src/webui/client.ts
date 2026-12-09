@@ -65,8 +65,27 @@ export const api = {
   describe: (target: string) => call((client) => client.Describe({ target })),
 
   /** The children of each named tree node, in one round trip. */
-  treeChildren: (ids: readonly string[], options: { diff?: boolean } = {}) =>
-    call((client) => client.TreeChildren({ ids, diff: options.diff })),
+  treeChildren: (ids: readonly string[], compare?: Protocol.Comparison) =>
+    call((client) => client.TreeChildren({ ids, compare })),
+
+  /** Branches and open pull requests the tree can compare. */
+  listRefs: () => call((client) => client.ListRefs()),
+
+  /** Files an issue; `screenshot` is a `data:` URL. */
+  submitIssue: (issue: { text: string; state: string; metadata: string; screenshot?: string }) =>
+    call((client) => client.SubmitIssue(issue)),
+
+  /** Comment threads on one file's code, or on every file. */
+  listThreads: (path?: string) => call((client) => client.ListThreads({ path })),
+
+  /** Starts a thread on a line (`path` and `line`), or on a tree node's first line (`id`). */
+  startThread: (request: { id?: string; path?: string; line?: number; text: string }) =>
+    call((client) => client.StartThread(request)),
+
+  replyThread: (id: string, text: string) => call((client) => client.ReplyThread({ id, text })),
+
+  setThreadStatus: (id: string, status: 'open' | 'resolved') =>
+    call((client) => client.SetThreadStatus({ id, status })),
 
   /** Cmd+P: public symbols and packages by name, each with its path in the tree. */
   search: (query: string) => call((client) => client.Search({ query })),
@@ -75,7 +94,14 @@ export const api = {
   treeLocate: (id: string) => call((client) => client.TreeLocate({ id })),
 
   /** The code behind a tree node, or `undefined` when it has none of its own. */
-  treeSource: (id: string) => call((client) => client.TreeSource({ id })),
+  treeSource: (id: string, compare?: Protocol.Comparison) => call((client) => client.TreeSource({ id, compare })),
+
+  /** What the declaration behind a tree node uses and what uses it, or `undefined` for no declaration. */
+  treeRelations: (id: string) => call((client) => client.TreeRelations({ id })),
+
+  /** Go to definition: the node `name` (a dotted path) denotes in the card `from`'s code, if any. */
+  resolveReference: (from: string, name: string) => call((client) => client.ResolveReference({ from, name })),
+  storyUrl: (id: string) => call((client) => client.StoryUrl({ id })),
 
   /** Sends an event. A `UserMessage` starts a turn; anything else is only recorded. */
   dispatch: (projectId: string, event: Events.Event) => call((client) => client.Dispatch({ projectId, event })),

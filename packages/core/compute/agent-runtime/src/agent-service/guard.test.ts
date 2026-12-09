@@ -85,7 +85,7 @@ const makeTestLayer = () => {
             prompts.push(JSON.stringify(request.prompt.content));
             return true;
           },
-          turns: [{ parts: [toolCall(Operation.toolName(Exec), { command: 'ls' })] }, { parts: [text('Done.')] }],
+          turns: [{ parts: [toolCall(Skill.toolName(Exec), { command: 'ls' })] }, { parts: [text('Done.')] }],
         },
       ]),
     }),

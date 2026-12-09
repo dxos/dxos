@@ -47,8 +47,12 @@ export type WorkerHandle = {
   readonly limit?: (echo: EchoAccess) => EchoAccess;
 };
 
-/** What the worker's own ECHO client connects to: the host services a tab would connect to. */
-export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'>;
+/**
+ * What the worker's own ECHO client connects to: the host services a tab would connect to. Without the feed service
+ * the code reads feed items and cannot append, change or remove one.
+ */
+export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'> &
+  Partial<Pick<ClientServicesHandlers, 'FeedService'>>;
 
 /** A working set a database opens from and reports to, as `EchoClient.constructDatabase` takes it. */
 export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>[0]['workingSet']>;
@@ -111,10 +115,10 @@ export const make = (options: Options): Sandbox.Sandbox => ({
         names: Object.keys(dialect.bindings(context)),
         handover: options.refresh === undefined ? 'heads' : 'flush',
         workingSet: workingSet !== undefined,
+        feeds: echo.FeedService !== undefined,
         space,
         types: registrySnapshot(db),
         skills: context.skills,
-        skillDocs: context.skillDocs,
         operations: context.operations.map((operation) => ({
           key: String(operation.definition?.meta.key ?? operation.name),
           name: operation.name,
@@ -142,6 +146,7 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           makeClientServicesHandlers({ services: () => served }),
           SandboxHostRpcs.toLayer({
             'Sandbox.print': ({ values }) => Effect.sync(() => context.print(...values)),
+            'Sandbox.attach': ({ attachment }) => Effect.sync(() => context.attach?.(attachment)),
             'Sandbox.invokeOperation': ({ key, input }) => invokeOperation(context, key, input),
             'Sandbox.invokeDefinition': ({ key, input, heads }) =>
               invokeDefinition(context, key, input, heads, refresh),
@@ -321,7 +326,7 @@ const lookupOperation = (context: BindingsContext, key: string) =>
             ? null
             : {
                 key: String(definition.meta.key),
-                name: definition.meta.name ?? Operation.toolName(definition),
+                name: definition.meta.name ?? Skill.toolName(definition),
                 ...(definition.meta.description !== undefined ? { description: definition.meta.description } : {}),
               },
         ),

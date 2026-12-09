@@ -59,8 +59,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/script-runner.ts', { with: { type: 'module-url' } }),
       {
         name: 'ScriptRunner',
-        // Transpiles with esbuild's WASM build, loaded by URL.
-        environments: ['browser', 'tauri'],
+        environments: ['browser', 'node', 'tauri'],
       },
     ),
     AppCapability.operationHandler(

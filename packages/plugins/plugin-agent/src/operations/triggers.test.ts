@@ -296,7 +296,7 @@ const makeScript =
     if (said.includes(PROMPTS.ask)) {
       return {
         parts: [
-          toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+          toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
             agent: refs.agent,
             requester: refs.rich,
             outcome: "Dima's indexer PR is up",
@@ -640,7 +640,7 @@ const makePostedScript =
     if (said.includes(POSTED.keepPosted)) {
       return {
         parts: [
-          toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+          toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
             agent: refs.agent,
             requester: refs.josiah,
             request: POSTED_REQUEST,

@@ -4,7 +4,14 @@
 
 // @import-as-namespace
 
-import React, { type ComponentPropsWithoutRef, type MouseEvent, type ReactNode, forwardRef, useId } from 'react';
+import React, {
+  Children,
+  type ComponentPropsWithoutRef,
+  type MouseEvent,
+  type ReactNode,
+  forwardRef,
+  useId,
+} from 'react';
 
 import { mx } from '@dxos/ui-theme';
 import { type ThemedClassName } from '@dxos/ui-types';
@@ -508,7 +515,10 @@ type CardMenuProps = {
   children: ReactNode;
 };
 
-/** A ghost icon-only ⋮ trigger opening a Menu; neither the trigger nor a choice activates a clickable card. */
+/**
+ * A ghost icon-only ⋮ trigger opening a Menu; neither the trigger nor a choice activates a clickable card. With no
+ * items the trigger is disabled, so it neither opens an empty popup nor reads as an action.
+ */
 const CardMenu = ({ label, size, children }: CardMenuProps) => (
   <Menu.Root>
     <Menu.Trigger asChild>
@@ -517,6 +527,7 @@ const CardMenu = ({ label, size, children }: CardMenuProps) => (
         label={label}
         iconOnly
         variant='ghost'
+        disabled={Children.toArray(children).length === 0}
         onClick={stopPropagation}
       />
     </Menu.Trigger>

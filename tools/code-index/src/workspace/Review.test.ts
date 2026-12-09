@@ -17,12 +17,13 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
+import * as CodeIndex from './CodeIndex.ts';
 import * as Events from './Events.ts';
 import * as Log from './Log.ts';
 import type * as Models from './Models.ts';
 import * as Review from './Review.ts';
-import * as Sandbox from './Sandbox.ts';
 import * as Telemetry from './Telemetry.ts';
 
 const selection: Models.Selection = { provider: 'anthropic', model: 'claude-test' };
@@ -248,9 +249,8 @@ describe('Review', () => {
       LanguageModel.LanguageModel,
       LanguageModel.make({ generateText: () => Effect.fail(unusable), streamText: () => Stream.fail(unusable) }),
     );
-    const sandbox = Layer.succeed(Sandbox.Sandbox, {
-      run: () => Effect.succeed({ ok: true, output: '', presented: [] }),
-    });
+    const store = Store.layer(dir);
+    const index = CodeIndex.indexLayer.pipe(Layer.provide(store));
     const log = Log.layer(dir);
     const reviewer = Review.layer({ selection, sampleRate: 0 }).pipe(
       Layer.provide(Layer.mergeAll(log, telemetry.layer, judgeModel(troubled))),
@@ -266,7 +266,7 @@ describe('Review', () => {
             telemetry.events.length >= 2 ? Effect.void : Effect.fail('pending' as const),
           ).pipe(Effect.retry(Schedule.spaced('20 millis')), Effect.timeout('5 seconds'));
         }).pipe(
-          Effect.provide(Agent.layer.pipe(Layer.provideMerge(Layer.mergeAll(sandbox, agentModel, log, reviewer)))),
+          Effect.provide(Agent.layer.pipe(Layer.provideMerge(Layer.mergeAll(store, index, agentModel, log, reviewer)))),
           Effect.scoped,
         ),
       );

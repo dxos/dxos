@@ -43,15 +43,17 @@ const loadLanguage = (name: string): Promise<LanguageSupport | undefined> => {
  * line git names in the hunk header — is parsed ahead of the code and dropped from the result, so the
  * chunk is read inside the construct it belongs to.
  *
- * Resolves `undefined` when the language is unknown, leaving the caller's plain text in place.
+ * `language` is a name CodeMirror's language data knows, or a support the caller built (a language
+ * the data does not carry). Resolves `undefined` when the language is unknown, leaving the caller's
+ * plain text in place.
  */
 export const highlightLines = async (
   code: string,
-  language: string,
+  language: string | LanguageSupport,
   context?: string,
   highlighter: Highlighter | readonly Highlighter[] = diffHighlightStyles.light,
 ): Promise<DocumentFragment[] | undefined> => {
-  const support = await loadLanguage(language);
+  const support = typeof language === 'string' ? await loadLanguage(language) : language;
   if (!support) {
     return undefined;
   }

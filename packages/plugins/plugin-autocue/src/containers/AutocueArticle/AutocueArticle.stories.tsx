@@ -17,19 +17,26 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import * as AutocuePlugin from '#meta';
 import { translations } from '#translations';
-import { Demo } from '#types';
+import { Flow } from '#types';
 
 import { FIXTURE_BUNDLE_URL } from '../../testing/index.ts';
+import { AutocueCompanion } from '../AutocueCompanion/AutocueCompanion.tsx';
 import { AutocueArticle } from './AutocueArticle.tsx';
 
 const DefaultStory = () => {
   const [space] = useSpaces();
-  const [demo] = useQuery(space?.db, Filter.type(Demo.Demo));
-  if (!demo) {
+  const [flow] = useQuery(space?.db, Filter.type(Flow.Flow));
+  if (!flow) {
     return <Loading />;
   }
 
-  return <AutocueArticle role='article' subject={demo} attendableId='story' />;
+  // The plank and its Chapters companion, as Composer's deck lays them out.
+  return (
+    <div className='grid dx-fill grid-cols-[minmax(0,1fr)_24rem] divide-x divide-separator'>
+      <AutocueArticle role='article' subject={flow} attendableId='story' />
+      <AutocueCompanion role='article' subject={flow} attendableId='story' />
+    </div>
+  );
 };
 
 const meta = {
@@ -44,13 +51,13 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Demo.Demo],
+          types: [Flow.Flow],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               yield* initializeIdentity(client);
               const [space] = client.spaces.get();
               yield* Effect.promise(() => space.waitUntilReady());
-              space.db.add(Demo.make({ name: 'Chess', url: FIXTURE_BUNDLE_URL }));
+              space.db.add(Flow.make({ name: 'Chess', url: FIXTURE_BUNDLE_URL }));
               yield* Effect.promise(() => space.db.flush({ indexes: true }));
             }),
         }),

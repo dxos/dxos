@@ -61,6 +61,9 @@ const isLoopback = (host: string): boolean => LOOPBACK.includes(host) || /^127\.
 /** The UI's root, resolved from this module so the server finds it whatever the working directory. */
 const WEBUI_ROOT = fileURLToPath(new URL('../webui', import.meta.url));
 
+/** The workspace the UI's sources and icon assets live in, which differs from the indexed repository when serving another one. */
+const UI_WORKSPACE = fileURLToPath(new URL('../../../..', import.meta.url));
+
 export type Options = {
   readonly root: string;
   readonly port?: number;
@@ -127,7 +130,7 @@ export const run = ({
 
     const vite = yield* Vite.middleware({
       appRoot: WEBUI_ROOT,
-      repoRoot: root,
+      repoRoot: UI_WORKSPACE,
       cacheDir: join(Crawler.storeDir(root), 'vite'),
       httpServer: server,
     });

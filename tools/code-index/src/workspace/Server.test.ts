@@ -21,12 +21,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import { interpreter } from '../internal/bun.ts';
 import { writeFixture } from '../mcp/fixture.ts';
 import * as Store from '../Store.ts';
 import * as Events from './Events.ts';
 import * as Log from './Log.ts';
 import * as Protocol from './Protocol.ts';
-import * as Sandbox from './Sandbox.ts';
 
 /**
  * Stops the real `code-index serve` under Bun with a browser attached. A tab holds the `Watch`
@@ -181,7 +181,7 @@ const reopen = (storeDir: string) =>
     return entries.map((entry) => entry.event._tag);
   }).pipe(Effect.provide(Layer.merge(Store.layer(storeDir), Log.layer(storeDir))), Effect.scoped);
 
-const bun = Sandbox.interpreter();
+const bun = interpreter();
 
 describe.skipIf(bun === undefined)('code-index serve shutdown', () => {
   let root: string;

@@ -17,8 +17,7 @@ import * as Declarations from './Declarations.ts';
 import { indexUsageFixture } from './mcp/fixture.ts';
 import * as Ontology from './Ontology.ts';
 import * as Store from './Store.ts';
-import * as Log from './workspace/Log.ts';
-import * as Sandbox from './workspace/Sandbox.ts';
+import * as CodeIndex from './workspace/CodeIndex.ts';
 
 /**
  * The chat agent once answered "which package defines proxyFetchLegacy?" with a test file's `vi.fn()`
@@ -105,31 +104,16 @@ describe('Declarations', () => {
     expect(await find('noSuchThing')).toEqual([]);
   });
 
-  // The snippet runs under Bun; without it there is nothing to test rather than something broken.
-  test.skipIf(Sandbox.interpreter() === undefined)(
-    'a sandbox snippet reaches both helpers through `symbols`',
-    async ({ expect }) => {
-      const result = await EffectEx.runPromise(
-        Effect.gen(function* () {
-          const log = yield* Log.Log;
-          yield* log.createProject({ id: 'declarations' });
-          const sandbox = yield* Sandbox.Sandbox;
-          return yield* sandbox.run({
-            projectId: 'declarations',
-            code: [
-              "const [definition] = await symbols.declarations('proxyFetchLegacy');",
-              "const used = await symbols.usages('proxyFetchLegacy', { includeTests: false });",
-              'return { package: definition.package, declaration: used.declaration, users: used.total.symbols };',
-            ].join('\n'),
-            timeoutMs: 30_000,
-          });
-        }).pipe(
-          Effect.provide(Layer.provideMerge(Sandbox.layer, Layer.merge(Store.layer(dir), Log.layer(dir)))),
-          Effect.scoped,
-        ),
-      );
-      expect(result.ok).toBe(true);
-      expect(JSON.parse(result.output)).toEqual({ package: '@test/edge-client', declaration: EXPORTED, users: 1 });
-    },
-  );
+  test('the `Symbols` service reaches both helpers', async ({ expect }) => {
+    const result = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const symbols = yield* CodeIndex.Symbols;
+        const [definition] = yield* symbols.declarations('proxyFetchLegacy');
+        const used = yield* symbols.usages('proxyFetchLegacy', { includeTests: false });
+        return { definition, used };
+      }).pipe(Effect.provide(CodeIndex.indexLayer.pipe(Layer.provide(Store.layer(dir)))), Effect.scoped),
+    );
+    expect(result.definition.package).toBe('@test/edge-client');
+    expect(result.used).toMatchObject({ declaration: EXPORTED, total: { symbols: 1 } });
+  });
 });

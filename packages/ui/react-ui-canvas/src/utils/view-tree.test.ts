@@ -4,8 +4,10 @@
 
 import { describe, test } from 'vitest';
 
-import { createNestedSimpleTree, createObjectsTree } from '../testing/index.ts';
+import { createFractalTree, createNestedSimpleTree, createObjectsTree } from '../testing/index.ts';
+import { createNode } from './shapes.ts';
 import {
+  MAX_VIEW_TREE_ROWS,
   type ViewTreeItem,
   buildViewTree,
   canRestack,
@@ -47,6 +49,58 @@ describe('buildViewTree', () => {
     expect(new Set(rows.map((item) => item.id)).size).toBe(rows.length);
     // Badge is defined but placed nowhere, so it is no row of the views tree.
     expect(rows.some((item) => item.label === 'Badge')).toBe(false);
+  });
+
+  test('views that place each other on many paths stop at the row budget, the levels nearest the root whole', ({
+    expect,
+  }) => {
+    // Every view on the fourth level places A1 to A4 again, so a walk guarded only on its own path is exponential.
+    const tree = createFractalTree(4);
+    const view = buildViewTree(Object.fromEntries(tree.views.map((scene) => [scene.id, scene])), tree.root);
+    const levels: ViewTreeItem[][] = [view.children];
+    while (levels[levels.length - 1].length > 0) {
+      levels.push(levels[levels.length - 1].flatMap((item) => item.children));
+    }
+    const rows = levels.flat();
+    // A layout's rows are made whole, so the budget is passed by at most one layout's four.
+    expect(rows.length).toBeGreaterThanOrEqual(MAX_VIEW_TREE_ROWS);
+    expect(rows.length).toBeLessThan(MAX_VIEW_TREE_ROWS + 4);
+    expect(levels.slice(0, 5).map((level) => level.length)).toEqual([4, 16, 64, 256, 1024]);
+    expect(levels[3].every((item) => item.label === item.path[item.path.length - 1])).toBe(true);
+    // The rows whose children were not made say so, and none of the levels made whole is marked.
+    const truncated = rows.filter((item) => item.truncated);
+    expect(truncated.length).toBeGreaterThan(0);
+    expect(truncated.every((item) => item.children.length === 0)).toBe(true);
+    expect(
+      levels
+        .slice(0, 4)
+        .flat()
+        .some((item) => item.truncated),
+    ).toBe(false);
+  });
+
+  test('a tree within the row budget marks no row truncated', ({ expect }) => {
+    const tree = createFractalTree(1);
+    const view = buildViewTree(Object.fromEntries(tree.views.map((scene) => [scene.id, scene])), tree.root);
+    const all = (items: ViewTreeItem[]): ViewTreeItem[] => items.flatMap((item) => [item, ...all(item.children)]);
+    expect(all(view.children).some((item) => item.truncated)).toBe(false);
+  });
+
+  test('views onto an empty scene past the row budget are not marked truncated', ({ expect }) => {
+    const count = MAX_VIEW_TREE_ROWS + 1;
+    const nodes = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const id = `v${index}`;
+        const node = createNode({ kind: 'view', id, z: `a${index}`, center: { x: 0, y: 0 }, scene: 'empty' });
+        return [id, node];
+      }),
+    );
+    const view = buildViewTree(
+      { root: { id: 'root', nodes, links: {} }, empty: { id: 'empty', nodes: {}, links: {} } },
+      'root',
+    );
+    expect(view.children).toHaveLength(count);
+    expect(view.children.some((item) => item.truncated)).toBe(false);
   });
 
   test('restackZ moves an element just before or after a sibling, nodes among nodes', ({ expect }) => {

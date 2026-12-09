@@ -65,6 +65,14 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
   const operations = (): Promise<Operation.PersistentOperation[]> =>
     (operationEntities ??= retryable(readOperations(), () => (operationEntities = undefined)));
 
+  // Listed once per source for queries; `resolve` rebuilds a single type by its URI, which the registry dedupes by URI.
+  let typeEntities: Promise<Entity.Unknown[]> | undefined;
+  const listedTypes = (): Promise<Entity.Unknown[]> =>
+    (typeEntities ??= retryable(
+      registry.listTypes().then((records) => records.flatMap(rebuildType)),
+      () => (typeEntities = undefined),
+    ));
+
   return {
     resolve: async (uri: URI.URI) => {
       if (!DXN.isDXN(uri)) {
@@ -86,14 +94,16 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
     },
     query: async (query: Query.Any): Promise<readonly Entity.Unknown[]> => {
       const selected = selectedTypenames(query);
+      // A query that names no type, such as a full-text search, may select any of them; the registry filters the answers.
+      const selects = (typename: string | undefined) => selected.size === 0 || selected.has(typename ?? '');
       const answers: Entity.Unknown[] = [];
-      if (selected.has(Type.getTypename(Type.Type) ?? '')) {
-        answers.push(...(await registry.listTypes()).flatMap(rebuildType));
+      if (selects(Type.getTypename(Type.Type))) {
+        answers.push(...(await listedTypes()));
       }
-      if (selected.has(Type.getTypename(Skill.Skill) ?? '')) {
+      if (selects(Type.getTypename(Skill.Skill))) {
         answers.push(...(await skills()));
       }
-      if (selected.has(Type.getTypename(Operation.PersistentOperation) ?? '')) {
+      if (selects(Type.getTypename(Operation.PersistentOperation))) {
         answers.push(...(await operations()));
       }
       return answers;

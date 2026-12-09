@@ -3,6 +3,7 @@
 //
 
 export { mdl, mdlBlockDescription } from './language.ts';
+export { MDL_TOKEN_STYLES, type MdlToken, mdlTokens } from './fences.ts';
 export { type MdlBlock, parseMdlBlocks } from './blocks.ts';
 export {
   type ChangelogEntry,

@@ -61,6 +61,9 @@
       "path": "../../core/compute/edge-compute"
     },
     {
+      "path": "../../core/compute/pipeline"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -71,6 +74,12 @@
     },
     {
       "path": "../../core/halo/credentials"
+    },
+    {
+      "path": "../../core/halo/halo"
+    },
+    {
+      "path": "../../core/mesh/edge-client"
     },
     {
       "path": "../../core/protocols"
@@ -110,6 +119,9 @@
     },
     {
       "path": "../../ui/react-ui-editor"
+    },
+    {
+      "path": "../../ui/react-ui-explorer"
     },
     {
       "path": "../../ui/react-ui-form"

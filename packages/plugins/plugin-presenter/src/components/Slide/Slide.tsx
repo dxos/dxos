@@ -25,8 +25,8 @@ import * as Icon from '@dxos/react-ui/Icon';
 import { type Text } from '@dxos/schema';
 
 import { type SlideSource } from '#deck';
-import { useSlideImage } from '#hooks';
-import { type Presentation } from '#types';
+import { useSlideImage, useSlideTemplate } from '#hooks';
+import { Presentation } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
 import { EmbedAncestor, EmbeddedSurface } from './EmbeddedSurface.tsx';
@@ -34,8 +34,8 @@ import { ObjectSurface } from './ObjectSurface.tsx';
 
 // TODO(burdon): Factor the Deck and Slide families out to a react-ui-presenter package.
 
-/** Options for markdown slides: click step (default: all revealed), the outlined slot, and source clicks. */
-type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick'>;
+/** Options for markdown slides: click step (default: all revealed), the outlined slot, source clicks, and a region left undrawn. */
+type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick' | 'hiddenRegion'>;
 
 //
 // Root
@@ -87,7 +87,7 @@ const SlideContent = () => {
         </EmbedAncestor>
       );
     case 'markdown':
-      return <MarkdownContent content={source.content} db={source.db} {...options} />;
+      return <MarkdownContent content={source.content} db={source.db} template={source.template} {...options} />;
     case 'object':
       return (
         <EmbedAncestor id={source.object.id}>
@@ -114,18 +114,35 @@ const TextContent = ({
 }: { text: Text.Text; slide?: Presentation.Slide } & MarkdownOptions) => {
   const [content] = useObject(text, 'content');
   const image = useSlideImage(slide);
+  const template = useSlideTemplate(slide && Presentation.getPresentation(slide), content);
   // Refs resolve against the owner's database so space-relative `echo:///<id>` refs find their target.
-  return <MarkdownContent content={content} db={Obj.getDatabase(text)} image={image} {...options} />;
+  return (
+    <MarkdownContent content={content} db={Obj.getDatabase(text)} image={image} template={template} {...options} />
+  );
 };
 
 const MarkdownContent = ({
   content,
   db,
   image,
+  template,
   ...options
-}: { content: string | undefined; db?: Database.Database; image?: string } & MarkdownOptions) => {
+}: {
+  content: string | undefined;
+  db?: Database.Database;
+  image?: string;
+  template?: MarkdownSlideProps['template'];
+} & MarkdownOptions) => {
   const renderSurface = useSurfaceRenderer(db);
-  return <MarkdownSlide content={content ?? ''} renderSurface={renderSurface} image={image} {...options} />;
+  return (
+    <MarkdownSlide
+      content={content ?? ''}
+      renderSurface={renderSurface}
+      image={image}
+      template={template}
+      {...options}
+    />
+  );
 };
 
 const PendingContent = () => {

@@ -3,11 +3,14 @@
 //
 
 import * as AiError from 'effect/ai/AiError';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import { createServer } from 'node:http';
 import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import * as SystemOne from '../design/SystemOne.ts';
 import * as Models from './Models.ts';
 
 const ollama: Models.Selection = { provider: 'ollama', model: Models.DEFAULT_OLLAMA_MODEL };
@@ -93,5 +96,62 @@ describe('Models', () => {
 
   test('a closed port probes as unreachable', async ({ expect }) => {
     expect(await EffectEx.runPromise(Models.probe('http://127.0.0.1:9', '500 millis'))).toBe(false);
+  });
+});
+
+describe('choosing a model', () => {
+  const anthropic: Models.Selection = { provider: 'anthropic', model: Models.DEFAULT_ANTHROPIC_MODEL };
+
+  test("Anthropic offers Composer's three models, and a local model offers none", ({ expect }) => {
+    expect(Models.choices(anthropic)).toEqual([
+      { name: 'opus', label: 'Claude Opus 5' },
+      { name: 'sonnet', label: 'Claude Sonnet 5' },
+      { name: 'haiku', label: 'Claude Haiku 5.5' },
+    ]);
+    expect(Models.choices(ollama)).toEqual([]);
+  });
+
+  test('a default the catalog does not name is offered first, so the picker can show it', ({ expect }) => {
+    expect(Models.choices({ provider: 'anthropic', model: 'claude-sonnet-5-5' }).map(({ name }) => name)).toEqual([
+      'claude-sonnet-5-5',
+      'opus',
+      'sonnet',
+      'haiku',
+    ]);
+  });
+
+  test('a turn gets a model of its own only for a pick other than the default', async ({ expect }) => {
+    const chooser = await EffectEx.runPromise(
+      Effect.provide(Effect.service(Models.Chooser), Models.chooserLayer(anthropic)),
+    );
+    expect(chooser.languageModel(undefined)).toBeUndefined();
+    expect(chooser.languageModel('sonnet')).toBeUndefined();
+    expect(chooser.languageModel('gpt-5')).toBeUndefined();
+    expect(chooser.languageModel('opus')).toBeDefined();
+  });
+
+  test("a catalog model builds through Composer's Anthropic resolver", async ({ expect }) => {
+    const previous = process.env.DX_ANTHROPIC_API_KEY;
+    process.env.DX_ANTHROPIC_API_KEY = 'not-a-real-key';
+    try {
+      // Building sends nothing; it proves the catalog entry resolves to a language model.
+      const built = await EffectEx.runPromise(
+        Effect.scoped(Layer.build(Models.layer({ provider: 'anthropic', model: 'haiku' }))).pipe(Effect.result),
+      );
+      expect(built._tag).toBe('Success');
+      // Beside System One, which resolves through a resolver of its own: one build must not hand both the same service.
+      const beside = await EffectEx.runPromise(
+        Effect.scoped(
+          Layer.build(Layer.merge(Models.layer({ provider: 'anthropic', model: 'haiku' }), SystemOne.layer)),
+        ).pipe(Effect.result),
+      );
+      expect(beside._tag).toBe('Success');
+    } finally {
+      if (previous === undefined) {
+        delete process.env.DX_ANTHROPIC_API_KEY;
+      } else {
+        process.env.DX_ANTHROPIC_API_KEY = previous;
+      }
+    }
   });
 });

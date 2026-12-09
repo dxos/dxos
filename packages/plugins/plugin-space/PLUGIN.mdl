@@ -614,6 +614,7 @@ feat F-8: Presence and Sync Status
   req F-8.24: A follow is marked in amber on every screen in it. While a session follows someone in a space or someone follows it there, the Members companion's rail tab shows an amber dot. A follower's list starts with the leader's own row ([F-8.23]); a leader's starts with a "Following you" group of its followers' rows. Those rows wash in amber, and joining a follow slides a row from its place to the top as the wash fades in. A leader may have any number of followers, and every session keeps whom each peer session follows, from their viewing messages, so each knows the whole follow. While the session follows or is followed in the space its deck shows, every plank heading there, companions included and in a flat or sliding deck, takes a light amber wash over a one-pixel amber underline. The follow is also a state of the presence indicator: the avatars of those in the session's follow ring in amber.
   req F-8.25: An article's scroll follows with no code of its plugin. The layout tracks the outermost scrolling area of each plank's article, and any other area named for it, as the object's `ScrollPosition` view state, keyed by its EID and declared `write`, so a follower restores the leader's scroll when its plank mounts and whenever the leader's value arrives. A position is the element at the top of the area marked with `data-scroll-anchor`, or with the `data-object-id` that object rows and tiles carry, with how far the area is scrolled past it, else the fraction of the area scrolled. An area opts out with `follow={false}`. A view-state aspect that mixes where the reader is with the reader's own preferences declares only the fields that follow, and the follower merges the leader's values of those fields into its own.
   req F-8.26: SpacePresence can list everyone attending something in its space instead of one object's viewers. Each row carries the actions on what that person (or session) attends, and when the host names an object, the avatars of those on it are lit and the rest dimmed.
+  req F-8.27: An object's navtree row shows a still amber star once nothing on it is working while it, or a companion session of it, has unread items (`Agent.unreadAtom`).
 ```
 
 ```mdl
@@ -2277,6 +2278,15 @@ decision D-149: A link names its action by the action's DXN without the `dxn:` p
   date: 2026-11-18
   by: user:wittjosiah
   affects: [F-9.3]
+```
+
+```mdl
+decision D-150: Unread reaches an object's navtree glyph from `Agent.unreadAtom`, beside the progress registry.
+  date: 2026-12-01
+  by: user:wittjosiah
+  affects: [F-8.27, SpacePresence]
+  why: Unread is stored state that outlives a session, while the registry holds work under way in memory. The atom reads only the feeds of the row's own object and its companions, so the cost follows the rows on screen.
+  rejected: A done progress monitor per unread object: something has to find every unread object in the space to register it, which needs a query per chat.
 ```
 
 ## Appendix: Extension Definitions

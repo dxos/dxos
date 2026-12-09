@@ -193,7 +193,8 @@ const BoardColumnBodyInner = Util.composable<HTMLDivElement, BoardColumnBodyProp
       >
         <ScrollArea.Root orientation='vertical'>
           {/* A gutter Container as the viewport, as Dialog.Body does, so the cards clear the column's edges and the thumb sits in the end gutter. */}
-          <ScrollArea.Viewport asChild classNames='snap-y md:snap-none' ref={setViewport}>
+          {/* Scroll padding: a card scrolled into view stops the stack's own leading inset short of the edge, not flush with it. */}
+          <ScrollArea.Viewport asChild classNames='snap-y md:snap-none scroll-py-2.5' ref={setViewport}>
             <Layout.Container gutter='sm'>
               <Mosaic.Stack items={items} getId={model.getItemId} Tile={Tile} />
             </Layout.Container>

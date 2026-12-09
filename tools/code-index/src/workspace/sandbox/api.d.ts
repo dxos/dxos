@@ -1,9 +1,16 @@
 //
 // Copyright 2026 DXOS.org
 //
-// The globals available to code run by the `exec` tool. Handed to the model verbatim as the tool's
-// documentation (see `Docs.ts`), so every change here is a change to what the agent is told.
+// The code index's services, as the assistant's `eval` code sees them (`CodeIndex.ts` implements
+// them). Handed to the model verbatim (see `Docs.ts`), so every change here is a change to what the
+// agent is told.
 //
+
+/** An Effect: run it with `yield*` inside your program. */
+declare type Effect<A, E = never> = { readonly [Symbol.iterator]: () => Iterator<unknown, A> } & { readonly _E?: E };
+
+/** A service: `const rdf = yield* CodeIndex.Rdf` hands you its methods. */
+declare type Service<T> = Effect<T>;
 
 /** One SPARQL SELECT row: variable name to its term's lexical value. */
 declare type Row = Record<string, string>;
@@ -73,80 +80,6 @@ declare type DiagramGraph = {
 
 declare type GraphData = { nodes: GraphNode[]; edges: GraphEdge[] };
 
-/**
- * The code index: this repository's files, packages, symbols and the relations between them, as an
- * RDF graph. Every file lives in its own named graph and the default graph is their union, so a
- * pattern without a `GRAPH` clause matches everything.
- */
-declare const rdf: {
-  /** Runs a SPARQL SELECT. Prefer `LIMIT` — the graph has millions of quads. */
-  query(sparql: string): Promise<Row[]>;
-  /** Runs a SPARQL ASK. */
-  ask(sparql: string): Promise<boolean>;
-  /** The prefix map the index writes, e.g. `deus:` → `https://dxos.org/vocab/deus#`. */
-  prefixes(): Promise<Record<string, string>>;
-  /**
-   * Every class and predicate present in the graph, with how many quads use it — the derived ones
-   * (`EffectLayer`, `providesService`, …) included. Read this before guessing a predicate name.
-   */
-  vocabulary(): Promise<{ term: string; kind: 'class' | 'property'; count: number }[]>;
-};
-
-/** Persistent, per-project key/value memory. Values are JSON-encoded; survives restarts. */
-declare const storage: {
-  get<T = unknown>(key: string): Promise<T | undefined>;
-  set(key: string, value: unknown): Promise<void>;
-  keys(): Promise<string[]>;
-};
-
-/**
- * The only channel to the user's screen. Anything not published here is invisible to them — a
- * result described in prose but never displayed has not been shown. Each call appends a panel to
- * the canvas, which opens as a split screen beside the chat.
- */
-declare const display: {
-  /** Markdown (GFM), rendered without raw HTML; a diagram goes in its own `diagram` call. */
-  markdown(content: string, title?: string): Promise<void>;
-  /**
-   * A boxes-and-arrows diagram, laid out and drawn by the illustrator's semantic engine. Pass the
-   * diagram DSL (see `DIAGRAM DSL` in your instructions) — statements naming boxes, edges and
-   * groups, plus only the placement you care about — or a `DiagramGraph` built from query rows,
-   * which is written out as the same DSL. Put an IRI from the query in each box's `ref` so the
-   * user can click through to it. Rejects (the call throws, with the line and column) source that
-   * does not read, has no boxes, or names an index IRI with no facts. Resolves to the edges between
-   * two IRI boxes that no triple links directly — check those; an edge may still be right if it
-   * summarises a longer path.
-   */
-  diagram(diagram: string | DiagramGraph, title?: string): Promise<{ unbacked: string[] }>;
-  /** An array of uniform objects, rendered as a table. */
-  table(rows: readonly Record<string, unknown>[], title?: string): Promise<void>;
-  /** Any value, rendered as pretty JSON. */
-  json(value: unknown, title?: string): Promise<void>;
-  /** Preformatted text. */
-  text(content: string, title?: string): Promise<void>;
-  /**
-   * An interactive force-directed graph: for exploring a structure too big for one diagram. Prefer
-   * `diagram` for a final answer of a dozen boxes.
-   */
-  graph(graph: GraphData, title?: string): Promise<void>;
-  /** Empties the canvas. */
-  clear(): Promise<void>;
-};
-
-/**
- * Design questions ("how does X wire its services?"). `subgraph` has a small model query the index for
- * the prompt, selects from what the queries found (tests and internals hidden unless the prompt asks,
- * relevance by System One when the host has a key, boosted by connectivity, kept connected) and returns
- * the scored graph — ready for `display.graph`, with the relevant nodes `kept`.
- * Takes seconds to a minute; call it once per question.
- */
-declare const design: {
-  subgraph(
-    prompt: string,
-    options?: { budget?: number; threshold?: number },
-  ): Promise<GraphData & { grouping: string; scorer: string }>;
-};
-
 /** One declaration of a name, as `symbols.declarations` returns it. */
 declare type Declaration = {
   iri: string;
@@ -163,42 +96,118 @@ declare type Declaration = {
   role: 'impl' | 'test' | 'story';
 };
 
-/**
- * Symbol lookups that rank the way a person would. Use these rather than hand-written SPARQL to find
- * where something is defined or who uses it: a bare name often has several declarations — the real
- * one plus test doubles and story locals — and an unordered query returns whichever comes first.
- */
-declare const symbols: {
-  /**
-   * Every declaration of `name` (a bare name, or a canonical one like `Order.natural`), best first:
-   * package-public, then exported, then impl over story over test. `[0]` is the definition.
-   */
-  declarations(name: string): Promise<Declaration[]>;
-  /**
-   * Who uses a declaration, through barrels, re-exports and namespaces, grouped by package — the MCP
-   * `usages` tool. `symbol` is a name, an IRI or `<path>#<name>`; a name with several equally good
-   * declarations returns them as `candidates` and no `declaration`.
-   */
-  usages(
-    symbol: string,
-    options?: { kind?: 'api' | 'impl' | 'all'; includeTests?: boolean; limit?: number },
-  ): Promise<{
-    declaration?: string;
-    candidates: { iri: string; types: string[]; matchedBy: string }[];
-    packages: {
-      package: string;
-      counts: { impl: number; test: number; story: number };
-      files: { path: string; role: 'impl' | 'test' | 'story'; symbols: string[]; via: 'direct' | 'barrel' }[];
-    }[];
-    reexportedBy: string[];
-    total: { symbols: number; files: number; packages: number; impl: number; test: number; story: number };
-    truncated: boolean;
-    hint?: string;
-  }>;
-};
+/** What a service call fails with; `message` says what was wrong. */
+declare type Failure = { readonly _tag: 'code-index/Failure'; readonly message: string };
 
-/**
- * Writes to the transcript the model reads back — the return channel for intermediate findings.
- * `console.log` is captured the same way. Neither reaches the user's screen.
- */
-declare const print: (...values: unknown[]) => void;
+declare namespace CodeIndex {
+  /**
+   * The code index: this repository's files, packages, symbols and the relations between them, as an
+   * RDF graph. Every file lives in its own named graph and the default graph is their union, so a
+   * pattern without a `GRAPH` clause matches everything.
+   */
+  const Rdf: Service<{
+    /** Runs a SPARQL SELECT. Prefer `LIMIT` — the graph has millions of quads. */
+    query(sparql: string): Effect<Row[], Failure>;
+    /** Runs a SPARQL ASK. */
+    ask(sparql: string): Effect<boolean, Failure>;
+    /** The prefix map the index writes, e.g. `deus:` → `https://dxos.org/vocab/deus#`. */
+    prefixes: Effect<Record<string, string>>;
+    /**
+     * Every class and predicate present in the graph, with how many quads use it — the derived ones
+     * (`EffectLayer`, `providesService`, …) included. Read this before guessing a predicate name.
+     */
+    vocabulary: Effect<{ term: string; kind: 'class' | 'property'; count: number }[], Failure>;
+  }>;
+
+  /**
+   * Symbol lookups that rank the way a person would. Use these rather than hand-written SPARQL to find
+   * where something is defined or who uses it: a bare name often has several declarations — the real
+   * one plus test doubles and story locals — and an unordered query returns whichever comes first.
+   */
+  const Symbols: Service<{
+    /**
+     * Every declaration of `name` (a bare name, or a canonical one like `Order.natural`), best first:
+     * package-public, then exported, then impl over story over test. `[0]` is the definition.
+     */
+    declarations(name: string): Effect<Declaration[], Failure>;
+    /**
+     * Who uses a declaration, through barrels, re-exports and namespaces, grouped by package — the MCP
+     * `usages` tool. `symbol` is a name, an IRI or `<path>#<name>`; a name with several equally good
+     * declarations returns them as `candidates` and no `declaration`.
+     */
+    usages(
+      symbol: string,
+      options?: { kind?: 'api' | 'impl' | 'all'; includeTests?: boolean; limit?: number },
+    ): Effect<
+      {
+        declaration?: string;
+        candidates: { iri: string; types: string[]; matchedBy: string }[];
+        packages: {
+          package: string;
+          counts: { impl: number; test: number; story: number };
+          files: { path: string; role: 'impl' | 'test' | 'story'; symbols: string[]; via: 'direct' | 'barrel' }[];
+        }[];
+        reexportedBy: string[];
+        total: { symbols: number; files: number; packages: number; impl: number; test: number; story: number };
+        truncated: boolean;
+        hint?: string;
+      },
+      Failure
+    >;
+  }>;
+
+  /**
+   * Design questions ("how does X wire its services?"). `subgraph` has a small model query the index
+   * for the prompt, selects from what the queries found (tests and internals hidden unless the prompt
+   * asks, relevance by System One when the host has a key, boosted by connectivity, kept connected) and
+   * returns the scored graph — ready for `Display.graph`, with the relevant nodes `kept`.
+   * Takes seconds to a minute; call it once per question.
+   */
+  const Design: Service<{
+    subgraph(
+      prompt: string,
+      options?: { budget?: number; threshold?: number },
+    ): Effect<GraphData & { grouping: string; scorer: string }, Failure>;
+  }>;
+
+  /**
+   * The only channel to the user's screen. Anything not published here is invisible to them — a
+   * result described in prose but never displayed has not been shown. Each call appends a panel to
+   * the canvas, which opens as a split screen beside the chat.
+   */
+  const Display: Service<{
+    /** Markdown (GFM), rendered without raw HTML; a diagram goes in its own `diagram` call. */
+    markdown(content: string, title?: string): Effect<void, Failure>;
+    /**
+     * A boxes-and-arrows diagram, laid out and drawn by the illustrator's semantic engine. Pass the
+     * diagram DSL (see `DIAGRAM DSL` in your instructions) — statements naming boxes, edges and
+     * groups, plus only the placement you care about — or a `DiagramGraph` built from query rows,
+     * which is written out as the same DSL. Put an IRI from the query in each box's `ref` so the
+     * user can click through to it. Fails (with the line and column) on source that does not read,
+     * has no boxes, or names an index IRI with no facts. Succeeds with the edges between two IRI
+     * boxes that no triple links directly — check those; an edge may still be right if it
+     * summarises a longer path.
+     */
+    diagram(diagram: string | DiagramGraph, title?: string): Effect<{ unbacked: string[] }, Failure>;
+    /** An array of uniform objects, rendered as a table. */
+    table(rows: readonly Record<string, unknown>[], title?: string): Effect<void, Failure>;
+    /** Any value, rendered as pretty JSON. */
+    json(value: unknown, title?: string): Effect<void, Failure>;
+    /** Preformatted text. */
+    text(content: string, title?: string): Effect<void, Failure>;
+    /**
+     * An interactive force-directed graph: for exploring a structure too big for one diagram. Prefer
+     * `diagram` for a final answer of a dozen boxes.
+     */
+    graph(graph: GraphData, title?: string): Effect<void, Failure>;
+    /** Empties the canvas. */
+    clear: Effect<void, Failure>;
+  }>;
+
+  /** Persistent, per-project key/value memory. Values are JSON-encoded; survives restarts. */
+  const Storage: Service<{
+    get(key: string): Effect<unknown, Failure>;
+    set(key: string, value: unknown): Effect<void, Failure>;
+    keys: Effect<string[], Failure>;
+  }>;
+}

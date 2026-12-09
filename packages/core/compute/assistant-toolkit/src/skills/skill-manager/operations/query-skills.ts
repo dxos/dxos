@@ -52,6 +52,7 @@ export default QuerySkills.pipe(
             ...listedSkill(skill, isEnabled(enabled, skill)),
             ...(Option.isSome(instructions) ? { instructions: instructions.value } : {}),
             operations: operationCandidates([skill], enabled, records).map(({ listed }) => brief(listed)),
+            resources: Skill.getResourceNames(skill),
           };
         }),
       );

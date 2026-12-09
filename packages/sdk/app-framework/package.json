@@ -25,6 +25,17 @@
       "node": "./dist/lib/core/environment/node.mjs",
       "tauri": "./dist/lib/core/environment/tauri.mjs",
       "browser": "./dist/lib/core/environment/browser.mjs"
+    },
+    "#host-machine": {
+      "source": {
+        "node": "./src/plugin-process-manager/host-machine/node.ts",
+        "tauri": "./src/plugin-process-manager/host-machine/tauri.ts",
+        "default": "./src/plugin-process-manager/host-machine/none.ts"
+      },
+      "types": "./dist/types/src/plugin-process-manager/host-machine/none.d.ts",
+      "node": "./dist/lib/plugin-process-manager/host-machine/node.mjs",
+      "tauri": "./dist/lib/plugin-process-manager/host-machine/tauri.mjs",
+      "default": "./dist/lib/plugin-process-manager/host-machine/none.mjs"
     }
   },
   "exports": {

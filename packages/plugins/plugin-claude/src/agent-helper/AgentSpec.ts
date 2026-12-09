@@ -25,6 +25,8 @@ export const Manifest = Schema.Struct({
       env: Schema.optional(Schema.String),
     }),
   ),
+  /** Environment variable an account credential the page lends the agent reaches it through, in place of the machine's login. */
+  credential: Schema.optional(Schema.Struct({ env: Schema.String })),
 });
 
 export type Manifest = Schema.Schema.Type<typeof Manifest>;

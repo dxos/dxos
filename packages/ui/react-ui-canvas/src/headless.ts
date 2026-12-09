@@ -17,6 +17,7 @@ export * from './model/types.ts';
 export * from './model/versioned.ts';
 export { constrain2D } from './modes/constrain.ts';
 export * from './utils/compose.ts';
+export * from './utils/edge-pan.ts';
 export { boundsFromPoints } from './utils/hit.ts';
 export * from './utils/lattice.ts';
 export * from './utils/layers.ts';

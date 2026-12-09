@@ -4,7 +4,15 @@
 
 import { describe, test } from 'vitest';
 
-import { centerColumns, columnLinks, listOwner, nodePorts, portElementId, selectNode } from './columns.ts';
+import {
+  centerColumns,
+  columnLinks,
+  expandedColumns,
+  listOwner,
+  nodePorts,
+  portElementId,
+  selectNode,
+} from './columns.ts';
 import { createMemorySource } from './memory-source.ts';
 
 // org <-employer- ada -member-> {atlas, beacon}; task -assignee-> ada; doc -Mentions-> ada; atlas -owner-> org.
@@ -50,6 +58,36 @@ describe('centerColumns', () => {
     const [, , descendants] = centerColumns(source, ['ada', 'atlas']);
     const org = descendants.items.find((item) => item.key === 'node:org');
     expect(org?.type === 'node' && org.anchors.map((anchor) => anchor.nodeId)).toEqual(['ada', 'atlas']);
+  });
+});
+
+describe('expandedColumns', () => {
+  test('opens every column on both sides, each node once', ({ expect }) => {
+    const columns = expandedColumns(source, ['org']);
+    expect(columns.map((column) => column.depth)).toEqual([-2, -1, 0]);
+    expect(columns[1].items.map((item) => item.key)).toEqual(['node:ada', 'node:atlas']);
+    // Ada is reached again from atlas; she links back but her own ancestors are not opened a second time.
+    expect(columns[0].items.map((item) => item.key)).toEqual(['node:task', 'node:doc', 'node:ada']);
+  });
+
+  test('stops at a list, since its rows are opened one by one', ({ expect }) => {
+    const columns = expandedColumns(source, ['task']);
+    expect(columns.map((column) => column.depth)).toEqual([0, 1, 2]);
+    expect(columns[2].items.map((item) => item.type)).toEqual(['node', 'list']);
+  });
+
+  test('ends on a cycle', ({ expect }) => {
+    const cycle = createMemorySource({
+      nodes: ['a', 'b'].map((id) => ({ id, label: id })),
+      references: [
+        { source: 'a', property: 'next', targets: ['b'] },
+        { source: 'b', property: 'next', targets: ['a'] },
+      ],
+    });
+    // Each side shows `b`, then `a` once more as the card closing the loop, and opens nothing further.
+    const columns = expandedColumns(cycle, ['a']);
+    expect(columns.map((column) => column.depth)).toEqual([-2, -1, 0, 1, 2]);
+    expect(columns[4].items.map((item) => item.key)).toEqual(['node:a']);
   });
 });
 

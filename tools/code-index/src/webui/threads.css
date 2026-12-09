@@ -1,0 +1,34 @@
+/*
+ * Copyright 2026 DXOS.org
+ */
+
+/* A card's gutter numbers start comment threads: dim until hovered, so the affordance is seen without shouting. */
+[data-testid='tree-card-code'] .linenumber {
+  cursor: pointer;
+  position: relative;
+}
+
+[data-testid='tree-card-code'] .linenumber:hover {
+  opacity: 1 !important;
+  text-decoration: underline dotted;
+}
+
+[data-testid='tree-card-code'] .linenumber:hover::before {
+  content: '+';
+  position: absolute;
+  left: -0.1em;
+  opacity: 0.6;
+}
+
+/* A line with an open thread: a dot beside its number. */
+[data-testid='tree-card-code'] .linenumber[data-thread]::after {
+  content: '';
+  position: absolute;
+  right: 0.25em;
+  top: 50%;
+  width: 0.4em;
+  height: 0.4em;
+  margin-top: -0.2em;
+  border-radius: 50%;
+  background: rgb(245 158 11);
+}

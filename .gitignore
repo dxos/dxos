@@ -23,6 +23,8 @@
 # transcript of what the user typed, the decision log is what the agent chose.
 .claude/.autonomous-user.md
 .claude/.autonomous-log.md
+# A code-index issue run in progress (code-index-issues skill); the Stop hook reads it.
+.claude/.code-index-issues-run*
 # The status board's built page and publish marker (status-board skill).
 .claude/.status-board/
 
@@ -288,6 +290,7 @@ node_modules
 # "dummy-non-existing-folder" rather than skipping. Generated output, never sources.
 dummy-non-existing-folder/
 tools/vscode-mdl/dist
+tools/vscode-impl-fold/dist
 
 # Generated headless capability barrels (dx-plugin prebuild, produced by plugin prebuild tasks).
 **/src/capabilities/gen/

@@ -13,7 +13,7 @@ import { invariant } from '@dxos/invariant';
 
 import { RoutineOperation } from '#types';
 
-// A routine's action is its `runnable`: either an Operation (invoked directly) or the routine's owned
+// A routine's action is its `runnable`: either an Operation or Script (invoked directly) or the routine's owned
 // Instructions object (run as a background process — the same path triggers use — without creating a new
 // Chat session object).
 const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = RoutineOperation.RunRoutine.pipe(
@@ -35,6 +35,14 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
         return;
       }
 
+      // A pipeline's run is its feed's next batch: the dispatcher reads it from the cursor and moves the
+      // cursor past it, so a run by hand counts as processed exactly as a fire does.
+      if (routineObj.pipeline && trigger?.spec?.kind === 'feed' && trigger.runnable) {
+        const monitor = yield* Trigger.ManagerService;
+        yield* monitor.runPending({ trigger });
+        return;
+      }
+
       // The action kind is explicit in `spec`; dispatch by kind rather than dereferencing to classify.
       const spec = routineObj.spec;
       if (spec?.kind === 'instructions') {
@@ -50,11 +58,19 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
 
       invariant(spec?.kind === 'runnable', 'Routine has no action to run.');
       const operation = yield* Database.load(spec.runnable);
-      invariant(Obj.instanceOf(Operation.PersistentOperation, operation), 'Routine has no action to run.');
+      // A `Script` object is as runnable as an operation record, as it is when a trigger fires it.
+      invariant(Operation.isStored(operation), 'Routine has no action to run.');
       // Built by the dispatcher's own payload builder against a synthetic tick, so a manual run resolves
       // `{{event.*}}`/`{{trigger.*}}` templates exactly as a scheduled fire would.
       const input = trigger ? createInvocationPayload(trigger, { tick: Date.now() }) : undefined;
-      yield* Operation.invoke(Operation.deserialize(operation), input);
+      // Attributed like the fire it stands in for: a child process does not inherit its parent's trace
+      // attribution, and the run's history reads the action's own events (a script's stages).
+      const triggerRef = routineObj.triggers[0];
+      yield* Operation.invoke(
+        Operation.toDefinition(operation),
+        input,
+        triggerRef ? { tracing: { trigger: triggerRef } } : undefined,
+      );
     }),
   ),
 );

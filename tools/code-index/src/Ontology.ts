@@ -42,11 +42,12 @@ export const EXTENSION_BASE = 'https://dxos.org/deus/extension/';
 export const iri = (term: string): NamedNode => DataFactory.namedNode(`${PREFIX}${term}`);
 
 /**
- * Bumped whenever the IRIs the indexer mints change shape. A store written under another version is
+ * Bumped whenever the IRIs the indexer mints change shape, or what one node stands for does (v11: a
+ * name declared twice in a module is one symbol node, not two merged by accident; v13: each test records what it uses). A store written under another version is
  * dropped and rebuilt on open: the ledger keys commits by graph IRI, so mixing schemes would leave
  * graphs no row points at and rules matching only half the facts.
  */
-export const VERSION = 10;
+export const VERSION = 13;
 
 /**
  * Name and kind of the synthetic symbol carrying a file's top-level references (`describe(…)`,
@@ -157,6 +158,14 @@ export const hash = iri('hash');
 export const inPackage = iri('inPackage');
 /** `true` on a `*.test.*` or `*.spec.*` script; absent on every other file. */
 export const testFile = iri('testFile');
+/** A test file's tests, as JSON (`TestFact[]`): each `describe` with what it declares, in source order. */
+export const tests = iri('tests');
+/** A Component Story Format module's stories, as JSON (`StoryFact[]`): each named value export. */
+export const stories = iri('stories');
+/** The title a story module's meta gives its stories: where Storybook lists them. */
+export const storyTitle = iri('storyTitle');
+/** The component a story module's meta names: what its stories show. */
+export const storyComponent = iri('storyComponent');
 export const imports = iri('imports');
 export const importsType = iri('importsType');
 export const importsModule = iri('importsModule');
@@ -236,6 +245,12 @@ export const endLine = iri('endLine');
  * declaration sees listed, kept as one literal rather than as symbols, which rules and search index.
  */
 export const members = iri('members');
+/**
+ * When one name is declared more than once in a module — `const X` and `interface X`, a namespace merged
+ * into a function — the declarations as JSON (`DeclarationFact[]`), in source order. The symbol is the
+ * name: one node whose facts are the union of its declarations', its `deus:kind` the value's.
+ */
+export const declarations = iri('declarations');
 /** The declaration its module exports as `default`, whatever it is named (`export default class X` is `X`). */
 export const defaultExport = iri('defaultExport');
 
@@ -438,6 +453,10 @@ export const CONTEXT = {
   language: 'deus:language',
   hash: 'deus:hash',
   testFile: boolean('testFile'),
+  tests: 'deus:tests',
+  stories: 'deus:stories',
+  storyTitle: 'deus:storyTitle',
+  storyComponent: 'deus:storyComponent',
   importsModule: 'deus:importsModule',
   parseError: 'deus:parseError',
   size: integer('size'),
@@ -499,6 +518,7 @@ export const CONTEXT = {
   typeTerm: 'deus:typeTerm',
   endLine: integer('endLine'),
   members: 'deus:members',
+  declarations: 'deus:declarations',
   defaultExport: boolean('defaultExport'),
   unresolvedReason: 'deus:unresolvedReason',
   pending: 'deus:pending',
@@ -616,10 +636,21 @@ export const SymbolNode = Schema.Struct({
   'typeTerm': Schema.optional(Schema.String),
   'endLine': Schema.optional(Schema.Number),
   'members': Schema.optional(Schema.String),
+  'declarations': Schema.optional(Schema.String),
   'defaultExport': Schema.optional(Schema.Boolean),
 });
 
 export type SymbolNode = typeof SymbolNode.Type;
+
+/** One entry of a symbol's `deus:declarations`: one of several declarations of the same name. */
+export const DeclarationFact = Schema.Struct({
+  /** As `deus:kind`: `variable`, `interface`, `type`, `function`, `class`, `namespace`, `enum`. */
+  kind: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+  snippet: Schema.optional(Schema.String),
+});
+export type DeclarationFact = typeof DeclarationFact.Type;
 
 /** One entry of a symbol's `deus:members`: a property, method or accessor as its owner declares it. */
 export const MemberFact = Schema.Struct({
@@ -633,6 +664,34 @@ export const MemberFact = Schema.Struct({
   static: Schema.optional(Schema.Boolean),
 });
 export type MemberFact = typeof MemberFact.Type;
+
+/** One entry of a test file's `deus:tests`: a test, or a group with the tests and groups it declares. */
+export type TestFact = {
+  readonly kind: 'describe' | 'test';
+  /** The name it is given, a template's `${…}` kept as written. */
+  readonly name: string;
+  readonly line: number;
+  readonly endLine: number;
+  readonly children?: readonly TestFact[];
+  /** What its lines reference, as the declarations' IRIs (or the barrel or module ones they resolve through). */
+  readonly uses?: readonly string[];
+};
+export const TestFact: Schema.Codec<TestFact> = Schema.Struct({
+  kind: Schema.Literals(['describe', 'test']),
+  name: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+  children: Schema.optional(Schema.Array(Schema.suspend((): Schema.Codec<TestFact> => TestFact))),
+  uses: Schema.optional(Schema.Array(Schema.String)),
+});
+
+/** One entry of a story module's `deus:stories`: a story, by the export that declares it. */
+export const StoryFact = Schema.Struct({
+  name: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+});
+export type StoryFact = typeof StoryFact.Type;
 
 const positionalFields = (prefix: string) =>
   Object.fromEntries(
@@ -791,6 +850,10 @@ export const FileDocument = Schema.Struct({
   'hash': Schema.String,
   'inPackage': Schema.optional(Schema.String),
   'testFile': Schema.optional(Schema.Boolean),
+  'tests': Schema.optional(Schema.String),
+  'stories': Schema.optional(Schema.String),
+  'storyTitle': Schema.optional(Schema.String),
+  'storyComponent': Schema.optional(Schema.String),
   'imports': Schema.Array(Schema.String),
   'importsType': Schema.Array(Schema.String),
   'importsModule': Schema.Array(Schema.String),

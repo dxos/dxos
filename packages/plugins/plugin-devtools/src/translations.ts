@@ -2,6 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
+import { translations as explorerTranslations } from '@dxos/react-ui-explorer/translations';
 import { translations as introspectTranslations } from '@dxos/react-ui-introspect/translations';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import { translations as tableTranslations } from '@dxos/react-ui-table/translations';
@@ -10,6 +11,8 @@ import type * as Theme from '@dxos/react-ui/Theme';
 import { DevtoolsNamespace } from './namespace.ts';
 
 export const translations = [
+  // The services article's Hypercube view labels its columns from react-ui-explorer.
+  ...explorerTranslations,
   ...introspectTranslations,
   // The panels' tables (credentials, feeds, …) read their column menus from react-ui-table.
   ...tableTranslations,
@@ -23,6 +26,24 @@ export const translations = [
         'devtools.label': 'DevTools',
         'devtools-overview.label': 'Stats',
         'devtools-services.label': 'Services',
+        'services-count.label': '{{local}} local · {{remote}} remote',
+        'services-view.label': 'View',
+        'services-view-list.label': 'List',
+        'services-view-graph.label': 'Dependency graph',
+        'services-open-article.label': 'Open as article',
+        'services-arrangement.label': 'Layout',
+        'services-arrangement-semantic.label': 'Semantic',
+        'services-arrangement-depth.label': 'Depth',
+        'services-arrangement-crossings.label': 'Layered',
+        'services-arrangement-rank.label': 'Ranked',
+        'services-arrangement-force.label': 'Force',
+        'services-arrangement-hypercube.label': 'Explore',
+        'services-explore-service.placeholder': 'Service',
+        'services-explore-navigation.label': 'Navigation',
+        'services-explore-center.label': 'Re-center on click',
+        'services-explore-expand.label': 'Expand on click',
+        'services-explore-layout.label': 'Layout',
+        'services-explore-all.label': 'Show whole graph',
         'debug-app-graph.label': 'App Graph',
         'debug-tools-explorer.label': 'SDK Explorer',
         'cli.label': 'CLI',

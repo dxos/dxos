@@ -45,6 +45,18 @@ const countryKey = (value: PlotValue): string => {
 
 const PLOT_STYLE = { background: 'transparent', color: 'currentColor' };
 
+/** Shown in place of a value when the plot is masked. */
+const MASK = '•••';
+
+/** An ISO date or date-time as a `Date`, else undefined. */
+const toTime = (value: PlotValue): Date | undefined => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return undefined;
+  }
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : new Date(time);
+};
+
 // Plot's tip box defaults to a white fill, while its text follows the theme's currentColor.
 const TIP = { fill: 'var(--color-modal-surface)', stroke: 'var(--color-separator)' };
 
@@ -172,7 +184,15 @@ const logScaleWhenPositive = (values: Iterable<number>): ObservablePlot.ScaleTyp
 
 const createPlot = (
   datums: PlotDatum[],
-  { type, grid = true, horizontal = false, stacked = false, regression = false }: PlotOptions,
+  {
+    type,
+    grid = true,
+    horizontal = false,
+    stacked = false,
+    regression = false,
+    dashed = [],
+    masked = false,
+  }: PlotOptions,
   { label, countries, ...size }: PlotContext,
 ): SVGSVGElement | HTMLElement => {
   const series = new Set(datums.map((datum) => datum.series));
@@ -200,6 +220,44 @@ const createPlot = (
           ObservablePlot.dot(datums, { x: 'key', y: 'value', fill: 'series', r: 3 }),
         ],
       });
+
+    case 'line': {
+      // ISO dates become a time axis; anything else keeps its numeric or ordinal position.
+      const times = datums.map((datum) => toTime(datum.key));
+      const timed = times.every((time) => time !== undefined);
+      const points = datums.map((datum, index) => ({ ...datum, x: timed ? times[index] : datum.key }));
+      const dashedSeries = new Set(dashed);
+      const solid = points.filter((point) => !dashedSeries.has(point.series));
+      const broken = points.filter((point) => dashedSeries.has(point.series));
+      // Value labels sit left of the frame, so the margin grows with the widest one (the axis groups thousands).
+      const widest = Math.max(0, ...datums.map((datum) => Math.abs(datum.value)));
+      const marginLeft = masked ? MARGIN : Math.max(MARGIN, labelWidth(Math.round(widest).toLocaleString()));
+      return ObservablePlot.plot({
+        ...options,
+        marginLeft,
+        x: { label: null, ...(timed ? { type: 'utc' as const } : {}) },
+        y: { label: null, grid, ...(masked ? { tickFormat: () => MASK } : {}) },
+        marks: [
+          ObservablePlot.line(solid, { x: 'x', y: 'value', stroke: 'series', strokeWidth: 2 }),
+          ObservablePlot.line(broken, {
+            x: 'x',
+            y: 'value',
+            stroke: 'series',
+            strokeWidth: 1.5,
+            strokeDasharray: '4,3',
+          }),
+          ObservablePlot.ruleX(points, ObservablePlot.pointerX({ x: 'x', stroke: 'currentColor', strokeOpacity: 0.3 })),
+          ...(masked
+            ? []
+            : [
+                ObservablePlot.tip(
+                  points,
+                  ObservablePlot.pointerX({ x: 'x', y: 'value', ...TIP, channels: { series: 'series' } }),
+                ),
+              ]),
+        ],
+      });
+    }
 
     case 'scatter': {
       const points = datums.flatMap((datum): ScatterPoint[] => {
@@ -354,16 +412,22 @@ const createPlot = (
         return ObservablePlot.plot({
           ...options,
           marginLeft,
-          x: { label: null },
+          x: { label: null, ...(masked ? { tickFormat: () => MASK } : {}) },
           ...(grouped
             ? { fy: { label: null, domain: keys, axis: 'left' }, y: { axis: null, domain: seriesOrder } }
             : { y: { label: null, domain: keys } }),
           marks: [
             ObservablePlot.ruleX([0]),
             grouped
-              ? ObservablePlot.barX(datums, { fy: 'key', y: 'series', x: 'value', fill: 'series', tip: TIP })
+              ? ObservablePlot.barX(datums, {
+                  fy: 'key',
+                  y: 'series',
+                  x: 'value',
+                  fill: 'series',
+                  tip: masked ? false : TIP,
+                })
               : // One bar per category; with several series, barX stacks them along it.
-                ObservablePlot.barX(datums, { y: 'key', x: 'value', fill: 'series', tip: TIP }),
+                ObservablePlot.barX(datums, { y: 'key', x: 'value', fill: 'series', tip: masked ? false : TIP }),
           ],
         });
       }

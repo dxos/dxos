@@ -9,7 +9,7 @@ import * as Context from 'effect/Context';
 import type * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import type * as Atom from 'effect/reactivity/Atom';
+import * as Atom from 'effect/reactivity/Atom';
 import type * as Rpc from 'effect/rpc/Rpc';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -19,7 +19,7 @@ import { Annotation, Database, DXN, type Error as EchoError, Feed, Filter, Obj, 
 import { BaseError } from '@dxos/errors';
 import { IdentityDid, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { ArchivableAnnotation } from '@dxos/schema';
+import { ArchivableAnnotation, feedUnreadAtom } from '@dxos/schema';
 import { type ContentBlock, Task } from '@dxos/types';
 
 import type * as Operation from './Operation.ts';
@@ -148,6 +148,25 @@ export const getCompanionSubject = (session: Session): Obj.Unknown | undefined =
     : [];
   return sessions.some((ref) => ref.uri === Ref.make(session).uri) ? subject : undefined;
 };
+
+/**
+ * Whether a session, or any companion session of an object, has items on its feed nobody has seen yet.
+ * Each session reads only its own feed's newest item, so the cost follows the rows shown, not the sessions in the space.
+ */
+export const unreadAtom = Atom.family((object: Obj.Unknown): Atom.Atom<boolean> =>
+  Atom.make((get) => {
+    const sessions = Obj.instanceOf(Session, object)
+      ? [object]
+      : get(Annotation.atom(object, CompanionSessionAnnotation)).pipe(
+          Option.getOrElse((): readonly Ref.Ref<Session>[] => []),
+          (refs) => refs.flatMap((ref) => get(Obj.atomReactive(ref)) ?? []),
+        );
+    return sessions.some((session) => {
+      const feed = get(Obj.atomReactive(session.feed));
+      return feed !== undefined && get(feedUnreadAtom(feed));
+    });
+  }),
+);
 
 /**
  * Starts a session on a default session config — a project's, say — copied rather than referenced, so

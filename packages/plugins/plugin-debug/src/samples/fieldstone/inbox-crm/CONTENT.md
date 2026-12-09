@@ -153,10 +153,13 @@ writes in also turns up on the calendar.
 - Tags: `inbox` on all but 30 archived messages (15 in settled background threads, the 15 oldest
   automated), `sent` on Astrid's, `starred` on 5, `important` on the customer threads, `promotions` on
   the 8 newsletter issues, `updates` on the other 42 automated messages.
-- 5 thread summaries in the annotations feed, one each for `northpineSso`, `meridianSecurity`,
-  `okapiIncident`, `stripeBilling`, `offsite`.
+- 2 thread summaries in the annotations feed, for `northpineSso` and `offsite`. The projects
+  partial adds the summaries of `meridianSecurity`, `okapiIncident` and `stripeBilling`, which link
+  its documents.
 - 10 message summaries in the annotations feed, one for each of the 10 most recent messages
   (`message-summaries.ts`): the gist, key points, asks and deadlines, and suggested next actions.
+- Every summary links the people and organizations it names, and the Sales pipeline board where it
+  mentions it, as `[label](echo:///<id>)`, so the inbox shows each as a chip whose card opens on hover.
 
 ### Calendar
 

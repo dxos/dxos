@@ -21,8 +21,10 @@ import * as Ontology from './Ontology.ts';
 import * as Reasoner from './Reasoner.ts';
 import * as Store from './Store.ts';
 import * as Chat from './workspace/Chat.ts';
+import * as IssueCli from './workspace/IssueCli.ts';
 import * as Log from './workspace/Log.ts';
 import * as Models from './workspace/Models.ts';
+import * as ThreadsCli from './workspace/ThreadsCli.ts';
 import * as Workspace from './workspace/Workspace.ts';
 
 /**
@@ -345,7 +347,10 @@ const providerFlag = Flag.String('provider').pipe(
 );
 
 const modelFlag = Flag.String('model').pipe(
-  Flag.withDescription(`Model name (default: ${Models.DEFAULT_OLLAMA_MODEL}, or ${Models.DEFAULT_ANTHROPIC_MODEL}).`),
+  Flag.withDescription(
+    `Model name (default: ${Models.DEFAULT_OLLAMA_MODEL}, or ${Models.DEFAULT_ANTHROPIC_MODEL}); on Anthropic, ` +
+      `${Models.ANTHROPIC_CHOICES.map(({ name }) => name).join(', ')} or a model id.`,
+  ),
   Flag.optional,
 );
 
@@ -506,6 +511,8 @@ export const command = Command.make('code-index', serveFlags, serveHandler).pipe
     ontology,
     types,
     mcp,
+    IssueCli.command,
+    ThreadsCli.command,
     DesignCli.command,
   ]),
 );

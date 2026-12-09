@@ -65,6 +65,7 @@ describe('devtools graph extension', () => {
     await expand(Devtools.getNodePath(Devtools.Agent.id));
     for (const id of [
       Devtools.AppGraph,
+      Devtools.Services,
       Devtools.Echo.id,
       Devtools.Echo.Space,
       Devtools.Echo.Feeds,

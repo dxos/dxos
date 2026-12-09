@@ -5,20 +5,20 @@
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
 import { LAUNCH_CHECKLIST, LAUNCH_REQUEST, LAUNCH_TASKS, type LaunchTask, launchSideQuestion } from './launch-kit.ts';
 
-const UPDATE_TASKS = Operation.toolName(PlanningSkill.Operations.UpdateTasks);
-const SESSION_DELEGATE = Operation.toolName(DelegationSkill.Operations.SessionDelegate);
+const UPDATE_TASKS = Skill.toolName(PlanningSkill.Operations.UpdateTasks);
+const SESSION_DELEGATE = Skill.toolName(DelegationSkill.Operations.SessionDelegate);
 
 /** The first line of the prompt `Agent.delegate` opens a delegated session with; each session's script matches on it. */
 const SESSION_OPENING_PROMPT = 'You have been assigned the task below.';
-const CREATE_DOCUMENT = Operation.toolName(MarkdownOperation.Create);
-const UPDATE_DOCUMENT = Operation.toolName(MarkdownOperation.Update);
-const CHECKPOINT_DOCUMENT = Operation.toolName(MarkdownOperation.CreateCheckpoint);
+const CREATE_DOCUMENT = Skill.toolName(MarkdownOperation.Create);
+const UPDATE_DOCUMENT = Skill.toolName(MarkdownOperation.Update);
+const CHECKPOINT_DOCUMENT = Skill.toolName(MarkdownOperation.CreateCheckpoint);
 
 /** What the agent says once every task has a session; the story waits for it. */
 export const SESSIONS_STARTED = 'Four sessions are working on the launch kit';

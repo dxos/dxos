@@ -86,6 +86,88 @@ describe('code mode', () => {
   });
 });
 
+describe('turn cap', () => {
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offered: (readonly string[])[] = [];
+  it.effect(
+    'a model that keeps retrying a failing eval is stopped and answers once, without tools',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        // Every call that offers `eval` uses it, as the model on preview did; only the last call offers no tools.
+        expect(offered).toHaveLength(26);
+        expect(offered.slice(0, 25).every((tools) => tools.includes(EVAL_TOOL_NAME))).toBe(true);
+        expect(offered.at(-1)).toEqual([]);
+
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const results = messages
+          .flatMap((message) => message.blocks)
+          .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult');
+        // The 25th call ran too, so the answer can report it and no call is left without a result.
+        expect(results).toHaveLength(25);
+        const texts = messages.flatMap((message) =>
+          message.sender.role === 'assistant'
+            ? message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+            : [],
+        );
+        expect(texts).toEqual(['I could not create the project.']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 25 }) },
+          aiService: scriptedAiService((request) => {
+            offered.push(request.tools);
+            return request.tools.length > 0
+              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offeredAfterCap: (readonly string[])[] = [];
+  it.effect(
+    'a model that still calls a tool after the cap is answered with an error and asked again',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        expect(offeredAfterCap.slice(-2)).toEqual([[], []]);
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const texts = messages.flatMap((message) =>
+          message.sender.role === 'assistant'
+            ? message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+            : [],
+        );
+        expect(texts).toEqual(['I could not create the project.']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 2 }) },
+          aiService: scriptedAiService((request) => {
+            offeredAfterCap.push(request.tools);
+            const calls = offeredAfterCap.filter((tools) => tools.length === 0).length;
+            return request.tools.length > 0 || calls === 1
+              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
+
 const { EnableSkills, QueryOperations, QuerySkills } = SkillManagerSkill.Operations;
 
 class Ticket extends Type.makeObject<Ticket>(DXN.make('com.example.type.ticket', '0.1.0'))(
@@ -168,7 +250,7 @@ const NotesSkill = Skill.make({
   agentCanEnable: true,
 });
 
-const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Operation.toolName(operation));
+const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Skill.toolName(operation));
 const keyOf = (operation: Operation.Definition.Any) => String(operation.meta.key);
 
 /** One turn per dialect: find Score, run it and enable Notes, then run Notes' operation on the next model call. */
@@ -223,9 +305,13 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
           expect(new Set(systems).size).toBe(1);
           const [system] = systems;
           expect(system).toContain('Today is Thursday, 2026-11-19 (UTC).');
-          expect(system).toContain('The skills enabled in this conversation are stated in this prompt');
-          // The plain dialect lists its operations; the Effect dialect has the model discover them in its catalog.
+          // The plain dialect lists its operations; the Effect dialect has the model discover them with `search`.
           const lists = dialect !== EffectDialect;
+          expect(system).toContain(
+            lists
+              ? 'The skills enabled in this conversation are stated in this prompt'
+              : '`yield* search(words)` finds the rest',
+          );
           expect(system.includes(querySkillsCall)).toBe(lists);
           expect(system.includes('yield* search(words)')).toBe(!lists);
           // Only a dialect that looks operations up mid-program can call an enabled skill's at once.
@@ -234,12 +320,15 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               ? 'its instructions and operations are stated from your next eval call'
               : 'its operations resolve right after that, in the same program',
           );
-          // Named by the tool name the Operations section lists, not a bare `queryTypes` another skill also offers.
-          expect(system).toContain("find them, and their fields, with the Skill Manager's ");
-          // The Effect dialect names the lookup by the DXN its code resolves, which a model otherwise guesses.
-          expect(system).toContain(lists ? '`assistant-toolkit-query-types`' : 'assistantToolkit.queryTypes');
+          // The plain dialect names the lookup by the tool name the Operations section lists; the Effect dialect
+          // finds types with `search`, whose type hits carry their fields.
+          expect(system).toContain(
+            lists
+              ? "find them, and their fields, with the Skill Manager's `assistant-toolkit-query-types`"
+              : 'find them, and their fields, with `yield* search(words)`',
+          );
           // The enabled Scoring skill's rules and operation are stated; the Notes skill is not enabled yet.
-          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill and serves them in DOCS.
+          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill, and `read` reads them.
           expect(system.includes('Score titles before ranking them')).toBe(lists);
           expect(system.includes('## Enabled skills')).toBe(!lists);
           expect(system.includes('Scores a title for urgency')).toBe(lists);

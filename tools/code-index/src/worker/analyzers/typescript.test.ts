@@ -779,3 +779,50 @@ describe('members and declaration extents', () => {
     ).toEqual({ Box: [1, 17], Shape: [19, 19], Options: [21, 24], Alias: [26, 26] });
   });
 });
+
+describe('a name declared twice in one module', () => {
+  const SOURCE = [
+    "import * as Context from 'effect/Context';", // 1
+    "import type { Item } from './item.ts';", // 2
+    '', // 3
+    '/** What a database reads. */', // 4
+    'export interface Database {', // 5
+    '  get(id: string): Item;', // 6
+    '}', // 7
+    '', // 8
+    '/** The database service. */', // 9
+    "export const Database = Context.Service<Database>('Database');", // 10
+    '',
+  ].join('\n');
+  const analyzed = analyzeTypeScript({
+    ...context,
+    path: 'src/Database.ts',
+    source: SOURCE,
+    resolve: (_from, specifier) => RESOLVED[specifier] ?? (specifier === './item.ts' ? '/repo/src/item.ts' : undefined),
+  });
+  const databases = analyzed.declares.filter((candidate) => candidate.name === 'Database');
+
+  test('is one symbol whose kind is the value, spanning both declarations', () => {
+    expect(databases).toHaveLength(1);
+    const [database] = databases;
+    expect(database).toMatchObject({ kind: 'variable', exported: true, line: 5, endLine: 10 });
+    expect(database.constructedBy).toEqual([member2('effect/Context', 'Service')]);
+    // The interface's edges come along: `Item` is used only by it.
+    expect(database.apiDependsOn).toContain(sym('src/item.ts', 'Item'));
+    expect(JSON.parse(database.members ?? '[]').map((member: Ontology.MemberFact) => member.name)).toEqual(['get']);
+  });
+
+  test('lists each declaration in source order, with its kind, span and snippet', () => {
+    const facts: Ontology.DeclarationFact[] = JSON.parse(databases[0]?.declarations ?? '[]');
+    expect(facts.map((fact) => [fact.kind, fact.line, fact.endLine])).toEqual([
+      ['interface', 5, 7],
+      ['variable', 10, 10],
+    ]);
+    expect(facts.every((fact) => fact.snippet !== undefined)).toBe(true);
+    expect(databases[0]?.snippet).toBe(facts.map((fact) => fact.snippet).join('\n\n'));
+  });
+
+  test('a name declared once carries no declarations list', () => {
+    expect(symbol('Store').declarations).toBeUndefined();
+  });
+});

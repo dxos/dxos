@@ -10,6 +10,7 @@ import * as AiError from 'effect/ai/AiError';
 import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Config from 'effect/Config';
 import * as Console from 'effect/Console';
+import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -17,7 +18,9 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 
+import { AiModelNotAvailableError, AiModelResolver, AiService, Model } from '@dxos/ai';
 import * as ChatCompletionsAdapter from '@dxos/ai/chat-completions';
+import { AnthropicResolver } from '@dxos/ai/resolvers';
 
 /**
  * The two model back-ends. Ollama is the default — the whole point is a workspace that runs with no
@@ -34,10 +37,43 @@ export const OLLAMA_ENDPOINT = 'http://localhost:11434';
 
 export const DEFAULT_OLLAMA_MODEL = 'gpt-oss:20b';
 
-export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-4-5-20250929';
+/**
+ * Composer's Anthropic models, by the short name a flag or the web UI's picker takes. They are Composer's own catalog
+ * entries, resolved by its Anthropic resolver, so a model the catalog retires leaves here with it.
+ */
+export const ANTHROPIC_CHOICES = [
+  { name: 'opus', model: Model.claudeOpus5 },
+  { name: 'sonnet', model: Model.claudeSonnet5 },
+  { name: 'haiku', model: Model.claudeHaiku55 },
+] as const;
+
+export const DEFAULT_ANTHROPIC_MODEL = 'sonnet';
 
 /** The small model that explores the index for a design question: cheap, fast, and good at SPARQL. */
-export const DEFAULT_EXPLORER_MODEL = 'claude-haiku-4-5-20251001';
+export const DEFAULT_EXPLORER_MODEL = 'haiku';
+
+/** A model the user can pick for a turn: its short name and the catalog's label. */
+export type Choice = { readonly name: string; readonly label: string };
+
+/**
+ * The models a turn may pick from, the server's own first when the catalog does not name it; a local model is the one
+ * Ollama serves, so there is nothing to pick.
+ */
+export const choices = (selection: Selection): readonly Choice[] => {
+  if (selection.provider !== 'anthropic') {
+    return [];
+  }
+  const catalog = ANTHROPIC_CHOICES.map(({ name, model }) => ({ name, label: model.label }));
+  return catalog.some((choice) => choice.name === selection.model)
+    ? catalog
+    : [{ name: selection.model, label: selection.model }, ...catalog];
+};
+
+/** The catalog entry a name stands for: a short name, the entry's back-end name, or its id. */
+const catalogEntry = (name: string): Model.Model | undefined =>
+  ANTHROPIC_CHOICES.find(
+    (choice) => choice.name === name || choice.model.backend === name || String(choice.model.id) === name,
+  )?.model;
 
 export type Provider = 'ollama' | 'anthropic';
 
@@ -70,6 +106,10 @@ const ollama = (model: string, endpoint: string): Layer.Layer<LanguageModel.Lang
     ),
   );
 
+/** A model layer that fails to build with `error`. */
+const failed = (error: ModelError): Layer.Layer<LanguageModel.LanguageModel, ModelError> =>
+  Layer.effectContext(Effect.fail(error));
+
 /**
  * Anthropic, keyed from `DX_ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY`. The key is read as a
  * `Redacted` so a failed request cannot print it.
@@ -86,14 +126,27 @@ const anthropic = (model: string): Layer.Layer<LanguageModel.LanguageModel, Mode
             }),
         ),
       ),
-      (apiKey) =>
-        AnthropicLanguageModel.layer({ model }).pipe(
-          Layer.provide(
-            AnthropicClient.layer({ apiKey: Redacted.make(Redacted.value(apiKey)) }).pipe(
-              Layer.provide(FetchHttpClient.layer),
-            ),
-          ),
-        ),
+      (apiKey): Layer.Layer<LanguageModel.LanguageModel, ModelError> => {
+        const client = AnthropicClient.layer({ apiKey: Redacted.make(Redacted.value(apiKey)) }).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        );
+        const entry = catalogEntry(model);
+        // Any other name is a model id the API takes as it is, for a model the catalog does not list.
+        if (entry === undefined) {
+          return AnthropicLanguageModel.layer({ model }).pipe(Layer.provide(client));
+        }
+        // As Composer resolves it: the catalog gives the back-end name, the token ceiling and whether it thinks.
+        const resolved: Layer.Layer<LanguageModel.LanguageModel, AiModelNotAvailableError, AiService.AiService> =
+          Layer.unwrap(Effect.map(AiService.tag, (service) => service.languageModel(entry.id)));
+        // Fresh: a build memoizes the shared `buildAiService` by reference, and System One's must keep its own resolver.
+        const service: Layer.Layer<AiService.AiService> = Layer.fresh(AiModelResolver.buildAiService).pipe(
+          Layer.provide(AnthropicResolver.make().pipe(Layer.provide(client))),
+        );
+        return resolved.pipe(
+          Layer.provide(service),
+          Layer.catchCause((cause) => failed(new ModelError({ message: `Cannot resolve ${entry.label}.`, cause }))),
+        );
+      },
     ),
   );
 
@@ -102,6 +155,31 @@ export const layer = (selection: Selection): Layer.Layer<LanguageModel.LanguageM
   selection.provider === 'anthropic'
     ? anthropic(selection.model)
     : ollama(selection.model, selection.endpoint ?? OLLAMA_ENDPOINT);
+
+/**
+ * Picks the model for each turn. The default is the selection the server started with; a turn may name one of
+ * `choices` instead.
+ */
+export interface ChooserApi {
+  readonly default: string;
+  readonly choices: readonly Choice[];
+  /** The language model a turn named, or none when it named the default or no model it may pick. */
+  readonly languageModel: (
+    name: string | undefined,
+  ) => Layer.Layer<LanguageModel.LanguageModel, ModelError> | undefined;
+}
+
+export class Chooser extends Context.Service<Chooser, ChooserApi>()('code-index/Models/Chooser') {}
+
+export const chooserLayer = (selection: Selection): Layer.Layer<Chooser> =>
+  Layer.succeed(Chooser, {
+    default: selection.model,
+    choices: choices(selection),
+    languageModel: (name) =>
+      name === undefined || name === selection.model || !choices(selection).some((choice) => choice.name === name)
+        ? undefined
+        : layer({ ...selection, model: name }),
+  });
 
 /** Resolves a `--provider`/`--model` pair, filling in each provider's own default model. */
 export const select = (options: {

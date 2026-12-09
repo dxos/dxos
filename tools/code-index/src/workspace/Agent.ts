@@ -4,37 +4,60 @@
 // @import-as-namespace
 //
 
-import * as AiError from 'effect/ai/AiError';
-import * as LanguageModel from 'effect/ai/LanguageModel';
-import * as Prompt from 'effect/ai/Prompt';
-import type * as Response from 'effect/ai/Response';
-import * as Tool from 'effect/ai/Tool';
-import * as Toolkit from 'effect/ai/Toolkit';
+import type * as LanguageModel from 'effect/ai/LanguageModel';
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Queue from 'effect/Queue';
+import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
-import * as Docs from './Docs.ts';
+import { Sandbox, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
+import { OpaqueToolkit } from '@dxos/ai';
+import { AiSession, ToolExecutionServices, TrajectoryStore } from '@dxos/assistant';
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
+import {
+  ProcessManager,
+  RemoteProcessManager,
+  RemoteTraceMonitor,
+  UnifiedProcessManager,
+  Verifier,
+} from '@dxos/compute-runtime';
+import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
+import * as ComputeAgent from '@dxos/compute/Agent';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as Skill from '@dxos/compute/Skill';
+import * as Trace from '@dxos/compute/Trace';
+import { Database, Feed, Ref, Registry } from '@dxos/echo';
+import { registryLayer } from '@dxos/echo-client';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { type ContentBlock, Message } from '@dxos/types';
+
+import type * as Store from '../Store.ts';
+import * as CodeIndex from './CodeIndex.ts';
+import * as CodeIndexSkill from './CodeIndexSkill.ts';
 import * as Events from './Events.ts';
 import * as Fold from './Fold.ts';
 import * as Log from './Log.ts';
 import * as Models from './Models.ts';
 import * as Review from './Review.ts';
-import * as Sandbox from './Sandbox.ts';
 
 /**
- * The agentic loop. One turn: append the user's message, replay the project's log as the prompt,
- * and let the model run code until it stops calling tools. Every step it takes — its prose, each
- * snippet, each result, everything the snippet displayed — is appended to the log as it happens,
- * so a client that is only tailing the log watches the turn unfold and a reload replays it exactly.
+ * The agent: Composer's assistant running in code mode. Each turn is one `@dxos/agent-code-mode`
+ * request over an in-memory ECHO database holding the project's feed; the model writes Effect
+ * programs against the code index's services (`CodeIndex.ts`) with the code index skill bound.
  *
- * There is deliberately one tool. Anything the agent might need is a function inside the sandbox
- * instead, which keeps the tool surface constant as the capabilities grow — a local model handles
- * one well-documented tool far better than eight competing ones.
+ * The project log stays the transcript: the turn's streamed blocks are written to it as they
+ * arrive, so a client tailing the log watches the turn unfold and a reload replays it exactly. The
+ * feed is seeded from the log's prose the first time a project runs in this process.
  */
 
 export class AgentError extends Data.TaggedError('code-index/AgentError')<{
@@ -42,79 +65,8 @@ export class AgentError extends Data.TaggedError('code-index/AgentError')<{
   readonly cause?: unknown;
 }> {}
 
-/** The one tool. Its description is the sandbox API, so the model can write code from it alone. */
-export const ExecTool = Tool.make('exec', {
-  description: Docs.toolDescription(),
-  parameters: Schema.Struct({
-    code: Schema.String.annotate({
-      description:
-        'TypeScript to run. Top-level `await` is available. Report a value with `return` or ' +
-        '`print`; the code is a function body, so a bare trailing expression is not a result.',
-    }),
-  }),
-  success: Schema.Struct({
-    ok: Schema.Boolean,
-    output: Schema.String,
-    displayed: Schema.Number.annotate({ description: 'How many panels this run published to the screen.' }),
-  }),
-});
-
-export class ExecToolkit extends Toolkit.make(ExecTool) {}
-
 /** How many model round-trips one turn may take before it is cut off; a large diagram takes several rounds of queries. */
 export const MAX_STEPS = 20;
-
-/**
- * How many steps from the end the model is warned. An agent that explores until it is cut off
- * leaves the user with nothing, and it cannot ration a budget it was never told about — the first
- * turn this loop ever ran spent all twelve steps discovering predicate names and displayed nothing.
- */
-export const WARN_AT_REMAINING = 3;
-
-/** How many unusable replies in a row the model gets before the turn fails. */
-export const MAX_MALFORMED = 3;
-
-/** Long enough to identify the fault; the raw arguments that follow are the model's own code. */
-const SUMMARY_LENGTH = 240;
-
-/**
- * Describes a reply whose tool call could not be used — arguments that are not JSON, a tool that
- * does not exist, parameters that do not fit — or returns `undefined` for any other failure. Local
- * models produce these often enough that failing the turn on one leaves them unusable, and the
- * model can correct the call once told what was wrong.
- */
-export const malformedToolCall = (cause: unknown): string | undefined => {
-  if (!AiError.isAiError(cause)) {
-    return undefined;
-  }
-  const reason = cause.reason;
-  switch (reason._tag) {
-    case 'ToolNotFoundError':
-      return `The model called a tool named \`${reason.toolName}\`, which does not exist.`;
-    case 'ToolParameterValidationError':
-      return `The model's \`${reason.toolName}\` call had invalid parameters: ${summarize(reason.description)}`;
-    case 'InvalidOutputError':
-      // A response that fails to decode against the toolkit names every union member it missed,
-      // which tells the reader nothing; the one thing it can mean here is a call that is not `exec`.
-      return reason.description.startsWith('Expected {')
-        ? "The model's reply held a tool call that is not a valid `exec` call (another tool's name, or the wrong parameters)."
-        : `The model's reply could not be read: ${summarize(reason.description)}`;
-    default:
-      return undefined;
-  }
-};
-
-const summarize = (text: string): string => {
-  const line = text.split('\n')[0];
-  return line.length > SUMMARY_LENGTH ? `${line.slice(0, SUMMARY_LENGTH)}…` : line;
-};
-
-/** What the model is told after an unusable reply, so the retry is a correction and not a reroll. */
-const correction = (problem: string): string =>
-  `[Your last reply could not be used] ${problem} The only tool is \`exec\`, and its arguments must be ` +
-  'a JSON object with a single string field `code` — for example {"code": "return 1;"}. Strings in ' +
-  'JSON use double quotes with escaped newlines; a JavaScript object literal or a template string is ' +
-  'not JSON. Try again.';
 
 export type TurnOptions = {
   readonly projectId: string;
@@ -123,6 +75,8 @@ export type TurnOptions = {
   readonly system?: string;
   /** The id the turn's events carry; the sender passes its own so it can recognise the echo. */
   readonly turnId?: string;
+  /** A model the user picked for this turn (`Models.choices`); the layer's own model otherwise. */
+  readonly model?: string;
 };
 
 export interface Api {
@@ -132,188 +86,346 @@ export interface Api {
 
 export class Agent extends Context.Service<Agent, Api>()('code-index/Agent') {}
 
-/** The prompt is the log, folded: the transcript lives nowhere else. */
-const promptOf = (state: Fold.State, system: string = Docs.systemPrompt()): Prompt.Prompt =>
-  Prompt.make([
-    { role: 'system', content: system },
-    ...state.turns.map((turn) =>
-      turn.role === 'user'
-        ? ({ role: 'user', content: [{ type: 'text', text: turn.text }] } as const)
-        : ({ role: 'assistant', content: [{ type: 'text', text: turn.text }] } as const),
-    ),
-  ]);
-
-const fail = (message: string) => (cause: unknown) => new AgentError({ message, cause });
-
 const describe = (cause: unknown): string =>
   Models.explainFailure(cause) ??
   (cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : JSON.stringify(cause));
 
+const fail = (message: string) => (cause: unknown) => new AgentError({ message, cause });
+
+/**
+ * The operations code mode's `search` and `read` run on, over the assistant's database and registry. The code index
+ * runs no other Composer operation, so any other has no handler here.
+ */
+const documentationOperations = Layer.effect(
+  Operation.Service,
+  Effect.gen(function* () {
+    const services = yield* Effect.context<Database.Service | Registry.Service>();
+    const { Search, ReadSkill } = SkillManagerSkill.Operations;
+    // Through the search itself, not its handler: the handler declares the agent's services, which no turn here has.
+    const run = (op: Operation.Definition.Any, input: unknown): Effect.Effect<unknown, Operation.NoHandlerError> => {
+      switch (op.meta.key) {
+        case Search.meta.key:
+          return Schema.decodeUnknownEffect(Search.input)(input).pipe(
+            Effect.flatMap(SkillManagerSkill.searchDocumentation),
+            // It asks the operations which plugins are disabled; none are here, and it takes a failure as none.
+            Effect.provideService(Operation.Service, service),
+            Effect.provideContext(services),
+            Effect.orDie,
+          );
+        case ReadSkill.meta.key:
+          return Effect.gen(function* () {
+            const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, ReadSkill);
+            return yield* handler(yield* Schema.decodeUnknownEffect(ReadSkill.input)(input));
+          }).pipe(Effect.provideContext(services), Effect.orDie);
+        default:
+          return Effect.fail(new Operation.NoHandlerError(op.meta.key));
+      }
+    };
+    const invoke = <I, O>(op: Operation.Definition<I, O>, input: unknown): Effect.Effect<O, Operation.NoHandlerError> =>
+      run(op, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(op.output)), Effect.orDie);
+    const service: Operation.OperationService = {
+      invoke: (op, ...[input]) => invoke(op, input),
+      schedule: () => Effect.void,
+      invokePromise: (op, ...[input]) =>
+        EffectEx.runPromise(
+          invoke(op, input).pipe(Effect.match({ onSuccess: (data) => ({ data }), onFailure: (error) => ({ error }) })),
+        ),
+    };
+    return service;
+  }),
+);
+
+/** Runs each `eval` call as a child process of the turn's, as code mode requires; it serves no operations of its own. */
+const processManager = UnifiedProcessManager.layer.pipe(
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
+  Layer.provideMerge(RemoteProcessManager.layerNoop),
+  Layer.provideMerge(RemoteTraceMonitor.layerNoop),
+  Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty)),
+  Layer.provide(KeyValueStore.layerMemory),
+  Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.make())),
+  Layer.provide(AtomRegistry.layer),
+  Layer.provide(Trace.layerNoop),
+);
+
+/** The assistant's runtime: an in-memory database, a registry holding the code index skill, and the tool services. */
+const runtimeLayer = ToolExecutionServices.pipe(
+  Layer.provideMerge(processManager),
+  Layer.provideMerge(documentationOperations),
+  // Code mode states the Skill Manager's lookups, so their definitions must resolve even where no handler runs here.
+  Layer.provideMerge(
+    Layer.effect(
+      Registry.Service,
+      Effect.gen(function* () {
+        const registry = yield* Registry.Service;
+        registry.add(Operation.serializable(yield* SkillManagerSkill.Handlers.handlers));
+        return registry;
+      }),
+    ),
+  ),
+  Layer.provideMerge(registryLayer({ initial: [CodeIndexSkill.skill] })),
+  Layer.provideMerge(OpaqueToolkit.providerLayer(OpaqueToolkit.empty)),
+  Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.empty)),
+  Layer.provideMerge(
+    TestDatabaseLayer({
+      types: [Skill.Skill, Feed.Feed, ComputeAgent.Session, ...TrajectoryStore.types],
+    }),
+  ),
+);
+
+/** The project's prose, as the feed's messages: what the model reads back from earlier turns. */
+const historyOf = (state: Fold.State): Message.Message[] =>
+  state.turns.map((turn) => Message.make({ sender: { role: turn.role }, blocks: [{ _tag: 'text', text: turn.text }] }));
+
+/** What a tool result block says, as the log records it: the printed text, which the block holds JSON-encoded. */
+const resultText = (block: ContentBlock.ToolResult): string => {
+  const value = block.error ?? block.result;
+  if (typeof value !== 'string') {
+    return JSON.stringify(value ?? '');
+  }
+  try {
+    const decoded: unknown = JSON.parse(value);
+    return typeof decoded === 'string' ? decoded : value;
+  } catch {
+    return value;
+  }
+};
+
+/** The code an `eval` call ran, read from its JSON input. */
+const codeOf = (block: ContentBlock.ToolCall): string => {
+  try {
+    const input: unknown = JSON.parse(block.input || '{}');
+    return typeof input === 'object' && input !== null && 'code' in input && typeof input.code === 'string'
+      ? input.code
+      : block.input;
+  } catch {
+    return block.input;
+  }
+};
+
+/** A block event's payload: both the streaming and the settled kind carry the same fields. */
+const isBlockEvent = Schema.is(Trace.CompleteBlock.schema);
+
+/** One thing the turn produced, in order, for the log writer. */
+type Output =
+  | { readonly _tag: 'partial'; readonly messageId: string; readonly text: string }
+  | {
+      readonly _tag: 'complete';
+      readonly messageId: string;
+      readonly role: string;
+      readonly block: ContentBlock.Any;
+    }
+  | { readonly _tag: 'present'; readonly presented: Events.Presented }
+  | { readonly _tag: 'clear' };
+
 const make = Effect.gen(function* () {
   const log = yield* Log.Log;
-  const sandbox = yield* Sandbox.Sandbox;
-  // The model is captured from the layer's own context rather than left in `turn`'s requirements:
-  // a turn is driven by an RPC handler that has no idea which provider was selected at startup.
+  const stores = yield* Effect.context<Log.Log | Store.Store>();
+  const index = yield* Effect.context<CodeIndex.Rdf | CodeIndex.Symbols | CodeIndex.DesignService>();
+  // The model is captured from the layer's own context: a turn is driven by an RPC handler that has no idea which
+  // provider was selected at startup.
   const models = yield* Effect.context<LanguageModel.LanguageModel>();
+  const runtime = yield* Layer.build(runtimeLayer);
+  // Optional so a test runs every turn on the one model it scripts.
+  const chooser = yield* Effect.serviceOption(Models.Chooser);
   // Optional so a workspace with no reporting credentials, and every test, runs turns unreviewed.
   const reviewer = yield* Effect.serviceOption(Review.Reviewer);
 
-  /**
-   * The tool handler is where the log is written from: the call is appended before the run and the
-   * result after it, so the transcript records the attempt even when the run dies.
-   */
-  const handlerLayer = (projectId: string, turnId: string) =>
-    ExecToolkit.toLayer({
-      exec: Effect.fn(function* ({ code }) {
-        // The id is minted here, before the call is appended, because it has to travel *on* the
-        // `ToolCall` as well as on everything that answers it: `Fold.apply` joins a result to its
-        // call by this field, so a placeholder on one side leaves a replayed trace showing the code
-        // with no output forever. It is ours rather than the provider's so a replay does not depend
-        // on the provider being consistent about its own ids.
-        const callId = Events.newCallId();
-        yield* log.append(projectId, new Events.ToolCall({ callId, code, turnId })).pipe(Effect.orDie);
-        const result = yield* sandbox
-          .run({ projectId, code })
-          .pipe(Effect.catch((cause) => Effect.succeed({ ok: false, output: cause.message, presented: [] as const })));
-        for (const presented of result.presented) {
-          yield* log.append(projectId, new Events.Presented({ ...presented, callId })).pipe(Effect.orDie);
-        }
-        yield* log
-          .append(projectId, new Events.ToolResult({ callId, ok: result.ok, output: result.output }))
-          .pipe(Effect.orDie);
-        return { ok: result.ok, output: result.output, displayed: result.presented.length };
-      }),
-    });
+  const database = Context.get(runtime, Database.Service);
+  // The skill is bound by its registry URI, which resolves through the database's registry.
+  database.db.registry.add([CodeIndexSkill.skill]);
+  const feeds = new Map<string, Feed.Feed>();
 
-  /**
-   * One model round-trip, streamed. Each text delta is appended as it arrives so a tailing client
-   * renders the answer while it is generated; the deltas are settled into one `AssistantMessage` at
-   * the end of each text block, which is also where a tool call starts — so prose and the runs it
-   * introduces land in the log in the order the model produced them. Returns every part, which is
-   * what the next round-trip's prompt is built from.
-   */
-  const streamStep = ({ projectId, turnId, prompt }: { projectId: string; turnId: string; prompt: Prompt.Prompt }) =>
+  /** The project's feed, created on its first turn in this process with the code index skill bound. */
+  const feedFor = (projectId: string) =>
     Effect.gen(function* () {
-      const parts: Response.StreamPart<typeof ExecToolkit.tools, 'opaque'>[] = [];
-      let open: { messageId: string; text: string } | undefined;
-
-      const settle = Effect.suspend(() => {
-        const message = open;
-        open = undefined;
-        if (message === undefined) {
-          return Effect.void;
-        }
-        const { messageId } = message;
-        return log
-          .append(projectId, new Events.AssistantMessage({ text: message.text.trim(), messageId, turnId }))
-          .pipe(Effect.andThen(log.compact(projectId, messageId)), Effect.mapError(fail('Cannot record reply')));
-      });
-
-      yield* LanguageModel.streamText({ prompt, toolkit: ExecToolkit }).pipe(
-        Stream.runForEach((part) =>
-          Effect.gen(function* () {
-            parts.push(part);
-            switch (part.type) {
-              case 'text-delta': {
-                // Leading whitespace opens no message: a block that is only whitespace has nothing to show.
-                if (open === undefined && part.delta.trim().length === 0) {
-                  return;
-                }
-                open ??= { messageId: Events.newMessageId(), text: '' };
-                open.text += part.delta;
-                yield* log
-                  .append(
-                    projectId,
-                    new Events.AssistantDelta({ messageId: open.messageId, delta: part.delta, turnId }),
-                  )
-                  .pipe(Effect.mapError(fail('Cannot record reply')));
-                return;
-              }
-              case 'text-end':
-              case 'tool-params-start':
-              case 'tool-call':
-                return yield* settle;
-            }
-          }),
-        ),
-        // A step that fails mid-message still settles what streamed, so the partial prose stays one row.
-        Effect.ensuring(settle.pipe(Effect.ignore)),
+      const existing = feeds.get(projectId);
+      if (existing) {
+        return existing;
+      }
+      const entries = yield* log.read(projectId).pipe(Effect.mapError(fail('Cannot read project log')));
+      const feed = yield* Database.add(TrajectoryStore.makeFeed());
+      yield* Database.add(ComputeAgent.makeSession({ feed: Ref.make(feed) }));
+      // The prompt was appended before the feed existed, and the turn records it itself.
+      yield* TrajectoryStore.appendMessages(feed, historyOf(Fold.fold(entries.slice(0, -1))));
+      yield* Effect.acquireUseRelease(
+        Effect.promise(async () => {
+          const session = new AiSession.Session({ feed, runtime: Context.make(Database.Service, database) });
+          await session.open();
+          return session;
+        }),
+        (session) => Effect.promise(() => session.context.bind({ skills: [Skill.makeRef(CodeIndexSkill.skill)] })),
+        (session) => Effect.promise(() => session.close()),
       );
-      return parts;
+      yield* Database.flush();
+      feeds.set(projectId, feed);
+      return feed;
+    }).pipe(Effect.provideService(Database.Service, database));
+
+  /**
+   * Writes what the turn produced to the log, in order, and counts the model's steps. Code mode settles each inline
+   * tag (a `<reference>`) as a block of its own, so consecutive prose blocks are one run: its deltas stream under the
+   * run's first message id, and it settles as one message when something other than prose follows, or the turn ends.
+   */
+  const writer = (projectId: string, turnId: string, outputs: Queue.Queue<Output, Cause.Done>) => {
+    const streamed = new Map<string, string>();
+    let run: { readonly id: string; text: string } | undefined;
+    let lastCall: string | undefined;
+    let steps = 1;
+
+    /** The open run, opened under `messageId` if there is none. */
+    const current = (messageId: string) => (run ??= { id: messageId, text: '' });
+
+    const settle: Effect.Effect<void, Log.LogError> = Effect.suspend(() => {
+      const settled = run;
+      run = undefined;
+      return settled === undefined || settled.text.trim().length === 0
+        ? Effect.void
+        : log
+            .append(
+              projectId,
+              new Events.AssistantMessage({ text: settled.text.trim(), messageId: settled.id, turnId }),
+            )
+            .pipe(Effect.andThen(log.compact(projectId, settled.id)));
     });
 
-  const turn: Api['turn'] = ({ projectId, text, system, turnId = Events.newTurnId() }) =>
+    const write = (output: Output): Effect.Effect<void, Log.LogError> => {
+      switch (output._tag) {
+        case 'partial': {
+          const before = streamed.get(output.messageId) ?? '';
+          if (!output.text.startsWith(before) || output.text.length === before.length) {
+            return Effect.void;
+          }
+          streamed.set(output.messageId, output.text);
+          return log
+            .append(
+              projectId,
+              new Events.AssistantDelta({
+                messageId: current(output.messageId).id,
+                delta: output.text.slice(before.length),
+                turnId,
+              }),
+            )
+            .pipe(Effect.asVoid);
+        }
+        case 'complete': {
+          const { block, messageId } = output;
+          switch (block._tag) {
+            // The prompt is settled too, and it is already in the log as the `UserMessage`.
+            case 'text':
+              return Effect.sync(() => {
+                if (output.role === 'assistant') {
+                  current(messageId).text += block.text;
+                }
+              });
+            case 'toolCall':
+              lastCall = block.toolCallId;
+              steps++;
+              return settle.pipe(
+                Effect.andThen(
+                  log.append(projectId, new Events.ToolCall({ callId: block.toolCallId, code: codeOf(block), turnId })),
+                ),
+                Effect.asVoid,
+              );
+            case 'toolResult':
+              return settle.pipe(
+                Effect.andThen(
+                  log.append(
+                    projectId,
+                    new Events.ToolResult({
+                      callId: block.toolCallId,
+                      ok: block.error === undefined,
+                      output: resultText(block),
+                    }),
+                  ),
+                ),
+                Effect.asVoid,
+              );
+            default:
+              return Effect.void;
+          }
+        }
+        case 'present':
+          return settle.pipe(
+            Effect.andThen(log.append(projectId, new Events.Presented({ ...output.presented, callId: lastCall }))),
+            Effect.asVoid,
+          );
+        case 'clear':
+          return settle.pipe(Effect.andThen(log.append(projectId, new Events.CanvasCleared())), Effect.asVoid);
+      }
+    };
+    return Stream.fromQueue(outputs).pipe(
+      Stream.runForEach(write),
+      Effect.andThen(settle),
+      Effect.map(() => steps),
+    );
+  };
+
+  const turn: Api['turn'] = ({ projectId, text, system, model, turnId = Events.newTurnId() }) =>
     Effect.gen(function* () {
       yield* log
-        .append(projectId, new Events.UserMessage({ text, turnId }))
+        .append(projectId, new Events.UserMessage({ text, turnId, model }))
         .pipe(Effect.mapError(fail('Cannot record turn')));
-      const entries = yield* log.read(projectId).pipe(Effect.mapError(fail('Cannot read project log')));
-      const handlers = handlerLayer(projectId, turnId);
+      const feed = yield* feedFor(projectId);
 
-      let prompt = promptOf(Fold.fold(entries), system);
-      let malformed = 0;
-      // The loop is explicit: `streamText` resolves the calls of one round-trip but does not go
-      // back to the model with their results, and going back is what makes this agentic.
-      for (let step = 0; step < MAX_STEPS; step++) {
-        const attempt = yield* streamStep({ projectId, turnId, prompt }).pipe(
-          Effect.provide(handlers),
-          Effect.provideContext(models),
-          Effect.map((parts) => ({ parts, problem: undefined })),
-          Effect.catch((cause) => {
-            const problem = malformedToolCall(cause);
-            return problem !== undefined && malformed < MAX_MALFORMED
-              ? Effect.succeed({ parts: undefined, problem })
-              : Effect.fail(new AgentError({ message: problem ?? describe(cause), cause }));
-          }),
-        );
-        if (attempt.parts === undefined) {
-          malformed++;
-          yield* log
-            .append(projectId, new Events.StepRetried({ message: attempt.problem, turnId }))
-            .pipe(Effect.mapError(fail('Cannot record retry')));
-          prompt = Prompt.concat(
-            prompt,
-            Prompt.make([{ role: 'user', content: [{ type: 'text', text: correction(attempt.problem) }] }]),
-          );
-          continue;
-        }
-        malformed = 0;
-        const parts = attempt.parts;
+      const outputs = yield* Queue.unbounded<Output, Cause.Done>();
+      const offer = (output: Output) => Effect.sync(() => Queue.offerUnsafe(outputs, output));
+      const writing = yield* writer(projectId, turnId, outputs).pipe(Effect.orDie, Effect.forkScoped);
 
-        if (!parts.some((part) => part.type === 'tool-call')) {
-          return yield* log
-            .append(projectId, new Events.TurnEnded({ steps: step + 1, turnId }))
-            .pipe(Effect.asVoid, Effect.mapError(fail('Cannot close turn')));
-        }
-        // The calls and their results go back verbatim; the tool events are already in the log.
-        prompt = Prompt.concat(prompt, Prompt.fromResponseParts(parts));
+      // The trace is where a request reports its blocks as they stream and as they settle.
+      const trace: Trace.Writer = {
+        write: (event, data) => {
+          if (event.key === Trace.PartialBlock.key && isBlockEvent(data)) {
+            if (data.role === 'assistant' && data.block._tag === 'text') {
+              Queue.offerUnsafe(outputs, { _tag: 'partial', messageId: data.messageId, text: data.block.text });
+            }
+          } else if (event.key === Trace.CompleteBlock.key && isBlockEvent(data)) {
+            Queue.offerUnsafe(outputs, {
+              _tag: 'complete',
+              messageId: data.messageId,
+              role: data.role,
+              block: data.block,
+            });
+          }
+        },
+      };
 
-        const remaining = MAX_STEPS - step - 1;
-        if (remaining <= WARN_AT_REMAINING) {
-          prompt = Prompt.concat(
-            prompt,
-            Prompt.make([
-              {
-                role: 'user',
-                content: [
-                  {
-                    type: 'text',
-                    text:
-                      `[${remaining} tool call${remaining === 1 ? '' : 's'} left in this turn] Stop exploring and ` +
-                      'display what you already have — a partial answer on the screen beats a complete one the ' +
-                      'user never sees.',
-                  },
-                ],
-              },
-            ]),
-          );
-        }
-      }
+      const services = yield* Layer.build(
+        CodeIndex.projectLayer({
+          projectId,
+          present: (presented) => offer({ _tag: 'present', presented }),
+          clear: offer({ _tag: 'clear' }),
+        }),
+      ).pipe(Effect.provideContext(stores));
 
-      return yield* Effect.fail(
-        new AgentError({ message: `Gave up after ${MAX_STEPS} steps without a final answer.` }),
+      const producer = yield* makeCodeModeTurnProducer({
+        dialect: CodeIndexSkill.dialect(Context.merge(index, services)),
+        sandbox: Sandbox.inProcess,
+        maxTurns: MAX_STEPS,
+      })({
+        chat: ComputeAgent.makeSession({ feed: Ref.make(feed) }),
+        feed,
+        runtime: Context.make(Database.Service, database),
+        instructions: [],
+      });
+
+      const picked = chooser._tag === 'Some' ? chooser.value.languageModel(model) : undefined;
+      const languageModel =
+        picked === undefined ? models : yield* Layer.build(picked).pipe(Effect.mapError(fail('Cannot load the model')));
+      yield* producer.runTurn({ prompt: text, system }).pipe(
+        Effect.provideContext(Context.merge(runtime, languageModel)),
+        Effect.provideService(Trace.TraceService, trace),
+        Effect.mapError((cause) => new AgentError({ message: describe(cause), cause })),
       );
+      // Everything the turn traced is written before it is closed.
+      yield* Queue.end(outputs);
+      const steps = yield* Fiber.join(writing);
+      yield* log
+        .append(projectId, new Events.TurnEnded({ steps, turnId }))
+        .pipe(Effect.asVoid, Effect.mapError(fail('Cannot close turn')));
     }).pipe(
+      Effect.scoped,
       // A failed turn is a recorded fact, not a lost one: the transcript says what went wrong and
       // the next turn starts from a consistent log.
       Effect.tapError((error) =>
@@ -330,7 +442,7 @@ const make = Effect.gen(function* () {
       // is the server stopping, which says nothing about how the agent did.
       Effect.onExit((exit) =>
         reviewer._tag === 'Some' && !Exit.hasInterrupts(exit)
-          ? reviewer.value.schedule({ projectId, turnId, system: system ?? Docs.systemPrompt() })
+          ? reviewer.value.schedule({ projectId, turnId, system: system ?? CodeIndexSkill.instructions() })
           : Effect.void,
       ),
     );
@@ -338,7 +450,8 @@ const make = Effect.gen(function* () {
   return { turn } satisfies Api;
 });
 
-export const layer: Layer.Layer<Agent, never, Log.Log | Sandbox.Sandbox | LanguageModel.LanguageModel> = Layer.effect(
+export const layer: Layer.Layer<
   Agent,
-  make,
-);
+  never,
+  Log.Log | Store.Store | CodeIndex.Rdf | CodeIndex.Symbols | CodeIndex.DesignService | LanguageModel.LanguageModel
+> = Layer.effect(Agent, make);

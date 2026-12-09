@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Schema from 'effect/Schema';
 import { dirname, isAbsolute, relative, resolve as resolvePath } from 'node:path';
 import { parseSync } from 'oxc-parser';
 
@@ -13,6 +14,7 @@ import * as TypeRdf from '../types/Rdf.ts';
 import * as Term from '../types/Term.ts';
 import { type Comment, type Node, type Statement, isNode, nameOf, walk } from './ast.ts';
 import { type AnalyzeContext, fileNode } from './common.ts';
+import { STORY_FILE, isSuiteCall, storiesOf, testsOf } from './suites.ts';
 
 /**
  * TypeScript/JavaScript files: declarations, what constructs them, what they reference and from
@@ -1347,6 +1349,107 @@ const lineOf = (source: string, offset: number): number => {
 
 const unique = (values: Iterable<string>): string[] => [...new Set(values)];
 
+/** Which declaration of a merged name speaks for it: the value a caller holds, ahead of the type that describes it. */
+const DECLARATION_RANK: Record<string, number> = {
+  class: 0,
+  function: 1,
+  enum: 2,
+  variable: 3,
+  namespace: 4,
+  interface: 5,
+  type: 6,
+};
+
+const rankOf = (kind: string): number => DECLARATION_RANK[kind] ?? Object.keys(DECLARATION_RANK).length;
+
+/**
+ * One symbol node per name. TypeScript lets a module declare a name more than once — `const X` and
+ * `interface X`, a function and a namespace of the same name — and a reader means them together, so
+ * they are one symbol: its edges are the union of its declarations', its kind and type the value's,
+ * and `declarations` lists each one's kind and span in source order. Left as two nodes with one IRI,
+ * RDF would merge them anyway, pairing one's line with the other's kind.
+ */
+export const mergeDeclarations = (symbols: readonly Ontology.SymbolNode[]): Ontology.SymbolNode[] => {
+  const byId = new Map<string, Ontology.SymbolNode[]>();
+  for (const symbol of symbols) {
+    const group = byId.get(symbol['@id']);
+    if (group) {
+      group.push(symbol);
+    } else {
+      byId.set(symbol['@id'], [symbol]);
+    }
+  }
+  return [...byId.values()].map((group) => {
+    if (group.length === 1) {
+      return group[0];
+    }
+    const inOrder = group.toSorted((left, right) => left.line - right.line);
+    const [primary] = group.toSorted((left, right) => rankOf(left.kind) - rankOf(right.kind));
+    const all = (field: (symbol: Ontology.SymbolNode) => readonly string[] | undefined): string[] =>
+      unique(inOrder.flatMap((symbol) => field(symbol) ?? []));
+    const optional = <T>(values: readonly T[]): T[] | undefined => (values.length > 0 ? [...values] : undefined);
+    const members = new Map<string, Ontology.MemberFact>();
+    for (const symbol of inOrder) {
+      for (const member of symbol.members ? decodeMembers(symbol.members) : []) {
+        const key = `${member.static === true ? 'static ' : ''}${member.name}`;
+        if (!members.has(key)) {
+          members.set(key, member);
+        }
+      }
+    }
+    const snippets = inOrder.flatMap((symbol) => (symbol.snippet === undefined ? [] : [symbol.snippet]));
+    const passes = inOrder.flatMap((symbol) => symbol.passes ?? []);
+    const passesLiteral = inOrder.flatMap((symbol) => symbol.passesLiteral ?? []);
+    const loads = all((symbol) => symbol.loads);
+    const endLines = inOrder.flatMap((symbol) => (symbol.endLine === undefined ? [] : [symbol.endLine]));
+    const declarations: Ontology.DeclarationFact[] = inOrder.map((symbol) => ({
+      kind: symbol.kind,
+      line: symbol.line,
+      endLine: symbol.endLine ?? symbol.line,
+      ...(symbol.snippet === undefined ? {} : { snippet: symbol.snippet }),
+    }));
+    const {
+      snippet: _snippet,
+      members: _members,
+      passes: _passes,
+      passesLiteral: _literals,
+      loads: _loads,
+      ...rest
+    } = primary;
+    return {
+      ...rest,
+      exported: group.some((symbol) => symbol.exported),
+      line: inOrder[0].line,
+      ...(endLines.length > 0 ? { endLine: Math.max(...endLines) } : {}),
+      ...(group.some((symbol) => symbol.defaultExport === true) ? { defaultExport: true } : {}),
+      ...(group.some((symbol) => symbol.deprecated === true) ? { deprecated: true } : {}),
+      ...((doc) => (doc === undefined ? {} : { doc }))(primary.doc ?? inOrder.find((symbol) => symbol.doc)?.doc),
+      extends: all((symbol) => symbol.extends),
+      constructedBy: all((symbol) => symbol.constructedBy),
+      pipedThrough: all((symbol) => symbol.pipedThrough),
+      derivedFrom: all((symbol) => symbol.derivedFrom),
+      argument: all((symbol) => symbol.argument),
+      apiDependsOn: all((symbol) => symbol.apiDependsOn),
+      implDependsOn: all((symbol) => symbol.implDependsOn),
+      aliasOf: all((symbol) => symbol.aliasOf),
+      ...((value) => (value === undefined ? {} : { loads: value }))(optional(loads)),
+      ...((value) => (value === undefined ? {} : { passes: value }))(optional(passes)),
+      ...((value) => (value === undefined ? {} : { passesLiteral: value }))(optional(passesLiteral)),
+      ...(snippets.length > 0 ? { snippet: snippets.join('\n\n') } : {}),
+      ...(members.size > 0 ? { members: JSON.stringify([...members.values()]) } : {}),
+      declarations: JSON.stringify(declarations),
+    };
+  });
+};
+
+const decodeMembers = (literal: string): readonly Ontology.MemberFact[] => {
+  try {
+    return Schema.decodeUnknownSync(Schema.Array(Ontology.MemberFact))(JSON.parse(literal));
+  } catch {
+    return [];
+  }
+};
+
 /**
  * Parse one file and set up type inference over it — the analyzer's own path, exposed so the
  * agreement harness scores exactly what the index emits.
@@ -1735,6 +1838,8 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
     };
   });
 
+  const merged = mergeDeclarations(symbols);
+
   // A statement declaring nothing (`describe(…)`, `registerX()`) runs at load time, so a binding it
   // references is a value import, and the file's `top-level` symbol carries the edge so `usages` finds it.
   const markValueUse = (name: string): void => {
@@ -1747,6 +1852,8 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
   const declaringStatements = new Set<Node>(declared.map((declaration) => declaration.statement));
   const topLevelApi = new Set<string>();
   const topLevelImpl = new Set<string>();
+  /** Each top-level reference by its line, so a test declared there can claim the ones inside it. */
+  const topLevelRefs: { readonly line: number; readonly target: string }[] = [];
   let topLevelLine: number | undefined;
   // The declaration walk left `scope` at its last declaration's namespaces; these statements sit in none.
   scope = [];
@@ -1792,6 +1899,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
       const targets = targetsOf({ name, path: chain.path, type }, false);
       for (const target of targets) {
         (type ? topLevelApi : topLevelImpl).add(target);
+        topLevelRefs.push({ line: lineAt(node.start), target });
       }
       if (targets.length > 0) {
         topLevelLine ??= lineOf(source, statement.start);
@@ -1822,7 +1930,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
   }
 
   const aliasSymbols: Ontology.SymbolNode[] = aliases
-    .filter((alias) => alias.origin !== undefined && !symbols.some((declared) => declared.name === alias.name))
+    .filter((alias) => alias.origin !== undefined && !merged.some((declared) => declared.name === alias.name))
     .map((alias) => ({
       '@id': Ontology.symbolIri(path, alias.name).value,
       '@type': 'Symbol',
@@ -1845,7 +1953,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
   // The namespace is a symbol of this file like any other export — `Ontology` is what an importer
   // writes — and `namespaceOf` is the edge a rule follows to the identifiers it qualifies.
   const namespaceSymbols: Ontology.SymbolNode[] = namespaces
-    .filter((namespace) => !symbols.some((declared) => declared.name === namespace.name))
+    .filter((namespace) => !merged.some((declared) => declared.name === namespace.name))
     .map((namespace) => ({
       '@id': Ontology.symbolIri(path, namespace.name).value,
       '@type': 'Symbol',
@@ -1893,7 +2001,7 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
     importsModule: [...importsModule],
     reexports: [...reexports],
     unresolvedReferences: unresolved,
-    declares: [...symbols, ...aliasSymbols, ...namespaceSymbols, ...topLevelSymbols],
+    declares: [...merged, ...aliasSymbols, ...namespaceSymbols, ...topLevelSymbols],
     ...((nodes) => (nodes.length > 0 ? { '@included': nodes } : {}))([
       ...types.nodes(),
       ...[...modules].map(([specifier, file]): Ontology.ModuleNode => ({
@@ -1913,8 +2021,53 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
       }),
     ]),
     ...(errors.length > 0 ? { parseError: errors } : {}),
+    ...suiteFacts(base.testFile === true, path, source, programNode(parsed), lineAt, topLevelRefs),
   };
 };
+
+/** What a test file or a story module declares, beyond its symbols: its tests, or its stories and their meta. */
+const suiteFacts = (
+  testFile: boolean,
+  path: string,
+  source: string,
+  program: Node,
+  lineAt: (offset: number) => number,
+  refs: readonly { readonly line: number; readonly target: string }[],
+): Partial<Ontology.FileDocument> => {
+  if (testFile) {
+    const tests = withUses(testsOf(source, program, lineAt), refs);
+    return tests.length > 0 ? { tests: JSON.stringify(tests) } : {};
+  }
+  if (STORY_FILE.test(path)) {
+    const { stories, title, component } = storiesOf(source, program, lineAt);
+    return {
+      ...(stories.length > 0 ? { stories: JSON.stringify(stories) } : {}),
+      ...(title === undefined ? {} : { storyTitle: title }),
+      ...(component === undefined ? {} : { storyComponent: component }),
+    };
+  }
+  return {};
+};
+
+/** Each test and group with the references its lines hold: what a test uses is what its body names. */
+const withUses = (
+  tests: readonly Ontology.TestFact[],
+  refs: readonly { readonly line: number; readonly target: string }[],
+): Ontology.TestFact[] =>
+  tests.map((test) => {
+    const uses = [
+      ...new Set(
+        refs
+          .filter(({ line, target }) => line >= test.line && line <= test.endLine && !isSuiteCall(target))
+          .map(({ target }) => target),
+      ),
+    ];
+    return {
+      ...test,
+      ...(uses.length > 0 ? { uses } : {}),
+      ...(test.children ? { children: withUses(test.children, refs) } : {}),
+    };
+  });
 
 /** oxc resolver over the repository, with the extension set the indexer walks. */
 export { createResolver } from './resolver.ts';

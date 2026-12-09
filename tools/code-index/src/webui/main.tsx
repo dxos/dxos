@@ -4,6 +4,7 @@
 //
 
 import '@dxos-theme';
+import './threads.css';
 
 import { render } from 'solid-js/web';
 

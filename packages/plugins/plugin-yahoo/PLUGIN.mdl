@@ -1,0 +1,113 @@
+---
+id: org.dxos.plugin.yahoo
+name: YahooPlugin
+version: 0.1.0
+---
+
+A headless data plugin that answers plugin-finance's price questions from Yahoo Finance's keyless chart endpoint. It
+has no UI: it contributes the handler for plugin-finance's `org.dxos.plugin.finance#GetPriceHistory` contract, so
+plugin-finance's instrument surfaces chart prices whenever this plugin is enabled.
+
+Yahoo sends no CORS headers and answers 404 to a request without a browser user agent, so every request goes through
+the EDGE CORS proxy with one.
+
+It also contributes the `prices` research source to plugin-finance's research pipeline: daily bars of every listed
+ticker, run by its own `plugin-yahoo:ingest` task into the pipeline's `prices` feed.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.finance: The `GetPriceHistory` contract this plugin handles, the `Instrument` and `Observation` types, and the research pipeline's source contract.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Features
+
+```mdl
+feat F-1: Price history from Yahoo Finance
+
+  req F-1.1: The plugin handles org.dxos.plugin.finance#GetPriceHistory for the given symbol, else the instrument's,
+    as Yahoo's ticker: a crypto instrument (asset class `crypto` or exchange `CRYPTO`) against the dollar (`WLD-USD`),
+    a listing on a mapped exchange outside the US with its suffix (`ACWD` on LSE as `ACWD.L`), and a US share class
+    with a dash (`BRK.B` as `BRK-B`); a symbol that already names its market is kept. A request without a symbol fails
+    with `InstrumentMissingSymbolError` and any request failure with `YahooFetchError`.
+
+  req F-1.2: A range picks Yahoo's range and bar interval: `1y` daily, `5y` and `10y` weekly, `max` monthly; the
+    default is `1y`. A `since` day asks for daily bars from that day to now instead.
+
+  req F-1.3: The result is the closes by day (UTC), oldest first, to eight significant digits, in the listing's
+    currency from the response, with source `Yahoo Finance`; a bar with no close (a halt) is left out.
+```
+
+```mdl
+feat F-2: Research source
+
+  req F-2.1: The `prices` source writes the last three months of daily OHLCV bars of every listed ticker to `prices`,
+    one observation per ticker and day keyed `<ticker>@<date>`, with each bar's return on the previous close.
+
+  req F-2.2: The bar of a session still open is left out, since a stored row is never replaced; without session
+    metadata, any bar from the last 24 hours counts as open.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: Weekly closes of a five-year range
+  given: a five-year weekly AAPL chart response whose second bar has no close
+  when: op:GetPriceHistory runs with range `5y`
+  then:
+    - the request asks for `range=5y&interval=1wk` with a browser user agent
+    - currency USD, the bars with a close, oldest first, source `Yahoo Finance`
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `org.dxos.spec.changelog` for the attribution rules.
+
+```mdl
+decision D-1: Yahoo Finance moves out of plugin-finance into its own plugin, plugin-yahoo.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-1, F-2]
+```
+
+```mdl
+decision D-2: The plugin handles plugin-finance's GetPriceHistory contract and defines no operations of its own; ranges beyond a year are weekly and the whole history monthly. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.2]
+  why: plugin-finance's surfaces invoke the contract, so they chart prices with whichever data plugin answers it; coarser bars keep every range to a few hundred points.
+```
+
+```mdl
+decision D-3: The research source is a `ResearchSource` this plugin hands plugin-finance's ingest from its own `ingest` task, writing into the same `prices` feed. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1]
+  why: This plugin depends on plugin-finance, so plugin-finance's ingest cannot import Yahoo; the shared feed is what extraction reads.
+  rejected: An Effect service plugin-finance's runner resolves, which still needs a runner that depends on this plugin.
+
+decision D-4: GetPriceHistory takes a symbol or an instrument and a `since` day for daily bars, keeps eight significant digits so FX pairs stay exact, and derives Yahoo's ticker from the instrument's asset class and exchange so crypto and non-US listings resolve.
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.2, F-1.3]
+  why: plugin-finance's price cache fetches FX pairs with no instrument and only the days it lacks, a rate such as PLNUSD needs more than cents, and WLD or ACWD as bare symbols resolve to nothing or the wrong listing on Yahoo.
+  rejected: Storing Yahoo tickers on instruments, which ties user data to one provider.
+```

@@ -21,7 +21,7 @@ import { type SlideEditorViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
 import { AddSlideButton } from '../AddSlideButton/AddSlideButton.tsx';
-import { LayoutPicker } from './LayoutPicker.tsx';
+import { LayoutPicker, type LayoutPickerProps } from './LayoutPicker.tsx';
 
 /** Snippets the toolbars insert at the cursor. */
 export type SlideInsert = 'click' | 'clicks' | 'column' | 'notes';
@@ -34,11 +34,17 @@ const label = (key: string): Theme.Label => [key, { ns: PresenterNamespace.key }
 export type SlideToolbarProps = ThemedClassName<{
   layout: LayoutName;
   onLayoutChange: (layout: LayoutName) => void;
+  /** The pages the slide's presentation keeps, the one the slide is laid out on, and what picks one. */
+  templates?: LayoutPickerProps['templates'];
+  template?: LayoutPickerProps['template'];
+  onTemplateChange?: LayoutPickerProps['onTemplateChange'];
   onInsert: (insert: SlideInsert) => void;
   background: BackgroundSettings;
   onBackgroundChange: (background: BackgroundSettings) => void;
-  previewMode: SlideEditorViewState.PreviewMode;
-  onPreviewModeChange: (mode: SlideEditorViewState.PreviewMode) => void;
+  mode: SlideEditorViewState.EditorMode;
+  onModeChange: (mode: SlideEditorViewState.EditorMode) => void;
+  /** Whether the slide's page can be edited; a slide with no presentation has none to keep an edited copy in. */
+  canEditTemplate?: boolean;
   onPrevious?: () => void;
   onNext?: () => void;
   onPresent?: () => void;
@@ -59,11 +65,15 @@ export const SlideToolbar = ({
   classNames,
   layout,
   onLayoutChange,
+  templates,
+  template,
+  onTemplateChange,
   onInsert,
   background,
   onBackgroundChange,
-  previewMode,
-  onPreviewModeChange,
+  mode,
+  onModeChange,
+  canEditTemplate = false,
   onPrevious,
   onNext,
   onPresent,
@@ -88,14 +98,23 @@ export const SlideToolbar = ({
           },
           () => {},
         )
-        .group('slide', { label: label('slide-layout.label') }, (group) =>
+        // Not `slide`, which is the id of the mode the toggle group below names by its action ids.
+        .group('slide-settings', { label: label('slide-layout.label') }, (group) =>
           group
             .action(
               'layout',
               {
                 label: label('slide-layout.label'),
                 variant: 'custom',
-                render: () => <LayoutPicker value={layout} onChange={onLayoutChange} />,
+                render: () => (
+                  <LayoutPicker
+                    value={layout}
+                    onChange={onLayoutChange}
+                    templates={templates}
+                    template={template}
+                    onTemplateChange={onTemplateChange}
+                  />
+                ),
               },
               () => {},
             )
@@ -114,17 +133,46 @@ export const SlideToolbar = ({
               () => onInsert('notes'),
             ),
         )
-        .action(
-          'preview',
+        .group(
+          'mode',
           {
-            label: label('preview-split.label'),
-            icon: 'ph--square-split-vertical--regular',
-            type: 'toggle',
-            checked: previewMode === 'split',
-            testId: 'presenter.slide-toolbar.split',
+            label: label('editor-mode.label'),
+            variant: 'toggleGroup',
+            selectCardinality: 'single',
+            value: mode,
+            testId: 'presenter.slide-toolbar.mode',
             placement: { zone: 'end', collapse: 2 },
           },
-          () => onPreviewModeChange(previewMode === 'split' ? 'off' : 'split'),
+          (group) =>
+            group
+              .action(
+                'markdown',
+                {
+                  label: label('edit-markdown.label'),
+                  icon: 'ph--markdown-logo--regular',
+                  testId: 'presenter.slide-toolbar.mode.markdown',
+                },
+                () => onModeChange('markdown'),
+              )
+              .action(
+                'slide',
+                {
+                  label: label('edit-on-slide.label'),
+                  icon: 'ph--layout--regular',
+                  testId: 'presenter.slide-toolbar.mode.slide',
+                },
+                () => onModeChange('slide'),
+              )
+              .action(
+                'template',
+                {
+                  label: label('edit-template.label'),
+                  icon: 'ph--grid-nine--regular',
+                  disabled: !canEditTemplate,
+                  testId: 'presenter.slide-toolbar.mode.template',
+                },
+                () => onModeChange('template'),
+              ),
         )
         .group(
           'navigate',
@@ -180,11 +228,15 @@ export const SlideToolbar = ({
     [
       layout,
       onLayoutChange,
+      templates,
+      template,
+      onTemplateChange,
       onInsert,
       background,
       onBackgroundChange,
-      previewMode,
-      onPreviewModeChange,
+      mode,
+      onModeChange,
+      canEditTemplate,
       onPrevious,
       onNext,
       onPresent,

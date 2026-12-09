@@ -73,9 +73,11 @@ export const assistantRegistry: XmlWidgetRegistry = {
 
   reference: {
     block: false,
-    factory: ({ children, ref }) => {
+    factory: ({ children, ref, icon }) => {
       const text = getXmlTextChild(children ?? []);
-      return text && typeof ref === 'string' ? new ReferenceWidget(text, ref) : null;
+      return text && typeof ref === 'string'
+        ? new ReferenceWidget(text, ref, typeof icon === 'string' ? icon : undefined)
+        : null;
     },
   },
 

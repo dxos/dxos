@@ -81,6 +81,8 @@ const TurnId = Schema.optional(Schema.String);
 export class UserMessage extends Schema.TaggedClass<UserMessage>('code-index/UserMessage')('UserMessage', {
   text: Schema.String,
   turnId: TurnId,
+  /** The model the user picked for this turn, by its short name; the server's default when absent. */
+  model: Schema.optional(Schema.String),
 }) {}
 
 /**

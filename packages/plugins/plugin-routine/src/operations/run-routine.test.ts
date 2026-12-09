@@ -12,11 +12,13 @@ import * as Schema from 'effect/Schema';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { ScriptRunner } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, DXN, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 
 import { RoutineOperation } from '#types';
@@ -30,12 +32,23 @@ const received: unknown[] = [];
 /** Trigger ids the monitor was asked to invoke — the seam a `remote` trigger must reach instead of running here. */
 const monitorInvocations: string[] = [];
 
+/** Trigger ids the monitor was asked to run on their pending items — where a pipeline's run by hand must go. */
+const pendingRuns: string[] = [];
+
 /** Stands in for the aggregate monitor, whose real implementation routes `remote` triggers to EDGE over HTTP. */
 const TestMonitor = Layer.succeed(Trigger.ManagerService, {
   triggers: Atom.make<readonly Trigger.State[]>([]),
   localDispatcherEnabled: false,
   invokeTrigger: ({ trigger }) => Effect.sync(() => void monitorInvocations.push(trigger.id)),
   resetTrigger: () => Effect.void,
+  runPending: ({ trigger }) => Effect.sync(() => void pendingRuns.push(trigger.id)),
+});
+
+/** The inputs each script run is handed, by a runner that evaluates nothing. */
+const scriptInputs: unknown[] = [];
+
+const TestScriptRunner = ScriptRunner.layer({
+  run: (request) => Effect.sync(() => void scriptInputs.push(request.input)),
 });
 
 /**
@@ -58,12 +71,13 @@ const TestLayer = AssistantTestLayer({
       }),
     ),
   ),
-  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation],
+  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation, Script.Script, Feed.Feed],
   disableLlmMemoization: true,
   // `RunRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
   extraServices: Layer.mergeAll(
     Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
     TestMonitor,
+    TestScriptRunner,
   ),
 });
 
@@ -132,6 +146,58 @@ describe('RunRoutine', () => {
 
         expect(received).toEqual(['on-client']);
         expect(monitorInvocations).toEqual([]);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'runs a routine whose runnable is a script',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        scriptInputs.length = 0;
+        const script = yield* Database.add(Script.make({ name: 'Scan', source: 'return 1;' }));
+        const trigger = Trigger.make({ enabled: true, spec: Trigger.specTimer('*/10 * * * *'), input: { label: 'x' } });
+        const routine = yield* Database.add(
+          makeRoutine({ name: 'Scripted', spec: { kind: 'runnable', runnable: Ref.make(script) }, trigger }),
+        );
+        yield* Database.flush();
+
+        yield* Operation.invoke(RoutineOperation.RunRoutine, { routine: Ref.make(routine) });
+
+        expect(scriptInputs).toEqual([{ label: 'x' }]);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'hands a pipeline to the monitor to run on the next batch of its feed',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        scriptInputs.length = 0;
+        pendingRuns.length = 0;
+        const feed = yield* Database.add(Feed.make());
+        const script = yield* Database.add(Script.make({ name: 'Extract', source: 'return 1;' }));
+        // Switched off, as a pipeline is until it is enabled: a run by hand still goes to the dispatcher.
+        const trigger = Trigger.make({ enabled: false, spec: Trigger.specFeed(feed) });
+        const routine = yield* Database.add(
+          makeRoutine({
+            name: 'Pipeline',
+            pipeline: true,
+            spec: { kind: 'runnable', runnable: Ref.make(script) },
+            trigger,
+          }),
+        );
+        yield* Database.flush();
+
+        yield* Operation.invoke(RoutineOperation.RunRoutine, { routine: Ref.make(routine) });
+
+        // The dispatcher reads the batch and moves the cursor; invoking the script here would do neither.
+        expect(pendingRuns).toEqual([trigger.id]);
+        expect(scriptInputs).toEqual([]);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

@@ -15,7 +15,7 @@ import isEqual from 'fast-deep-equal';
 
 import { type Context, Resource } from '@dxos/context';
 import { type Entity, Filter, Obj, Query, type Type } from '@dxos/echo';
-import { EchoHost, type QueryDebounceOptions, type QueryExecutorMode } from '@dxos/echo-host';
+import { EchoHost, type QueryDebounceOverrides, type QueryExecutorMode } from '@dxos/echo-host';
 import { createIdFromSpaceKey } from '@dxos/echo-protocol';
 import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -46,8 +46,8 @@ type PeerOptions = {
   storagePath?: string;
   /** Host query evaluation path; defaults to the environment's `DX_ECHO_QUERY_EXECUTOR`, else `sql`. */
   queryExecutor?: QueryExecutorMode;
-  /** Host live-query debounce; see {@link QueryDebounceOptions}. */
-  queryDebounce?: Partial<QueryDebounceOptions>;
+  /** Host live-query debounce; see {@link QueryDebounceOverrides}. */
+  queryDebounce?: QueryDebounceOverrides;
 };
 
 export class EchoTestBuilder extends Resource {
@@ -92,7 +92,7 @@ export class EchoTestPeer extends Resource {
   private readonly _assignQueuePositions?: boolean;
   private readonly _storagePath?: string;
   private readonly _queryExecutor?: QueryExecutorMode;
-  private readonly _queryDebounce?: Partial<QueryDebounceOptions>;
+  private readonly _queryDebounce?: QueryDebounceOverrides;
   private readonly _clients = new Set<EchoClient>();
   private _echoHost!: EchoHost;
   private _echoClient!: EchoClient;
@@ -370,6 +370,12 @@ export class EchoTestPeer extends Resource {
       preloadSchemaOnOpen,
       documentRetention,
     });
+  }
+
+  /** Runs an effect against the host's storage, as the host's own services do. */
+  async runInHost<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
+    invariant(this._managedRuntime);
+    return await this._managedRuntime.runPromise(effect);
   }
 
   async exportSqliteDatabase(): Promise<Uint8Array> {

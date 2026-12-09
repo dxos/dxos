@@ -10,16 +10,16 @@ import { Type } from '@dxos/echo';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { Demo } from '#types';
+import { Flow } from '#types';
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     return Capability.contribute(SpaceCapabilities.CreateObjectEntry, {
-      id: Type.getTypename(Demo.Demo),
-      inputSchema: Demo.CreateSchema,
+      id: Type.getTypename(Flow.Flow),
+      inputSchema: Flow.CreateSchema,
       createObject: (props, options) =>
         Effect.gen(function* () {
-          const object = Demo.make(props);
+          const object = Flow.make(props);
           return yield* Operation.invoke(
             SpaceOperation.AddObject,
             {

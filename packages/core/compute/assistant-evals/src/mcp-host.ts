@@ -14,7 +14,7 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 
 import { Sandbox } from '@dxos/agent-code-mode';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, type Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { SpaceId } from '@dxos/keys';
@@ -142,7 +142,9 @@ export const registerSkills = (registry: Registry.Registry, skills: readonly Ski
         .flatMap((definition) => definition.operations ?? [])
         .filter((operation) => !registered(String(operation.meta.key))),
     ),
-    ...skills.filter((definition) => !registered(String(definition.key))).map((definition) => definition.make()),
+    ...skills
+      .filter((definition) => !registered(String(definition.key)))
+      .flatMap((definition) => Skill.registryEntities(definition.make())),
   ]);
 };
 

@@ -63,6 +63,11 @@ export interface JmapMailApiService {
     emailId: string,
     patch: Record<string, unknown>,
   ) => Effect.Effect<JmapMail.EmailSetResult, JmapApiError>;
+  /** Patches many emails at once; per-email rejections are in the result's `notUpdated`. */
+  readonly emailSetUpdates: (
+    target: JmapMail.Target,
+    updates: Record<string, Record<string, unknown>>,
+  ) => Effect.Effect<JmapMail.EmailSetResult, JmapApiError>;
   readonly submitEmail: (
     target: JmapMail.Target,
     args: {
@@ -195,6 +200,7 @@ export class JmapMailApi extends Context.Service<JmapMailApi, JmapMailApiService
         identityGet: (target) => Effect.provide(JmapMail.identityGet(target), context),
         emailSetUpdate: (target, emailId, patch) =>
           Effect.provide(JmapMail.emailSetUpdate(target, emailId, patch), context),
+        emailSetUpdates: (target, updates) => Effect.provide(JmapMail.emailSetUpdates(target, updates), context),
         submitEmail: (target, args) => Effect.provide(JmapMail.submitEmail(target, args), context),
       });
     }),
@@ -204,7 +210,8 @@ export class JmapMailApi extends Context.Service<JmapMailApi, JmapMailApiService
    * Zero-dependency mock backed by an in-memory {@link JmapDataset} — for unit tests that drive the
    * real sync pipeline with no live account. `emailQuery` honours the query filter (`after`/`before`
    * window + folder scope), the `receivedAt` sort, and `position`/`limit` pagination, so the sync's
-   * window walk and pagination exercise realistically. Write methods are unsupported (die).
+   * window walk and pagination exercise realistically. `emailSetUpdates` applies `keywords/<name>`
+   * patches to the in-memory emails (unknown ids land in `notUpdated`); other writes are unsupported (die).
    */
   static readonly mock = (dataset: JmapDataset): Layer.Layer<JmapMailApi> => {
     const byId = new Map(dataset.emails.map((email) => [email.id, email]));
@@ -288,6 +295,30 @@ export class JmapMailApi extends Context.Service<JmapMailApi, JmapMailApiService
         },
         identityGet: () => Effect.die(new Error('mock JmapMailApi: identityGet not supported')),
         emailSetUpdate: () => Effect.die(new Error('mock JmapMailApi: emailSetUpdate not supported')),
+        emailSetUpdates: (_target, updates) =>
+          Effect.sync(() => {
+            const updated: Record<string, unknown> = {};
+            const notUpdated: Record<string, { type: string }> = {};
+            for (const [id, patch] of Object.entries(updates)) {
+              const email = byId.get(id);
+              if (!email) {
+                notUpdated[id] = { type: 'notFound' };
+                continue;
+              }
+              const keywords = { ...email.keywords };
+              for (const [path, value] of Object.entries(patch)) {
+                const keyword = path.startsWith('keywords/') ? path.slice('keywords/'.length) : undefined;
+                if (keyword && value === true) {
+                  keywords[keyword] = true;
+                } else if (keyword) {
+                  delete keywords[keyword];
+                }
+              }
+              byId.set(id, { ...email, keywords });
+              updated[id] = null;
+            }
+            return { updated, notUpdated };
+          }),
         submitEmail: () => Effect.die(new Error('mock JmapMailApi: submitEmail not supported')),
       }),
     );

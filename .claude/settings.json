@@ -84,6 +84,15 @@
             "statusMessage": "Updating the status board"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}/.claude/hooks/code-index-issues-stop.sh\"",
+            "statusMessage": "Checking open code-index issues"
+          }
+        ]
       }
     ],
     "SessionStart": [

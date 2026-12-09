@@ -22,6 +22,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -46,6 +47,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Toast from '@dxos/react-ui/Toast';
 import * as Util from '@dxos/react-ui/Util';
 import { type Actor, Message, Task } from '@dxos/types';
+import { createObjectLinkResolver } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { hexToFallback, keyToFallback, markWork } from '@dxos/util';
 
@@ -122,7 +124,6 @@ const ChatRoot = ({
   const streaming = useAtomValue(chatModelState.streaming);
   const active = useAtomValue(chatModelState.active);
   const requestTiming = useRequestTiming({ active });
-  const lastPrompt = useRef<string | undefined>(undefined);
   // A slash command runs outside the chat model, so `streaming` does not cover it.
   const commandPending = useRef(false);
   // Transient chats have no database of their own; fall back to the supplied space db so
@@ -225,6 +226,13 @@ const ChatRoot = ({
           }
           break;
         }
+
+        case 'send-now': {
+          if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => log.catch(err));
+          }
+          break;
+        }
       }
 
       onEvent?.(ev);
@@ -269,7 +277,6 @@ const ChatRoot = ({
         return;
       }
       markWork('chat.submit');
-      lastPrompt.current = text;
       chatModel.send(
         { message: text, context: getContext?.() },
         {
@@ -380,12 +387,16 @@ const ChatRoot = ({
         }
 
         case 'cancel': {
-          void chatModel.cancel();
-          if (streaming) {
-            if (lastPrompt.current) {
-              event.emit({ type: 'update-prompt', text: lastPrompt.current });
-            }
-          }
+          void chatModel
+            .cancel()
+            .then(({ withdrawn }) => {
+              // A prompt the agent took up stays in the thread, so giving it back as a draft too would
+              // show it twice and invite sending it again.
+              if (withdrawn && withdrawn.disposition !== 'synthetic') {
+                event.emit({ type: 'update-prompt', text: withdrawn.message });
+              }
+            })
+            .catch((err: unknown) => log.catch(err));
           break;
         }
       }
@@ -644,22 +655,38 @@ const ChatThread = ({
   }, [forks, t]);
   const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
+  const resolveObjectLink = useMemo(() => db && createObjectLinkResolver(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
   // database's own ref, which honours the URI's space and the DXN forms — and the package default's
   // bare "Object" until then; the thread re-renders as the message's blocks settle.
-  const getObjectLabel = useCallback(
-    (uri: URI.URI): string => {
-      let object: Obj.Unknown | undefined;
+  const getObject = useCallback(
+    (uri: URI.URI): Obj.Unknown | undefined => {
       try {
-        object = db?.makeRef<Obj.Unknown>(uri).target;
+        return db?.makeRef<Obj.Unknown>(uri).target;
       } catch {
-        object = undefined;
+        return undefined;
       }
-      return (object && Obj.getLabel(object)) || 'Object';
     },
     [db],
+  );
+  const getObjectLabel = useCallback(
+    (uri: URI.URI): string => {
+      const object = getObject(uri);
+      return (object && Obj.getLabel(object)) || 'Object';
+    },
+    [getObject],
+  );
+  const getObjectIcon = useCallback(
+    (uri: URI.URI): string | undefined => {
+      const object = getObject(uri);
+      return object && Obj.getIcon(object)?.icon;
+    },
+    [getObject],
   );
   const [toastError, setToastError] = useState<Error | undefined>(undefined);
   // The toast renders whatever action the error declares (data-driven) rather than branching on type.
@@ -756,7 +783,10 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        resolveObjectLink={resolveObjectLink}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
+        getObjectIcon={getObjectIcon}
         userHue={userHue}
         userDid={identity.did}
         getAuthor={getAuthor}
