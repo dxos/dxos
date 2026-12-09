@@ -5,8 +5,8 @@
 /**
  * Alien Labs scopes the Cairn dashboard plugin on a four-person call: Astrid (the local user) finds the scoping call in
  * the Alien Labs calendar, creates its meeting and opens it from the event's heading, and joins the call after Lucía,
- * Ben and Tomás have started. She waves and is greeted; the meeting opens beside the call, Lucía shares the Plugin
- * metrics sheet, which Astrid maximizes, and Astrid writes the action items into the meeting notes.
+ * Ben and Tomás have started. She waves and is greeted; the meeting opens beside the call, Lucía shares the cache hit
+ * rate sheet, which Astrid maximizes, and Astrid writes the action items into the meeting notes.
  *
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-2
  * @app composer-app dev build (plugin-debug's Alien Labs template, Calls, Inbox and Meetings on), via
@@ -319,7 +319,7 @@ export const steps = [
   {
     name: 'The conversation runs',
     narration:
-      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the Plugin metrics sheet.',
+      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the cache hit rate sheet.',
     run: async ({ demo, page }) => {
       // Each line is captioned as it is spoken, and each shared screen maximized once it appears, from the timeline
       // the tracks were cut to.

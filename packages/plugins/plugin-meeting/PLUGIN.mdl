@@ -446,7 +446,7 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       `.agents/skills/autocue/scripts/conversation.mjs` from
       `autocue/fieldstone-dashboard.conversation.json`; the browser's camera and microphone play
       astrid's (`fake-media.mjs`), and the other three are served to the page, with
-      `lucia-screen.webm` (the screen Lucía shares); its `timeline.json` gives each line's speaker
+      `lucia-screen.webm` (the screen Lucía shares, recorded by `autocue/cache-hit-rate-screenshare.mjs`); its `timeline.json` gives each line's speaker
       id, start and text, and the screenshare's start
     - transcript: `timeline.json`'s `lines` as `{ speaker, start, text }`, each `speaker` id mapped to the
       participant's display name (`four-person-call.mjs` does this)
@@ -489,8 +489,8 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
     - name: Lucía shares her screen
       do: When Lucía's screenshare tile appears, a couple of seconds into her opening line, click its expand button.
       expect: |
-        the shared DXOS Architecture "Plugin metrics" sheet fills the call view, and its chart switches from
-        horizontal to vertical bars as Lucía edits it
+        the shared Alien Labs "Cache hit rate, last 60 days" sheet fills the call view, and Lucía opens its chart
+        and runs the pointer along it
     - name: The conversation runs
       do: Watch the call until the last line ("… Thanks, everyone.").
       expect: |
@@ -820,6 +820,15 @@ decision D-29: QA-2 opens the meeting from the button at the end of the event's 
   date: 2026-12-09
   by: user:wittjosiah
   affects: [F-7.2, QA-2]
+```
+
+```mdl
+decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60 days" sheet and opens its chart, in place of the DXOS Architecture "Plugin metrics" sheet. Amends [D-2].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: The DXOS Architecture template no longer has a Plugin metrics sheet (#14610), and the call is about cache hit rates per customer, which this sheet charts.
 ```
 
 ## Appendix: Extension Definitions
