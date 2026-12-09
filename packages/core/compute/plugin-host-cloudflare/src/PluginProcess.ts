@@ -18,19 +18,25 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as RpcSerialization from 'effect/rpc/RpcSerialization';
 import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 
-import { ProcessManager, Verifier } from '@dxos/compute-runtime';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Capability from '@dxos/app-framework/Capability';
+import { FunctionContext, ProcessManager, Verifier } from '@dxos/compute-runtime';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { ServiceContainer, createFunctionContext } from '@dxos/functions-runtime-cloudflare';
 import { SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type PluginProtocol } from '@dxos/protocols';
 
+import * as FileStorage from './FileStorage.ts';
+import * as InvocationRegistry from './InvocationRegistry.ts';
 import type * as PluginActivation from './PluginActivation.ts';
 import * as ProcessSettle from './ProcessSettle.ts';
 
@@ -49,13 +55,16 @@ const DEFAULT_DRAIN_ROUNDS = 20;
 
 /**
  * Hosts one process of the bundle's plugin as a Durable Object facet: the process runtime persists to the facet's own
- * storage, and the process gets `SqlService` over the facet's SQLite database, which its supervisor cannot read.
+ * storage, and the process gets `SqlService` over the facet's SQLite database, which its supervisor cannot read. A
+ * process that declares other services (its space's database, AI, credentials, the registry) gets the same function
+ * context an invocation of the plugin's operations gets, from the bundle's `env`, and may invoke those operations.
  *
  * Built once per facet instance by the bundle's `PluginProcess` class; `getActivation` is the host's activation.
  */
 export const make = (
   getActivation: () => Promise<PluginActivation.Activation>,
   state: DurableObjectState,
+  env: PluginProtocol.Env,
 ): PluginProtocol.ProcessFacet => {
   const storage = state.storage;
   const tracker = new ProcessSettle.Tracker();
@@ -68,6 +77,8 @@ export const make = (
   let dropped = 0;
   let nextSeq = 0;
   let initPromise: Promise<void> | undefined;
+  /** Holds the process's function context open for the facet's life: the process outlives any one request. */
+  let serviceScope: Scope.Closeable | undefined;
 
   const record = (event: PluginProtocol.HostedProcessEvent): void => {
     events.push(event);
@@ -134,6 +145,46 @@ export const make = (
     );
   };
 
+  /**
+   * The function context an invocation of the plugin's operations gets, opened over the process's space and held for
+   * the facet's life, with the plugin's capabilities beside it.
+   */
+  const functionServices = async (
+    activation: PluginActivation.Activation,
+    process: Operation.Durable.Any,
+    spaceId: SpaceId | undefined,
+  ): Promise<ServiceBroker.ServiceBroker> => {
+    const { DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE } = env;
+    if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || FUNCTIONS_AI_SERVICE === undefined) {
+      throw new Error(
+        `The process ${process.key} declares services, which need DATA_SERVICE, QUEUE_SERVICE and FUNCTIONS_AI_SERVICE.`,
+      );
+    }
+    const scope = await EffectEx.runPromise(Scope.make());
+    serviceScope = scope;
+    const serviceContainer = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE);
+    const protocolContext = await createFunctionContext({
+      serviceContainer,
+      contextSpaceId: spaceId,
+      serviceScope: scope,
+    });
+    const entities = InvocationRegistry.registryEntities(activation);
+    const functionContext = await new FunctionContext(protocolContext, {
+      types: [...activation.registeredTypes, ...(process.types ?? [])],
+      registry: entities,
+      toolkits: [...activation.toolkits],
+      registrySource: InvocationRegistry.edgeRegistry(env, entities),
+      blobBackends: FileStorage.blobBackends(env),
+    }).open();
+    const context = await EffectEx.runPromise(
+      Layer.build(functionContext.createLayer()).pipe(Effect.provideService(Scope.Scope, scope)),
+    );
+    return ServiceBroker.compose(
+      ServiceBroker.fromContext(context),
+      ServiceBroker.fromContext(Context.make(Capability.Service, activation.capabilities)),
+    );
+  };
+
   const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
     const stored = requested ?? (await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR));
     if (stored === undefined) {
@@ -148,6 +199,10 @@ export const make = (
     dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
     nextSeq = dropped + events.length;
     registry = Registry.make();
+    const spaceId = SpaceId.isValid(stored.spaceId) ? stored.spaceId : undefined;
+    const services = needsFunctionServices(process)
+      ? ServiceBroker.compose(sqlServices(), await functionServices(activation, process, spaceId))
+      : sqlServices();
     const manager = new ProcessManager.Impl({
       registry,
       // A facet's process carries no authority (a spawn sends none), so the verifier is never consulted.
@@ -155,7 +210,13 @@ export const make = (
       kvStore: keyValueStore(storage),
       traceSink: { write: recordTrace },
       runtimeName: Trace.CommonRuntimeName.edgeWorkerLoader,
-      serviceBroker: sqlServices(),
+      // The plugin's own operations, which the process invokes in this isolate; EDGE's are not reachable from a facet.
+      handlerSet: OperationHandlerSet.make(
+        ...activation.operationHandlers.map((handler) =>
+          InvocationRegistry.withCapabilities(handler, activation.capabilities),
+        ),
+      ),
+      serviceBroker: services,
     });
     descriptor = stored;
     if (requested !== undefined) {
@@ -292,6 +353,11 @@ export const make = (
       }
       await EffectEx.runPromise(handle.terminate());
       await flush();
+      const scope = serviceScope;
+      serviceScope = undefined;
+      if (scope !== undefined) {
+        await EffectEx.runPromise(Scope.close(scope, Exit.void));
+      }
       return toInfo();
     },
 
@@ -383,3 +449,10 @@ const attempt = <T>(
         cause,
       }),
   });
+
+/** Services the facet's runtime provides on its own: its SQL database, and the plugin's operations through the handler set. */
+const RUNTIME_SERVICE_KEYS: ReadonlySet<string> = new Set([SqlService.SqlService.key, Operation.Service.key]);
+
+/** Whether the process declares a service only its space's function context has (its database, AI, credentials). */
+const needsFunctionServices = (process: Operation.Durable.Any): boolean =>
+  [...process.services, ...(process.optionalServices ?? [])].some((tag) => !RUNTIME_SERVICE_KEYS.has(tag.key));

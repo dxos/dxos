@@ -260,7 +260,7 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
     '  #facet;',
     '  async #get() {',
     '    if (this.#facet === undefined) {',
-    '      this.#facet = (await getHost()).processFacet(this.ctx);',
+    '      this.#facet = (await getHost()).processFacet(this.ctx, this.env);',
     '    }',
     '    return this.#facet;',
     '  }',

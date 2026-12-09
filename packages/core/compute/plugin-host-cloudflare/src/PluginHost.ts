@@ -10,16 +10,11 @@ import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
-import * as Capability from '@dxos/app-framework/Capability';
-import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManifest from '@dxos/app-framework/PluginManifest';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
-import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
-import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
-import { type Entity, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError, messageOf } from '@dxos/errors';
 import { ServiceContainer, createFunctionContext } from '@dxos/functions-runtime-cloudflare';
@@ -29,14 +24,13 @@ import { ErrorCodec, type FunctionProtocol, PluginProtocol } from '@dxos/protoco
 
 import * as FileStorage from './FileStorage.ts';
 import * as HostServices from './HostServices.ts';
+import * as InvocationRegistry from './InvocationRegistry.ts';
 import * as Output from './Output.ts';
 import * as PluginActivation from './PluginActivation.ts';
 import * as PluginCatalog from './PluginCatalog.ts';
 import * as PluginProcess from './PluginProcess.ts';
 import * as PluginService from './PluginService.ts';
-import * as RegistrySource from './RegistrySource.ts';
 import * as RequestContext from './RequestContext.ts';
-import * as TypeSource from './TypeSource.ts';
 
 /**
  * The protocol version this host speaks. The loader's generated main module reads it from the vendored host, which a
@@ -67,7 +61,7 @@ export interface Host {
     scope?: PluginProtocol.InvocationScope,
   ): Promise<PluginProtocol.ServiceCallResult>;
   /** Hosts one of the primary's durable processes in the Durable Object facet `state` belongs to. */
-  processFacet(state: DurableObjectState): PluginProtocol.ProcessFacet;
+  processFacet(state: DurableObjectState, env: PluginProtocol.Env): PluginProtocol.ProcessFacet;
 }
 
 export type Options = {
@@ -125,7 +119,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
     }
 
     // Built before the seed and the cancel listener: these ids are not the handler's, and a throw here holds nothing.
-    const registry = spaceId === undefined ? undefined : registryEntities(activation);
+    const registry = spaceId === undefined ? undefined : InvocationRegistry.registryEntities(activation);
 
     // TEST-ONLY: the seed is a static of the shared `EntityId`, so concurrent invocations on one isolate race; only
     // trusted test harnesses set it.
@@ -175,7 +169,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
       });
       const contextual = RequestContext.withAgentService(
         RequestContext.withCancellation(
-          withCapabilities(
+          InvocationRegistry.withCapabilities(
             HostServices.withHostServices(withOperations, scope.services, [
               ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
               ...HostServices.builtinAdapters,
@@ -194,7 +188,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         types: spaceId === undefined ? undefined : [...activation.registeredTypes],
         registry,
         toolkits: [...activation.toolkits],
-        registrySource: registry === undefined ? undefined : edgeRegistry(env, registry),
+        registrySource: registry === undefined ? undefined : InvocationRegistry.edgeRegistry(env, registry),
         // EDGE's hosted blob store, the default storage of the file backend every bundle is offered.
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
@@ -271,7 +265,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
     }
   };
 
-  const processFacet: Host['processFacet'] = (state) => PluginProcess.make(getActivation, state);
+  const processFacet: Host['processFacet'] = (state, env) => PluginProcess.make(getActivation, state, env);
 
   return { describe, invoke, callService, processFacet };
 };
@@ -349,76 +343,6 @@ const makeContext = async (
   });
   return { context, serviceContainer };
 };
-
-/**
- * The primary's skills, which a skill bound by registry URI resolves through first, and its operation records, which
- * the tool resolver projects a skill's tools from. Every other plugin's come from EDGE's registry ({@link edgeRegistry}).
- */
-const registryEntities = (activation: PluginActivation.Activation): Entity.Unknown[] => [
-  // Made per invocation: `make()` mints ids, which workerd allows only inside a request.
-  ...activation.skills.map((definition) => definition.make()),
-  ...activation.operationHandlers.flatMap(operationRecord),
-];
-
-/**
- * EDGE's registry as the invocation registry's source, so a registry query or URI reaches whichever enabled plugin
- * publishes the entity; an EDGE that serves only `TYPE_REGISTRY` resolves types alone. The primary's entities, already
- * registered, win for a key both hold.
- */
-const edgeRegistry = (env: PluginProtocol.Env, own: readonly Entity.Unknown[]): RegistrySource.Source | undefined => {
-  if (env.REGISTRY !== undefined) {
-    return RegistrySource.fromRegistry(env.REGISTRY, {
-      skills: new Set(
-        own.flatMap((entity) => (Obj.instanceOf(Skill.Skill, entity) ? keyOf(Skill.getKey(entity)) : [])),
-      ),
-      operations: new Set(
-        own.flatMap((entity) =>
-          Obj.instanceOf(Operation.PersistentOperation, entity) ? keyOf(Operation.getKey(entity)) : [],
-        ),
-      ),
-    });
-  }
-  return env.TYPE_REGISTRY === undefined ? undefined : { resolve: TypeSource.fromRegistry(env.TYPE_REGISTRY) };
-};
-
-/** A registry key without the `dxn:` prefix, or none. */
-const keyOf = (key: string | undefined): string[] => (key === undefined ? [] : [RegistrySource.bareKey(key)]);
-
-/**
- * An operation's registry record, as `registry-sync` publishes it: none for a `skipRegistry` operation, which is hidden
- * from agents, or for one whose schema cannot be serialized, which would otherwise fail every invocation.
- */
-const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any>): Operation.PersistentOperation[] => {
-  if (handler.meta.skipRegistry) {
-    return [];
-  }
-  try {
-    // Built from typed definitions, so schema validation would only re-check the compiler.
-    return [Operation.serialize(handler, { skipValidation: true })];
-  } catch (error) {
-    log.warn('operation not registered: its schema cannot be serialized', { key: handler.meta.key, error });
-    return [];
-  }
-};
-
-/**
- * Gives the handler the plugins' capability manager, which operations that read contributed capabilities require, and
- * the machines the plugins contribute (EDGE has no host of its own). Provided outermost, so a `MachineService` EDGE
- * serves to the invocation wins.
- */
-const withCapabilities = (
-  handler: Operation.WithHandler<Operation.Definition.Any>,
-  capabilities: CapabilityManager.CapabilityManager,
-): Operation.WithHandler<Operation.Definition.Any> => ({
-  ...handler,
-  handler: (input: unknown) =>
-    handler
-      .handler(input)
-      .pipe(
-        Effect.provide(MachineService.layer(capabilities.getAll(Capabilities.MachineProvider))),
-        Effect.provideService(Capability.Service, capabilities),
-      ),
-});
 
 const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {

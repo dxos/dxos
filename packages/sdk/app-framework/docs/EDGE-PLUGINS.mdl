@@ -1980,3 +1980,12 @@ decision D-94: In this first version a plugin-contributed process gets no sessio
   affects: [F-8.2]
   why: These need the host services a bundle reaches through compute-service, which the facet does not yet receive; the process protocol, alarms and SQL work without them.
 ```
+
+```mdl
+decision D-95: A plugin-contributed process that declares services beyond its SQL database gets, in its facet, the function context an invocation of the plugin's operations gets: its space's database, queues, AI and credentials over the bundle's `env` bindings, the plugin's types, skills and operation records, EDGE's registry and the default file storage, held open for the facet's life. It invokes the plugin's own operations in the same isolate; EDGE's and other plugins' operations stay out of reach of a facet. Supersedes the services and operation-invocation limits of [D-94].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8]
+  why: Moving the built-in processes into plugins needs the services they use, and the bundle already receives every binding an invocation's function context is opened over, so the facet opens the same one rather than a second stack that could drift.
+```
