@@ -79,7 +79,8 @@ const source = clip.url.startsWith('data:')
   ? { type: 'base64', mediaType: clip.contentType, data: clip.url.slice(clip.url.indexOf(',') + 1) }
   : { type: 'http', url: clip.url };
 const { object: file } = yield* Operation.invoke(CreateFile, { source, name: '${CLIP_NAME}' });
-yield* print(\`saved file ${CLIP_NAME} as \${file.id}\`);`;
+const { db } = yield* Database.Service;
+yield* print(\`saved file ${CLIP_NAME} as echo://\${db.spaceId}/\${file.id}\`);`;
 
 /** The program that writes the plan, with the document's text composed from what the earlier programs printed. */
 export const writePlan = (content: string) => `// Write the plan into a document
@@ -87,7 +88,16 @@ const EnableSkills = yield* Database.resolve('dxn:org.dxos.operation.assistantTo
 yield* Operation.invoke(EnableSkills, { keys: ['org.dxos.skill.markdown'] });
 const Create = yield* Database.resolve('dxn:org.dxos.operation.markdown.create');
 const { id } = yield* Operation.invoke(Create, { name: ${JSON.stringify(PLAN_NAME)}, content: ${JSON.stringify(content)} });
-yield* print(\`created document \${id}\`);`;
+const { db } = yield* Database.Service;
+yield* print(\`created document echo://\${db.spaceId}/\${id}\`);`;
+
+/** The object a program saved, by the URI it printed. */
+const savedUri = (made: string | undefined): string | undefined => match(made, /^saved file \S+ as (echo:\/\/\S+)$/m);
+const createdUri = (written: string | undefined): string | undefined =>
+  match(written, /^created document (echo:\/\/\S+)$/m);
+
+/** A Markdown link to an object, which the chat and the editor render as the object's pill. */
+export const objectLink = (label: string, uri: string): string => `[${label.replace(/[[\]\\]/g, '\\$&')}](${uri})`;
 
 /** A place line the scraper program printed: `title (score★) — address`. */
 export type PlaceLine = { readonly title: string; readonly score: string; readonly address: string };
@@ -121,6 +131,7 @@ export const planMarkdown = ({
 }): string => {
   const places = scrapedPlaces(scraped);
   const clip = match(made, /^clip by ([^:]+):/m);
+  const saved = savedUri(made);
   return [
     `# ${PLAN_NAME}`,
     '',
@@ -138,7 +149,9 @@ export const planMarkdown = ({
     '',
     '## Teaser',
     '',
-    clip ? `\`${CLIP_NAME}\`, made by ${clip}, is saved in this space.` : 'No teaser was made.',
+    clip
+      ? `${saved ? objectLink(CLIP_NAME, saved) : CLIP_NAME}, made by ${clip}, is saved in this space.`
+      : 'No teaser was made.',
     '',
     `Spent $${spentOf(scraped, made).toFixed(3)} of the $${BUDGET_USD} budget.`,
   ].join('\n');
@@ -192,10 +205,16 @@ export const generate: ScriptedLanguageModel.ScriptedTurnGenerator = (request) =
         'A 3-second teaser from the cheapest video generator under $0.03 a second, saved to the space as a file.',
         TEASER,
       );
-    case 3:
-      return step('Writing the plan into a document.', writePlan(planMarkdown({ scraped, forecasted, made })));
+    case 3: {
+      const clip = savedUri(made);
+      return step(
+        `${clip ? `Saved ${objectLink(CLIP_NAME, clip)}. ` : ''}Writing the plan into a document.`,
+        writePlan(planMarkdown({ scraped, forecasted, made })),
+      );
+    }
     default: {
-      const documented = match(written, /created document (\S+)/);
+      const plan = createdUri(written);
+      const clip = savedUri(made);
       return say(
         [
           `Here is your weekend in Victoria, BC:`,
@@ -207,9 +226,8 @@ export const generate: ScriptedLanguageModel.ScriptedTurnGenerator = (request) =
             .map(({ title }) => title)
             .join(', ')}.`,
           '',
-          documented
-            ? `The plan ("${PLAN_NAME}") and the teaser (${CLIP_NAME}) are in your space.`
-            : `The teaser (${CLIP_NAME}) is in your space.`,
+          plan ? `The plan is ${objectLink(PLAN_NAME, plan)}.` : 'No plan was written.',
+          clip ? `The teaser is ${objectLink(CLIP_NAME, clip)}.` : 'No teaser was made.',
           '',
           `Spent $${spentOf(scraped, made).toFixed(2)} of the $${BUDGET_USD} budget.`,
         ].join('\n'),

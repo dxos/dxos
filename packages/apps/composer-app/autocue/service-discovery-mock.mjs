@@ -16,7 +16,8 @@
  * @mdl packages/plugins/plugin-registry/PLUGIN.mdl test QA-1
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`,
  *   driver `--url 'http://localhost:4173/?model=scripted:service-discovery' --action-timeout 15000
- *   --ready-timeout 180000`, a fresh profile, and no tokens in its environment: nothing it calls leaves the page
+ *   --ready-timeout 180000 --capture x11 --scale 1 --fps 60 --width 1920 --height 1080`, trimmed with `--fps 60`, a
+ *   fresh profile, and no tokens in its environment: nothing it calls leaves the page
  */
 
 const SUBTITLE = 'Scripted model, mock services — nothing billed';
@@ -263,12 +264,15 @@ export const steps = [
       await demo.caption({
         value: 'What it made: the plan, as a Markdown document in the space',
         subtitle: SUBTITLE,
-        position: 'top',
+        // Below the document, where it covers only the last line until it clears: at the top it would hide the title.
+        position: 'bottom',
       });
       await openInTree(demo, page, PLAN, PLAN);
       // The table widget renders each cell's text in a hidden sizer beside the visible cell, so wait for it attached.
       await page.locator(`${PLANK} :text("Butchart Gardens")`).first().waitFor({ state: 'attached', timeout: 30_000 });
-      await page.waitForTimeout(BEAT * 4);
+      await page.waitForTimeout(BEAT * 2);
+      await demo.clearCaption();
+      await page.waitForTimeout(BEAT * 2);
     },
   },
   {
@@ -277,11 +281,14 @@ export const steps = [
       await demo.caption({
         value: 'And the teaser, saved as a File (a locally rendered mock clip)',
         subtitle: SUBTITLE,
-        position: 'top',
+        position: 'bottom',
       });
       await openInTree(demo, page, CLIP, CLIP);
       await visible(page, `${PLANK} video`, 30_000);
       await page.waitForTimeout(BEAT * 2);
+      // Off the player's controls before the next step.
+      await demo.clearCaption();
+      await page.waitForTimeout(BEAT);
     },
   },
   {
@@ -305,6 +312,9 @@ export const steps = [
       await page.waitForFunction((selector) => document.querySelectorAll(selector).length >= 2, PLANK, {
         timeout: 30_000,
       });
+      // Two planks of the default width fit beside each other only without the navigation sidebar.
+      await demo.click({ selector: 'button:has-text("Close sidebar") >> nth=0', label: 'Close sidebar' });
+      await page.waitForTimeout(BEAT);
       await page.evaluate(async (selector) => {
         const video = [...document.querySelectorAll(selector)].pop();
         if (video) {
@@ -313,7 +323,10 @@ export const steps = [
           await video.play().catch(() => {});
         }
       }, `${PLANK} video`);
-      await page.waitForTimeout(BEAT * 5);
+      await page.waitForTimeout(BEAT * 3);
+      // The closing shot is the two planks themselves, which a caption would partly cover.
+      await demo.clearCaption();
+      await page.waitForTimeout(BEAT * 4);
     },
   },
 ];

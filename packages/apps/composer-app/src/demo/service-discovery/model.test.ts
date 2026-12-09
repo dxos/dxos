@@ -40,13 +40,17 @@ const FORECASTED = [
   '2026-12-12: Partly cloudy, 7–13 °C',
   '2026-12-13: Sunny, 6–14 °C',
 ].join('\n');
-const MADE = ['Mock teaser model: $0.03 per second', 'clip by mock/teaser: 3 s for $0.09', 'saved file x as 01'].join(
-  '\n',
-);
+const CLIP_URI = 'echo://SPACE/CLIP';
+const PLAN_URI = 'echo://SPACE/PLAN';
+const MADE = [
+  'Mock teaser model: $0.03 per second',
+  'clip by mock/teaser: 3 s for $0.09',
+  `saved file ${CLIP_NAME} as ${CLIP_URI}`,
+].join('\n');
 
 /** A request whose conversation holds the first `count` program results. */
 const requestAfter = (count: number): ScriptedLanguageModel.ScriptedRequest => {
-  const printed = [SCRAPED, FORECASTED, MADE, 'created document dxn:echo:@:01'];
+  const printed = [SCRAPED, FORECASTED, MADE, `created document ${PLAN_URI}`];
   const messages = [
     user('Plan a weekend in Victoria, BC'),
     ...printed.slice(0, count).flatMap((output, index) => [call(String(index), 'code'), result(String(index), output)]),
@@ -92,7 +96,10 @@ describe('service-discovery scene', () => {
     const final = generate(requestAfter(4), 4);
     expect(codeOf(final)).toBeUndefined();
     expect(textOf(final)).toContain('Spent $0.14 of the $2 budget.');
-    expect(textOf(final)).toContain(CLIP_NAME);
+    // Links the chat renders as the objects' pills.
+    expect(textOf(final)).toContain(`[${PLAN_NAME}](${PLAN_URI})`);
+    expect(textOf(final)).toContain(`[${CLIP_NAME}](${CLIP_URI})`);
+    expect(textOf(generate(requestAfter(3), 3))).toContain(`[${CLIP_NAME}](${CLIP_URI})`);
   });
 
   test('stops when the scraper did not answer', ({ expect }) => {
@@ -117,6 +124,7 @@ describe('service-discovery scene', () => {
     expect(markdown).toContain('| Butchart Gardens | 4.8★ | 800 Benvenuto Ave, Brentwood Bay |');
     expect(markdown).toContain('- 2026-12-12: Partly cloudy, 7–13 °C');
     expect(markdown).toContain('Spent $0.137 of the $2 budget.');
+    expect(markdown).toContain(`[${CLIP_NAME}](${CLIP_URI}), made by mock/teaser`);
   });
 });
 
