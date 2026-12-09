@@ -127,7 +127,7 @@ const DefaultStory = (_: StoryArgs) => {
 };
 
 const meta = {
-  title: 'plugins/plugin-meeting/stories/EventAndCall',
+  title: 'plugins/plugin-meeting/stories/MeetingFromCalendar',
   render: DefaultStory,
   decorators: [
     withLayout({ layout: 'fullscreen' }),
