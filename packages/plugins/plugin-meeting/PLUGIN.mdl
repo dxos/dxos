@@ -468,7 +468,7 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       expect: MeetingArticle opens in the plank with the Notes, Transcript, Summary and Call tabs
     - name: Make the meeting active
       do: (no UI — test seam) Make the new meeting the active one, so the call's lines reach its transcript.
-      invoke: [op:SetActive] { object: $created.object }
+      invoke: [op:SetActive] { object: Obj($created.object.id) }
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
