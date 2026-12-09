@@ -32,6 +32,7 @@ import * as HostServices from './HostServices.ts';
 import * as Output from './Output.ts';
 import * as PluginActivation from './PluginActivation.ts';
 import * as PluginCatalog from './PluginCatalog.ts';
+import * as PluginProcess from './PluginProcess.ts';
 import * as PluginService from './PluginService.ts';
 import * as RegistrySource from './RegistrySource.ts';
 import * as RequestContext from './RequestContext.ts';
@@ -65,6 +66,8 @@ export interface Host {
     env: PluginProtocol.Env,
     scope?: PluginProtocol.InvocationScope,
   ): Promise<PluginProtocol.ServiceCallResult>;
+  /** Hosts one of the primary's durable processes in the Durable Object facet `state` belongs to. */
+  processFacet(state: DurableObjectState): PluginProtocol.ProcessFacet;
 }
 
 export type Options = {
@@ -268,7 +271,9 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
     }
   };
 
-  return { describe, invoke, callService };
+  const processFacet: Host['processFacet'] = (state) => PluginProcess.make(getActivation, state);
+
+  return { describe, invoke, callService, processFacet };
 };
 
 const toFailure = (error: unknown): PluginProtocol.Failure => ({

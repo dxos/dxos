@@ -1,0 +1,385 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as SqliteDoClient from '@effect/sql-sqlite-do';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as HttpServerRequest from 'effect/http/HttpServerRequest';
+import * as HttpServerResponse from 'effect/http/HttpServerResponse';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as RpcSerialization from 'effect/rpc/RpcSerialization';
+import * as RpcServer from 'effect/rpc/RpcServer';
+import * as Schema from 'effect/Schema';
+
+import { ProcessManager, Verifier } from '@dxos/compute-runtime';
+import type * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as SqlService from '@dxos/compute/SqlService';
+import * as Trace from '@dxos/compute/Trace';
+import { Annotation } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId, URI } from '@dxos/keys';
+import { log } from '@dxos/log';
+import { type PluginProtocol } from '@dxos/protocols';
+
+import type * as PluginActivation from './PluginActivation.ts';
+import * as ProcessSettle from './ProcessSettle.ts';
+
+/** Every key this facet writes beside the process runtime's own records, which it keeps in the same storage. */
+const StorageKey = {
+  DESCRIPTOR: 'pluginProcess:descriptor',
+  EVENTS: 'pluginProcess:events',
+  DROPPED: 'pluginProcess:dropped',
+} as const;
+
+/** Events kept for readers; older ones are dropped and counted, so a cursor behind them reads as truncated. */
+const MAX_RETAINED_EVENTS = 512;
+
+/** Rounds `drain({ untilIdle })` runs by default before reporting the process still busy. */
+const DEFAULT_DRAIN_ROUNDS = 20;
+
+/**
+ * Hosts one process of the bundle's plugin as a Durable Object facet: the process runtime persists to the facet's own
+ * storage, and the process gets `SqlService` over the facet's SQLite database, which its supervisor cannot read.
+ *
+ * Built once per facet instance by the bundle's `PluginProcess` class; `getActivation` is the host's activation.
+ */
+export const make = (
+  getActivation: () => Promise<PluginActivation.Activation>,
+  state: DurableObjectState,
+): PluginProtocol.ProcessFacet => {
+  const storage = state.storage;
+  const tracker = new ProcessSettle.Tracker();
+  let registry: Registry.AtomRegistry | undefined;
+  let descriptor: PluginProtocol.ProcessDescriptor | undefined;
+  let definition: Operation.Durable.Any | undefined;
+  let handle: Process.Any | undefined;
+  let rpcHandlers: Context.Context<any> | undefined;
+  let events: PluginProtocol.HostedProcessEvent[] = [];
+  let dropped = 0;
+  let nextSeq = 0;
+  let initPromise: Promise<void> | undefined;
+
+  const record = (event: PluginProtocol.HostedProcessEvent): void => {
+    events.push(event);
+    if (events.length > MAX_RETAINED_EVENTS) {
+      const overflow = events.length - MAX_RETAINED_EVENTS;
+      events.splice(0, overflow);
+      dropped += overflow;
+    }
+  };
+
+  /** Persists the event ring; `submitOutput` is synchronous, so events are buffered and written at each call's end. */
+  const flush = () => storage.put({ [StorageKey.EVENTS]: events, [StorageKey.DROPPED]: dropped });
+
+  const recordTrace = (message: Trace.Message): void => {
+    const json: { meta?: { pid?: string; parentPid?: string } } = JSON.parse(
+      new TextDecoder().decode(Trace.encodeTraceMessage(message)),
+    );
+    // The runtime mints its own pid; clients know the process by the pid EDGE minted.
+    const local = handle?.pid;
+    if (local !== undefined && descriptor !== undefined && json.meta !== undefined) {
+      if (json.meta.pid === local) {
+        json.meta.pid = descriptor.pid;
+      }
+      if (json.meta.parentPid === local) {
+        json.meta.parentPid = descriptor.pid;
+      }
+    }
+    record({ _tag: 'trace', seq: nextSeq++, message: JSON.stringify(json) });
+  };
+
+  /** Records outputs and alarms as the supervisor needs them, and captures the RPC handlers the instance closes over. */
+  const instrument = (process: Operation.Durable.Any): Operation.Durable.Any => {
+    const encodeOutput = Schema.encodeUnknownSync(process.output);
+    return {
+      ...process,
+      create: (ctx: Operation.DurableContext<any, any>) =>
+        process
+          .create(
+            tracker.wrapContext({
+              ...ctx,
+              submitOutput: (output: unknown) => {
+                record({ _tag: 'output', seq: nextSeq++, data: JSON.stringify(encodeOutput(output) ?? null) });
+                ctx.submitOutput(output);
+              },
+            }),
+          )
+          .pipe(
+            Effect.map((callbacks) => {
+              rpcHandlers = callbacks.rpcHandlers;
+              return tracker.wrapCallbacks(callbacks);
+            }),
+          ),
+    };
+  };
+
+  /** The facet's own SQLite database, sanitized so the process cannot reach the runtime's `_cf_` tables. */
+  const sqlServices = (): ServiceBroker.ServiceBroker => {
+    const layer = SqlService.layerGuarded.pipe(Layer.provide(SqliteDoClient.SqliteClient.layer({ storage })));
+    return ServiceBroker.succeed(SqlService.SqlService, () =>
+      Layer.build(layer).pipe(
+        Effect.map((context) => Context.get(context, SqlService.SqlService)),
+        Effect.orDie,
+      ),
+    );
+  };
+
+  const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
+    const stored = requested ?? (await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR));
+    if (stored === undefined) {
+      return;
+    }
+    const activation = await getActivation();
+    const process = activation.processes.find((entry) => entry.key === stored.key);
+    if (process === undefined) {
+      throw new Error(`The plugin contributes no process ${stored.key}.`);
+    }
+    events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
+    dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
+    nextSeq = dropped + events.length;
+    registry = Registry.make();
+    const manager = new ProcessManager.Impl({
+      registry,
+      // A facet's process carries no authority (a spawn sends none), so the verifier is never consulted.
+      verifier: Verifier.make(),
+      kvStore: keyValueStore(storage),
+      traceSink: { write: recordTrace },
+      runtimeName: Trace.CommonRuntimeName.edgeWorkerLoader,
+      serviceBroker: sqlServices(),
+    });
+    descriptor = stored;
+    if (requested !== undefined) {
+      await storage.put(StorageKey.DESCRIPTOR, requested);
+    }
+    definition = instrument(process);
+    // A process persisted by an earlier instance is revived rather than spawned again.
+    await EffectEx.runPromise(manager.startup());
+    const existing = await EffectEx.runPromise(manager.list({ key: definition.key }));
+    if (existing.length > 0) {
+      handle = await EffectEx.runPromise(existing[0].hydrate(definition));
+      tracker.restore(handle.alarmDueAt);
+    } else {
+      handle = await EffectEx.runPromise(manager.spawn(definition, toSpawnOptions(stored)));
+      await EffectEx.runPromise(tracker.settle(registry, handle));
+    }
+    log('plugin process initialized', { pid: stored.pid, key: stored.key });
+  };
+
+  /**
+   * Memoized for the instance; reset on failure so a later call or alarm can retry. An instance that found nothing to
+   * host initializes again when a spawn names the process.
+   */
+  const init = async (requested?: PluginProtocol.ProcessDescriptor): Promise<void> => {
+    const memoize = () =>
+      (initPromise ??= initImpl(requested).catch((error) => {
+        initPromise = undefined;
+        throw error;
+      }));
+    await memoize();
+    if (requested !== undefined && descriptor === undefined) {
+      initPromise = undefined;
+      await memoize();
+    }
+  };
+
+  const toInfo = (): PluginProtocol.HostedProcessInfo | undefined => {
+    if (handle === undefined || descriptor === undefined) {
+      return undefined;
+    }
+    const status = handle.status;
+    return {
+      pid: descriptor.pid,
+      parentPid: handle.parentPid ?? null,
+      key: handle.key,
+      params: { name: handle.params.name, annotations: JSON.stringify(handle.params.annotations) },
+      environment: handle.environment,
+      state: status.state,
+      alarmDueAt: tracker.dueAt ?? handle.alarmDueAt ?? null,
+      error: failureOf(status),
+      startedAt: status.startedAt.getTime(),
+      ...(Option.isSome(status.completedAt) ? { completedAt: status.completedAt.value.getTime() } : {}),
+      metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
+    };
+  };
+
+  /** Settles what the call caused, persists the ring and answers the process's state. */
+  const answer = async (
+    options?: Parameters<ProcessSettle.Tracker['settle']>[2],
+  ): Promise<PluginProtocol.HostedProcessInfo | undefined> => {
+    if (handle !== undefined && registry !== undefined) {
+      await EffectEx.runPromise(tracker.settle(registry, handle, options));
+    }
+    await flush();
+    return toInfo();
+  };
+
+  return {
+    start: async (requested) => {
+      await init(requested);
+      const info = await answer();
+      if (info === undefined) {
+        throw new Error(`The process ${requested.pid} did not start.`);
+      }
+      return info;
+    },
+
+    status: async () => {
+      await init();
+      return toInfo();
+    },
+
+    submitInput: async (input) => {
+      await init();
+      if (handle === undefined || definition === undefined) {
+        return undefined;
+      }
+      const decoded = Schema.decodeUnknownSync(Schema.toType(definition.input))(input);
+      await EffectEx.runPromise(handle.submitInput(decoded));
+      return answer();
+    },
+
+    readEvents: async (cursor) => {
+      await init();
+      return {
+        events: events.filter((event) => event.seq >= cursor),
+        cursor: nextSeq,
+        truncated: cursor < dropped,
+        info: toInfo(),
+      };
+    },
+
+    drain: async ({ untilIdle = false, maxRounds = DEFAULT_DRAIN_ROUNDS } = {}) => {
+      await init();
+      const current = handle;
+      if (current === undefined) {
+        return undefined;
+      }
+      if (!untilIdle) {
+        const info = await answer();
+        return info && { rounds: 1, exhausted: true, info };
+      }
+      let rounds = 0;
+      for (; rounds < maxRounds; rounds++) {
+        const state = current.status.state;
+        if (state === Process.State.SUCCEEDED || state === Process.State.FAILED || state === Process.State.TERMINATED) {
+          break;
+        }
+        const before = nextSeq;
+        await EffectEx.runPromise(current.runUntilSettled().pipe(Effect.catchDefect(() => Effect.void)));
+        await flush();
+        if (nextSeq === before) {
+          break;
+        }
+      }
+      const info = toInfo();
+      return info && { rounds, exhausted: rounds < maxRounds, info };
+    },
+
+    terminate: async () => {
+      await init();
+      if (handle === undefined) {
+        return undefined;
+      }
+      await EffectEx.runPromise(handle.terminate());
+      await flush();
+      return toInfo();
+    },
+
+    rpcFetch: async (request) => {
+      await init();
+      const process = definition;
+      const handlers = rpcHandlers;
+      if (process?.rpcs === undefined || handlers === undefined) {
+        return new Response('No process with an RPC group is hosted by this facet', { status: 404 });
+      }
+      const rpcs = process.rpcs;
+      const response = await EffectEx.runPromise(
+        Effect.gen(function* () {
+          const app = yield* RpcServer.toHttpEffect(rpcs);
+          const served = yield* app;
+          const web = HttpServerResponse.toWeb(served);
+          // Buffered inside the scope: closing it would cut a streamed body short.
+          const body = yield* Effect.promise(() => web.arrayBuffer());
+          return new Response(body, { status: web.status, headers: web.headers });
+        }).pipe(
+          Effect.provide(handlers),
+          Effect.provide(RpcSerialization.layerNdjson),
+          Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
+          Effect.scoped,
+        ),
+      );
+      await flush();
+      return response;
+    },
+
+    runAlarm: async () => {
+      // A fresh instance revives the process, which re-arms its alarm from the persisted due-time; it fires next tick.
+      await init();
+      return answer({ deadline: ProcessSettle.ALARM_SETTLE_DEADLINE });
+    },
+  };
+};
+
+const failureOf = (status: Process.Status): string | null => {
+  const exit = Option.getOrUndefined(status.exit);
+  if (status.state !== Process.State.FAILED || exit === undefined || Exit.isSuccess(exit)) {
+    return null;
+  }
+  const error = Cause.squash(exit.cause);
+  return error instanceof Error ? error.message : String(error);
+};
+
+const EnvironmentSchema = Schema.Struct({
+  space: Schema.optional(SpaceId),
+  conversation: Schema.optional(URI.Schema),
+});
+
+/** Space ids, URIs and annotation keys are branded and arrive as JSON, so each is decoded rather than asserted. */
+const toSpawnOptions = (descriptor: PluginProtocol.ProcessDescriptor): Process.SpawnOptions => ({
+  ...(descriptor.name !== undefined ? { name: descriptor.name } : {}),
+  // Always the space that routed the spawn, whatever the caller named.
+  environment: Schema.decodeUnknownSync(EnvironmentSchema)({
+    ...(descriptor.environment ?? {}),
+    space: descriptor.spaceId,
+  }),
+  ...(descriptor.annotations !== undefined
+    ? { annotations: Schema.decodeUnknownSync(Annotation.Dictionary)(JSON.parse(descriptor.annotations)) }
+    : {}),
+});
+
+/** `KeyValueStore` over the facet's storage, where the process runtime persists its records and `StorageService`. */
+const keyValueStore = (storage: DurableObjectStorage): KeyValueStore.KeyValueStore =>
+  KeyValueStore.makeStringOnly({
+    get: (key) => attempt('get', key, () => storage.get<string>(key)),
+    set: (key, value) => attempt('set', key, () => storage.put(key, value)),
+    remove: (key) => attempt('remove', key, () => storage.delete(key)).pipe(Effect.asVoid),
+    clear: attempt('clear', undefined, () => storage.deleteAll()),
+    size: attempt('size', undefined, () => storage.list()).pipe(Effect.map((entries) => entries.size)),
+    keys: attempt('keys', undefined, () => storage.list()).pipe(Effect.map((entries) => [...entries.keys()])),
+  });
+
+const attempt = <T>(
+  method: string,
+  key: string | undefined,
+  run: () => Promise<T>,
+): Effect.Effect<T, KeyValueStore.KeyValueStoreError> =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) =>
+      new KeyValueStore.KeyValueStoreError({
+        message: `Durable Object storage ${method} failed`,
+        method,
+        ...(key !== undefined ? { key } : {}),
+        cause,
+      }),
+  });

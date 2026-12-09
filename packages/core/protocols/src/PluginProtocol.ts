@@ -20,8 +20,16 @@ import { type WorkingSetService } from './working-set.ts';
  *
  * - 1: `describe` and `invoke`; the scope holds `accessTokenService` only; output as structured clone returns it.
  * - 2: the scope's request context, host services and nested operations; output encoded as JSON.
+ * - 3: the catalog lists the plugin's durable processes, and the main module exports {@link PROCESS_CLASS}, which EDGE
+ *   runs as a Durable Object facet per process.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+
+/** The first {@link PROTOCOL_VERSION} whose bundle can host a durable process. */
+export const PROCESS_SINCE = 3;
+
+/** The Durable Object class a bundle's main module exports to host one durable process ({@link ProcessFacet}). */
+export const PROCESS_CLASS = 'PluginProcess';
 
 /** The version of a host that reports none, which predates versioning. */
 export const UNVERSIONED = 1;
@@ -446,6 +454,17 @@ export type ServiceRecord = {
   readonly lifecycle: string;
 };
 
+/**
+ * A durable operation (`Operation.Durable`) the bundle's plugin contributes. EDGE indexes it by `key` and hosts each
+ * process spawned under it in a facet running the bundle's {@link PROCESS_CLASS}.
+ */
+export type ProcessRecord = {
+  readonly key: string;
+  readonly name?: string;
+  /** False when a process interrupted by a restart could only fail on resuming. */
+  readonly resumable?: boolean;
+};
+
 /** An ECHO type the bundle contributes. */
 export type TypeRecord = {
   readonly typename: string;
@@ -474,6 +493,8 @@ export type Catalog = {
   readonly hooks?: readonly HookRecord[];
   /** Absent from a catalog written by a host published before services were listed. */
   readonly services?: readonly ServiceRecord[];
+  /** Absent from a catalog written by a host published before processes were listed ({@link PROCESS_SINCE}). */
+  readonly processes?: readonly ProcessRecord[];
   readonly types: readonly TypeRecord[];
   readonly failures: readonly FailureRecord[];
   /** The {@link PROTOCOL_VERSION} of the host that produced the catalog; absent before versioning. */
@@ -493,4 +514,72 @@ export interface Entrypoint {
   callService(request: ServiceCallRequest, scope?: InvocationScope): Promise<ServiceCallResult>;
   /** The {@link PROTOCOL_VERSION} of the bundle's host, without activating the plugin. */
   protocolVersion(): Promise<number>;
+}
+
+/** What EDGE asks a facet to host: one process of the bundle's plugin, named by the pid EDGE minted. */
+export type ProcessDescriptor = {
+  readonly spaceId: string;
+  readonly pid: string;
+  /** A key of the catalog's {@link ProcessRecord}s. */
+  readonly key: string;
+  readonly name?: string;
+  readonly environment?: ProcessProtocol.ProcessEnvironment;
+  /** The JSON text of the pre-encoded annotation values. */
+  readonly annotations?: string;
+};
+
+/*
+ * Values a process encodes (outputs, trace messages, annotations) cross the facet boundary as JSON text: Workers RPC
+ * types an `unknown` field as unserializable, and the values are JSON-safe already.
+ */
+
+/** A process as EDGE's process routes answer it: `ProcessProtocol.ProcessInfo` with the failure as its message. */
+export type HostedProcessInfo = Omit<ProcessProtocol.ProcessInfo, 'error' | 'params'> & {
+  readonly params: { readonly name: string | null; readonly annotations: string };
+  readonly error: string | null;
+};
+
+/** A `ProcessProtocol.ProcessEvent` a facet records; the process exiting shows in {@link HostedProcessInfo}. */
+export type HostedProcessEvent =
+  | { readonly _tag: 'output'; readonly seq: number; readonly data: string }
+  | { readonly _tag: 'trace'; readonly seq: number; readonly message: string };
+
+/** A page of the process's event log; see `ProcessProtocol.ProcessEventsResponse`. */
+export type ProcessEventsPage = {
+  readonly events: readonly HostedProcessEvent[];
+  readonly cursor: number;
+  readonly truncated: boolean;
+  readonly info: HostedProcessInfo | undefined;
+};
+
+/** Outcome of {@link ProcessFacet.drain}. */
+export type ProcessDrainResult = {
+  /** Handler rounds actually run. */
+  readonly rounds: number;
+  /** True when the process stopped making progress before the round cap. */
+  readonly exhausted: boolean;
+  readonly info: HostedProcessInfo;
+};
+
+/**
+ * The RPC surface of {@link PROCESS_CLASS}, one instance per process, run by EDGE as a facet of the Durable Object that
+ * supervises the process. The facet owns the process runtime, its event log and its storage.
+ *
+ * A facet cannot set a platform alarm, so every answer carries the process's `alarmDueAt` and the supervisor sets the
+ * alarm for it, then calls {@link runAlarm} when it fires. Every verb but {@link start} answers `undefined` (or 404 for
+ * `rpcFetch`) when the facet hosts nothing, which it learns from its own storage after a restart.
+ */
+export interface ProcessFacet {
+  /** Spawns the process, or revives the one this facet already hosts. */
+  start(descriptor: ProcessDescriptor): Promise<HostedProcessInfo>;
+  status(): Promise<HostedProcessInfo | undefined>;
+  /** Records an input (decoded with the process's own input codec) and waits for the turn it starts to settle. */
+  submitInput(input: unknown): Promise<HostedProcessInfo | undefined>;
+  readEvents(cursor: number): Promise<ProcessEventsPage>;
+  drain(options?: { untilIdle?: boolean; maxRounds?: number }): Promise<ProcessDrainResult | undefined>;
+  terminate(): Promise<HostedProcessInfo | undefined>;
+  /** Serves the process's RPC group as effect-rpc over HTTP (NDJSON). */
+  rpcFetch(request: Request): Promise<Response>;
+  /** Runs the work due when the supervisor's platform alarm fires. */
+  runAlarm(): Promise<HostedProcessInfo | undefined>;
 }

@@ -6686,6 +6686,9 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../../sdk/types
+      '@effect/sql-sqlite-do':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       effect:
         specifier: 4.1.5
         version: 4.1.5

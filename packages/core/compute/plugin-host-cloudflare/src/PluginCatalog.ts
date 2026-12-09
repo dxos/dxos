@@ -44,6 +44,11 @@ export const make = (activation: PluginActivation.Activation): PluginProtocol.Ca
           ]
         : [],
     ),
+    processes: activation.processes.map((process) => ({
+      key: process.key,
+      ...(process.name !== undefined ? { name: process.name } : {}),
+      ...(process.resumable === false ? { resumable: false } : {}),
+    })),
     types: activation.types.map((type) => ({
       typename: Type.getTypename(type),
       version: Type.getVersion(type),

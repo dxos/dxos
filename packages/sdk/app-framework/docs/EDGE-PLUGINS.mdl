@@ -1961,3 +1961,22 @@ decision D-92: PluginHost seeds each space-scoped invocation's registry with the
   why: A skill bound by `Skill.registryURI` resolves only through the invocation's registry, so a bundle found none of its own skills (plugin-agent's `listSkills` returned `[]`); the tool resolver projects a skill's tools from `Operation.PersistentOperation` records in the same registry, so an agent session running in the bundle needs the primary's records too.
   rejected: Seeding the skills alone, which leaves a bundled agent session unable to resolve its skills' tools by registry record; seeding other plugins' skills or the operations a skill definition lists, which [D-88] puts out of scope.
 ```
+
+```mdl
+decision D-93: Plugins contribute durable operations with `AppCapability.durableOperation`; the bundle's catalog lists their keys (`processes`, protocol v3) and registry-service indexes them beside operation and service keys, one owning plugin per key. compute-service's `ProcessObject` stays the one Durable Object a client addresses for every process: for a plugin key it pins the bundle version at spawn and runs the process in one facet per process, built from the bundle's `PluginProcess` class through the Worker Loader. The facet owns the process runtime, its event log and its SQLite database; the supervisor keeps the descriptor, idempotency claims, the platform alarm (set from the facet's `alarmDueAt`) and deletion, which deletes the facet's storage. Supersedes [D-80].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8, F-8.1, F-8.3]
+  why: A facet cannot set alarms in workerd (`Facets currently cannot set alarms.`), so the supervisor must own the alarm and wake the facet; keeping the supervisor in `ProcessObject` leaves the HTTP routes, the space index and idempotency unchanged for clients, so the existing process suites run unchanged against a plugin key. One facet per process rather than per (space, plugin key) keeps a process's SQLite database its own, as it is for a built-in process.
+  rejected: One facet per (space, plugin key) as [F-8.1] states, which would make processes of one plugin share a database; resolving the bundle on every call, which would let an upgrade swap the class under a running process before [F-8.2] defines how.
+```
+
+```mdl
+decision D-94: In this first version a plugin-contributed process gets no session wrapping (`resident`, `servedOnly`, hooks), cannot invoke operations, and has no Database or AI services; its trace events stay in the facet's event log and are not published to the space. Upgrading a running process ([F-8.2]) stays open. Follows from [D-93].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.2]
+  why: These need the host services a bundle reaches through compute-service, which the facet does not yet receive; the process protocol, alarms and SQL work without them.
+```

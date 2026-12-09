@@ -6,6 +6,8 @@
 
 import { parse } from 'es-module-lexer/js';
 
+import { PluginProtocol } from '@dxos/protocols';
+
 /** A plugin bundle's files by path relative to its root, with `/` separators. */
 export type Files = Readonly<Record<string, Uint8Array>>;
 
@@ -217,7 +219,7 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
   const host = imports[HOST_SPECIFIER];
   const { source: plugin, paths } = pluginSource(files, '', imports);
   const main = [
-    "import { WorkerEntrypoint } from 'cloudflare:workers';",
+    "import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';",
     'let host;',
     // A host that predates versioning exports no `PROTOCOL_VERSION`.
     'let protocolVersion;',
@@ -251,6 +253,20 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
     '    await getHost();',
     '    return protocolVersion;',
     '  }',
+    '}',
+    // One durable process per instance, which EDGE runs as a facet of the process's supervisor; only a host speaking
+    // `PluginProtocol.PROCESS_SINCE` builds one, and EDGE checks the version before it starts a facet.
+    `export class ${PluginProtocol.PROCESS_CLASS} extends DurableObject {`,
+    '  #facet;',
+    '  async #get() {',
+    '    if (this.#facet === undefined) {',
+    '      this.#facet = (await getHost()).processFacet(this.ctx);',
+    '    }',
+    '    return this.#facet;',
+    '  }',
+    ...(['start', 'status', 'submitInput', 'readEvents', 'drain', 'terminate', 'rpcFetch', 'runAlarm'] as const).map(
+      (verb) => `  async ${verb}(...args) { return (await this.#get()).${verb}(...args); }`,
+    ),
     '}',
   ].join('\n');
   return {
