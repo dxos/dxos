@@ -257,12 +257,6 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
-  args: {
-    withMeeting: true,
-  },
-};
-
 /**
  * Asserts plugin-meeting's contributed "Open meeting" action renders in the Event-article toolbar.
  * The story seeds a Meeting already linked to the event, so the action resolves to its open variant.
