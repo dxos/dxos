@@ -747,6 +747,16 @@ decision D-24: The spec depends on org.dxos.plugin.calls, and refers to its call
   source: https://github.com/dxos/dxos/pull/14803
 ```
 
+```mdl
+decision D-25: op:SetTranscription requests for a room are ordered: a later request supersedes a pending one, and a request goes stale if the call leaves or changes room while it waits, even when it rejoins the same room. A stale request writes nothing. A start that finds no meeting for the room leaves transcription off. Supersedes the joined-room check of [D-24].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: A Stop issued while an earlier Start was still resolving its meeting could be overwritten by that Start, leaving transcription on; and a Start with no meeting showed transcription on while every segment was dropped.
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

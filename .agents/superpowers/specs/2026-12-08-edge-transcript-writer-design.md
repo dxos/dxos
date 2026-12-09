@@ -174,15 +174,24 @@ same transcript.
 The stages patch blocks after they arrive, but a feed message cannot change once appended. The writer therefore
 holds each block until its per-block stages have run, then appends the final message (decided above):
 
-1. A block enters a pending buffer when its segment arrives.
-2. The commit function applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live
-   object.
-3. A block is appended once every per-block stage has finished with it, never before. The runtime reports each
-   invocation's outcome (`StageOutcome`), so the writer knows when a block's `extract` run has committed.
-4. If a stage has not finished within a latency target (about 5 s, for example because the lookup is slow), the block
-   keeps waiting and the Transcript tab shows nothing for it yet. If the stage fails, the block is appended without
-   links, and its nouns stay as candidates. A later run never rewrites a block that has been appended.
-5. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
+1. A block enters a pending buffer when its segment arrives, with an empty set of stages that have covered it.
+2. The writer's commit function receives each run's write together with the slice the run covered
+   (`CommitFn(write, window)`). It applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to
+   a live object, and only once that succeeds records the stage as covering every block in the slice. A per-block
+   stage covers its whole slice in one run (extraction skips only blocks already linked), so a run with no updates
+   still counts. Completion is tracked here, per block and after the commit, not from the runtime's telemetry:
+   `StageOutcome` names no blocks and is reported before the commit runs.
+3. A block is appended once every per-block stage has covered it, never before.
+4. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
+   slow while many blocks arrive, a block can leave the window without any run covering it. The writer therefore runs
+   a catch-up pass: a pending block that a stage has not covered once it is older than the stage's window is run
+   through that stage directly (`stage.run` over the window ending at that block), outside the runtime's queue, and
+   committed the same way. Every block is covered by a run or by catch-up.
+5. If a stage has not covered a block within a latency target (about 5 s, for example because the lookup is slow),
+   the block keeps waiting and the Transcript tab shows nothing for it yet. If the stage fails on it, in a run or in
+   catch-up, the block is appended without links, and its nouns stay as candidates. A later run never rewrites a
+   block that has been appended.
+6. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
    object and can change.
 
 The cost is a few seconds of delay before a line appears in the Transcript tab. The pending buffer lives in the
