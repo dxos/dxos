@@ -393,11 +393,16 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     await Promise.all([
       audio !== this.#publishedAudio &&
         this.#publish(meeting, audio, this.#publishedAudio, setAudio).then(() => {
-          this.#publishedAudio = audio;
+          // A publish to a meeting the device has since left must not mark the track published on the next one.
+          if (this.#meeting === meeting) {
+            this.#publishedAudio = audio;
+          }
         }),
       video !== this.#publishedVideo &&
         this.#publish(meeting, video, this.#publishedVideo, setVideo).then(() => {
-          this.#publishedVideo = video;
+          if (this.#meeting === meeting) {
+            this.#publishedVideo = video;
+          }
         }),
     ]).catch((err) => log.warn('failed to publish tracks', { err }));
   }

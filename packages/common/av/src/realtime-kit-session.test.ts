@@ -10,7 +10,7 @@ import { type ConnectRealtimeKit, type RealtimeKitMeeting } from './realtime-kit
 /** A fake SDK that records every connect and leave, in order. */
 const fakeSdk = () => {
   const calls: string[] = [];
-  const roomLeft = new Map<string, (state: string) => void>();
+  const roomLeft = new Map<string, (state: string) => unknown>();
   const connect: ConnectRealtimeKit = async (authToken) => {
     calls.push(`connect ${authToken}`);
     const meeting: RealtimeKitMeeting = {
@@ -105,6 +105,19 @@ describe('RealtimeKitSession', () => {
     await session.join('t2');
 
     leaveRoom('t1', 'left');
+
+    expect(session.meeting?.meetingId).toBe('meeting-t2');
+  });
+
+  test('a room left while a new join is queued does not end the new meeting', async ({ expect }) => {
+    const { connect, leaveRoom } = fakeSdk();
+    const session = new RealtimeKitSessionImpl(connect);
+    await session.join('t1');
+
+    const joined = session.join('t2');
+    const handled = leaveRoom('t1', 'kicked');
+    await joined;
+    await handled;
 
     expect(session.meeting?.meetingId).toBe('meeting-t2');
   });

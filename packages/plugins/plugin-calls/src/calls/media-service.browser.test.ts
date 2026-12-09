@@ -228,6 +228,44 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('a publish to the old meeting that finishes after joining another does not block publishing there', async ({
+    expect,
+  }) => {
+    const first = new FakeMeeting('meeting-1');
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Trigger();
+    let stalePublish = Promise.resolve();
+    const enableAudio = first.self.enableAudio;
+    first.self.enableAudio = (track) =>
+      (stalePublish = (async () => {
+        started.wake();
+        await gate;
+        await enableAudio(track);
+      })());
+    const second = new FakeMeeting('meeting-2');
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({
+      session: fakeSession((authToken) => (authToken === 'meeting-1' ? first : second)),
+      registry,
+    });
+    await media.open();
+    await media.join(ticket('meeting-1'));
+    await media.setAudio(true);
+    await started.wait();
+
+    await media.join(ticket('meeting-2'));
+    release();
+    await stalePublish;
+
+    await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });
+    expect(second.events).toContainEqual({ op: 'enable', kind: 'audio' });
+
+    await media.close();
+  });
+
   test('a failed join leaves the state idle', async ({ expect }) => {
     const registry = AtomRegistry.make();
     const session = new RealtimeKitSessionImpl(async () => {
