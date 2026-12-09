@@ -3,7 +3,7 @@
 //
 
 /**
- * A live meeting against the dev EDGE, with the meeting plugin and everything it builds on loaded, and the
+ * A live meeting against the preview EDGE, with the meeting plugin and everything it builds on loaded, and the
  * client's EDGE features set as Composer sets them.
  *
  * The meeting as Composer shows it: its Call tab joins the meeting's own room, and Start transcription is in the call's
@@ -17,7 +17,7 @@
  * speech with nobody speaking. Start transcription in
  * the call's menu spawns the Meeting Participant Process on EDGE (in this tab when EDGE cannot host it); its agent joins
  * the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop transcription
- * ends the process and the agent leaves. `edge` picks the EDGE: dev (the default), preview or a local stack.
+ * ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, which hosts the participant process, or a local stack.
  */
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
@@ -77,7 +77,7 @@ const EDGE_URLS = {
   local: 'http://localhost:8787/',
 } as const;
 
-const edgeUrl = ({ edge }: StoryArgs): string => EDGE_URLS[edge ?? 'dev'];
+const edgeUrl = ({ edge }: StoryArgs): string => EDGE_URLS[edge ?? 'preview'];
 
 /** The meeting's own space: an identity's default space is locked to its owner, so it cannot be shared. */
 const MEETING_SPACE_NAME = 'Standup';
@@ -90,7 +90,7 @@ type StoryArgs = {
   invitation?: string;
   /** The Audio file story's microphone, as Storybook's file control gives it; the London recording when none. */
   audioFile?: string | readonly string[];
-  /** The EDGE the story runs against; dev by default, the one that hosts the participant process. */
+  /** The EDGE the story runs against; preview by default. */
   edge?: keyof typeof EDGE_URLS;
 };
 

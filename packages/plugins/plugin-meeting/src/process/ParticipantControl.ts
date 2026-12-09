@@ -64,17 +64,19 @@ const union = (
  * does not host the process, shows only later as a failed process. A spawn the host has not taken in time counts as
  * refused: an EDGE that keeps failing the request never answers at all.
  */
-const accepted = (manager: Process.Manager, process: Process.Process, meeting: URI.URI, space: SpaceId) =>
+const accepted = (manager: Process.Manager, process: Process.Process, space: SpaceId) =>
   Effect.gen(function* () {
     const deadline = Date.now() + Duration.toMillis(SPAWN_ACCEPT_TIMEOUT);
     while (Date.now() < deadline) {
-      const found = (yield* manager.list({ key: MeetingParticipantProcess.KEY, target: meeting, space })).find(
-        (candidate) => candidate.pid === process.pid,
+      // Attaching by the queued pid reads the host's status once the host has taken it under a pid of its own.
+      const state = yield* manager.attach(process.pid, { location: { kind: 'edge', space } }).pipe(
+        Effect.map((attached) => attached.status.state),
+        Effect.catchCause(() => Effect.succeed(Process.State.STARTING)),
       );
-      if (found && found.state === Process.State.FAILED) {
+      if (state === Process.State.FAILED) {
         return false;
       }
-      if (found && found.state !== Process.State.STARTING) {
+      if (state !== Process.State.STARTING) {
         return true;
       }
       yield* Effect.sleep(SPAWN_ACCEPT_POLL);
@@ -113,7 +115,7 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
     }
     const onEdge = yield* manager.spawn(definition, { ...options, location: { kind: 'edge', space } }).pipe(
       Effect.flatMap((process) =>
-        accepted(manager, process, meeting, space).pipe(
+        accepted(manager, process, space).pipe(
           // A spawn not yet delivered is dropped from the queue rather than left to start later beside the tab's.
           Effect.flatMap((ok) => (ok ? Effect.succeed(process) : process.terminate().pipe(Effect.as(undefined)))),
         ),
