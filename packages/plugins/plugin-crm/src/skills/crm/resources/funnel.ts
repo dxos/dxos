@@ -86,7 +86,10 @@ export const FUNNEL = trim`
       }
 
       // \`spec.items\` says whether the organization is on the board; the arrangement says which column it is in.
-      const onBoard = board.spec.items.some(Ref.hasEntityId(organization.id));
+      // A ref is local (\`echo:///<id>\`) or names the organization's space too (\`echo://<space>/<id>\`).
+      const onBoard = board.spec.items.some(
+        (item) => Ref.hasEntityId(organization.id)(item) || item.uri === Obj.getURI(organization, { prefer: 'absolute' }),
+      );
       const current = stages.find((column) => board.arrangement.columns[column]?.ids.includes(organization.id));
       if (current === stage && onBoard) {
         return message;
