@@ -291,7 +291,8 @@ feat F-7: Meetings from Events
 
   req F-7.2:
     when: an Event has a Meeting
-    then: its toolbar's menu offers Open meeting in place of Create meeting, which opens that meeting
+    then: the event's heading ends in a button labelled with the meeting's name, which opens it, and the toolbar's menu
+      offers Open meeting in place of Create meeting
 
   req F-7.3:
     when: the user is joined to a Meeting's own call, whose room is the meeting's URI
@@ -568,8 +569,8 @@ test QA-6: From a calendar event to its meeting's call
     - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured, not reachable)
     - no Meeting exists for the latest "Team sync" event — ABORT rather than deleting one this test did not create
-    - tracks: one equal-length WebM per colleague (Lucía Ferreira, June Okonkwo, Omar Haddad), made by
-      `autocue/say-tracks.mjs` from `autocue/team-sync.conversation.json`; its `timeline.json` gives each line's
+    - tracks: one equal-length, sound-only WebM per colleague (Lucía Ferreira, June Okonkwo, Omar Haddad), made by
+      `autocue/voice-tracks.mjs` from `autocue/team-sync.conversation.json`; its `timeline.json` gives each line's
       speaker, start and text
   steps:
     - name: Open the calendar
@@ -582,9 +583,9 @@ test QA-6: From a calendar event to its meeting's call
     - name: Create the event's meeting
       do: Choose Create meeting from the event's toolbar menu.
       invoke: [op:Create] { name: "Team sync", event: $given.event }
-      expect: a Meeting named "Team sync" is linked to the event, and the menu offers Open meeting instead
+      expect: a Meeting named "Team sync" is linked to the event, and the event's heading ends in a meeting button
     - name: Open the meeting
-      do: Choose Open meeting from the event's toolbar menu.
+      do: Click the meeting button at the end of the event's heading.
       expect: the meeting opens in the primary plank with its Notes, Transcript, Summary and Call tabs
     - name: Fill the call
       do: (no UI — test seam) Put the three colleagues in the meeting's call, with the script's timed lines.
@@ -860,15 +861,38 @@ decision D-28: F-7 states the behavior QA-6 walks, as plugin-meeting already con
 ```
 
 ```mdl
-decision D-29: QA-6 opens the latest "Team sync" in the Alien Labs calendar, whose attendees include Lucía Ferreira, June Okonkwo and Omar Haddad, and whose agenda (the billing migration) is what they discuss. They join as simulated participants played from tracks that `autocue/say-tracks.mjs` voices with macOS `say`, each showing the person's sample-space portrait over a waveform of their voice, and the script's lines stand in for live transcription. The local user ends by writing the action items into the meeting's notes in the companion. Fills in [D-27].
+decision D-29: QA-6 opens the latest "Team sync" in the Alien Labs calendar, whose attendees include Lucía Ferreira, June Okonkwo and Omar Haddad, and whose agenda (the billing migration) is what they discuss. They join as simulated participants played from tracks that `autocue/voice-tracks.mjs` voices with HeyGen, sound only, and the script's lines stand in for live transcription. The local user ends by writing the action items into the meeting's notes in the companion. Fills in [D-27].
   date: 2026-12-09
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-6]
-  why: A real event, its real attendees and its own agenda keep the test in step with the sample space; Team sync is the latest event Astrid attends. Simulated participants have no avatar renderer when invoked as an operation, so a track needs a picture; `say` needs no account or credits, unlike QA-2's HeyGen voices.
+  why: A real event, its real attendees and its own agenda keep the test in step with the sample space; Team sync is the latest event Astrid attends.
   rejected:
     - Joining alone on the EDGE: one tile and an empty transcript, and it needs the identity to have an EDGE account.
     - HeyGen-voiced avatars as in QA-2: a longer setup and credits, for a test about navigation.
+```
+
+```mdl
+decision D-30: QA-6 opens the meeting from the button at the end of the event's heading, which plugin-inbox shows once the event has a meeting, rather than from Open meeting in the toolbar's menu. F-7.2 names both.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [F-7.2, QA-6]
+```
+
+```mdl
+decision D-31: QA-6's colleagues join with their cameras off, so every tile in the call, the local user's included, is the same blank tile; who is speaking shows in the tile's outline and the transcript. Amends [D-29].
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-6]
+  rejected:
+    - Each colleague's portrait over a waveform of their voice: their tiles had pictures while the local user's was blank.
+```
+
+```mdl
+decision D-32: QA-6's colleagues speak with HeyGen voices rather than macOS `say`; Lucía keeps the voice she has in QA-2. Amends [D-29].
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-6]
 ```
 
 ## Appendix: Extension Definitions

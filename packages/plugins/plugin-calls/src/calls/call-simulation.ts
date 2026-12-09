@@ -14,7 +14,10 @@ import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts'
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
   name: string;
-  /** Video file (WebM in Chromium) whose picture and sound are the participant's camera and microphone. */
+  /**
+   * Video file (WebM in Chromium) whose picture and sound are the participant's camera and microphone. An audio-only
+   * file joins with the camera off, as a person who has not turned theirs on.
+   */
   src: string;
   /** A screen recording the participant shares from `start` seconds on the conversation clock. */
   screenshare?: { src: string; start: number };
@@ -51,7 +54,8 @@ type SimulatedParticipant = {
   videoTrackName: RemoteTrackKey;
   audioTrackName: RemoteTrackKey;
   video: HTMLVideoElement;
-  stream: MediaStream;
+  /** The camera's picture; absent while the camera is off. */
+  stream?: MediaStream;
   audioTrack: MediaStreamTrack;
   monitor: SpeakingMonitor;
   avatar?: { stream: MediaStream; close: () => void };
@@ -122,7 +126,7 @@ export class CallSimulation extends Resource {
       avatar?.close();
       audioTrack.stop();
       for (const { stream: tracks, video: player } of [{ stream, video }, ...(screenshare ? [screenshare] : [])]) {
-        tracks.getTracks().forEach((track) => track.stop());
+        tracks?.getTracks().forEach((track) => track.stop());
         player.pause();
         player.remove();
       }
@@ -228,7 +232,9 @@ export class CallSimulation extends Resource {
     const pulledVideoStreams = { ...media.pulledVideoStreams };
     const pulledAudioTracks = { ...media.pulledAudioTracks };
     for (const { videoTrackName, audioTrackName, stream, audioTrack, screenshare } of this.#participants) {
-      pulledVideoStreams[videoTrackName] = stream;
+      if (stream) {
+        pulledVideoStreams[videoTrackName] = stream;
+      }
       pulledAudioTracks[audioTrackName] = audioTrack;
       if (screenshare) {
         pulledVideoStreams[screenshare.trackName] = screenshare.stream;
@@ -261,7 +267,7 @@ export class CallSimulation extends Resource {
             avatarOptions === true ? DEFAULT_AVATAR : avatarOptions,
           )
         : undefined;
-    const stream = avatar?.stream ?? new MediaStream([videoTrack]);
+    const stream = avatar?.stream ?? (videoTrack ? new MediaStream([videoTrack]) : undefined);
 
     const monitor = new SpeakingMonitor(audioTrack);
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
@@ -273,7 +279,7 @@ export class CallSimulation extends Resource {
     const audioTrackName = remoteTrackKey(id, 'audio');
     const screenshareTrackName = remoteTrackKey(id, 'screenshare');
     const tracks: NonNullable<UserState['tracks']> = {
-      videoEnabled: true,
+      videoEnabled: stream !== undefined,
       audioEnabled: true,
       ...(share ? { screenshareEnabled: false } : {}),
     };
@@ -282,22 +288,25 @@ export class CallSimulation extends Resource {
       trackName: screenshareTrackName,
       on: false,
       tracks,
-      ...(await loadMediaFile(this.#audioContext, share.src).then(
-        ({ video: screen, videoTrack: screenTrack }) => {
+      ...(await loadMediaFile(this.#audioContext, share.src)
+        .then(({ video: screen, videoTrack: screenTrack }) => {
+          if (!screenTrack) {
+            screen.remove();
+            throw new Error(`screenshare has no picture: ${share.src}`);
+          }
           holdLastFrame(screen);
           return { video: screen, stream: new MediaStream([screenTrack]) };
-        },
-        async (err) => {
+        })
+        .catch(async (err) => {
           // This participant is not in the list yet, so the open's rollback would miss its camera and monitor.
           await monitor.close();
           avatar?.close();
-          stream.getTracks().forEach((track) => track.stop());
+          stream?.getTracks().forEach((track) => track.stop());
           audioTrack.stop();
           video.pause();
           video.remove();
           throw err;
-        },
-      )),
+        })),
     };
     const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks, activities: {} };
 
@@ -324,13 +333,14 @@ export const holdLastFrame = (video: HTMLVideoElement) =>
   });
 
 /**
- * Loads a video file into a hidden, paused player and returns its picture and sound as tracks.
+ * Loads a video file into a hidden, paused player and returns its picture (none for an audio-only file) and sound as
+ * tracks.
  * Sound goes to the track only, which the call plays like any other audio; the player itself stays silent.
  */
 export const loadMediaFile = async (
   audioContext: AudioContext,
   src: string,
-): Promise<{ video: HTMLVideoElement; videoTrack: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
+): Promise<{ video: HTMLVideoElement; videoTrack?: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
   const video = document.createElement('video');
   video.src = src;
   video.playsInline = true;

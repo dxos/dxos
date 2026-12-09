@@ -130,13 +130,15 @@ first line's caption.
 # Calendar to call
 
 The QA-6 recording, `calendar-to-call.mjs`: Astrid finds the Team sync in the Alien Labs calendar, creates and
-opens its meeting, and joins its call. The colleagues are voiced with macOS `say`, so this one costs nothing to
-remake. [`say-tracks.mjs`](say-tracks.mjs) reads [`team-sync.conversation.json`](team-sync.conversation.json) and
-writes one track per colleague (their portrait over a waveform of their voice), `conversation.wav` and
+opens its meeting, and joins its call. The colleagues speak with HeyGen voices (a participant's `voiceId`; one with
+only a `voice` falls back to macOS `say`), which needs `HEYGEN_API_KEY` in the environment or in `.secrets/heygen.env`
+(`op read "op://eng-dev/com.heygen/credential" > .secrets/heygen.env`).
+[`voice-tracks.mjs`](voice-tracks.mjs) reads [`team-sync.conversation.json`](team-sync.conversation.json) and
+writes one sound-only track per colleague, so they join with their cameras off as Astrid does, `conversation.wav` and
 `timeline.json`:
 
 ```bash
-node packages/plugins/plugin-meeting/autocue/say-tracks.mjs packages/plugins/plugin-meeting/autocue/team-sync.conversation.json temp/meeting/team-sync
+node packages/plugins/plugin-meeting/autocue/voice-tracks.mjs packages/plugins/plugin-meeting/autocue/team-sync.conversation.json temp/meeting/team-sync
 MEETING_TRACKS=$PWD/temp/meeting/team-sync node .agents/skills/autocue/scripts/driver.mjs --scale 1 --theme light --out temp/meeting/take --url http://localhost:4173 --chromium-args --autoplay-policy=no-user-gesture-required
 ```
 

@@ -14,7 +14,8 @@
  *   `DX_ENVIRONMENT=dev DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
  * @template Alien Labs
  *
- * The colleagues are plugin-calls' simulated participants, played from tracks that `say-tracks.mjs` makes from
+ * The colleagues are plugin-calls' simulated participants, played from sound-only tracks (cameras off, as Astrid's
+ * is) that `voice-tracks.mjs` makes from
  * `team-sync.conversation.json`; `MEETING_TRACKS` names the folder it wrote. Record with autoplay allowed, and lay
  * `conversation.wav` under the take afterwards, as `README.md` §8 describes.
  */
@@ -42,6 +43,8 @@ const SIDEBAR = '[data-testid="deck.sidebar"]';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
 const EVENT_CARD = `${PLANK} [role=button][data-object-id]:has-text("${EVENT}")`;
+/** The button at the end of the event's heading, labelled with the meeting's name, that opens the event's meeting. */
+const EVENT_MEETING = `${COMPANION} button[aria-label="${EVENT}"]:has([data-icon="ph--handshake--regular"])`;
 
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_500;
@@ -183,9 +186,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, "Create the event's meeting from its toolbar");
       await eventMenu(demo, page, 'Create meeting');
-      for (let i = 0; i < 20 && !(await findMeeting(page)); i++) {
-        await page.waitForTimeout(500);
-      }
+      await page.locator(EVENT_MEETING).first().waitFor({ state: 'visible', timeout: 15_000 });
       state.meetingId = await findMeeting(page);
       if (!state.meetingId) {
         throw new Error(`no meeting named "${EVENT}" was created`);
@@ -195,8 +196,8 @@ export const steps = [
   {
     name: 'Open the meeting',
     run: async ({ demo, page }) => {
-      await caption(demo, 'The toolbar now offers Open meeting');
-      await eventMenu(demo, page, 'Open meeting');
+      await caption(demo, "The event's heading now links to its meeting");
+      await demo.click({ selector: EVENT_MEETING, label: 'Meeting' });
       await page.locator(`${PLANK} button[aria-label="Call"]`).first().waitFor({ state: 'visible', timeout: 30_000 });
       await page.waitForTimeout(BEAT);
       // The companion falls back to the assistant; the meeting takes it over once the call is joined.
@@ -277,19 +278,22 @@ export const steps = [
   {
     name: 'The conversation runs',
     run: async ({ demo, page }) => {
-      // Each line is captioned as it is spoken.
-      for (const line of TIMELINE.lines) {
-        const wait = state.startedAt + line.start * 1_000 - Date.now();
+      // Each line is captioned as it is spoken and held until the next one starts: the tiles are blank, so without the
+      // hold the trimmer would cut the still stretches and the sound laid under the take would drift.
+      const at = (seconds) => state.startedAt + seconds * 1_000;
+      for (const [index, line] of TIMELINE.lines.entries()) {
+        const wait = at(line.start) - Date.now();
         if (wait > 0) {
           await page.waitForTimeout(wait);
         }
-        await caption(demo, line.text, CONVERSATION.participants[line.speaker].name);
+        const until = TIMELINE.lines[index + 1]?.start ?? line.end + 0.5;
+        await demo.caption({
+          value: line.text,
+          subtitle: CONVERSATION.participants[line.speaker].name,
+          hold: Math.max(0, at(until) - Date.now() - 100),
+        });
       }
       const last = TIMELINE.lines.at(-1);
-      const wait = state.startedAt + (last.end + 0.5) * 1_000 - Date.now();
-      if (wait > 0) {
-        await page.waitForTimeout(wait);
-      }
       await page.locator(COMPANION).getByText(last.text, { exact: false }).first().waitFor({ timeout: 10_000 });
       await demo.clearCaption();
     },
