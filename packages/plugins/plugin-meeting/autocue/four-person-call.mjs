@@ -8,6 +8,7 @@
  * Ben and Tomás have started. She waves and is greeted; the meeting opens beside the call, Lucía shares the cache hit
  * rate sheet, which Astrid maximizes, and Astrid writes the action items into the meeting notes.
  *
+ * @title From a calendar event to a four-person call
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-2
  * @app composer-app dev build (plugin-debug's Alien Labs template, Calls, Inbox and Meetings on), via
  *   `DX_ENVIRONMENT=dev DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
