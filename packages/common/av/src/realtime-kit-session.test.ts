@@ -89,8 +89,7 @@ describe('RealtimeKitSession', () => {
     });
     await session.join('t1');
 
-    leaveRoom('t1', 'kicked');
-    await session.leave();
+    await leaveRoom('t1', 'kicked');
 
     expect(session.meeting).toBeUndefined();
     expect(reported).toEqual(['meeting-t1', undefined]);
