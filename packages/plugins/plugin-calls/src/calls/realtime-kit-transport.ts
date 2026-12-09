@@ -4,10 +4,9 @@
 
 import { Event } from '@dxos/async';
 import {
-  type ConnectRealtimeKit,
   type RealtimeKitMeeting,
+  type RealtimeKitSessionApi,
   type RealtimeKitTranscript,
-  connectRealtimeKit,
   transcriptStarted,
 } from '@dxos/av';
 import { type CallsServiceClient, type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
@@ -30,8 +29,8 @@ export type JoinCallRoom = (request: JoinCallRoomRequest) => Promise<JoinCallRes
 
 export type RealtimeKitTransportOptions = CreateTransportOptions & {
   join: JoinCallRoom;
-  /** Replaced only by the transport's own browser test. */
-  connect?: ConnectRealtimeKit;
+  /** The device's one SDK session, which the transport joins and leaves. */
+  session: RealtimeKitSessionApi;
 };
 
 /** `LeaveRoomState`s after which the meeting is gone for this participant, so rejoining would only fail again. */
@@ -64,7 +63,7 @@ export class RealtimeKitTransport extends Resource implements MediaTransport {
       meetingId: this._options.meetingId,
       deviceKey: this._options.deviceKey,
     });
-    const meeting = await (this._options.connect ?? connectRealtimeKit)(authToken);
+    const meeting = await this._options.session.join(authToken);
     this.#meetingId = meetingId;
     this.#meeting = meeting;
     this.#unsubscribe = [
@@ -77,7 +76,10 @@ export class RealtimeKitTransport extends Resource implements MediaTransport {
   protected override async _close(): Promise<void> {
     this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
     this.#unsubscribe = [];
-    await this.#meeting?.leave();
+    // The session may already be in a newer meeting; only this transport's own meeting is left.
+    if (this.#meeting && this._options.session.meeting === this.#meeting) {
+      await this._options.session.leave();
+    }
     this.#meeting = undefined;
   }
 
@@ -151,9 +153,10 @@ export class RealtimeKitTransport extends Resource implements MediaTransport {
 
 /** The app's {@link CreateTransport}: RealtimeKit, joined through calls-service on EDGE as the signed-in identity. */
 export const createRealtimeKitTransport =
-  (getCallsService: () => CallsServiceClient): CreateTransport =>
+  (getCallsService: () => CallsServiceClient, session: RealtimeKitSessionApi): CreateTransport =>
   (options) =>
     new RealtimeKitTransport({
       ...options,
+      session,
       join: (request) => getCallsService().joinCallRoom(Context.default(), request),
     });

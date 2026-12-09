@@ -29,6 +29,12 @@ export interface RealtimeKitRemoteParticipant {
 
 /** Native transcription segment as delivered by RealtimeKit's `meeting.ai`. */
 export interface RealtimeKitTranscript {
+  /** The segment's id; a partial and its final share it. */
+  id: string;
+  /** The speaker's participant name, which calls-service sets to the verified identity DID. */
+  name: string;
+  /** The speaker's client-supplied label; never used to attribute speech. */
+  customParticipantId?: string;
   peerId: string;
   transcript: string;
   isPartialTranscript: boolean;
@@ -41,6 +47,8 @@ export interface RealtimeKitTranscript {
 export type RealtimeKitStats = { outbound: { kind: string; stats: Record<string, unknown> }[] };
 
 export interface RealtimeKitMeeting {
+  /** The RealtimeKit meeting this session joined. */
+  readonly meetingId: string;
   readonly self: RealtimeKitSelf;
   /** Currently-joined remote participants. */
   getRemoteParticipants(): RealtimeKitRemoteParticipant[];
@@ -71,6 +79,7 @@ export const connectRealtimeKit: ConnectRealtimeKit = async (authToken) => {
   // `init` only prepares the client; `join` connects.
   await meeting.join();
   return {
+    meetingId: meeting.meta.meetingId,
     self: meeting.self,
     getRemoteParticipants: () => meeting.participants.joined.toArray(),
     onMediaChanged: (callback) => {

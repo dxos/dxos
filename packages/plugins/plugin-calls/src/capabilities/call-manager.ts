@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import { RealtimeKitSessionImpl } from '@dxos/av';
 import { CallsServiceClient } from '@dxos/client/calls';
 import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -27,7 +28,7 @@ export default Capability.makeModule(
       identity,
       networkService,
       // Read per join: `client.edge` invariants while EDGE is unavailable, which must not fail the plugin's activation.
-      createTransport: createRealtimeKitTransport(() => new CallsServiceClient(client.edge.http)),
+      createTransport: createRealtimeKitTransport(() => new CallsServiceClient(client.edge.http), new RealtimeKitSessionImpl()),
     });
     yield* Effect.tryPromise(() => callManager.open());
 

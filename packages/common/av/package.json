@@ -29,6 +29,12 @@
     "@dxos/async": "workspace:*",
     "@dxos/context": "workspace:*"
   },
+  "devDependencies": {
+    "effect": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
+  },
   "publishConfig": {
     "access": "public"
   }

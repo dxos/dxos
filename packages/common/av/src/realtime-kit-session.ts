@@ -1,0 +1,62 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Context from 'effect/Context';
+
+import { Event, synchronized } from '@dxos/async';
+
+import { type ConnectRealtimeKit, type RealtimeKitMeeting, connectRealtimeKit } from './realtime-kit.ts';
+
+/** The device's one RealtimeKit client SDK session, shared by everything that reads a call on this device. */
+export interface RealtimeKitSessionApi {
+  /** The joined meeting, if any. */
+  readonly meeting: RealtimeKitMeeting | undefined;
+  /** Fires with the joined meeting after each join, and with `undefined` after a leave. */
+  readonly changed: Event<RealtimeKitMeeting | undefined>;
+  /** Joins the meeting the participant token is for, leaving the current one first. */
+  join(authToken: string): Promise<RealtimeKitMeeting>;
+  /** Leaves the joined meeting, if any. */
+  leave(): Promise<void>;
+}
+
+export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
+  readonly changed = new Event<RealtimeKitMeeting | undefined>();
+  #meeting?: RealtimeKitMeeting;
+
+  constructor(private readonly _connect: ConnectRealtimeKit = connectRealtimeKit) {}
+
+  get meeting(): RealtimeKitMeeting | undefined {
+    return this.#meeting;
+  }
+
+  // Serialized with `leave`, so a device is never in two meetings at once.
+  @synchronized
+  async join(authToken: string): Promise<RealtimeKitMeeting> {
+    await this.#leave();
+    const meeting = await this._connect(authToken);
+    this.#meeting = meeting;
+    this.changed.emit(meeting);
+    return meeting;
+  }
+
+  @synchronized
+  async leave(): Promise<void> {
+    await this.#leave();
+  }
+
+  async #leave(): Promise<void> {
+    const meeting = this.#meeting;
+    if (!meeting) {
+      return;
+    }
+    this.#meeting = undefined;
+    await meeting.leave();
+    this.changed.emit(undefined);
+  }
+}
+
+/** The device's one RealtimeKit SDK session; browser only. */
+export class RealtimeKitSession extends Context.Service<RealtimeKitSession, RealtimeKitSessionApi>()(
+  '@dxos/av/RealtimeKitSession',
+) {}

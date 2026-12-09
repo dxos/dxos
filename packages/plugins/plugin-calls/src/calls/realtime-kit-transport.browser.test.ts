@@ -4,7 +4,12 @@
 
 import { describe, test } from 'vitest';
 
-import { type RealtimeKitMeeting, type RealtimeKitRemoteParticipant, type RealtimeKitTranscript } from '@dxos/av';
+import {
+  type RealtimeKitMeeting,
+  type RealtimeKitRemoteParticipant,
+  RealtimeKitSessionImpl,
+  type RealtimeKitTranscript,
+} from '@dxos/av';
 
 import { type CloseReason, type MediaStats, type TranscriptEvent } from './media-transport.ts';
 import { RealtimeKitTransport } from './realtime-kit-transport.ts';
@@ -22,6 +27,7 @@ const makeVideoTrack = (): MediaStreamTrack => {
 };
 
 class FakeMeeting implements RealtimeKitMeeting {
+  public readonly meetingId = 'meeting-1';
   public enabledAudio?: MediaStreamTrack;
   public enabledVideo?: MediaStreamTrack;
   public left = false;
@@ -106,7 +112,7 @@ const makeTransport = (meeting: FakeMeeting, requests: unknown[] = []) =>
       requests.push(request);
       return { meetingId: 'meeting-1', authToken: 'auth-token' };
     },
-    connect: async () => meeting,
+    session: new RealtimeKitSessionImpl(async () => meeting),
   });
 
 describe('RealtimeKitTransport', () => {
@@ -208,14 +214,24 @@ describe('RealtimeKitTransport', () => {
     transport.transcript.on((event) => {
       received.push(event);
     });
-    meeting.emitTranscript({ peerId: 'other-peer', transcript: 'not mine', isPartialTranscript: false });
     meeting.emitTranscript({
+      id: 'segment-0',
+      name: 'did:halo:other',
+      peerId: 'other-peer',
+      transcript: 'not mine',
+      isPartialTranscript: false,
+    });
+    meeting.emitTranscript({
+      id: 'segment-1',
+      name: 'did:halo:self',
       peerId: 'self-peer',
       transcript: 'hello',
       isPartialTranscript: true,
       date: new Date('2026-11-10T12:00:00Z'),
     });
     meeting.emitTranscript({
+      id: 'segment-1',
+      name: 'did:halo:self',
       peerId: 'self-peer',
       transcript: 'hello there',
       isPartialTranscript: false,

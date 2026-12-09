@@ -4037,6 +4037,10 @@ importers:
       '@dxos/context':
         specifier: workspace:*
         version: link:../context
+    devDependencies:
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
 
   packages/common/context:
     dependencies:
