@@ -68,8 +68,15 @@ import { Meeting } from '#types';
 import * as MeetingParticipantProcess from '../process/MeetingParticipantProcess.ts';
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
 
-const EDGE_URL = 'https://preview.dxos.network/';
-const HUB_URL = new URL('hub/', EDGE_URL).href;
+/** The EDGEs the story can run against; a story URL's args cannot carry a URL, so the `edge` arg names one. */
+const EDGE_URLS = {
+  preview: 'https://preview.dxos.network/',
+  dev: 'https://dev.dxos.network/',
+  // `pnpm stack start` in dxos/edge.
+  local: 'http://localhost:8787/',
+} as const;
+
+const edgeUrl = ({ edge }: StoryArgs): string => EDGE_URLS[edge ?? 'preview'];
 
 /** The meeting's own space: an identity's default space is locked to its owner, so it cannot be shared. */
 const MEETING_SPACE_NAME = 'Standup';
@@ -86,6 +93,8 @@ type StoryArgs = {
   sampleAudio?: boolean;
   /** Where Run participant process spawns the process: this tab's process host, or EDGE in the meeting's space. */
   processHost?: 'local' | 'edge';
+  /** The EDGE the story runs against; preview by default. */
+  edge?: keyof typeof EDGE_URLS;
 };
 
 /** The URL the microphone plays, if the story mocks it. */
@@ -130,7 +139,7 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
 const MeetingView = (args: StoryArgs) => {
   const { invitation } = args;
   useAudioFileMicrophone(microphoneUrl(args));
-  const account = useTestAccount(HUB_URL);
+  const account = useTestAccount(new URL('hub/', edgeUrl(args)).href);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
   const attendableId = meeting && Obj.getURI(meeting);
@@ -163,10 +172,11 @@ const storyUrl = (): string => {
   }
 };
 
-/** This story's URL with `invitation` set. */
+/** This story's URL with `invitation` set; the other args (the EDGE, the audio file) carry over to the guest. */
 const inviteUrl = (code: string): string => {
   const url = new URL(storyUrl());
-  url.searchParams.set('args', `invitation:${code}`);
+  const args = (url.searchParams.get('args') ?? '').split(';').filter((arg) => arg && !arg.startsWith('invitation:'));
+  url.searchParams.set('args', [...args, `invitation:${code}`].join(';'));
   return url.href;
 };
 
@@ -306,7 +316,7 @@ const meta = {
           config: new Config({
             runtime: {
               client: { edgeFeatures: { signaling: true, subductionReplicator: true, feedReplicator: true } },
-              services: { edge: { url: EDGE_URL } },
+              services: { edge: { url: edgeUrl(args) } },
             },
           }),
           onClientInitialized: ({ client }) =>
@@ -372,5 +382,6 @@ export const Default: Story = {
     audioFile: { control: { type: 'file', accept: 'audio/*' } },
     sampleAudio: { control: 'boolean' },
     processHost: { control: 'inline-radio', options: ['local', 'edge'] },
+    edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
   },
 };

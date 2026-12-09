@@ -91,10 +91,10 @@ const createMeeting = Effect.gen(function* () {
   return { meeting, feed };
 });
 
-const spawn = (meeting: Meeting.Meeting) =>
+const spawn = (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) =>
   Effect.gen(function* () {
     const manager = yield* ProcessManager.Service;
-    const handle = yield* manager.spawn(MeetingParticipantProcess.make(), { target: Obj.getURI(meeting) });
+    const handle = yield* manager.spawn(MeetingParticipantProcess.make(options), { target: Obj.getURI(meeting) });
     yield* handle.submitInput({ _tag: 'listen', meetingId: 'rtk-meeting' });
     return handle;
   });
@@ -180,20 +180,30 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
-  it.live('keeps a wake-up alarm armed while it listens', () =>
+  it.live('listens in alarm windows, listening again when a window passes', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
       const calls = fakeCalls(events);
       yield* Effect.gen(function* () {
-        const { meeting } = yield* createMeeting;
-        const before = Date.now();
-        const handle = yield* spawn(meeting);
-        for (let turn = 0; turn < 200 && handle.alarmDueAt === null; turn++) {
+        const { meeting, feed } = yield* createMeeting;
+        const handle = yield* spawn(meeting, { listenWindowMs: 100 });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 3; turn++) {
           yield* Effect.sleep('10 millis');
         }
 
-        expect(handle.alarmDueAt).toBeGreaterThanOrEqual(before + MeetingParticipantProcess.WAKE_INTERVAL_MS);
-        yield* Queue.end(events);
+        // Each window closes its stream and the next alarm opens another; the process keeps running.
+        expect(calls.record.meetingIds.length).toBeGreaterThanOrEqual(3);
+        expect(calls.record.closed).toBeGreaterThanOrEqual(2);
+        expect(handle.status.exit._tag).toBe('None');
+        expect(handle.alarmDueAt).not.toBeNull();
+
+        // A line spoken in a later window is still written once.
+        yield* Queue.offer(events, segment('did:halo:alice', 'later window', '2026-12-09T12:10:00Z'));
+        for (let turn = 0; turn < 200 && (yield* feedMessages(feed)).length === 0; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        expect(yield* feedMessages(feed)).toHaveLength(1);
+        yield* handle.submitInput({ _tag: 'stop' });
         expect((yield* untilEnded(handle))._tag).toBe('Success');
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),

@@ -4,7 +4,9 @@
 
 // @import-as-namespace
 
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -36,10 +38,13 @@ const Accepted = Schema.Struct({ id: EntityId, key: Schema.String, event: CallsS
 type Accepted = Schema.Schema.Type<typeof Accepted>;
 
 /**
- * While listening, the process keeps an alarm this far ahead: a host that evicts it (a Durable Object on EDGE) restarts
- * it from the alarm, and the restart appends what was stored and listens again.
+ * How long one alarm listens before the process re-arms and listens again. A Durable Object host holds an alarm open for
+ * at most 14 minutes and drops work that outlives the invocation that started it, so listening runs inside the alarm.
  */
-export const WAKE_INTERVAL_MS = 30_000;
+export const LISTEN_WINDOW_MS = 10 * 60_000;
+
+/** An alarm past the window, re-armed when the window ends; it fires only if the host died while listening. */
+const WATCHDOG_MARGIN_MS = 60_000;
 
 /** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
 const SEEN_LIMIT = 500;
@@ -91,7 +96,12 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
  * eviction between the two neither loses it nor appends it twice: a restart appends what is stored unless the feed
  * already holds that id.
  */
-export const make = () =>
+export type Options = {
+  /** How long one alarm listens; {@link LISTEN_WINDOW_MS} unless a test shortens it. */
+  listenWindowMs?: number;
+};
+
+export const make = ({ listenWindowMs = LISTEN_WINDOW_MS }: Options = {}) =>
   Operation.makeDurable({
     key: KEY,
     name: 'Meeting participant',
@@ -112,7 +122,6 @@ export const make = () =>
         const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
         const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
         const calls = yield* CallsService.Contract;
-        const processScope = yield* Effect.scope;
 
         /** Appends a stored event unless the feed already holds its message, then forgets it. */
         const appendOne = (accepted: Accepted) =>
@@ -145,60 +154,60 @@ export const make = () =>
             yield* appendOne(accepted);
           });
 
-        /** How the stream ended; the process ends from `onAlarm`, since only a handler's return applies `succeed`. */
-        let ended: { error?: Error } | undefined;
-        const listen = (meetingId: string) =>
-          calls.transcript({ meetingId }).pipe(
-            Stream.runForEach(accept),
-            Effect.matchCauseEffect({
-              onSuccess: () => Effect.sync(() => (ended = {})),
-              onFailure: (cause) =>
-                Effect.sync(() => {
-                  log.warn('meeting transcript failed', { meetingId, cause });
-                  ended = { error: new Error(`The meeting's transcript failed: ${String(cause)}`) };
-                }),
-            }),
-            Effect.andThen(ctx.setAlarm(0)),
-          );
+        /** Set by `stop`: the process is ending, so no alarm listens again. */
+        let stopped = false;
+        /** The stream the current alarm is reading, which `stop` interrupts. */
+        let listener: Fiber.Fiber<void, unknown> | undefined;
 
-        let listener: Fiber.Fiber<void> | undefined;
-        const start = (meetingId: string) =>
+        /**
+         * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
+         * it, alive until the handler returns. Ends the process when the stream ends; re-arms when the window passes.
+         */
+        const listenWindow = (meetingId: string) =>
           Effect.gen(function* () {
-            if (listener) {
+            yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
+            const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
+            listener = fiber;
+            const exit = yield* Fiber.await(fiber).pipe(Effect.timeoutOption(Duration.millis(listenWindowMs)));
+            listener = undefined;
+            if (stopped) {
               return;
             }
-            yield* MeetingIdCell.set(meetingId);
-            // Forked into the process's scope: a handler returns at once, and the listener lives as long as the process.
-            listener = yield* listen(meetingId).pipe(Effect.forkIn(processScope));
-            yield* ctx.setAlarm(WAKE_INTERVAL_MS);
+            if (Option.isNone(exit)) {
+              yield* Fiber.interrupt(fiber);
+              yield* ctx.setAlarm(0);
+              return;
+            }
+            if (Exit.isSuccess(exit.value)) {
+              ctx.succeed();
+            } else {
+              log.warn('meeting transcript failed', { meetingId, cause: exit.value.cause });
+              ctx.fail(new Error(`The meeting's transcript failed: ${String(exit.value.cause)}`));
+            }
           });
 
-        // Restarted after an eviction: what was accepted but not yet appended goes first, then the listener resumes.
+        // Restarted after an eviction: what was accepted but not yet appended goes first; the alarm listens again.
         yield* appendPending.pipe(Effect.orDie);
-        const resumed = yield* MeetingIdCell.get.pipe(Effect.orDie);
-        if (Option.isSome(resumed)) {
-          yield* start(resumed.value).pipe(Effect.orDie);
-        }
 
         return {
           onAlarm: () =>
-            Effect.suspend(() => {
-              if (ended?.error) {
-                ctx.fail(ended.error);
-              } else if (ended) {
-                ctx.succeed();
-              } else if (listener) {
-                return ctx.setAlarm(WAKE_INTERVAL_MS);
+            Effect.gen(function* () {
+              const meetingId = Option.getOrUndefined(yield* MeetingIdCell.get);
+              if (stopped || meetingId === undefined) {
+                return;
               }
-              return Effect.void;
-            }),
+              yield* appendPending;
+              yield* listenWindow(meetingId);
+            }).pipe(Effect.orDie),
           onInput: (input: Input) =>
             Effect.gen(function* () {
               switch (input._tag) {
                 case 'listen':
-                  yield* start(input.meetingId);
+                  yield* MeetingIdCell.set(input.meetingId);
+                  yield* ctx.setAlarm(0);
                   return;
                 case 'stop': {
+                  stopped = true;
                   // Interrupting the listener closes the stream, and with it the agent's socket.
                   if (listener) {
                     yield* Fiber.interrupt(listener);
