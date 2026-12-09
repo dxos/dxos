@@ -27,7 +27,8 @@
   "dependencies": {
     "@cloudflare/realtimekit": "catalog:",
     "@dxos/async": "workspace:*",
-    "@dxos/context": "workspace:*"
+    "@dxos/context": "workspace:*",
+    "@dxos/log": "workspace:*"
   },
   "devDependencies": {
     "effect": "catalog:"

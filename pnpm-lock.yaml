@@ -4037,6 +4037,9 @@ importers:
       '@dxos/context':
         specifier: workspace:*
         version: link:../context
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../log
     devDependencies:
       effect:
         specifier: 4.1.5

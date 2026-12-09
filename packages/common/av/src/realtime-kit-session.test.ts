@@ -89,4 +89,29 @@ describe('RealtimeKitSession', () => {
     expect(session.meeting).toBeUndefined();
     expect(reported).toEqual([undefined]);
   });
+
+  test('a failing SDK leave still reports none and lets the next join connect', async ({ expect }) => {
+    const { calls, connect } = fakeSdk();
+    const session = new RealtimeKitSessionImpl(async (authToken) => {
+      const meeting = await connect(authToken);
+      return authToken === 't1'
+        ? {
+            ...meeting,
+            leave: async () => {
+              throw new Error('already disconnected');
+            },
+          }
+        : meeting;
+    });
+    await session.join('t1');
+    const reported: (string | undefined)[] = [];
+    session.changed.on((meeting) => {
+      reported.push(meeting?.meetingId);
+    });
+
+    await session.join('t2');
+
+    expect(reported).toEqual([undefined, 'meeting-t2']);
+    expect(calls).toEqual(['connect t1', 'connect t2']);
+  });
 });

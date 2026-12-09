@@ -412,8 +412,9 @@ export class CallManager extends Resource {
     const deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
     invariant(deviceKey, 'a call needs the current device');
     const ticket = await this._joinRoom({ roomId, meetingId, deviceKey });
-    this.#meetingId = ticket.meetingId;
     await this._media.join({ roomId, ...ticket });
+    // Recorded only once joined, so a failed join is retried rather than taken as already in that meeting.
+    this.#meetingId = ticket.meetingId;
 
     // A leave during the connect: the pending `_teardown` ends the session; binding would resurrect the call.
     if (generation !== this.#joinGeneration) {

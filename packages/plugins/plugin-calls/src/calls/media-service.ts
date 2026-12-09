@@ -123,11 +123,21 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
 
   @synchronized
   async join(ticket: CallsService.RoomTicket): Promise<void> {
+    this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
+    this.#unsubscribe = [];
     this.#ticket = ticket;
     this.#connection = 'joining';
     this.#leftReason = undefined;
     this.#emit();
-    const meeting = await this._options.session.join(ticket.authToken);
+    let meeting: RealtimeKitMeeting;
+    try {
+      meeting = await this._options.session.join(ticket.authToken);
+    } catch (error) {
+      this.#ticket = undefined;
+      this.#connection = 'idle';
+      this.#emit();
+      throw error;
+    }
     this.#meeting = meeting;
     // Remote tracks follow the SDK's roster events; the UI finds them by device and kind.
     this.#unsubscribe = [

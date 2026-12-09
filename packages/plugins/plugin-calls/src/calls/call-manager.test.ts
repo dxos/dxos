@@ -145,6 +145,27 @@ describe('CallManager', () => {
     await manager.close();
   });
 
+  test('returns to its meeting when the agreed one is resolved but the SDK cannot connect to it', async ({
+    expect,
+  }) => {
+    const { manager, joins, network } = await setup({ failConnect: 'meeting-gone' });
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+
+    network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 5)]));
+    await waitForCondition({ condition: () => joins.length === 4, timeout: 5_000 });
+
+    expect(joins.map(({ options }) => options.meetingId)).toEqual([
+      undefined,
+      'meeting-gone',
+      'meeting-gone',
+      'meeting-1',
+    ]);
+    expect(isOpen(joins[3])).toBe(true);
+
+    await manager.close();
+  });
+
   test('leaves when the meeting ends and rejoins it when the connection is lost', async ({ expect }) => {
     const { manager, joins } = await setup();
     manager.setRoomId(ROOM_ID);
@@ -207,13 +228,16 @@ const meetingOf = (join: Join): FakeMeeting => {
   return join.meeting;
 };
 
-const setup = async ({ unreachable }: { unreachable?: string } = {}) => {
+const setup = async ({ unreachable, failConnect }: { unreachable?: string; failConnect?: string } = {}) => {
   const network = createMockNetwork();
   const registry = AtomRegistry.make();
   // Each join request, and the meeting its token opened if calls-service let it join.
   const joins: Join[] = [];
   const session = new RealtimeKitSessionImpl(async (authToken) => {
     const join = joins[Number(authToken)];
+    if (join.meetingId === failConnect) {
+      throw new Error('the SDK could not connect');
+    }
     join.meeting = new FakeMeeting(join.meetingId);
     return join.meeting;
   });

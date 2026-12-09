@@ -6,6 +6,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test, vi } from 'vitest';
 
 import { waitForCondition } from '@dxos/async';
+import { RealtimeKitSessionImpl } from '@dxos/av';
 
 import { FakeMeeting, fakeSession } from '../testing/fake-meeting.ts';
 import { MediaServiceImpl } from './media-service.ts';
@@ -179,6 +180,52 @@ describe('MediaService', () => {
     expect(registry.get(media.state)).toMatchObject({ connection: 'left', leftReason: 'ended' });
 
     expect(reasons).toEqual(['lost', 'ended']);
+
+    await media.close();
+  });
+
+  test('a failed join leaves the state idle', async ({ expect }) => {
+    const registry = AtomRegistry.make();
+    const session = new RealtimeKitSessionImpl(async () => {
+      throw new Error('the SDK could not connect');
+    });
+    const media = new MediaServiceImpl({ session, registry });
+    await media.open();
+
+    await expect(media.join(ticket())).rejects.toThrow('could not connect');
+    expect(registry.get(media.state)).toMatchObject({ connection: 'idle', roomId: undefined });
+
+    await media.close();
+  });
+
+  test('a publish still in flight when the device leaves is published again on rejoin', async ({ expect }) => {
+    const first = new FakeMeeting('meeting-1');
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const enableAudio = first.self.enableAudio;
+    first.self.enableAudio = async (track) => {
+      await gate;
+      await enableAudio(track);
+    };
+    const second = new FakeMeeting('meeting-2');
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({
+      session: fakeSession((authToken) => (authToken === 'meeting-1' ? first : second)),
+      registry,
+    });
+    await media.open();
+    await media.join(ticket('meeting-1'));
+
+    await media.setAudio(true);
+    await media.leave();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await media.join(ticket('meeting-2'));
+
+    await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });
+    expect(second.events).toContainEqual({ op: 'enable', kind: 'audio' });
 
     await media.close();
   });

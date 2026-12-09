@@ -5,6 +5,7 @@
 import * as Context from 'effect/Context';
 
 import { Event, synchronized } from '@dxos/async';
+import { log } from '@dxos/log';
 
 import { type ConnectRealtimeKit, type RealtimeKitMeeting, connectRealtimeKit } from './realtime-kit.ts';
 
@@ -51,8 +52,14 @@ export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
       return;
     }
     this.#meeting = undefined;
-    await meeting.leave();
-    this.changed.emit(undefined);
+    try {
+      await meeting.leave();
+    } catch (error) {
+      // A meeting that is already gone cannot be left; the device is out of it either way.
+      log.catch(error);
+    } finally {
+      this.changed.emit(undefined);
+    }
   }
 }
 
