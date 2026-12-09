@@ -85,6 +85,11 @@
       "types": "./dist/types/src/types/MeetingOperation.d.ts",
       "import": "./dist/lib/MeetingOperation.mjs"
     },
+    "./MeetingParticipantProcess": {
+      "source": "./src/process/MeetingParticipantProcess.ts",
+      "types": "./dist/types/src/process/MeetingParticipantProcess.d.ts",
+      "import": "./dist/lib/MeetingParticipantProcess.mjs"
+    },
     "./MeetingPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
@@ -156,6 +161,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
