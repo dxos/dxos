@@ -2,6 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+
 import { type TargetKind } from './types.ts';
 
 /**
@@ -20,14 +24,25 @@ type Pending = {
   timer?: ReturnType<typeof setTimeout>;
 };
 
-export class Cdp {
-  readonly #ws: WebSocket;
-  #id = 0;
-  #pending = new Map<number, Pending>();
-  #listeners = new Map<string, Set<(params: any) => void>>();
+/** One websocket and its bookkeeping, shared by the browser connection and every session over it. */
+type Transport = {
+  readonly ws: WebSocket;
+  nextId: number;
+  readonly pending: Map<number, Pending>;
+  /** Keyed by session id (empty for the socket's own target) and method. */
+  readonly listeners: Map<string, Set<(params: any) => void>>;
+};
 
-  private constructor(ws: WebSocket) {
-    this.#ws = ws;
+const listenerKey = (sessionId: string | undefined, method: string): string => `${sessionId ?? ''}|${method}`;
+
+export class Cdp {
+  readonly #transport: Transport;
+  /** Set for a target reached through the browser socket (`Target.attachToTarget` with `flatten`). */
+  readonly #sessionId: string | undefined;
+
+  private constructor(transport: Transport, sessionId?: string) {
+    this.#transport = transport;
+    this.#sessionId = sessionId;
   }
 
   static async connect(wsUrl: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<Cdp> {
@@ -45,32 +60,51 @@ export class Cdp {
         once: true,
       });
     });
-    const client = new Cdp(ws);
+    const transport: Transport = { ws, nextId: 0, pending: new Map(), listeners: new Map() };
 
     // Otherwise every in-flight request awaits a socket that will never answer.
     const fail = (reason: string) => {
-      for (const { reject, timer } of client.#pending.values()) {
+      for (const { reject, timer } of transport.pending.values()) {
         clearTimeout(timer);
         reject(new Error(reason));
       }
-      client.#pending.clear();
+      transport.pending.clear();
     };
-    client.#ws.addEventListener('close', () => fail('CDP socket closed'));
-    client.#ws.addEventListener('error', () => fail('CDP socket error'));
-    client.#ws.addEventListener('message', ({ data }) => {
+    ws.addEventListener('close', () => fail('CDP socket closed'));
+    ws.addEventListener('error', () => fail('CDP socket error'));
+    ws.addEventListener('message', ({ data }) => {
       const message = JSON.parse(String(data));
-      const pending = message.id != null ? client.#pending.get(message.id) : undefined;
+      const pending = message.id != null ? transport.pending.get(message.id) : undefined;
       if (pending) {
-        client.#pending.delete(message.id);
+        transport.pending.delete(message.id);
         clearTimeout(pending.timer);
         message.error ? pending.reject(new Error(String(message.error.message))) : pending.resolve(message.result);
       } else if (message.method) {
-        for (const listener of client.#listeners.get(message.method) ?? []) {
+        for (const listener of transport.listeners.get(listenerKey(message.sessionId, message.method)) ?? []) {
           listener(message.params);
         }
       }
     });
-    return client;
+    return new Cdp(transport);
+  }
+
+  /**
+   * Attaches to a target over this (browser) socket. Chrome's in-browser remote debugging switch
+   * (`chrome://inspect/#remote-debugging`) serves no per-target sockets and asks the user to approve
+   * every connection, so all of a capture's realms share the one approved socket.
+   */
+  async attachToTarget(targetId: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<Cdp> {
+    const { sessionId } = await this.send<{ sessionId: string }>(
+      'Target.attachToTarget',
+      { targetId, flatten: true },
+      { timeoutMs },
+    );
+    return this.session(sessionId);
+  }
+
+  /** A session over this socket, such as one `Target.attachedToTarget` announces under auto-attach. */
+  session(sessionId: string): Cdp {
+    return new Cdp(this.#transport, sessionId);
   }
 
   /**
@@ -78,12 +112,12 @@ export class Cdp {
    *
    * The readyState guard is load-bearing rather than defensive: Node's global `WebSocket` SILENTLY
    * ignores `send()` once the socket is closing or closed, so a request enqueued after the `close`
-   * listener has already drained `#pending` would never settle — and `trySend` has no timeout, so
+   * listener has already drained the pending map would never settle — and `trySend` has no timeout, so
    * the awaiting stage would hang until playwright's outer budget aborted the whole flow. A target
    * that disappears between `refreshTargets` and a read is exactly that case.
    *
    * `timeoutMs` rejects a command the target accepts but never answers (a shared worker leaves
-   * `HeapProfiler.collectGarbage` pending forever) and drops it from `#pending`, so an unanswered
+   * `HeapProfiler.collectGarbage` pending forever) and drops it from the pending map, so an unanswered
    * request on a session kept across stages is not retained for the rest of the run.
    */
   send<T = any>(
@@ -91,24 +125,32 @@ export class Cdp {
     params: Record<string, unknown> = {},
     { timeoutMs }: { timeoutMs?: number } = {},
   ): Promise<T> {
-    if (this.#ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error(`CDP socket is not open (readyState ${this.#ws.readyState})`));
+    const { ws, pending } = this.#transport;
+    if (ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`CDP socket is not open (readyState ${ws.readyState})`));
     }
-    const id = ++this.#id;
+    const id = ++this.#transport.nextId;
     return new Promise<T>((resolve, reject) => {
       const timer =
         timeoutMs === undefined
           ? undefined
           : setTimeout(() => {
-              this.#pending.delete(id);
+              pending.delete(id);
               reject(new Error(`CDP ${method} timed out after ${timeoutMs} ms`));
             }, timeoutMs);
-      this.#pending.set(id, { resolve, reject, timer });
+      pending.set(id, { resolve, reject, timer });
       try {
-        this.#ws.send(JSON.stringify({ id, method, params }));
+        ws.send(
+          JSON.stringify({
+            id,
+            method,
+            params,
+            ...(this.#sessionId === undefined ? {} : { sessionId: this.#sessionId }),
+          }),
+        );
       } catch (error) {
         // Removed before rejecting, so a later drain cannot settle it twice.
-        this.#pending.delete(id);
+        pending.delete(id);
         clearTimeout(timer);
         reject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -129,20 +171,32 @@ export class Cdp {
   }
 
   on(method: string, fn: (params: any) => void): void {
-    const existing = this.#listeners.get(method);
+    const key = listenerKey(this.#sessionId, method);
+    const existing = this.#transport.listeners.get(key);
     if (existing) {
       existing.add(fn);
     } else {
-      this.#listeners.set(method, new Set([fn]));
+      this.#transport.listeners.set(key, new Set([fn]));
     }
   }
 
   off(method: string, fn: (params: any) => void): void {
-    this.#listeners.get(method)?.delete(fn);
+    this.#transport.listeners.get(listenerKey(this.#sessionId, method))?.delete(fn);
   }
 
+  /** Closes the socket, or for a session detaches it and leaves the shared socket open. */
   close(): void {
-    this.#ws.close();
+    if (this.#sessionId === undefined) {
+      this.#transport.ws.close();
+      return;
+    }
+    const { ws, nextId } = this.#transport;
+    if (ws.readyState === WebSocket.OPEN) {
+      this.#transport.nextId = nextId + 1;
+      ws.send(
+        JSON.stringify({ id: nextId + 1, method: 'Target.detachFromTarget', params: { sessionId: this.#sessionId } }),
+      );
+    }
   }
 }
 
@@ -158,18 +212,122 @@ const MEASURED: readonly TargetKind[] = ['page', 'shared_worker', 'worker', 'ser
 
 const isMeasured = (type: string): type is TargetKind => MEASURED.some((kind) => kind === type);
 
-/** Targets worth measuring, discovered over the debug port's HTTP endpoint. */
+/** Where Chrome-family browsers keep their profiles, whose `DevToolsActivePort` names the browser socket. */
+const profileRoots = (): string[] => {
+  const home = homedir();
+  switch (process.platform) {
+    case 'darwin':
+      return [
+        'Google/Chrome',
+        'Google/Chrome Beta',
+        'Google/Chrome Canary',
+        'Chromium',
+        'BraveSoftware/Brave-Browser',
+      ].map((dir) => path.join(home, 'Library/Application Support', dir));
+    case 'win32': {
+      const local = process.env.LOCALAPPDATA ?? path.join(home, 'AppData/Local');
+      return [
+        'Google/Chrome/User Data',
+        'Google/Chrome Beta/User Data',
+        'Google/Chrome SxS/User Data',
+        'Chromium/User Data',
+      ].map((dir) => path.join(local, dir));
+    }
+    default:
+      return ['google-chrome', 'google-chrome-beta', 'google-chrome-unstable', 'chromium'].map((dir) =>
+        path.join(home, '.config', dir),
+      );
+  }
+};
+
+/**
+ * The browser socket of a Chrome whose remote debugging was switched on at `chrome://inspect/#remote-debugging`.
+ * That switch serves no `/json/*` endpoints; Chrome writes the port and socket path to `DevToolsActivePort` instead.
+ */
+export const activePortEndpoint = (port: number): string | undefined => {
+  for (const root of profileRoots()) {
+    let contents: string;
+    try {
+      contents = readFileSync(path.join(root, 'DevToolsActivePort'), 'utf8');
+    } catch {
+      continue;
+    }
+    const [listening, socketPath] = contents.trim().split('\n');
+    if (Number(listening) === port && socketPath?.startsWith('/devtools/browser/')) {
+      return `ws://127.0.0.1:${port}${socketPath}`;
+    }
+  }
+  return undefined;
+};
+
+const fetchJson = async <T>(url: string): Promise<T | undefined> => {
+  const response = await fetch(url).catch(() => undefined);
+  if (!response?.ok) {
+    return undefined;
+  }
+  const body: T = await response.json();
+  return body;
+};
+
+/** Generous: the first connection waits for the user to click Allow in Chrome. */
+const APPROVAL_TIMEOUT_MS = 120_000;
+
+/** One approved browser socket per port, for the whole process; each new socket would ask the user again. */
+const browserSockets = new Map<number, Promise<Cdp>>();
+
+const browserSocket = (port: number): Promise<Cdp> => {
+  const existing = browserSockets.get(port);
+  if (existing) {
+    return existing;
+  }
+  const endpoint = activePortEndpoint(port);
+  if (!endpoint) {
+    return Promise.reject(
+      new Error(
+        `port ${port} serves no /json/list and no Chrome profile's DevToolsActivePort names it; turn on remote debugging at chrome://inspect/#remote-debugging`,
+      ),
+    );
+  }
+  process.stderr.write(`connecting to ${endpoint}: click Allow in Chrome if it asks\n`);
+  const socket = Cdp.connect(endpoint, { timeoutMs: APPROVAL_TIMEOUT_MS });
+  browserSockets.set(port, socket);
+  socket.catch(() => browserSockets.delete(port));
+  return socket;
+};
+
+/** Closes the shared browser socket of `port`, if one was opened; sessions over it end with it. */
+export const closeBrowserSocket = async (port: number): Promise<void> => {
+  const socket = browserSockets.get(port);
+  browserSockets.delete(port);
+  (await socket?.catch(() => undefined))?.close();
+};
+
+type BrowserTargetInfo = { targetId: string; type: string; url: string; title: string };
+
+/**
+ * Targets worth measuring: from the debug port's HTTP endpoint when it has one (a browser started with
+ * `--remote-debugging-port`), else from the browser socket of Chrome's in-browser switch.
+ */
 export const listTargets = async (port: number): Promise<TargetInfo[]> => {
-  const response = await fetch(`http://127.0.0.1:${port}/json/list`);
-  const targets: TargetInfo[] = await response.json();
-  return targets.filter((target) => isMeasured(target.type) && target.webSocketDebuggerUrl);
+  const listed = await fetchJson<TargetInfo[]>(`http://127.0.0.1:${port}/json/list`);
+  if (listed) {
+    return listed.filter((target) => isMeasured(target.type) && target.webSocketDebuggerUrl);
+  }
+  const browser = await browserSocket(port);
+  const { targetInfos } = await browser.send<{ targetInfos: BrowserTargetInfo[] }>('Target.getTargets');
+  return targetInfos
+    .filter((target) => isMeasured(target.type))
+    .map(({ targetId, type, url, title }) => ({ id: targetId, type, url, title }));
 };
 
 /** The browser-level target, which is the only one that answers `SystemInfo.*`. */
 export const browserEndpoint = async (port: number): Promise<string> => {
-  const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-  const version: { webSocketDebuggerUrl: string } = await response.json();
-  return version.webSocketDebuggerUrl;
+  const version = await fetchJson<{ webSocketDebuggerUrl: string }>(`http://127.0.0.1:${port}/json/version`);
+  const endpoint = version?.webSocketDebuggerUrl ?? activePortEndpoint(port);
+  if (!endpoint) {
+    throw new Error(`no browser endpoint on port ${port}`);
+  }
+  return endpoint;
 };
 
 /**
@@ -207,13 +365,16 @@ export type Attached = {
 /** Ample for a live realm to answer; a target still listed while it shuts down may never answer. */
 const ATTACH_TIMEOUT_MS = 10_000;
 
-const attach = async (info: TargetInfo): Promise<Attached | undefined> => {
+const attach = async (port: number, info: TargetInfo): Promise<Attached | undefined> => {
   const { type, webSocketDebuggerUrl } = info;
-  if (!webSocketDebuggerUrl || !isMeasured(type)) {
+  if (!isMeasured(type)) {
     return undefined;
   }
   try {
-    const cdp = await Cdp.connect(webSocketDebuggerUrl, { timeoutMs: ATTACH_TIMEOUT_MS });
+    // A target listed without a socket of its own was listed over the browser socket, and is reached through it.
+    const cdp = webSocketDebuggerUrl
+      ? await Cdp.connect(webSocketDebuggerUrl, { timeoutMs: ATTACH_TIMEOUT_MS })
+      : await (await browserSocket(port)).attachToTarget(info.id, { timeoutMs: ATTACH_TIMEOUT_MS });
     // Every measured realm answers `Runtime.evaluate`; one that does not would hang every later read.
     const alive = await cdp.trySend('Runtime.evaluate', { expression: '0' }, { timeoutMs: ATTACH_TIMEOUT_MS });
     if (alive === undefined) {
@@ -268,7 +429,7 @@ export const refreshTargets = async (
     if (known.has(info.id)) {
       continue;
     }
-    const session = await attach(info);
+    const session = await attach(port, info);
     if (session) {
       kept.push(session);
     }
