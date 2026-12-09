@@ -1057,6 +1057,9 @@
       "path": "packages/stories/stories-lens/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-meeting/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-projects/tsconfig.json"
     },
     {
