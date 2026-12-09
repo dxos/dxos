@@ -118,7 +118,7 @@ The Durable Object's queue keeps segments in arrival order, as `TranscriptSink` 
 ### Stop
 
 `POST /transcription/stop` closes the socket with code `1000`, and the agent leaves the meeting, so its billed minutes
-stop. The Durable Object then submits a stop to the process, which drains the pipeline (`LivePipeline.end`), appends
+stop. The Durable Object then submits a stop to the process, which finishes the stage chain over its queue, appends
 the held blocks, writes the last summary and ends. The same happens when the session ends.
 
 ### State the clients see
@@ -143,21 +143,32 @@ turns it on or off, so participants in one call can disagree.
 
 ### With a single writer
 
-The process runs one live pipeline per meeting (`runLivePipeline`), fed by the speaker segments:
+The process runs the meeting's stages, built with `buildStages` from its `PipelineConfig` (the `Meeting` preset is
+`correct`, `extract`, `summarize`), so everyone in the call gets the same transcript. The config replaces the
+per-device setting.
 
-| Pipeline input | From |
+The per-block stages run as a chain, not as peers. Today `PipelineRuntime` broadcasts every block to each stage
+separately, and with `latest-wins` a busy stage drops queued windows. That is right for a live view that is patched
+in place, but here every block must be processed exactly once, in order, before it is appended. So the writer runs
+the per-block stages itself, one block at a time:
+
+1. `correct` runs over the block, with the preceding blocks as context, and its update is applied to the block.
+2. `extract` then runs over the corrected block, and its update (links, `references`, `candidates`) is applied.
+3. The block is final, and the writer appends it.
+
+The queue in front of the chain is unbounded and in arrival order; nothing is dropped, and nothing runs on a block
+until the stage before it has finished. The `on-silence` stage (`summarize`) stays on `PipelineRuntime`, fed by
+silence events, and patches the `Transcript` object, which is an ordinary ECHO object and can change. This is the
+linear shape `@dxos/pipeline` already uses for the rdf and email pipelines.
+
+| Input | From |
 | --- | --- |
-| `block` events | Each final segment, as a `ContentBlock.Transcript` carrying its speaker. |
-| `silence` events | A gap in `transcript.received` longer than a threshold, which triggers `on-silence` stages. |
+| Blocks | Each final segment, as a `ContentBlock.Transcript` carrying its speaker. |
+| Silence events | A gap in `transcript.received` longer than a threshold, which triggers `summarize`. |
 | `lookup` | `makeDatabaseLookup` over the process's `Database.Service`, limited to people and organizations, as `EnrichMessage` does. |
-| `stages` | Built with `buildStages` from the meeting's `PipelineConfig`. The `Meeting` preset is `correct`, `extract`, `summarize`. |
-| `commit` | The writer's commit function, below. |
 
-The `extract` stage (`makeExtractionStage`) is the windowed form of what `EnrichMessage` does today. It runs per
-block over the last 8 blocks with `latest-wins`, so a block whose invocation was interrupted is still covered by the
-next one. Its output is a `BlockUpdate` per block: `references`, `candidates`, and `corrected` text with inline links.
-
-The window only schedules the work. `resolveEntities` still reads one block's text at a time, so:
+The `extract` stage (`makeExtractionStage`) does what `EnrichMessage` does today, one block at a time. It does not
+resolve against the conversation:
 
 - a name split across two segments is not joined;
 - a tie between two matches (two people named Alex) is not broken by a later block naming Alex's organization, and
@@ -165,66 +176,28 @@ The window only schedules the work. `resolveEntities` still reads one block's te
 
 Resolving against the window is the stage's existing `TODO(LLM seam)`, and is not part of this proposal.
 
-The other stages come with it. `correct` repairs ASR text over the window, and `summarize` patches the `Transcript`
-object on silence. The meeting's `PipelineConfig` replaces the per-device setting, so everyone in the call gets the
-same transcript.
-
 ### Committing into an immutable feed
 
-The stages patch blocks after they arrive, but a feed message cannot change once appended. The writer therefore
-holds each block until its per-block stages have run, then appends the final message (decided above):
+A feed message cannot change once appended, so a block is appended only once both per-block stages have finished
+with it (decided above). Because the chain runs one block at a time and in order, the feed's order is arrival order,
+and no stage's update can be computed from text another stage has since changed.
 
-1. A block enters a pending buffer when its segment arrives, in arrival order, with an empty set of stages that have
-   covered it.
-2. The writer's commit function receives each run's write, the slice the run covered and the stage that ran. It
-   applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live object, and only once
-   that succeeds records the stage as covering every block in the slice. A per-block stage covers its whole slice in
-   one run (extraction skips only blocks already linked), so a run with no updates still counts.
-3. A write to `corrected` is applied only if it was derived from the block's current text. Correction and extraction
-   are peer stages and run concurrently, so extraction can read a block, await its lookup, and return links over
-   text that correction has since changed. Before applying an extraction update, the commit strips its links
-   (`[name](echo:…)` back to `name`) and compares the result with the block's current `corrected ?? text`. On a
-   mismatch it discards that block's update and leaves the block uncovered by extraction, so catch-up (step 7) runs
-   extraction again over the corrected text. A correction update is
-   applied only while the block has no `corrected` text yet, which is the text it was computed from. No committed change is overwritten by a write computed from older text.
-4. The commit function never fails out of the runtime. It is the writer's own code, so it catches its own errors
-   (a storage write failing, for example), retries them a few times, and then marks the slice as failed for that
-   stage (step 5). The runtime's own commit-failure log is never reached.
-5. A failed run is reported the same way: the runtime hands the writer the stage and the slice it failed on, and the
-   writer marks those blocks as failed for that stage. A failed block is final without that stage's updates: its text
-   stays unlinked and its proper nouns (`extractProperNouns`, which needs no lookup) become candidates.
-6. The writer appends the longest prefix of the pending buffer whose blocks are all final, in arrival order, so a
-   later block that finishes first waits for the earlier ones. A block is final once every per-block stage has
-   covered it or failed on it.
-7. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
-   slow while many blocks arrive, a block can leave the window without any run covering it. The writer therefore runs
-   a catch-up pass: a pending block that a stage has neither covered nor failed on, once it is older than the stage's
-   window, is run through that stage directly (`stage.run` over the window ending at that block), outside the
-   runtime's queue, and recorded the same way.
-8. If a block is not final within a latency target (about 5 s, for example because the lookup is slow), it keeps
-   waiting, and so does every block after it; the Transcript tab shows nothing for them yet. A later run never
-   rewrites a block that has been appended.
-9. On stop, the writer runs catch-up over every pending block that is not final, then appends the whole buffer in
-   order. A block still not final at that point (catch-up failed or the process is shutting down) gets the failed
-   form from step 5.
-10. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
-   object and can change.
+1. **Failure.** If a stage fails on a block, the writer retries it a few times, then appends the block without that
+   stage's update. For `extract`, the text stays unlinked and its proper nouns (`extractProperNouns`, which needs no
+   lookup) become candidates. The next block then proceeds.
+2. **Latency.** A block waits for its stages, and so does every block after it. A slow lookup delays the Transcript
+   tab by that long; it never drops or reorders a line.
+3. **Stop.** On stop, the writer finishes the chain over every queued block, appends them, and writes the last
+   summary.
+4. **Eviction.** The queue lives in the process's Durable Object storage, so an eviction does not lose held lines.
 
-Appending is idempotent across an eviction. The writer gives each block its message id when the block enters the
-buffer, and stores the id with the block. It appends a block and then removes it from the buffer; an eviction between
-the two leaves a block that is already in the feed, and the feed assigns a repeated append a new sequence rather than
-rejecting it. So on restart, before appending anything, the writer reads the feed's tail back to the oldest pending
-block's arrival and drops every pending block whose message id is already there.
+Appending is idempotent. The writer gives each block its message id when the block enters the queue, and stores the
+id with the block. The feed assigns a repeated append a new sequence rather than rejecting it, so whenever an append's
+outcome is unknown (an error, a lost response, or a restart between the append and removing the block from the
+queue), the writer first reads the feed's tail back to that block's arrival and checks for its message id. It appends
+only if the id is absent, and removes the block from the queue either way.
 
-This needs two changes to `PipelineRuntime`, both in `@dxos/pipeline-transcription`:
-
-- `CommitFn` gains the stage id (`commit(write, window, stageId)`), carried through the runtime's internal `Enriched`
-  record, so the writer can tell which stage covered a block.
-- A failure hook, `onStageError(stageId, window, cause)`. Today a failed run is logged and swallowed, and its
-  telemetry names the stage but not the slice.
-
-The cost is a few seconds of delay before a line appears in the Transcript tab. The pending buffer lives in the
-process's Durable Object storage, so an eviction does not lose held lines.
+The cost is a few seconds of delay before a line appears in the Transcript tab.
 
 ### What the process gets from its host
 
@@ -252,7 +225,7 @@ by putting the writer's logic in dxos and making the host swappable.
 ### One writer, two hosts
 
 `TranscriptWriter` (`@dxos/pipeline-transcription`) holds everything done per segment once its speaker is known:
-dedupe on speaker and start time, run the transcription pipeline, hold blocks until final, and append them. It reads
+dedupe on speaker and start time, run the per-block stages as a chain, and append each block once it is final. It reads
 segments from a `TranscriptSource`:
 
 ```ts
@@ -323,7 +296,7 @@ of the call briefly on each toggle, and we should not ship it.
 | The agent socket drops | Events sent while it is out are lost. RealtimeKit holds unsent events for a 5 s resume grace period. | Reconnect with the stored `connection_id` inside the grace period. |
 | Cloudflare restarts | Events can arrive twice. | Dedupe on speaker and `started_at`. |
 | `submitInput` fails | The batch does not reach the process. | Retry from the Durable Object's queue under the same idempotency key. Persist the queue in Durable Object storage so an eviction does not lose it. |
-| The process is evicted | In-memory pipeline state is gone. | Held blocks are in its storage. On restart it rebuilds the window from them; extraction over the window is idempotent (`isLinked`). |
+| The process is evicted | In-memory pipeline state is gone. | Queued blocks are in its storage. On restart it reconciles the oldest against the feed by message id, then resumes the chain. |
 | The space is not replicated to edge | compute-service cannot open it. | The spawn fails, start fails with a clear error, and the client says the space must sync to edge. |
 | Nobody stops it | The agent keeps the session alive and keeps billing. | Stop when the last human participant leaves (`participant.leave`). |
 
