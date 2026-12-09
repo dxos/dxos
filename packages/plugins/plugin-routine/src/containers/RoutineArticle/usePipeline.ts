@@ -41,6 +41,8 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
   const outputs = useMemo(() => committed(runs), [runs]);
+  // Newest run first, and within a run the item that arrived last first, so the newest item is on top.
+  const items = useMemo(() => runs.flatMap((run) => (run.items ?? []).toReversed()), [runs]);
   // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
   const staged = runs.find((run) => run.stages !== undefined);
 
@@ -65,6 +67,7 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
     pending: pending?.pending,
     total: pending?.total,
     outputs,
+    ...(items.length > 0 ? { items } : {}),
   };
 };
 

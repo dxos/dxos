@@ -28,6 +28,8 @@ export type AccountSync = {
 export type ChainSnapshot = {
   /** Sum of the addresses' confirmed balances, in satoshis. */
   readonly balance: number;
+  /** Every address the sync read, an extended key's used addresses included. */
+  readonly addresses: readonly string[];
   /** New transactions, each with the address whose history listed it. */
   readonly transactions: readonly { readonly address: string; readonly transaction: Bitcoin.EsploraTransaction }[];
 };
@@ -56,7 +58,7 @@ export const recordSnapshot = Effect.fn('recordSnapshot')(
       Bitcoin.RawTransaction,
       snapshot.transactions.map(({ address, transaction }) => makeRawTransaction(address, transaction)),
     );
-    const transactions = yield* materializeAccount(account);
+    const transactions = yield* materializeAccount(account, snapshot.addresses);
     const quantity = toBtc(snapshot.balance);
     yield* recordBalance(account, quantity);
     return { fetched, transactions, quantity } satisfies AccountSync;
@@ -82,9 +84,15 @@ const decodeTransaction = Schema.decodeUnknownSync(Schema.fromJsonString(Bitcoin
  * receives, sends and the fees it paid, in BTC on the bitcoin instrument. A row carries no cash (`amount` 0), since
  * bitcoin is a holding valued by its price, not money in the portfolio's currency. Returns how many rows were new.
  */
-export const materializeAccount = Effect.fn('materializeAccount')(function* (account: Finance.Account) {
-  const own = new Set(account.addresses ?? []);
+export const materializeAccount = Effect.fn('materializeAccount')(function* (
+  account: Finance.Account,
+  read: readonly string[],
+) {
   const raws = yield* Ledger.items(account, Bitcoin.RawTransaction);
+  // An extended key's addresses are not listed on the account, and a transaction stored once by txid names only the
+  // first address it was read for, so the addresses the sync read count too: a send's change address would else be
+  // taken for a recipient.
+  const own = new Set([...(account.addresses ?? []), ...read, ...raws.map((raw) => raw.address)]);
   const movements = raws.flatMap((raw) => movementsOf(decodeTransaction(raw.json), own));
   if (movements.length === 0) {
     return 0;

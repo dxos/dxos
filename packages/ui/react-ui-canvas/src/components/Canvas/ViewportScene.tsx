@@ -78,6 +78,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
   const time = useAtomValue(timeAspect.atoms.time);
   const drag = useAtomValue(atoms.drag);
   const inside = useAtomValue(atoms.inside);
+  const cut = useAtomValue(atoms.cut);
   const { generated } = timeAspect;
   // Inside an Object the drawing around it goes back: what the scene holds that is not one of its parts. The parts
   // are the elements the composite contributes, which the draw scene has already put in place of the Instance.
@@ -103,7 +104,9 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
 
   return (
     <div
-      className={mx('absolute pointer-events-none', !measured && 'invisible')}
+      // Keyed on the cuts, so a long jump remounts the scene and it fades in rather than appearing at once.
+      key={cut}
+      className={mx('absolute pointer-events-none', !measured && 'invisible', cut > 0 && 'animate-fade-in')}
       style={{ transform: cameraTransform(camera), transformOrigin: '0 0' }}
       // The time the scene below was sampled at, committed with it: a frame renderer waits until it matches.
       data-frame-time={frameTimeAttribute(time)}

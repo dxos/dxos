@@ -14,3 +14,9 @@ export const SPACE_SETTINGS_ID = 'plugins';
 
 /** Surface type of that panel's article. */
 export const SPACE_SETTINGS_TYPE = `${RegistryNamespace.key}.space-settings`;
+
+/** Graph node id of the services panel in a space's settings section. */
+export const SPACE_SERVICES_ID = 'services';
+
+/** Surface type of that panel's article. */
+export const SPACE_SERVICES_TYPE = `${RegistryNamespace.key}.space-services`;

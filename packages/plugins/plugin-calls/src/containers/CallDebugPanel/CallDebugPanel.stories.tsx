@@ -9,7 +9,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { makeCallState, makeUser } from '../../testing/index.ts';
+import { makeCallState, makeUser, withCallManager } from '../../testing/index.ts';
 import { CallDebugPanel, type CallDebugPanelProps } from './CallDebugPanel.tsx';
 
 const state = makeCallState(makeUser('self', 'Alice'), [
@@ -26,7 +26,7 @@ const DefaultStory = (props: CallDebugPanelProps) => (
 const meta = {
   title: 'plugins/plugin-calls/containers/CallDebugPanel',
   render: DefaultStory,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  decorators: [withTheme(), withCallManager(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations },
 } satisfies Meta<typeof DefaultStory>;
 

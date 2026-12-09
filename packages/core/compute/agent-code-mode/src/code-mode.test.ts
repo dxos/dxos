@@ -226,7 +226,7 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
     'evaluate answers with the text the eval tool returns',
     Effect.fnUntraced(
       function* (_) {
-        const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+        const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
         const run = (code: string) =>
           evaluate({ code, dialect: PlainDialect, sandbox: Sandbox.inProcess, runtime, operations: [ScoreOperation] });
 

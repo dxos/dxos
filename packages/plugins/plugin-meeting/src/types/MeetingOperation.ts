@@ -72,6 +72,11 @@ export const SetTranscription = Operation.make({
   services: [Capability.Service],
   input: Schema.Struct({
     enabled: Schema.Boolean,
+    /**
+     * The call's room id (its anchor's URI). When starting, the transcript needs an active meeting: a meeting's own
+     * room activates that meeting, and a channel's room activates a new one if none is active.
+     */
+    roomId: Schema.optional(Schema.String),
   }),
   output: Schema.Void,
 });

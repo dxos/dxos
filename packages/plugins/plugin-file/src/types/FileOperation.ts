@@ -110,6 +110,21 @@ const EntryField = Schema.optional(
   }),
 );
 
+/**
+ * A window onto the text a read shows. Counted in characters of the decoded text (UTF-16 code units, as a JavaScript
+ * string's `length` counts them), never bytes, so an offset lines up with `text.length` and `text.slice`.
+ */
+export const TextRange = Schema.Struct({
+  offset: Schema.Number.annotate({ description: 'The character the returned text starts at, counted from 0.' }),
+  length: Schema.Number.annotate({ description: 'The number of characters returned.' }),
+  total: Schema.Number.annotate({
+    description:
+      'The number of characters in the whole text. The text continues past this read while `offset + length < total`; ' +
+      'pass `offset: offset + length` to read on.',
+  }),
+});
+export type TextRange = Schema.Schema.Type<typeof TextRange>;
+
 export const Read = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.file.read'),
@@ -117,7 +132,8 @@ export const Read = Operation.make({
     description:
       'Shows you a file: a PDF or an image as itself, text as text, a spreadsheet as its rows, a zip archive with ' +
       'every entry shown the same way (a large one as the list of its entries). Pass `entry` to read one file inside ' +
-      'a zip. In code mode, print the result.',
+      'a zip. Text is returned up to 100,000 characters a call: `range` in the result gives the characters served and ' +
+      'the total, and `offset` reads on from there. In code mode, print the result.',
     icon: 'ph--file-arrow-down--regular',
   },
   input: Schema.Struct({
@@ -125,8 +141,26 @@ export const Read = Operation.make({
       description: 'The file to read.',
     }),
     entry: EntryField,
+    offset: Schema.optional(
+      Schema.Number.annotate({
+        description:
+          'The character of the text to start at, counted from 0 in characters of the decoded text (not bytes); 0 ' +
+          'when absent. Applies to what is shown as text (text files, spreadsheets, archive listings), not to a PDF ' +
+          'or an image.',
+      }),
+    ),
+    length: Schema.optional(
+      Schema.Number.annotate({
+        description: 'The number of characters to return from `offset`; 100,000 when absent, which is also the most.',
+      }),
+    ),
   }),
-  output: ContentBlock.ContentBlockResult,
+  output: Schema.Struct({
+    ...ContentBlock.ContentBlockResult.fields,
+    range: Schema.optional(
+      TextRange.annotate({ description: 'The characters served and the total, when the result is one text.' }),
+    ),
+  }),
   services: [Database.Service],
 });
 

@@ -11,6 +11,7 @@ import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import type * as Operation from '@dxos/compute/Operation';
+import type * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Database, Feed, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -114,7 +115,7 @@ const run = Effect.fnUntraced(function* (
   skills: readonly string[] = [],
   operations: readonly SandboxOperation[] = [],
 ) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
   return yield* evaluate({ code, dialect, sandbox: Sandbox.inProcess, runtime, operations, skills });
 });
 

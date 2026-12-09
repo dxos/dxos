@@ -99,6 +99,7 @@ export const make = ({
         return yield* Effect.die(new Error(`Operation '${op.meta.key}' requested edge execution without a spaceId.`));
       }
       const parentThread = yield* Trace.CurrentThread;
+      const toolCallId = options?.tracing?.toolCallId ?? (yield* Trace.CurrentToolCall);
       // A script operation is spawned as itself: the manager runs its code. Every other operation
       // spawns the process that runs its handler.
       // A script runs no wrapping handler, so the caller's guard admits it here instead.
@@ -111,7 +112,11 @@ export const make = ({
         ...(detached ? { parentProcessId: undefined } : {}),
         // Spread only when set: an explicit `undefined` would override the origin a parent passes down.
         ...(origin !== undefined ? { origin } : {}),
-        traceMeta: parentThread === undefined ? options?.tracing : { ...options?.tracing, parentThread },
+        traceMeta: {
+          ...options?.tracing,
+          ...(parentThread !== undefined ? { parentThread } : {}),
+          ...(toolCallId !== undefined ? { toolCallId } : {}),
+        },
         // Notifications ride the process manager: forward `notify` onto the spawned process's params.
         notify: options?.notify,
         environment: {

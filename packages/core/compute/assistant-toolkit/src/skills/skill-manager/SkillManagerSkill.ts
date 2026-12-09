@@ -4,6 +4,9 @@
 
 // @import-as-namespace
 
+import * as Effect from 'effect/Effect';
+import type * as Schema from 'effect/Schema';
+
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { DXN } from '@dxos/keys';
@@ -33,6 +36,7 @@ const description = 'Query and enable skills, their operations, types and MCP se
 const tools = Skill.toolDefinitions({
   operations: [
     QuerySkills,
+    ReadSkill,
     EnableSkills,
     QueryOperations,
     QueryTypes,
@@ -71,6 +75,9 @@ export const make = () =>
         [query-operations] with a \`query\` describing what it does (e.g. "link task to feature"). Each
         operation it returns names the skill that provides it; enable that skill. [query-types] lists
         the registered types, and with \`typenames\` their fields.
+
+        A skill may link documents (resources) with more detail than its instructions; its instructions say when to
+        read one. [read-skill] with the skill's \`key\` and the \`resource\` name reads it.
 
         To create a skill, e.g. when the user asks you to remember their preferences or a way of
         working, call [create-skill] with a name, a one-sentence description and the instructions as
@@ -187,3 +194,12 @@ export const makeForCodeMode = ({
 
 export { SkillManagerHandlers as Handlers } from './operations/index.ts';
 export * as Operations from './operations/definitions.ts';
+
+/**
+ * `search` for a host with no conversation behind it, such as an MCP script: it has no agent, so no skill counts as
+ * enabled. Loaded on first use, as the handler is.
+ */
+export const searchDocumentation = (input: Schema.Schema.Type<typeof Search.input>) =>
+  Effect.promise(() => import('./operations/search.ts')).pipe(
+    Effect.flatMap(({ searchDocumentation }) => searchDocumentation(input)),
+  );

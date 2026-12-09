@@ -2,6 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
+import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
@@ -9,9 +10,10 @@ import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { type AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
-import { type ClientServicesRpc, makeHandlersFromRpc } from '@dxos/client-protocol';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
+import * as ApifyPlugin from '@dxos/plugin-apify/ApifyPlugin';
+import * as ApisGuruPlugin from '@dxos/plugin-apis-guru/ApisGuruPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
 import * as BitcoinPlugin from '@dxos/plugin-bitcoin/BitcoinPlugin';
@@ -20,12 +22,14 @@ import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
 import * as BookmarksPlugin from '@dxos/plugin-bookmarks/BookmarksPlugin';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as BudgetPlugin from '@dxos/plugin-budget/BudgetPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ChessComPlugin from '@dxos/plugin-chess-com/ChessComPlugin';
 import * as ChessPlugin from '@dxos/plugin-chess/ChessPlugin';
 import * as ClaudePlugin from '@dxos/plugin-claude/ClaudePlugin';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as CloudflareAiPlugin from '@dxos/plugin-cloudflare-ai/CloudflareAiPlugin';
 import * as CloudflareOsPlugin from '@dxos/plugin-cloudflare-os/CloudflareOsPlugin';
 import * as CloudflarePlugin from '@dxos/plugin-cloudflare/CloudflarePlugin';
 import * as CodeGraphPlugin from '@dxos/plugin-code-graph/CodeGraphPlugin';
@@ -73,6 +77,7 @@ import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRecorderPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
+import * as ModelContextProtocolPlugin from '@dxos/plugin-modelcontextprotocol/ModelContextProtocolPlugin';
 import * as OsrmPlugin from '@dxos/plugin-osrm/OsrmPlugin';
 import * as PaymentsPlugin from '@dxos/plugin-payments/PaymentsPlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
@@ -113,6 +118,9 @@ import * as ZenPlugin from '@dxos/plugin-zen/ZenPlugin';
 import { isTruthy } from '@dxos/util';
 
 import { type PluginConfig, getCorePlugins } from './plugin-defs.core.tsx';
+import * as PipelineSupportPlugin from './plugins/PipelineSupportPlugin.ts';
+import * as ServiceDiscoveryDemoPlugin from './plugins/ServiceDiscoveryDemoPlugin.ts';
+import { type ScriptedScene } from './util/index.ts';
 
 export type { PluginConfig, State } from './plugin-defs.core.tsx';
 
@@ -124,8 +132,14 @@ export type { PluginConfig, State } from './plugin-defs.core.tsx';
  *
  * NOTE: Keep alphabetically sorted.
  */
-export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[] =>
+export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginConfig): string[] =>
   [
+    // The mocked service-discovery scene: its mock services and the budget its demo sets.
+    scriptedModel === 'service-discovery' && [
+      ServiceDiscoveryDemoPlugin.meta.profile.key,
+      BudgetPlugin.meta.profile.key,
+    ],
+
     // Default
     AssistantPlugin.meta.profile.key,
     ReviewPlugin.meta.profile.key,
@@ -231,7 +245,7 @@ const codeModeTurnProducer =
           }
           const sandbox = WorkerSandbox.make({
             // Read per evaluation: the client's rpc surface is replaced on reconnect.
-            echo: () => echoServices(client.services.rpc),
+            echo: () => WorkerSandbox.echoServices(client.services.rpc),
             spawn: WorkerSandboxBrowser.spawn(
               () => new Worker(new URL('./workers/code-mode-worker.ts', import.meta.url), { type: 'module' }),
             ),
@@ -242,28 +256,35 @@ const codeModeTurnProducer =
     );
   };
 
-// Loaded on first model resolution: the script and the operation definitions it names stay out of the
-// boot graph, which `check-boot-budget` gates.
-const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Service => ({
-  ...upstream,
-  languageModel: () =>
-    Layer.unwrap(
-      Effect.promise(() => import('./util/scripted-model.ts')).pipe(
-        Effect.flatMap(({ makeScriptedModel }) => makeScriptedModel()),
-      ),
-    ),
-});
+/** What every scripted scene's module exports. */
+type ScriptModule = { readonly makeScriptedModel: () => Effect.Effect<Layer.Layer<LanguageModel.LanguageModel>> };
 
-/**
- * The services the sandbox worker's ECHO client connects to, served from this tab's client. The feed service is what
- * stores the code's writes to feed items, so it is passed whenever the client serves it.
- */
-const echoServices = (rpc: ClientServicesRpc) => {
-  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
-  if (DataService === undefined || QueryService === undefined) {
-    throw new Error('The client does not serve the data and query services.');
+// Loaded on first model resolution: each script and what it names stay out of the boot graph, which
+// `check-boot-budget` gates.
+const scriptedAiServiceMiddleware =
+  (scene: ScriptedScene) =>
+  (upstream: AiService.Service): AiService.Service => ({
+    ...upstream,
+    languageModel: () =>
+      Layer.unwrap(
+        Effect.promise((): Promise<ScriptModule> =>
+          scene === 'service-discovery'
+            ? import('./demo/service-discovery/model.ts')
+            : import('./util/scripted-model.ts'),
+        ).pipe(Effect.flatMap(({ makeScriptedModel }) => makeScriptedModel())),
+      ),
+  });
+
+/** The assistant's options for a scene: the perf script calls no `eval`, the service-discovery one only `eval`. */
+const assistantOptions = (scene: ScriptedScene | undefined): Parameters<typeof AssistantPlugin.make>[0] => {
+  switch (scene) {
+    case undefined:
+      return { codeModeTurnProducer };
+    case 'perf':
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene) };
+    case 'service-discovery':
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer };
   }
-  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
 };
 
 /**
@@ -276,19 +297,20 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
   const { logStore, isDev, isLocal, isTauri, isPopover, isMobile } = config;
   return [
     ...getCorePlugins(config),
-    AssistantPlugin.make(
-      // Code mode offers the model only its `eval` tool, which the script does not call.
-      config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
-    ),
+    AssistantPlugin.make(assistantOptions(config.scriptedModel)),
+    ApifyPlugin.make(),
+    ApisGuruPlugin.make(),
     AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
+    BudgetPlugin.make(),
     CallsPlugin.make(),
     CanvasPlugin.make(),
     ChessPlugin.make(),
     ChessComPlugin.make(),
     ClaudePlugin.make(),
     CloudflarePlugin.make(),
+    CloudflareAiPlugin.make(),
     CloudflareOsPlugin.make(),
     CodePlugin.make(),
     // Reads code-index through a `vite dev` route (see its vite plugin below in vite.config.ts); inert in a build.
@@ -321,11 +343,16 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),
     MermaidPlugin.make(),
+    ModelContextProtocolPlugin.make(),
     // Desktop-only, and not core: the native file picker is a full-catalog capability, unlike
     // plugin-native's host integration.
     isTauri && !isMobile && !isPopover && FileSystemPlugin.make(),
     PaymentsPlugin.make(),
     PipelinePlugin.make(),
+    // Not in a production build: the support stages are an unpublished package, served to scripts as a module.
+    (isDev || isLocal) && PipelineSupportPlugin.make(),
+    // Never in a normal run: its mock registries would answer a real user's searches.
+    config.scriptedModel === 'service-discovery' && ServiceDiscoveryDemoPlugin.make(),
     PresenterPlugin.make(),
     QaPlugin.make(),
     // Records a presentation's voice-over; it asks for the microphone only when Record is pressed.

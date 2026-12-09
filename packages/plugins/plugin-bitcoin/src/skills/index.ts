@@ -21,7 +21,8 @@ const make = () =>
     instructions: Template.make({
       source: trim`
         A Bitcoin account is a watch-only finance Account (kind "crypto", chain "bitcoin") in a portfolio, holding one or
-        more public addresses. Never ask for or accept a private key, seed phrase or xpub; addresses are all you need.
+        more public addresses or a wallet's extended public key (xpub, ypub, zpub), which stands for every address the
+        wallet has used. Never ask for or accept a private key or seed phrase; public addresses and keys are all you need.
         Use AddAccount with the portfolio and the addresses the user gives, then SyncAccounts with the same portfolio to
         read the balances and history from the public chain. SyncAccounts can take a minute for an address with a long
         history; run it once, never in a loop. A daily background sync keeps the accounts current afterwards.

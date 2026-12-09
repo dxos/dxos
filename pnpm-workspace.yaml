@@ -148,7 +148,7 @@ catalog:
   '@modelcontextprotocol/sdk': ^1.27.1
   '@moonrepo/cli': 2.6.5
   '@ngneat/falso': ^7.1.1
-  '@noble/hashes': 1.8.0
+  '@noble/hashes': ^1.8.0
   '@observablehq/plot': ^0.6.11
   '@obsidize/tar-browserify': ^5.2.0
   '@octokit/core': ^7.0.6
@@ -200,6 +200,8 @@ catalog:
   '@robloche/chartjs-plugin-streaming': 3.1.0
   '@rollup/plugin-inject': ^5.0.5
   '@rollup/plugin-swc': ^0.4.0
+  '@scure/base': ^1.2.6
+  '@scure/bip32': ^1.7.0
   '@solid-primitives/utils': ^6.3.2
   '@solidjs/testing-library': ^0.8.10
   '@storybook/addon-docs': ^10.6.0

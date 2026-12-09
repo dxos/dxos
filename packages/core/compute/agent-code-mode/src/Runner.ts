@@ -22,6 +22,7 @@ import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { DEFAULT_MAX_OUTPUT, makePrinter } from './printer.ts';
 import type * as Sandbox from './Sandbox.ts';
+import type { ServiceCall } from './service-calls.ts';
 
 /** The dialects code mode serves, keyed by the name a `ScriptRunner.Request` names them by. */
 export const DIALECTS: Partial<Record<Operation.ScriptDialect, Dialect>> = {
@@ -38,6 +39,8 @@ export type Evaluation = {
   readonly toolCallId?: string;
   readonly code: string;
   readonly invocations: readonly ContentBlock.Invocation[];
+  /** The calls its code made to services through the broker, in order, where its runner recorded them. */
+  readonly services?: readonly ServiceCall[];
 };
 
 /** What binds a runner to a workspace: where code runs, what it runs against, and its budget. */

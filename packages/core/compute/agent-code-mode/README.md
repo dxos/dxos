@@ -10,9 +10,12 @@ comes back to it, or the value it returns when it prints nothing.
   (plugin-assistant `F-5.4`, `F-5.5`, decision `D-32`). The app supplies the engine: the Effect
   dialect, with the code in a Web Worker on its own ECHO client (`composer-app/src/plugin-defs.tsx`).
   Without the chunk or a client it falls back to tool calling, never to running code in the page.
-- **`dx eval`**: runs one program in either dialect. `dx eval --instructions` prints the API
+- **`dx eval`**: runs one program in either dialect, as a script process on a worker thread
+  (`evaluate`, the call the `eval` tool makes). `dx eval --instructions` prints the API
   reference with the profile's types and operations listed, which an agent looks up through the
   Skill Manager instead.
+- **`dx mcp serve --code-mode`**: `runScript` runs the Effect dialect through the same `evaluate`, on the same
+  worker-thread sandbox, with each operation behind the MCP skill gate.
 - **`assistant-evals`**: `code-mode.eval.ts` runs the same tasks with tool calling and both dialects.
 
 ## One turn

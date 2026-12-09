@@ -6,6 +6,12 @@ version: 0.1.0
 
 A meeting management plugin for DXOS Composer that captures notes, transcribes audio in real time, and generates AI-powered summaries of meetings held inside a call or video session.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and activities the transcript follows, and `CallsCapabilities.CallMenu`, which carries the transcription toggle.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -58,7 +64,6 @@ component MeetingArticle
   actions:
     generateSummary() → void          # invokes op:Summarize
     regenerateSummary() → void        # same as generateSummary; label differs
-    toggleTranscription() → void      # invokes op:SetTranscription; offered while in this meeting's own call
   layout: |
     ┌─────────────────────────┐
     │  Notes section          │
@@ -76,7 +81,7 @@ component MeetingArticle
 ```
 
 ```mdl
-component MeetingsList
+component MeetingList
   desc: Companion panel shown alongside a call channel; lists all meetings in the space.
   props:
     channel: Channel                  # the call channel object providing space context
@@ -143,10 +148,11 @@ op SetTranscription
   desc: Turns transcription on or off for everyone in the call, as its own call activity (`TranscriptionPayload`), apart from the meeting activity.
   input:
     enabled: boolean
+    roomId?: string             # the call's anchor URI; when starting, activates the room's meeting (a new one for a channel)
   output: void
-  effects: [calls:activity]
+  effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: Both toggles invoke it, the channel call's and the one on MeetingArticle's toolbar.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room.
 ```
 
 ```mdl
@@ -165,13 +171,13 @@ op Summarize
 
 ```mdl
 feat F-1: Meeting Creation
-  uses: [Meeting, MeetingsList]
+  uses: [Meeting, MeetingList]
 
   req F-1.1: A new Meeting is created with an ISO timestamp and empty participants list.
   req F-1.2: The meeting is linked to a freshly created Transcript feed object.
   req F-1.3: Empty notes and summary Text objects are created and linked.
   req F-1.4:
-    when: meeting is created from the MeetingsList panel
+    when: meeting is created from the MeetingList panel
     then: meeting is immediately set as the active meeting
 ```
 
@@ -219,9 +225,10 @@ feat F-3: Real-Time Transcription
       never reorders the feed and a meeting selected mid-call still receives the segments that follow
 
   req F-3.6:
-    when: the user is in a Meeting's own call (started from its Call tab)
-    then: MeetingArticle's toolbar offers Start transcription (Stop once on), which invokes op:SetTranscription, as the
-      channel call's toggle does
+    when: the user is joined to a call (a Meeting's own room or a channel's)
+    then: the call article's menu offers Start transcription (Stop once on), contributed through
+      org.dxos.plugin.calls#CallsCapabilities.CallMenu; it invokes op:SetTranscription with the room, which makes the room's
+      meeting active first (a channel's call creates one when none is active and opens the transcript companion)
 
   req F-3.7:
     when: a transcript source other than a call writes (a simulated call)
@@ -262,11 +269,15 @@ feat F-6: Entity Extraction
 
   req F-6.1:
     when: entityExtraction setting is true and a transcript message arrives
-    then: Assistant annotates mentions of known objects (people, organisations) in the message
+    then: each mention of a person or organization in the space whose search finds one clear match is linked to it in the message
 
   req F-6.2:
     when: entityExtraction setting is false
     then: messages are stored without annotation enrichment
+
+  req F-6.3:
+    when: a mention matches several people or organizations equally, or none
+    then: it is left unlinked and kept on the message as a candidate
 ```
 
 ## Acceptance
@@ -361,13 +372,13 @@ test QA-1: Create a meeting, set it active, and generate a summary
     - no Meeting named "QA Meeting" exists — ABORT rather than deleting one this test did not create
   steps:
     - name: Create the meeting
-      do: In the call's MeetingsList panel, click "Create Meeting" and name it "QA Meeting".
+      do: In the call's MeetingList panel, click "Create Meeting" and name it "QA Meeting".
       invoke: [op:Create] { name: "QA Meeting", channel: $given.channel }
       capture: created
       expect: a Meeting named "QA Meeting" is returned, linked to an empty Transcript, notes Text, and summary Text
       assert: return !!$created.object && !!$created.object.transcript && !!$created.object.notes;
     - name: Set it active
-      do: (the MeetingsList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
+      do: (the MeetingList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
       invoke: [op:SetActive] { object: $created.object }
       capture: active
       expect: MeetingArticle opens for "QA Meeting" and the call layer's activity payload carries its DXN
@@ -386,9 +397,9 @@ test QA-1: Create a meeting, set it active, and generate a summary
         error.
   after:
     - name: Delete the meeting
-      do: Right-click "QA Meeting" in the navtree (or its MeetingsList row) and choose Delete.
+      do: Right-click "QA Meeting" in the navtree (or its MeetingList row) and choose Delete.
       invoke: org.dxos.operation.space.removeObjects { objects: [$created.object], target: $given.space }
-      expect: the meeting leaves the MeetingsList and any open plank closes
+      expect: the meeting leaves the MeetingList and any open plank closes
 ```
 
 ```mdl
@@ -473,23 +484,23 @@ test QA-2: A four-person meeting call, with notes taken during it
 ```mdl
 test QA-4: A live call's transcript fills the meeting
   desc: |
-    The call path end to end against the preview EDGE: the Meeting story's `CallTranscription` variant joins the stories'
-    shared call room, turns transcription on, and RealtimeKit's transcript of the local speaker lands in the meeting's
+    The call path end to end against the preview EDGE: the Meeting story's Call tab joins its meeting's own call room,
+    turns transcription on from the call's menu, and RealtimeKit's transcript of the local speaker lands in the meeting's
     Transcript tab. The story binds its identity to a test account itself. Needs a network and a microphone.
   actors: human
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/Meeting` `CallTranscription` in isolation mode
+    - storybook serves `plugins/plugin-meeting/stories/Meeting` `Default` in isolation mode
   steps:
     - name: Join the call
-      do: Point at the call, and click Join in its toolbar.
+      do: Open the meeting's Call tab, point at the call, and click Join in its toolbar.
       expect: the lobby gives way to the participant grid, with the local participant's tile
     - name: Unmute
       do: Click Unmute in the call's toolbar.
       expect: the tile no longer shows the muted marker
     - name: Start transcription
-      do: Click Start transcription in the story's toolbar.
+      do: Click Start transcription in the call's toolbar.
       expect: the button turns to Stop transcription
     - name: Read the transcript
       do: Speak, and watch the meeting's Transcript tab.
@@ -518,8 +529,8 @@ test QA-5: Two tabs share one meeting through an invitation
       do: In each tab, open the Call tab and click Join.
       expect: each tab's grid shows two participants
     - name: Start transcription
-      do: In the host tab, click Start transcription in the meeting's toolbar.
-      expect: both tabs' toolbars turn to Stop transcription
+      do: In the host tab, click Start transcription in the call's toolbar.
+      expect: both tabs' call toolbars turn to Stop transcription
 ```
 
 ---
@@ -651,6 +662,99 @@ decision D-14: QA-4 covers only F-3.5: it starts transcription from the CallTran
   affects: [QA-4, QA-5]
   why: A flow's coverage claim must match what its steps exercise, and the QA dialect allows `actors: agent` only when every step names an operation.
   source: https://github.com/dxos/dxos/pull/14495
+```
+
+```mdl
+decision D-15: Entity extraction ([F-6]) finds names in each segment deterministically, with no model call.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-16: Only the space's people and organizations are linked, and a mention is linked only when one match out-ranks the rest; the others are kept as candidates ([F-6.3]). Fills in [D-15].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1, F-6.3]
+  why: F-6.1 names people and organizations, and linking a tied mention to the first hit links the wrong person as often as the right one.
+```
+
+```mdl
+decision D-17: The Transcript tab shows the transcript as a section, without its own recording toolbar; the meeting's toolbar is the only transcription control.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MeetingArticle]
+  why: The transcript's own toggle starts a separate recorder writing to the same feed as the call.
+```
+
+```mdl
+decision D-18: The Meeting stories' call variants are named `Default` (the call alone) and `Transcription` (the call beside this tab's meeting); QA-4 runs `Transcription`.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [QA-4]
+```
+
+```mdl
+decision D-19: The meetings list component is named `MeetingList`, matching the singular `<Noun>List` naming of other list components.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [MeetingList]
+```
+
+```mdl
+decision D-20: The Meeting stories are one story: the meeting on the left and its call on the right, with no CallSidebar; the call article's menu starts and stops transcription, and the duplicate toggles (MeetingArticle's toolbar item and the channel call's floating action) are removed.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-3.6, MeetingArticle, QA-4, QA-5]
+  supersedes: D-18
+```
+
+```mdl
+decision D-21: The story's call is the meeting's own room (its URI), so every tab joined to the space shares one call, and QA-4 runs the `Default` story. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-4]
+  why: A fixed shared room would separate the call from the meeting the transcript is written to.
+```
+
+```mdl
+decision D-22: op:SetTranscription takes the call's room: starting transcription makes the room's meeting active, or, for a channel's room with no active meeting, creates and adds one and opens the transcript companion, as the removed channel action did. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SetTranscription, F-3.6]
+  why: The call menu's item only knows the room id, and the sink writes to the active meeting, so activation must follow from the room.
+```
+
+```mdl
+decision D-23: The Meeting story shows the meeting alone, without a second column for its call; the call is reached through the meeting's Call tab.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [QA-4, QA-5]
+  supersedes: D-20
+```
+
+```mdl
+decision D-24: The spec depends on org.dxos.plugin.calls, and refers to its call menu as org.dxos.plugin.calls#CallsCapabilities.CallMenu. op:SetTranscription checks that the caller is still joined to the room after each wait, so a lookup that outlives the call neither reactivates its meeting nor sets the activity on a later call.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: CallMenu is the calls plugin's capability; and leaving or switching rooms during the room lookup restored a meeting the call had cleared and could send another room's speech to it.
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-25: op:SetTranscription requests for a room are ordered: a later request supersedes a pending one, and a request goes stale if the call leaves or changes room while it waits, even when it rejoins the same room. A stale request writes nothing. A start that finds no meeting for the room leaves transcription off. Supersedes the joined-room check of [D-24].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: A Stop issued while an earlier Start was still resolving its meeting could be overwritten by that Start, leaving transcription on; and a Start with no meeting showed transcription on while every segment was dropped.
+  source: https://github.com/dxos/dxos/pull/14803
 ```
 
 ## Appendix: Extension Definitions
