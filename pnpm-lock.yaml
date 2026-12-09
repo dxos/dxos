@@ -9051,10 +9051,17 @@ importers:
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/e2e/perf-harness:
+    dependencies:
+      ws:
+        specifier: '>=8.17.1'
+        version: 8.18.3
     devDependencies:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
 
   packages/e2e/proto-guard:
     dependencies:

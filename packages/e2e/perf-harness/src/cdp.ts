@@ -275,21 +275,32 @@ const APPROVAL_TIMEOUT_MS = 120_000;
 /** One approved browser socket per port, for the whole process; each new socket would ask the user again. */
 const browserSockets = new Map<number, Promise<Cdp>>();
 
+/**
+ * The browser socket of `port`: the one its `/json/version` names (`pnpm perf relay` serves only that), else the one a
+ * Chrome profile's `DevToolsActivePort` names.
+ */
+const browserSocketEndpoint = async (port: number): Promise<string | undefined> => {
+  const version = await fetchJson<{ webSocketDebuggerUrl?: string }>(`http://127.0.0.1:${port}/json/version`);
+  return version?.webSocketDebuggerUrl ?? activePortEndpoint(port);
+};
+
 const browserSocket = (port: number): Promise<Cdp> => {
   const existing = browserSockets.get(port);
   if (existing) {
     return existing;
   }
-  const endpoint = activePortEndpoint(port);
-  if (!endpoint) {
-    return Promise.reject(
-      new Error(
-        `port ${port} serves no /json/list and no Chrome profile's DevToolsActivePort names it; turn on remote debugging at chrome://inspect/#remote-debugging`,
-      ),
-    );
-  }
-  process.stderr.write(`connecting to ${endpoint}: click Allow in Chrome if it asks\n`);
-  const socket = Cdp.connect(endpoint, { timeoutMs: APPROVAL_TIMEOUT_MS });
+  const socket = (async () => {
+    const endpoint = await browserSocketEndpoint(port);
+    if (!endpoint) {
+      throw new Error(
+        `port ${port} serves no /json/list and no Chrome profile's DevToolsActivePort names it; turn on remote debugging at chrome://inspect/#remote-debugging, or run pnpm perf relay`,
+      );
+    }
+    if (!endpoint.includes('/devtools/browser/relay')) {
+      process.stderr.write(`connecting to ${endpoint}: click Allow in Chrome if it asks (pnpm perf relay asks once)\n`);
+    }
+    return Cdp.connect(endpoint, { timeoutMs: APPROVAL_TIMEOUT_MS });
+  })();
   browserSockets.set(port, socket);
   socket.catch(() => browserSockets.delete(port));
   return socket;

@@ -26,9 +26,13 @@
     "build": "tsc"
   },
   "devDependencies": {
-    "@playwright/test": "catalog:"
+    "@playwright/test": "catalog:",
+    "@types/ws": "catalog:"
   },
   "publishConfig": {
     "access": "restricted"
+  },
+  "dependencies": {
+    "ws": "catalog:"
   }
 }

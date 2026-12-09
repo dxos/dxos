@@ -12,13 +12,16 @@ port works: a dev tab, a preview, the desktop app.
 For the user's own Chrome, ask them to open `chrome://inspect/#remote-debugging` and turn on
 **Allow remote debugging for this browser instance**. That listens on 9222 with no restart and keeps
 their profile, so the capture sees their real spaces. Chrome asks them to click Allow on each
-connection, so batch measurements into few runs. Do not ask them to relaunch Chrome with
+connection, so run `pnpm perf relay` in the background first: it holds one approved connection and
+shares it, so every later `--attach 9333` capture or CDP script needs no further approval. The relay
+asks for Allow once when it starts. Do not ask them to relaunch Chrome with
 `--remote-debugging-port`: since Chrome 136 that flag needs a separate `--user-data-dir`, which has
 none of their data.
 
 ```bash
-pnpm perf capture --attach 9222 --seconds 30                                  # while the user repeats X
-pnpm perf capture --attach 9222 --url localhost:5173 --reload --seconds 20    # profile a page load
+pnpm perf relay                                                               # background; Allow once
+pnpm perf capture --attach 9333 --seconds 30                                  # while the user repeats X
+pnpm perf capture --attach 9333 --url localhost:5173 --reload --seconds 20    # profile a page load
 ```
 
 `--url` keeps only realms whose URL contains the text, so the user's other tabs are left alone.
