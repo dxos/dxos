@@ -1003,3 +1003,43 @@ decision D-50: The EDGE `transcript` completes only on cancellation or a failure
   why: D-47 made every failure after connecting terminal, which also covered a transport drop that F-2.8 must reconnect, and a terminal stream ends the process under F-3.4.
   source: https://github.com/dxos/dxos/pull/14811
 ```
+
+```mdl
+decision D-51: The EDGE `CallsService` takes calls-service as a narrow port (`EdgeCallsBackend`: `findMeeting`, the live roster, and `grantAgent`, which checks the room's space and adds the hidden agent) and opens the socket through an injected `AgentSocketConnect`; on workerd that is `fetch` with `Upgrade`, because the `WebSocket` constructor cannot send `Authorization`. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-2.8]
+  why: calls-service has no agent-token route, no live-roster route, no membership check and no WorkerEntrypoint for compute-service yet; a port lets the implementation and its tests land first and the binding follow in dxos/edge.
+```
+
+```mdl
+decision D-52: The EDGE `transcript` attributes a segment to the socket's `speaker.display_name`, tracks humans by identity and device, and applies presence events that arrive while the roster is read after the roster, so a leave in that window ends the stream. A server close 1000 or `session.ended` completes it; 4403 and 4409 fail it; a `queue_overflow` close or a second `session.started` reconnects afresh with a gap; any other close resumes. Fills in [D-40], [D-50].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, F-2.7, F-2.8]
+  why: The agent socket carries no `name`; its `display_name` is the participant's `name`, which calls-service sets to the verified DID. RealtimeKit documents 4403 as a bad token or participant and 4409 as a replaced connection, neither of which a reconnect repairs.
+  source: https://developers.cloudflare.com/realtime/realtimekit/agents/
+```
+
+```mdl
+decision D-53: The Meeting Participant Process lives in plugin-meeting, dedupes on speaker, start and text, appends a gap as a `status` message, and listens in a fiber forked into its process scope; when the stream ends it arms `setAlarm(0)` and `onAlarm` ends the process. Fills in [D-42], [D-48].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2, F-3.3, F-3.4]
+  why: A core package cannot depend on plugin-calls' contract. `started_at` is to the second, so speaker and start alone merge two short lines. A durable handler must return quickly, and the runtime applies `succeed` and `fail` only when a handler returns.
+```
+
+```mdl
+question Q-9: How does compute-service give the Meeting Participant Process its EDGE `CallsService` and run the process?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5]
+  context: EDGE's plugin host serves only `call`-lifecycle contracts, built per call, so none can hold the agent socket for the process's life, and a plugin bundle cannot publish a durable process definition to EDGE.
+  options:
+    - compute-service registers the process by key and provides `CallsService` from its process Durable Object, built with `makeEdgeCallsService` over a calls-service binding. Recommended, because the socket then lives exactly as long as the process.
+    - A `HostServiceAdapter` in plugin-calls over a compute-service wire service, as plugin-agent's `BrainService` does.
+```
