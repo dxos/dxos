@@ -69,3 +69,4 @@ Numbers on today's versions, before any dependency changes, so the migration is 
 - [ ] **Remove `reIndexHeads` end to end** (deprecated no-op).
 - [ ] **Upstream** (drafted, not filed): Subduction 0.29 sends a record once per concurrent sync round, and gives no
       signal when a stored record is applied, which leaves the settle step a timing heuristic.
+- [ ] `RideCheckSpace.test.ts` › "the feature map states a feat block per card" failed once in CI on c1423ba2: the archive listed the `implementsItem` relations as F-1, F-3, F-4, F-2. It passed on fd03a7b3, and 23 of 23 times locally, including 20 runs at 4 in parallel. Trunk lists it as healthy on `main`. The relations get monotonic ids in a fixed loop, so find what reorders the export before touching the assertion.
