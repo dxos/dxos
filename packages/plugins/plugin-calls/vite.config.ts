@@ -16,6 +16,8 @@ export default defineConfig({
     'CallOperation': 'src/types/CallOperation.ts',
     'CallsCapabilities': 'src/types/CallsCapabilities.ts',
     'CallsEvents': 'src/types/CallsEvents.ts',
+    'CallsService': 'src/types/CallsService.ts',
+    'MediaService': 'src/types/MediaService.ts',
     'types': 'src/types/index.ts',
   },
   jsx: 'react',

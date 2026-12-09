@@ -35,6 +35,12 @@
       "path": "../../common/display-name"
     },
     {
+      "path": "../../common/effect"
+    },
+    {
+      "path": "../../common/errors"
+    },
+    {
       "path": "../../common/graph"
     },
     {

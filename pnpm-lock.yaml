@@ -4037,6 +4037,13 @@ importers:
       '@dxos/context':
         specifier: workspace:*
         version: link:../context
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../log
+    devDependencies:
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
 
   packages/common/context:
     dependencies:
@@ -10802,6 +10809,12 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../common/errors
       '@dxos/graph':
         specifier: workspace:*
         version: link:../../common/graph
