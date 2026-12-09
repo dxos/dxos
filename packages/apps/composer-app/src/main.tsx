@@ -811,7 +811,8 @@ const main = async () => {
       pluginRegistryProvider,
       plugins,
       defaults,
-      cacheEnabled: true,
+      // The mocked scene needs its own plugin set, which a profile's saved list would replace.
+      cacheEnabled: conf.scriptedModel !== 'service-discovery',
       safeMode,
       // The useLoading state machine ticks every `debounce` ms (Loading → FadeIn → FadeOut → Done),
       // so the gap between `Startup` activated and `<Placeholder>` dismissed is at least 2× debounce.
