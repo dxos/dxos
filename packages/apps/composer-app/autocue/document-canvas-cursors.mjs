@@ -531,7 +531,7 @@ export const steps = [
       }
       await bob.page.keyboard.up('Control');
       const after = await zoom();
-      if (after < 150) {
+      if (after <= before || after < 150) {
         throw new Error(`Bob's canvas zoomed from ${before}% to ${after}%, short of 150%`);
       }
       await bob.page.waitForTimeout(500);
