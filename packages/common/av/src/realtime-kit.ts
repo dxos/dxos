@@ -7,6 +7,8 @@
 export interface RealtimeKitSelf {
   /** This connection's peer id; transcripts name the peer that spoke. */
   readonly id: string;
+  /** The label this device joined with (its device key in a call). */
+  readonly customParticipantId?: string;
   /** The participant name, which calls-service sets to the verified identity DID. */
   readonly name?: string;
   readonly audioEnabled?: boolean;

@@ -150,7 +150,9 @@ export const planMarkdown = ({
     '## Teaser',
     '',
     clip
-      ? `${saved ? objectLink(CLIP_NAME, saved) : CLIP_NAME}, made by ${clip}, is saved in this space.`
+      ? saved
+        ? `${objectLink(CLIP_NAME, saved)}, made by ${clip}, is saved in this space.`
+        : `${CLIP_NAME} was made by ${clip}, but saving it in this space failed.`
       : 'No teaser was made.',
     '',
     `Spent $${spentOf(scraped, made).toFixed(3)} of the $${BUDGET_USD} budget.`,

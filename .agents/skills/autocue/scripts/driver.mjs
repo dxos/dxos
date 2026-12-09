@@ -181,7 +181,7 @@ if (!['screencast', 'x11'].includes(options.capture)) {
 }
 const x11 = !manual && !tauri && options.capture === 'x11';
 if (x11 && !canGrabX11()) {
-  console.error('--capture x11 needs Xvfb and an ffmpeg with x11grab on the path');
+  console.error('--capture x11 needs Xvfb and an ffmpeg with x11grab and libx264 on the path');
   process.exit(1);
 }
 mkdirSync(options.out, { recursive: true });

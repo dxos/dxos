@@ -83,7 +83,7 @@ export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOpti
         return Effect.fail(notJoined(meetingId));
       }
       return Effect.succeed([
-        toParticipant(meeting.self, meeting.self.id),
+        toParticipant(meeting.self, meeting.self.customParticipantId ?? ''),
         ...meeting
           .getRemoteParticipants()
           .map((participant) => toParticipant(participant, participant.customParticipantId ?? '')),

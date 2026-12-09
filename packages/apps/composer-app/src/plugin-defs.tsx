@@ -298,7 +298,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
   return [
     ...getCorePlugins(config),
     AssistantPlugin.make(assistantOptions(config.scriptedModel)),
-    ApifyPlugin.make(),
+    // Not in the mocked scene: a real registry on the same host would answer its scripted keys and bill.
+    config.scriptedModel !== 'service-discovery' && ApifyPlugin.make(),
     ApisGuruPlugin.make(),
     AutocuePlugin.make(),
     BoardPlugin.make(),
@@ -310,7 +311,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     ChessComPlugin.make(),
     ClaudePlugin.make(),
     CloudflarePlugin.make(),
-    CloudflareAiPlugin.make(),
+    // Not in the mocked scene: its video models are cheaper than the mock, so a price filter would pick one and bill.
+    config.scriptedModel !== 'service-discovery' && CloudflareAiPlugin.make(),
     CloudflareOsPlugin.make(),
     CodePlugin.make(),
     // Reads code-index through a `vite dev` route (see its vite plugin below in vite.config.ts); inert in a build.
