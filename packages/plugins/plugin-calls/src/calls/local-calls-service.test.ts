@@ -143,7 +143,7 @@ describe('local CallsService', () => {
       }),
     );
 
-    expect(segments.map(({ text }) => text)).toEqual(['before leaving']);
+    expect(segments).toMatchObject([{ text: 'before leaving' }]);
   });
 
   test('participants reads the session roster while joined', async ({ expect }) => {

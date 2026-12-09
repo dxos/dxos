@@ -65,6 +65,21 @@ export const SpeakerSegment = Schema.Struct({
 });
 export type SpeakerSegment = Schema.Schema.Type<typeof SpeakerSegment>;
 
+/** A span whose speech may be missing: the agent reconnected after RealtimeKit's resume grace period. */
+export const TranscriptGap = Schema.TaggedStruct('TranscriptGap', {
+  /** ISO-8601: when the agent WebSocket dropped. */
+  from: Schema.String,
+  /** ISO-8601: when the fresh connection subscribed. */
+  to: Schema.String,
+});
+export type TranscriptGap = Schema.Schema.Type<typeof TranscriptGap>;
+
+/** What the transcript stream carries, in arrival order. */
+export const TranscriptEvent = Schema.Union([SpeakerSegment, TranscriptGap]);
+export type TranscriptEvent = Schema.Schema.Type<typeof TranscriptEvent>;
+
+export const isTranscriptGap = Schema.is(TranscriptGap);
+
 /** Names a room by the ECHO URI of the object the call is for. */
 export const RoomRequest = Schema.Struct({ roomId: Schema.String });
 export type RoomRequest = Schema.Schema.Type<typeof RoomRequest>;
@@ -90,8 +105,8 @@ export const Contract = Service.make('org.dxos.service.calls', {
     findMeeting: { payload: RoomRequest, success: Schema.UndefinedOr(Schema.String) },
     /** The meeting's current roster, hidden participants marked. */
     participants: { payload: MeetingRequest, success: Schema.Array(Participant) },
-    /** Every speaker's final segments, once each, in arrival order, until the meeting's session ends. */
-    transcript: { payload: MeetingRequest, success: SpeakerSegment, stream: true },
+    /** Every speaker's final segments, once each, and each gap, in arrival order, until the meeting's session ends. */
+    transcript: { payload: MeetingRequest, success: TranscriptEvent, stream: true },
   },
   properties: {},
   events: {},
