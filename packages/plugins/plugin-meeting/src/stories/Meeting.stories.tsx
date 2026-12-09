@@ -98,12 +98,13 @@ const MeetingView = ({ invitation }: StoryArgs) => {
 
   return (
     <Layout.Flex column grow>
-      <Toolbar.Root>
-        <InviteActions space={space} />
-      </Toolbar.Root>
       <Layout.Flex column grow {...attention}>
         <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />
       </Layout.Flex>
+      {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
+      <Toolbar.Root classNames='fixed top-2 left-2 z-10 w-fit rounded-sm bg-modal-surface shadow-md'>
+        <InviteActions space={space} />
+      </Toolbar.Root>
     </Layout.Flex>
   );
 };
@@ -148,8 +149,8 @@ const InviteActions = ({ space }: { space: Space }) => {
 
   return (
     <>
-      <Button.Root icon='ph--link--regular' label='Copy invite link' disabled={!url} onClick={handleCopy} />
-      <Button.Root icon='ph--user-plus--regular' label='Open as guest' disabled={!url} onClick={handleOpen} />
+      <Button.Root icon='ph--link--regular' label='Copy invite link' iconOnly disabled={!url} onClick={handleCopy} />
+      <Button.Root icon='ph--user-plus--regular' label='Open as guest' iconOnly disabled={!url} onClick={handleOpen} />
     </>
   );
 };
@@ -187,7 +188,7 @@ const joinSpace = (client: Client, invitation: Invitation) =>
 const meta = {
   title: 'plugins/plugin-meeting/stories/Meeting',
   decorators: [
-    withLayout({ layout: 'fullscreen' }),
+    withLayout({ layout: 'column' }),
     withPluginManager<StoryArgs>(({ args }) => ({
       plugins: [
         ...CorePlugins.make(),
