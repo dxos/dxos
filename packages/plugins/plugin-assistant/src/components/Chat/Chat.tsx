@@ -81,6 +81,7 @@ import { type ChatDrawer, type ChatEvent } from './events.ts';
 import { LaneSurfaceWidget } from './LaneSurfaceWidget.tsx';
 import { objectCardWidget } from './ObjectCardWidget.tsx';
 import { SurfaceWidget } from './SurfaceWidget.tsx';
+import { ToolkitWidget } from './ToolkitWidget.tsx';
 
 //
 // Root
@@ -591,7 +592,7 @@ const buildMarkers = (messages: Message.Message[]): OutlineMarker[] => {
 
 const CHAT_THREAD_NAME = 'Chat.Thread';
 
-/** The plugin's `surface` and `lane` widgets layered over the package registry: they can dispatch a Surface. */
+/** The plugin's `surface`, `lane` and `toolkit` widgets layered over the package registry: they can dispatch a Surface. */
 const chatRegistry = {
   surface: {
     block: true,
@@ -600,6 +601,10 @@ const chatRegistry = {
   lane: {
     ...assistantRegistry.lane,
     Component: LaneSurfaceWidget,
+  },
+  toolkit: {
+    ...assistantRegistry.toolkit,
+    Component: ToolkitWidget,
   },
 } as const;
 

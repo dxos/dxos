@@ -119,6 +119,16 @@ export const serviceProvider: Maker<typeof Capabilities.ServiceProvider> = Capab
 );
 
 /**
+ * Module maker contributing a {@link Capabilities.ServiceRegistry}: a searchable catalog of services, such as an
+ * API marketplace. Gated on the startup pass like service providers, so a search during boot finds it.
+ */
+export const serviceRegistry: Maker<typeof Capabilities.ServiceRegistry> = Capability$.moduleMaker(
+  'ServiceRegistry',
+  Capabilities.ServiceRegistry,
+  { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
+);
+
+/**
  * Module maker contributing a {@link Capabilities.MachineProvider}: a source of machines (the host,
  * sandboxes) for the process manager's `MachineService`.
  */

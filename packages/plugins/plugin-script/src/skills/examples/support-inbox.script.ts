@@ -12,13 +12,15 @@ import { Database, DXN, Filter, Query } from '@dxos/echo';
 import { MemoryService } from '@dxos/echo-memory';
 import { Pipeline, Source } from '@dxos/pipeline';
 import { SupportStage } from '@dxos/pipeline-support';
-import { Message, TaskSet } from '@dxos/types';
+import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 const SupportInbox = Operation.make({
   meta: { key: DXN.make('com.example.operation.supportInbox'), name: 'Support inbox' },
   input: Schema.Struct({}),
   output: Schema.Void,
   services: [Database.Service, MemoryService.MemoryService],
+  // The stages make senders, organizations and tasks; a deployed function's database knows only the types it declares.
+  types: [Organization.Organization, Person.Person, Task.Task],
 });
 
 export default SupportInbox.pipe(

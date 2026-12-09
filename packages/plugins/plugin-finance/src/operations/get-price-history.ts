@@ -6,11 +6,17 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database } from '@dxos/echo';
-import * as CompanyOperation from '@dxos/plugin-finance/CompanyOperation';
-import * as Finance from '@dxos/plugin-finance/Finance';
+import { BaseError } from '@dxos/errors';
 
-import { InstrumentMissingSymbolError, YahooFetchError } from '../errors.ts';
-import { fetchPriceHistory, yahooTicker } from '../services/index.ts';
+import { CompanyOperation, Finance } from '#types';
+
+import * as PriceSources from '../prices/PriceSources.ts';
+
+/** Neither a symbol nor an instrument with one was given. */
+export class InstrumentMissingSymbolError extends BaseError.extend(
+  'InstrumentMissingSymbolError',
+  'Instrument is missing a primary symbol.',
+) {}
 
 const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = CompanyOperation.GetPriceHistory.pipe(
   Operation.withHandler(
@@ -20,20 +26,12 @@ const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = 
       if (!symbol) {
         return yield* Effect.fail(new InstrumentMissingSymbolError());
       }
-
-      const ticker = yahooTicker({
+      return yield* PriceSources.history({
         symbol,
         ...(instrument?.exchange ? { exchange: instrument.exchange } : {}),
         ...(instrument?.assetClass ? { assetClass: instrument.assetClass } : {}),
-      });
-      return yield* Effect.tryPromise({
-        try: () =>
-          fetchPriceHistory({
-            ticker,
-            ...(range !== undefined ? { range } : {}),
-            ...(since !== undefined ? { since } : {}),
-          }),
-        catch: (cause) => (cause instanceof YahooFetchError ? cause : new YahooFetchError(cause)),
+        ...(range !== undefined ? { range } : {}),
+        ...(since !== undefined ? { since } : {}),
       });
     }),
   ),

@@ -20,18 +20,19 @@ import * as Sink from 'effect/Sink';
 import * as EffectStdio from 'effect/Stdio';
 
 import {
-  Runner as CodeModeRunner,
   CodeModeSkill,
   EffectDialect,
   type Sandbox,
   type SandboxOperation,
   errorLine,
+  evaluate,
   answer as scriptAnswer,
 } from '@dxos/agent-code-mode';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Annotation, Database, Obj, Registry } from '@dxos/echo';
@@ -629,6 +630,8 @@ export type ScriptOptions = {
   | {
       /** Runs the script here, against the host's `database`; `Sandbox.inProcess` is not a security boundary. */
       readonly sandbox: Sandbox.Sandbox;
+      /** Spawns each script as a process, as a code-mode turn spawns each `eval` call. */
+      readonly processes: Process.Manager;
     }
   | {
       /** Hands the script to a runner that governs its calls itself, as EDGE's compute-service does. */
@@ -707,15 +710,14 @@ export const runScript = (
     if (resolved === undefined) {
       return failed('A script runs against one space: pass spaceId.');
     }
-    const request: ScriptRunner.Request = {
-      source: Operation.inlineScript(code, { dialect: Operation.ScriptDialects.Effect }),
-      spaceId: resolved,
-      skillTokens,
-      timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(timeout)),
-      maxOutput,
-    };
     if ('runner' in options) {
-      return yield* collectScript(options.runner, request);
+      return yield* collectScript(options.runner, {
+        source: Operation.inlineScript(code, { dialect: Operation.ScriptDialects.Effect }),
+        spaceId: resolved,
+        skillTokens,
+        timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(timeout)),
+        maxOutput,
+      });
     }
     const { database } = host;
     if (database === undefined) {
@@ -726,18 +728,26 @@ export const runScript = (
     );
     const stats = { calls: 0, callMs: 0 };
     const operations = yield* scriptOperations(registry, host, gate, { spaceId: resolved, skillTokens, stats });
-    const runner = CodeModeRunner.make({
+    const result = yield* evaluate({
+      code,
+      dialect: EffectDialect,
       sandbox: options.sandbox,
       runtime: Context.make(Database.Service, Database.makeService(db)).pipe(
         Context.add(
           Operation.Service,
           scriptOperationService(operations, documentationOperations(registry, db, operations)),
         ),
+        Context.add(Process.ManagerService, options.processes),
       ),
       operations,
-      dialects: { effect: EffectDialect },
-    });
-    const result = yield* collectScript(runner, request);
+      timeout,
+      maxOutput,
+    }).pipe(
+      Effect.match({
+        onSuccess: (output): ScriptResult => ({ output }),
+        onFailure: (output): ScriptResult => ({ output, error: errorLine(output) }),
+      }),
+    );
     return { ...result, stats: { ...stats } };
   }).pipe(
     // A failure before the program ran is the script's too: the caller is a model, which reads the message
@@ -746,8 +756,8 @@ export const runScript = (
   );
 
 /**
- * Runs `request` as no process and puts the answer together as a caller of a script process would: the text it
- * printed, with the failure as the last line when it failed.
+ * Runs `request` on a host's own runner, as no process, and puts the answer together as a caller of a script
+ * process would: the text it printed, with the failure as the last line when it failed.
  */
 const collectScript = Effect.fnUntraced(function* (
   runner: ScriptRunner.ScriptRunner,
