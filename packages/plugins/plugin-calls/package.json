@@ -83,6 +83,11 @@
       "types": "./dist/types/src/types/CallsService.d.ts",
       "import": "./dist/lib/CallsService.mjs"
     },
+    "./EdgeCallsService": {
+      "source": "./src/EdgeCallsService.ts",
+      "types": "./dist/types/src/EdgeCallsService.d.ts",
+      "import": "./dist/lib/ns/EdgeCallsService.mjs"
+    },
     "./MediaService": {
       "source": "./src/types/MediaService.ts",
       "types": "./dist/types/src/types/MediaService.d.ts",
