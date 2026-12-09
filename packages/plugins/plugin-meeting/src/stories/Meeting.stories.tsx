@@ -12,7 +12,8 @@
  * invite link opens the story as a guest that joins that space, so every tab shows the same meeting, its call and
  * its transcript.
  *
- * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`.
+ * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. With `audioFile` or `sampleAudio` set, the
+ * microphone is an audio file instead, so one participant produces speech with nobody speaking.
  */
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
@@ -56,6 +57,8 @@ import { Transcript } from '@dxos/types';
 import * as MeetingPlugin from '#meta';
 import { Meeting } from '#types';
 
+import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
+
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
 
@@ -68,6 +71,34 @@ const DISPLAY_NAMES = ['Astrid Holm', 'Bruno Okafor', 'Chiara Rossi', 'Dev Malho
 type StoryArgs = {
   /** A `Meeting` invite code: the tab joins the inviter's space instead of using a meeting of its own. */
   invitation?: string;
+  /** An audio file the microphone plays instead of the device, as Storybook's file control gives it. */
+  audioFile?: string | readonly string[];
+  /** Use the bundled stand-up recording as the microphone, when no `audioFile` is picked. */
+  sampleAudio?: boolean;
+};
+
+/** The URL the microphone plays, if the story mocks it. */
+const microphoneUrl = ({ audioFile, sampleAudio }: StoryArgs): string | undefined => {
+  const picked = typeof audioFile === 'string' ? audioFile : audioFile?.[0];
+  return picked || (sampleAudio ? SAMPLE_AUDIO_URL : undefined);
+};
+
+/** Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. */
+const useAudioFileMicrophone = (url: string | undefined) => {
+  useEffect(() => {
+    if (!url) {
+      return;
+    }
+    let restore: (() => void) | undefined;
+    let disposed = false;
+    void audioFileMicrophone(url)
+      .then((microphone) => (disposed ? microphone.restore() : (restore = microphone.restore)))
+      .catch((error) => log.catch(error));
+    return () => {
+      disposed = true;
+      restore?.();
+    };
+  }, [url]);
 };
 
 /**
@@ -85,7 +116,9 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
     : spaces.find((space) => space.properties.name === MEETING_SPACE_NAME);
 };
 
-const MeetingView = ({ invitation }: StoryArgs) => {
+const MeetingView = (args: StoryArgs) => {
+  const { invitation } = args;
+  useAudioFileMicrophone(microphoneUrl(args));
   const account = useTestAccount(HUB_URL);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
@@ -259,5 +292,9 @@ type Story = StoryObj<StoryArgs>;
 export const Default: Story = {
   name: 'Meeting',
   render: (args) => <MeetingView {...args} />,
-  argTypes: { invitation: { control: 'text' } },
+  argTypes: {
+    invitation: { control: 'text' },
+    audioFile: { control: { type: 'file', accept: 'audio/*' } },
+    sampleAudio: { control: 'boolean' },
+  },
 };
