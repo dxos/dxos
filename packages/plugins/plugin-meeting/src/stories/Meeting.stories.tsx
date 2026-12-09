@@ -146,21 +146,21 @@ const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string 
   }
 
   return (
-    <Layout.Flex column grow>
-      <Layout.Flex column grow {...attention}>
+    // Full width, half each: the meeting as Composer shows it, and the space's processes and trace, where EDGE transcribes.
+    <div className='grid h-dvh w-dvw grid-cols-2 divide-x divide-separator'>
+      <Layout.Flex column grow classNames='min-w-0' {...attention}>
         <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />
       </Layout.Flex>
+      <div className='min-w-0'>
+        <ProcessTracePanel space={space} />
+      </div>
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
       <div className='fixed bottom-2 left-2 z-10'>
         <Toolbar.Root classNames='w-fit rounded-sm bg-modal-surface shadow-md'>
           <InviteActions space={space} />
         </Toolbar.Root>
       </div>
-      {/* The space's processes and trace in the room right of the centred column: where EDGE is transcribing. */}
-      <div className='fixed inset-y-0 right-0 w-[calc((100vw-40rem)/2)] border-s border-separator'>
-        <ProcessTracePanel space={space} />
-      </div>
-    </Layout.Flex>
+    </div>
   );
 };
 
@@ -244,7 +244,7 @@ const joinSpace = (client: Client, invitation: Invitation) =>
 const meta = {
   title: 'plugins/plugin-meeting/stories/Meeting',
   decorators: [
-    withLayout({ layout: 'column' }),
+    withLayout({ layout: 'fullscreen' }),
     withPluginManager<StoryArgs>(({ args }) => ({
       // The trace panel's labels; Composer gets them from the assistant plugin, which the story does not load.
       capabilities: [Capability.contribute(AppCapabilities.Translations, traceTranslations)],
