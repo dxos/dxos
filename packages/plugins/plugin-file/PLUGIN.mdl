@@ -184,6 +184,25 @@ op Read
     FileTooLargeToReadError: the file is over the 10 MB read limit
 ```
 
+```mdl
+op CreateFromSource
+  key: org.dxos.operation.file.createFromSource
+  desc: |
+    Creates a File from serializable input, so an agent can reach it: base64
+    bytes with their declared type, or an HTTPS URL the host fetches (never a
+    private address). The stored type comes from the declaration or the
+    response's Content-Type, never the URL's extension. The new File is filed
+    into the space via SpaceOperation.AddObject, as an upload is, so it appears
+    in a collection in the navtree.
+  input:
+    source: { type: 'base64', mediaType: string, data: string } | { type: 'http', url: string }
+    name?: string
+  output: { object: File }
+  errors:
+    FileTooLargeError: the base64 arm decodes to more than 1 MB, or a fetch exceeds 10 MB
+    FileReadError: the payload does not decode, or the URL is refused or does not answer
+```
+
 ## Features
 
 ```mdl
@@ -480,6 +499,17 @@ decision D-2: op:Read takes a character range (`offset`, `length`) and its resul
     - A byte range: the cap is counted in characters of the decoded text, and a byte offset can land inside a multi-byte character.
     - Appending the notice to the text: a program that joins parts to parse them would have to strip it, so it is a block of its own.
     - Raising the cap: one read would then fill the model's context, and a file larger than any cap stays unreachable.
+```
+
+```mdl
+decision D-3: op:CreateFromSource files the new File in the space via SpaceOperation.AddObject, as an upload is, instead of only adding it to the database.
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CreateFromSource]
+  why: A file an agent saved was in the database but in no collection, so the navtree showed it only under Database while the documents the same agent wrote appeared under Collections.
+  rejected:
+    - Filing it from the caller: every agent program would have to repeat the step, and a model that forgets it leaves the file hidden.
 ```
 
 ## Appendix: Extension Definitions

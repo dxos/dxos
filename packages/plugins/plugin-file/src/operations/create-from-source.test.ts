@@ -6,12 +6,16 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import { afterEach, describe, test, vi } from 'vitest';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Operation from '@dxos/compute/Operation';
-import { Blob, Database } from '@dxos/echo';
+import { Blob, Collection, Database, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as SpaceOperationHandlerSet from '@dxos/plugin-space/SpaceOperationHandlerSet';
+import { rootCollectionRule } from '@dxos/plugin-space/testing';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
 import * as FilePlugin from '#meta';
@@ -20,7 +24,7 @@ import { FileCapabilities, FileOperation } from '#types';
 import { MAX_INLINE_SOURCE_BYTES } from './create-from-source.ts';
 import { FileReadError, FileTooLargeError } from './create.ts';
 
-await Harness.preload({ plugins: [ClientPlugin.make({}), FilePlugin.make()] });
+await Harness.preload({ plugins: [ClientPlugin.make({ types: [Collection.Collection] }), FilePlugin.make()] });
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -56,6 +60,23 @@ describe('FileOperation.CreateFromSource', () => {
         expect(blob.size).toBe(PNG.byteLength);
       }),
     );
+  });
+
+  // An agent's file must show in the navtree, as an uploaded one does.
+  test('files the new file in the space root collection', async ({ expect }) => {
+    const { harness, defaultSpace } = await setup();
+    await using _harness = harness;
+
+    const { object } = await harness.runPromise(
+      Operation.invoke(
+        FileOperation.CreateFromSource,
+        { source: { type: 'base64', mediaType: 'image/png', data: toBase64(PNG) }, name: 'filed.png' },
+        { spaceId: defaultSpace.id },
+      ),
+    );
+    const collections = await defaultSpace.db.query(Filter.type(Collection.Collection)).run();
+    const filed = collections.flatMap((collection) => collection.objects.map((ref) => ref.uri.toString()));
+    expect(filed.some((dxn) => dxn.endsWith(object.id))).toBe(true);
   });
 
   // A model wrapping a long base64 string is the common case, and `atob` rejects whitespace.
@@ -214,11 +235,24 @@ describe('FileOperation.CreateFromSource', () => {
 });
 
 const setup = async () => {
-  const harness = await Harness.createComposerTestApp({ plugins: [ClientPlugin.make({}), FilePlugin.make()] });
+  const harness = await Harness.createComposerTestApp({
+    plugins: [ClientPlugin.make({ types: [Collection.Collection] }), FilePlugin.make()],
+  });
   harness.capabilities.contribute({
     module: 'test',
     interface: FileCapabilities.Backend,
     implementation: { name: 'Inline (ECHO)', storage: Blob.Storage.inline },
+  });
+  // plugin-space's `AddObject` and its default-parent rule, which file the created File as the app does.
+  harness.capabilities.contribute({
+    module: 'test',
+    interface: Capabilities.OperationHandler,
+    implementation: SpaceOperationHandlerSet.handlers,
+  });
+  harness.capabilities.contribute({
+    module: 'test',
+    interface: AppCapabilities.DefaultParent,
+    implementation: rootCollectionRule,
   });
 
   const { defaultSpace } = await EffectEx.runAndForwardErrors(

@@ -32,7 +32,7 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
-import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
+import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, labelEvaluation, makeEvalToolkit } from './eval-tool.ts';
 import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
 
@@ -160,12 +160,13 @@ const runCodeModeTurn = ({
         Effect.gen(function* () {
           // Rebound each turn below, since a skill enabled mid-request changes what the operations are.
           let labelCall = labelEvalCall([]);
+          let labelRun = labelEvaluation([]);
           const evaluations = makeEvaluationLog();
           const request = new AiRequest.Request({
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
-                : append([annotateEvalBlocks(message, labelCall, evaluations)]).pipe(Effect.provide(runtime)),
+                : append([annotateEvalBlocks(message, labelCall, labelRun, evaluations)]).pipe(Effect.provide(runtime)),
           });
 
           yield* request.begin({
@@ -210,6 +211,7 @@ const runCodeModeTurn = ({
                 !dialect.database || !definition || !Operation.isHiddenInCodeMode(definition);
               const operations = (yield* projectOperations([lookups, ...skills], mcps)).filter(callable);
               labelCall = labelEvalCall(operations);
+              labelRun = labelEvaluation(operations);
               // The services `projectOperations` builds a toolkit against, held so a lookup made from the sandbox runs on them.
               const projection = yield* Effect.context<ProjectionServices>();
               // Re-reads the conversation's skills, so code that enabled one calls its operations in the same program.
@@ -360,8 +362,11 @@ const makeEvaluationLog = () => {
   };
 };
 
-/** What an `eval` block is annotated with: a call's label, or the operations a result's evaluation ran. */
-type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
+/**
+ * What an `eval` block is annotated with: a call's label, or what a result's evaluation ran — its operations, and its
+ * label once the services it called are known.
+ */
+type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations' | 'displayName'>;
 
 /**
  * Annotates the message's `eval` blocks before it reaches the feed, which is what the thread renders and what a
@@ -371,6 +376,7 @@ type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
 const annotateEvalBlocks = (
   message: Message.Message,
   labelCall: (block: ContentBlock.ToolCall) => CallLabel | undefined,
+  labelRun: (evaluation: Runner.Evaluation) => CallLabel | undefined,
   evaluations: ReturnType<typeof makeEvaluationLog>,
 ): Message.Message => {
   const annotations = message.blocks.map((block): EvalAnnotation | undefined => {
@@ -378,8 +384,16 @@ const annotateEvalBlocks = (
       return labelCall(block);
     }
     if (block._tag === 'toolResult' && block.name === EVAL_TOOL_NAME) {
-      const invocations = evaluations.take(block)?.invocations ?? [];
-      return invocations.length > 0 ? { invocations: [...invocations] } : undefined;
+      const evaluation = evaluations.take(block);
+      const invocations = evaluation?.invocations ?? [];
+      // Only where it names services: otherwise it says what the call's own label already does.
+      const label = evaluation?.services?.length ? labelRun(evaluation)?.displayName : undefined;
+      return invocations.length > 0 || label !== undefined
+        ? {
+            ...(invocations.length > 0 ? { invocations: [...invocations] } : {}),
+            ...(label !== undefined ? { displayName: label } : {}),
+          }
+        : undefined;
     }
     return undefined;
   });

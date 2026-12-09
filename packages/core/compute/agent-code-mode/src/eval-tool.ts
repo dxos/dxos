@@ -27,6 +27,7 @@ import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { DEFAULT_MAX_OUTPUT, makePrinter } from './printer.ts';
 import * as Runner from './Runner.ts';
 import type * as Sandbox from './Sandbox.ts';
+import { type ServiceCall, calledServices, recordServiceCalls } from './service-calls.ts';
 
 /**
  * Said after every result the model reads: a model that reads a program's output as a live session writes its next
@@ -180,6 +181,7 @@ const runAsProcess = Effect.fnUntraced(function* (
     invoke: (op, ...args) => forCall(turnOperations.invoke(op, ...args)),
     invokePromise: (op, ...args) => turnOperations.invokePromise(op, ...args),
   });
+  const services: ServiceCall[] = [];
   const runner = (runtime?: ScriptRunner.Runtime) =>
     Runner.make({
       ...options,
@@ -189,7 +191,9 @@ const runAsProcess = Effect.fnUntraced(function* (
           : Context.add(
               operations,
               ServiceBroker.ServiceBroker,
-              Context.get(runtime.context, ServiceBroker.ServiceBroker),
+              recordServiceCalls(Context.get(runtime.context, ServiceBroker.ServiceBroker), (call) =>
+                services.push(call),
+              ),
             ),
       operations: options.operations.map((operation) => ({
         ...operation,
@@ -197,7 +201,7 @@ const runAsProcess = Effect.fnUntraced(function* (
       })),
       dialects: { [dialect]: options.dialect },
       toolCallId,
-      onEvaluated: evaluation.set,
+      onEvaluated: (ran) => evaluation.set({ ...ran, services: [...services] }),
     });
   const parentThread = yield* Trace.CurrentThread;
   const handle = yield* Context.get(options.runtime, Process.ManagerService)
@@ -349,28 +353,42 @@ export type CallLabel = Pick<ContentBlock.ToolCall, 'displayName' | 'displayIcon
  */
 export const labelEvalCall =
   (operations: readonly SandboxOperation[]) =>
-  (block: ContentBlock.ToolCall): CallLabel | undefined => {
-    if (block.name !== EVAL_TOOL_NAME || !block.input) {
-      return undefined;
-    }
+  (block: ContentBlock.ToolCall): CallLabel | undefined =>
+    block.name !== EVAL_TOOL_NAME || !block.input ? undefined : labelCode(operations, evalCode(block.input));
 
-    const code = evalCode(block.input);
-    const invoked = operations
-      .map((operation) => ({ operation, index: firstMention(code, operationNames(operation)) }))
-      .filter(({ index }) => index >= 0)
-      .sort((left, right) => left.index - right.index)
-      .map(({ operation }) => operation);
-    if (invoked.length === 0) {
-      return undefined;
+/**
+ * Labels an evaluation once it has run after the services its code called through the broker, then the operations
+ * its code names: a broker call is no operation, so a program whose work is a service call (a paid one, say) is
+ * otherwise named after its bookkeeping, or not at all.
+ */
+export const labelEvaluation =
+  (operations: readonly SandboxOperation[]) =>
+  (evaluation: Runner.Evaluation): CallLabel | undefined => {
+    const label = labelCode(operations, evaluation.code);
+    const services = calledServices(evaluation.services ?? []);
+    if (services.length === 0) {
+      return label;
     }
-
-    // An icon only for a lone operation: a call spanning several has no one operation to picture.
-    const icon = invoked.length === 1 ? invoked[0].definition?.meta.icon : undefined;
-    return {
-      displayName: invoked.map(({ name, definition }) => definition?.meta.name ?? name).join(', '),
-      ...(icon && { displayIcon: icon }),
-    };
+    return { displayName: [...services, ...(label?.displayName ? [label.displayName] : [])].join(', ') };
   };
+
+const labelCode = (operations: readonly SandboxOperation[], code: string): CallLabel | undefined => {
+  const invoked = operations
+    .map((operation) => ({ operation, index: firstMention(code, operationNames(operation)) }))
+    .filter(({ index }) => index >= 0)
+    .sort((left, right) => left.index - right.index)
+    .map(({ operation }) => operation);
+  if (invoked.length === 0) {
+    return undefined;
+  }
+
+  // An icon only for a lone operation: a call spanning several has no one operation to picture.
+  const icon = invoked.length === 1 ? invoked[0].definition?.meta.icon : undefined;
+  return {
+    displayName: invoked.map(({ name, definition }) => definition?.meta.name ?? name).join(', '),
+    ...(icon && { displayIcon: icon }),
+  };
+};
 
 const operationNames = ({ name, definition }: SandboxOperation): string[] => {
   const key = definition === undefined ? undefined : String(definition.meta.key);
