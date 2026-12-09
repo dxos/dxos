@@ -86,12 +86,14 @@ export const FUNNEL = trim`
       }
 
       // \`spec.items\` says whether the organization is on the board; the arrangement says which column it is in.
-      const onBoard = board.spec.items.some((item) => Ref.equals(item, Ref.make(organization)));
+      const onBoard = board.spec.items.some(Ref.hasEntityId(organization.id));
       const current = stages.find((column) => board.arrangement.columns[column]?.ids.includes(organization.id));
       if (current === stage && onBoard) {
         return message;
       }
       Obj.update(board, (board) => {
+        // A column can be listed in \`arrangement.order\` before it has an entry in \`arrangement.columns\`.
+        board.arrangement.columns[stage] ??= { ids: [] };
         if (!onBoard) {
           board.spec.items.push(Ref.make(organization));
         }

@@ -103,8 +103,8 @@ const latestSections = (sections: ReadonlyArray<ProfileSectionText>): ProfileSec
     (section, index) => !sections.slice(index + 1).some((later) => sameHeading(later.heading, section.heading)),
   );
 
-/** A line that opens or closes a fenced code block. */
-const FENCE = /^\s*(```|~~~)/;
+/** A fence line: up to three spaces, then three or more backticks or tildes, then the info string (opening only). */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /** The section researched text goes before when the profile lacks it, so it sits above the sections the user fills. */
 const INSERT_BEFORE = 'Key Links';
@@ -120,12 +120,17 @@ export const applyProfileSections = (markdown: string, sections: ReadonlyArray<P
   const head: string[] = [];
   const blocks: { heading: string; lines: string[] }[] = [];
   // A `## ` line inside a fenced block (an example in the user's notes) is text, not a section.
-  let fenced = false;
+  // The open fence's marker: only a run of the same character, at least as long and with nothing after it, closes it.
+  let open: string | undefined;
   for (const line of markdown.split('\n')) {
-    if (FENCE.test(line)) {
-      fenced = !fenced;
+    const fence = FENCE.exec(line);
+    const inFence = open !== undefined || fence !== null;
+    if (fence && open === undefined) {
+      open = fence[1];
+    } else if (fence && fence[1][0] === open?.[0] && fence[1].length >= open.length && fence[2].trim() === '') {
+      open = undefined;
     }
-    const heading = fenced ? null : /^##\s+(.+?)\s*$/.exec(line);
+    const heading = inFence ? null : /^##\s+(.+?)\s*$/.exec(line);
     if (heading) {
       blocks.push({ heading: heading[1], lines: [] });
     } else {

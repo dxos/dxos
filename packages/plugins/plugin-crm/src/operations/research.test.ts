@@ -16,6 +16,8 @@ import { Organization, Person, ProfileOf } from '@dxos/types';
 import { CrmOperationHandlerSet } from '#operations';
 import { CrmOperation } from '#types';
 
+import { applyProfileSections } from './research.ts';
+
 const TestLayer = AssistantTestLayer({
   operationHandlers: CrmOperationHandlerSet,
   types: [Person.Person, Organization.Organization, Markdown.Document, Text.Text, ProfileOf.ProfileOf],
@@ -23,6 +25,14 @@ const TestLayer = AssistantTestLayer({
 });
 
 describe('Research operations', () => {
+  it('applyProfileSections ignores a heading inside a fence, even one holding a shorter or different fence', ({
+    expect,
+  }) => {
+    const notes = ['## Notes', '', '~~~', '```', '## Risks', '~~~', 'After the example.'].join('\n');
+    const result = applyProfileSections(`# Lumenlabs\n\n${notes}`, [{ heading: 'Risks', body: 'A late quote.' }]);
+    expect(result).toBe(`# Lumenlabs\n\n${notes}\n## Risks\n\nA late quote.\n`);
+  });
+
   it.effect(
     'ResearchPerson scaffolds a profile document linked via ProfileOf',
     Effect.fnUntraced(

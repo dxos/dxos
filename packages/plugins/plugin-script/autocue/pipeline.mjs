@@ -163,12 +163,12 @@ const ADDED_STAGES = [
       'Add a stage that keeps the company of each contact who writes to me on my Sales funnel, in the stage their mail suggests.',
     caption: "Each contact's company on the Sales funnel",
     holds: async (page) => {
-      const { placements, organizations } = await funnelCount(page);
-      return placements === CORRESPONDENTS && organizations === CORRESPONDENTS;
+      const { members, placements, organizations } = await funnelCount(page);
+      return [members, placements, organizations].every((count) => count === CORRESPONDENTS);
     },
     describe: async (page) => {
-      const { placements, organizations } = await funnelCount(page);
-      return `The Sales funnel places ${organizations} organizations in ${placements} cards, not each of the ${CORRESPONDENTS} contacts' companies once.`;
+      const { members, placements, organizations } = await funnelCount(page);
+      return `The Sales funnel holds ${members} members and ${placements} placements, ${organizations} of the space's organizations both, not each of the ${CORRESPONDENTS} contacts' companies once.`;
     },
     // It needs the organization the contacts stage saves, so it runs after that stage.
     order: (stages) => {
@@ -308,7 +308,10 @@ const draftCount = (page) =>
         const { client, DXN, Filter } = globalThis.dxos;
         const space = client.spaces.get().find((space) => space.properties?.name === name);
         const messages = await space.db.query(Filter.type(DXN.make('org.dxos.type.message'))).run();
-        const drafts = messages.filter((message) => message.parentMessage);
+        // A forward draft names its message too; only a reply counts.
+        const drafts = messages.filter(
+          (message) => message.parentMessage && !/^fwd?:/i.test(message.properties?.subject ?? ''),
+        );
         return { drafts: drafts.length, answered: new Set(drafts.map((draft) => draft.parentMessage)).size };
       } catch {
         return { drafts: 0, answered: 0 };
@@ -317,7 +320,7 @@ const draftCount = (page) =>
     { name: SPACE },
   );
 
-/** The Sales funnel's cards and how many organizations they place: each organization should have one card. */
+/** The Sales funnel's members, its placements, and how many of the space's organizations are both: each should be, once. */
 const funnelCount = (page) =>
   page.evaluate(
     async ({ name, board }) => {
@@ -329,9 +332,18 @@ const funnelCount = (page) =>
         const ids = (funnel?.arrangement.order ?? []).flatMap(
           (column) => funnel.arrangement.columns[column]?.ids ?? [],
         );
-        return { placements: ids.length, organizations: new Set(ids).size };
+        // The board shows the members in `spec.items`; a placement without one makes no card.
+        const members = (funnel?.spec.items ?? []).map((item) => item.uri.split('/').at(-1));
+        const placed = new Set(ids);
+        // The contacts stage saved exactly the expected organizations, so the space's are the ones to find.
+        const organizations = await space.db.query(Filter.type(DXN.make('org.dxos.type.organization'))).run();
+        return {
+          members: members.length,
+          placements: ids.length,
+          organizations: organizations.filter(({ id }) => members.includes(id) && placed.has(id)).length,
+        };
       } catch {
-        return { placements: 0, organizations: 0 };
+        return { members: 0, placements: 0, organizations: 0 };
       }
     },
     { name: SPACE, board: FUNNEL },
