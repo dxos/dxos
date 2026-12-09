@@ -55,7 +55,8 @@ const union = (
 
 /**
  * Whether EDGE accepted a spawn: the queued spawn returns before the host answers, and a refusal, such as an EDGE that
- * does not host the process, shows only later as a failed process. A spawn not settled in time is trusted.
+ * does not host the process, shows only later as a failed process. A spawn the host has not taken in time counts as
+ * refused: an EDGE that keeps failing the request never answers at all.
  */
 const accepted = (manager: Process.Manager, process: Process.Process, meeting: URI.URI, space: SpaceId) =>
   Effect.gen(function* () {
@@ -72,7 +73,7 @@ const accepted = (manager: Process.Manager, process: Process.Process, meeting: U
       }
       yield* Effect.sleep(SPAWN_ACCEPT_POLL);
     }
-    return true;
+    return false;
   });
 
 /** Submits `input`, reporting a refusal (a process that has ended) instead of failing. */
@@ -106,7 +107,10 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
     }
     const onEdge = yield* manager.spawn(definition, { ...options, location: { kind: 'edge', space } }).pipe(
       Effect.flatMap((process) =>
-        accepted(manager, process, meeting, space).pipe(Effect.map((ok) => (ok ? process : undefined))),
+        accepted(manager, process, meeting, space).pipe(
+          // A spawn not yet delivered is dropped from the queue rather than left to start later beside the tab's.
+          Effect.flatMap((ok) => (ok ? Effect.succeed(process) : process.terminate().pipe(Effect.as(undefined)))),
+        ),
       ),
       // A client without EDGE process control still transcribes the call from this device's own session; a cancelled
       // start spawns nothing more.
