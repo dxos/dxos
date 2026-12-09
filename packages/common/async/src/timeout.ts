@@ -63,10 +63,10 @@ export const asyncTimeout = async <T>(promise: Promise<T>, timeout: number, err?
   }
 
   let timeoutId: NodeJS.Timeout;
-  const throwable = err === undefined || typeof err === 'string' ? new TimeoutError(timeout, err) : err;
   const timeoutPromise = new Promise<T>((resolve, reject) => {
     timeoutId = setTimeout(() => {
-      reject(throwable);
+      // Built only on expiry: capturing a stack on every call is most of the cost of a call that completes in time.
+      reject(err === undefined || typeof err === 'string' ? new TimeoutError(timeout, err) : err);
     }, timeout);
 
     unrefTimeout(timeoutId);

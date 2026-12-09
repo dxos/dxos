@@ -4,7 +4,6 @@
 
 import { invariant } from '@dxos/invariant';
 
-import { TimeoutError } from './errors.ts';
 import { asyncTimeout } from './timeout.ts';
 
 export type TriggerOptions = {
@@ -47,7 +46,7 @@ export class Trigger<T = void> {
    */
   async wait({ timeout }: { timeout?: number } = {}): Promise<T> {
     if (timeout) {
-      return asyncTimeout(this._promise, timeout, new TimeoutError(timeout));
+      return asyncTimeout(this._promise, timeout);
     } else {
       return this._promise;
     }
