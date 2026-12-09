@@ -34,6 +34,7 @@ import { Message, Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
+import * as ParticipantControl from './ParticipantControl.ts';
 
 type Events = Queue.Queue<CallsService.TranscriptEvent, Service.Failure | Cause.Done>;
 
@@ -186,7 +187,7 @@ describe('MeetingParticipantProcess', () => {
       const calls = fakeCalls(events);
       yield* Effect.gen(function* () {
         const { meeting, feed } = yield* createMeeting;
-        const handle = yield* spawn(meeting, { listenWindowMs: 100 });
+        const handle = yield* spawn(meeting, { listenWindowMs: 100, alarmDelayMs: 10 });
         for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 3; turn++) {
           yield* Effect.sleep('10 millis');
         }
@@ -233,4 +234,49 @@ describe('MeetingParticipantProcess', () => {
       MeetingParticipantProcess.dedupeKey({ ...line, text: 'other' }),
     );
   });
+});
+
+describe('ParticipantControl', () => {
+  /** The meeting's participant processes, as the app's process manager lists them. */
+  const processesOf = (meeting: Meeting.Meeting) =>
+    Effect.flatMap(Process.ManagerService, (manager) =>
+      manager.list({ key: MeetingParticipantProcess.KEY, target: Obj.getURI(meeting) }),
+    );
+
+  it.live(
+    'start falls back to this host without EDGE, reuses a running process, stop ends it, and a restart spawns anew',
+    () =>
+      Effect.gen(function* () {
+        const events = yield* makeEvents();
+        const calls = fakeCalls(events);
+        yield* Effect.gen(function* () {
+          const { meeting } = yield* createMeeting;
+          const manager = yield* Process.ManagerService;
+
+          // The test host has no EDGE process control, as a client without EDGE has none.
+          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
+          for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
+            yield* Effect.sleep('10 millis');
+          }
+          const started = yield* processesOf(meeting);
+          expect(started).toHaveLength(1);
+          expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
+
+          yield* ParticipantControl.stop(manager, meeting);
+          const handle = yield* manager.attach(started[0].pid);
+          expect((yield* untilEnded(handle))._tag).toBe('Success');
+          expect(calls.record.closed).toBe(1);
+
+          // Starting again after a stop spawns a fresh process rather than reusing the stopped one.
+          yield* ParticipantControl.start(manager, { meeting, meetingId: 'rtk-meeting' });
+          for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
+            yield* Effect.sleep('10 millis');
+          }
+          expect(calls.record.meetingIds).toEqual(['rtk-meeting', 'rtk-meeting']);
+          expect((yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state))).toHaveLength(1);
+          yield* ParticipantControl.stop(manager, meeting);
+        }).pipe(Effect.provide(makeLayer(calls.client)));
+      }),
+  );
 });

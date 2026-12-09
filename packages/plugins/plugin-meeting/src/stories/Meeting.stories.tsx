@@ -13,29 +13,25 @@
  * its transcript.
  *
  * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. With `audioFile` or `sampleAudio` set, the
- * microphone is an audio file instead, so one participant produces speech with nobody speaking. Run participant
- * process spawns the Meeting Participant Process for the joined call, in this tab or on EDGE as `processHost` says; it
- * listens through `CallsService` and writes each line to the meeting's transcript feed, which the Transcript tab shows.
+ * microphone is an audio file instead, so one participant produces speech with nobody speaking. Start transcription in
+ * the call's menu spawns the Meeting Participant Process on EDGE (in this tab when EDGE cannot host it); its agent joins
+ * the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop transcription
+ * ends the process and the agent leaves. `edge` picks the EDGE: preview, dev or a local stack.
  */
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
-import * as Process from '@dxos/compute/Process';
-import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
@@ -65,7 +61,6 @@ import { Transcript } from '@dxos/types';
 import * as MeetingPlugin from '#meta';
 import { Meeting } from '#types';
 
-import * as MeetingParticipantProcess from '../process/MeetingParticipantProcess.ts';
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
 
 /** The EDGEs the story can run against; a story URL's args cannot carry a URL, so the `edge` arg names one. */
@@ -91,8 +86,6 @@ type StoryArgs = {
   audioFile?: string | readonly string[];
   /** Use the bundled stand-up recording as the microphone, when no `audioFile` is picked. */
   sampleAudio?: boolean;
-  /** Where Run participant process spawns the process: this tab's process host, or EDGE in the meeting's space. */
-  processHost?: 'local' | 'edge';
   /** The EDGE the story runs against; preview by default. */
   edge?: keyof typeof EDGE_URLS;
 };
@@ -157,7 +150,6 @@ const MeetingView = (args: StoryArgs) => {
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
       <Toolbar.Root classNames='fixed top-2 left-2 z-10 w-fit rounded-sm bg-modal-surface shadow-md'>
         <InviteActions space={space} />
-        <ParticipantProcessAction space={space} meeting={meeting} host={args.processHost ?? 'local'} />
       </Toolbar.Root>
     </Layout.Flex>
   );
@@ -207,68 +199,6 @@ const InviteActions = ({ space }: { space: Space }) => {
       <Button.Root icon='ph--link--regular' label='Copy invite link' iconOnly disabled={!url} onClick={handleCopy} />
       <Button.Root icon='ph--user-plus--regular' label='Open as guest' iconOnly disabled={!url} onClick={handleOpen} />
     </>
-  );
-};
-
-type ParticipantProcessActionProps = { space: Space; meeting: Meeting.Meeting; host: 'local' | 'edge' };
-
-/**
- * Spawns the Meeting Participant Process for the call this tab has joined, through the app's process manager: in this
- * tab, where it listens through the local `CallsService`, or on EDGE, where compute-service hosts it. It writes the
- * meeting's transcript feed. A second click stops it; a refused spawn shows its reason in the button's label.
- */
-const ParticipantProcessAction = ({ space, meeting, host }: ParticipantProcessActionProps) => {
-  const runtime = Hooks.useProcessManagerRuntime();
-  const media = Hooks.useCapability(CallsCapabilities.MediaService);
-  const { meetingId, connection } = useAtomValue(media.state);
-  const [process, setProcess] = useState<Process.Process<MeetingParticipantProcess.Input>>();
-  const [failure, setFailure] = useState<string>();
-
-  const handleClick = useCallback(() => {
-    if (process) {
-      void runtime.runPromise(process.submitInput({ _tag: 'stop' })).catch((error) => log.catch(error));
-      setProcess(undefined);
-      return;
-    }
-    if (!meetingId) {
-      return;
-    }
-    setFailure(undefined);
-    void runtime
-      .runPromise(
-        Effect.gen(function* () {
-          const manager = yield* Process.ManagerService;
-          const handle = yield* manager.spawn(MeetingParticipantProcess.make(), {
-            name: 'Meeting participant',
-            target: Obj.getURI(meeting),
-            environment: { space: space.id },
-            location: host === 'edge' ? { kind: 'edge', space: space.id } : { kind: 'local' },
-          });
-          yield* handle.submitInput({ _tag: 'listen', meetingId });
-          return handle;
-        }).pipe(Effect.provide(ServiceBroker.provide({ space: space.id }, Process.ManagerService))),
-      )
-      .then(setProcess)
-      .catch((error) => {
-        log.catch(error);
-        setFailure(error instanceof Error ? error.message : String(error));
-      });
-  }, [runtime, process, meetingId, meeting, space, host]);
-
-  return (
-    <Button.Root
-      icon={process ? 'ph--stop--regular' : failure ? 'ph--warning--regular' : 'ph--waveform--regular'}
-      label={
-        process
-          ? `Stop participant process (${host})`
-          : failure
-            ? `Participant process failed to start on ${host}: ${failure}`
-            : `Run participant process (${host})`
-      }
-      iconOnly
-      disabled={!process && (connection !== 'joined' || !meetingId)}
-      onClick={handleClick}
-    />
   );
 };
 
@@ -381,7 +311,6 @@ export const Default: Story = {
     invitation: { control: 'text' },
     audioFile: { control: { type: 'file', accept: 'audio/*' } },
     sampleAudio: { control: 'boolean' },
-    processHost: { control: 'inline-radio', options: ['local', 'edge'] },
     edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
   },
 };

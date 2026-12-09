@@ -11,7 +11,6 @@ import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsEvents from '@dxos/plugin-calls/CallsEvents';
-import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import { trim } from '@dxos/util';
 
@@ -53,7 +52,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     Capability.lazyModule(
       'CallExtension',
       {
-        requires: [MeetingCapabilities.State, CallsCapabilities.Manager, ClientCapabilities.IdentityService],
+        requires: [MeetingCapabilities.State, CallsCapabilities.Manager],
         provides: [],
         // The module subscribes to the call manager, which rides the client-initialized event, so the two
         // features starting is not enough for the pull to find it.

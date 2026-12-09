@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -45,6 +46,13 @@ export const LISTEN_WINDOW_MS = 10 * 60_000;
 
 /** An alarm past the window, re-armed when the window ends; it fires only if the host died while listening. */
 const WATCHDOG_MARGIN_MS = 60_000;
+
+/**
+ * How far ahead listening is scheduled: past compute-service's 500 ms settle horizon, so each window runs in an alarm
+ * invocation of its own rather than inside the request or the previous alarm that scheduled it, whose end would drop
+ * the agent socket.
+ */
+export const ALARM_DELAY_MS = 1_000;
 
 /** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
 const SEEN_LIMIT = 500;
@@ -99,9 +107,11 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
 export type Options = {
   /** How long one alarm listens; {@link LISTEN_WINDOW_MS} unless a test shortens it. */
   listenWindowMs?: number;
+  /** How far ahead listening is scheduled; {@link ALARM_DELAY_MS} unless a test shortens it. */
+  alarmDelayMs?: number;
 };
 
-export const make = ({ listenWindowMs = LISTEN_WINDOW_MS }: Options = {}) =>
+export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_DELAY_MS }: Options = {}) =>
   Operation.makeDurable({
     key: KEY,
     name: 'Meeting participant',
@@ -156,8 +166,11 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS }: Options = {}) =>
 
         /** Set by `stop`: the process is ending, so no alarm listens again. */
         let stopped = false;
-        /** The stream the current alarm is reading, which `stop` interrupts. */
-        let listener: Fiber.Fiber<void, unknown> | undefined;
+        /**
+         * Signalled by `stop`. The listener runs in the alarm's invocation, so `stop`, which arrives in another, only
+         * signals and returns: awaiting an interruption across invocations would hold its request open.
+         */
+        const stopSignal = yield* Deferred.make<void>();
 
         /**
          * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
@@ -167,22 +180,28 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS }: Options = {}) =>
           Effect.gen(function* () {
             yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
             const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
-            listener = fiber;
-            const exit = yield* Fiber.await(fiber).pipe(Effect.timeoutOption(Duration.millis(listenWindowMs)));
-            listener = undefined;
+            const outcome = yield* Fiber.await(fiber).pipe(
+              Effect.map((exit) => ({ _tag: 'ended' as const, exit })),
+              Effect.raceFirst(Deferred.await(stopSignal).pipe(Effect.as({ _tag: 'stopped' as const }))),
+              Effect.timeoutOption(Duration.millis(listenWindowMs)),
+            );
+            if (Option.isNone(outcome) || outcome.value._tag === 'stopped') {
+              // Interrupting the stream closes the agent's socket from the invocation that opened it.
+              yield* Fiber.interrupt(fiber);
+              if (Option.isNone(outcome) && !stopped) {
+                yield* ctx.setAlarm(alarmDelayMs);
+              }
+              return;
+            }
+            const { exit } = outcome.value;
             if (stopped) {
               return;
             }
-            if (Option.isNone(exit)) {
-              yield* Fiber.interrupt(fiber);
-              yield* ctx.setAlarm(0);
-              return;
-            }
-            if (Exit.isSuccess(exit.value)) {
+            if (Exit.isSuccess(exit)) {
               ctx.succeed();
             } else {
-              log.warn('meeting transcript failed', { meetingId, cause: exit.value.cause });
-              ctx.fail(new Error(`The meeting's transcript failed: ${String(exit.value.cause)}`));
+              log.warn('meeting transcript failed', { meetingId, cause: exit.cause });
+              ctx.fail(new Error(`The meeting's transcript failed: ${String(exit.cause)}`));
             }
           });
 
@@ -204,14 +223,11 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS }: Options = {}) =>
               switch (input._tag) {
                 case 'listen':
                   yield* MeetingIdCell.set(input.meetingId);
-                  yield* ctx.setAlarm(0);
+                  yield* ctx.setAlarm(alarmDelayMs);
                   return;
                 case 'stop': {
                   stopped = true;
-                  // Interrupting the listener closes the stream, and with it the agent's socket.
-                  if (listener) {
-                    yield* Fiber.interrupt(listener);
-                  }
+                  yield* Deferred.succeed(stopSignal, undefined);
                   yield* appendPending;
                   ctx.succeed();
                   return;
