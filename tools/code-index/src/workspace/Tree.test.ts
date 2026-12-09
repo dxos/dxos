@@ -256,6 +256,9 @@ describe('Tree', () => {
     expect(await childrenOf(Protocol.TREE_ROOT)).toEqual(['fixture/repo']);
     expect(await childrenOf('repo:fixture/repo')).toEqual(['packages', 'README.md']);
     const [packages] = await withTree((tree) => tree.children(['dir:packages']));
+    const [repo] = await withTree((tree) => tree.children(['repo:fixture/repo']));
+    // Only a directory of documents starts closed; one that leads to a package opens.
+    expect(repo.children.find((node) => node.label === 'packages')?.docsOnly).toBeUndefined();
     expect(packages.children).toEqual([
       expect.objectContaining({ label: '@fixture/app', kind: 'package', detail: 'app' }),
       expect.objectContaining({ id: `pkg:${pkg}`, label: '@fixture/lib', kind: 'package', detail: 'lib' }),
@@ -274,6 +277,7 @@ describe('Tree', () => {
       ['PLUGIN.mdl', 'file', true],
       ['CHANGES.md', 'file', false],
     ]);
+    expect(appChildren.children.find((node) => node.label === 'docs')?.docsOnly).toBe(true);
     expect(await childrenOf('dir:packages/app/docs')).toEqual(['GUIDE.md']);
     expect(await childrenOf('src:packages/app/src/services')).toEqual(['Sandbox.ts', 'NOTES.md']);
 

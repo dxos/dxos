@@ -97,6 +97,8 @@ export class TreeNode extends Schema.Class<TreeNode>('code-index/TreeNode')({
   exported: Schema.optional(Schema.Boolean),
   /** What the reasoner says it is in this codebase (`schema`, `echo-type`, `operation`, `plugin`), where it says. */
   role: Schema.optional(Schema.String),
+  /** `true` for a `dir` that leads to no package, only documents; absent elsewhere. */
+  docsOnly: Schema.optional(Schema.Boolean),
 }) {}
 
 /**

@@ -1011,6 +1011,7 @@ export const make = (store: Store.Api, root: string) =>
           names.add(pkg.path.slice(prefix.length).split('/')[0]);
         }
       }
+      const toPackages = new Set(names);
       // Docs outside any package's code (a `docs/` folder, a README at the root) reach the tree through their directory.
       const inDir = docsIn(docs, dir, skip);
       for (const name of inDir.subdirs) {
@@ -1029,7 +1030,13 @@ export const make = (store: Store.Api, root: string) =>
                   branch: true,
                   detail: name,
                 })
-              : new Protocol.TreeNode({ id: `${DIR}${path}`, label: name, kind: 'dir', branch: true });
+              : new Protocol.TreeNode({
+                  id: `${DIR}${path}`,
+                  label: name,
+                  kind: 'dir',
+                  branch: true,
+                  ...(toPackages.has(name) ? {} : { docsOnly: true }),
+                });
           })
           .toSorted(byLabel),
         ...inDir.files,

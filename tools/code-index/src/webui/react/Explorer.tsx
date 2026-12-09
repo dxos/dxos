@@ -85,7 +85,8 @@ const TREE_ID = 'code-index-tree';
 /** Nodes the tree opens on first sight: everything down to, but not into, a package. */
 const openByDefault = (node: Protocol.TreeNode | undefined, comparing: boolean): boolean =>
   node?.kind === 'repo' ||
-  node?.kind === 'dir' ||
+  // Opening every directory of documents lays out thousands of rows, which each change to the tree walks again.
+  (node?.kind === 'dir' && !node.docsOnly) ||
   // A comparison is a handful of files, so it opens down to them.
   (comparing && node?.kind === 'package');
 
