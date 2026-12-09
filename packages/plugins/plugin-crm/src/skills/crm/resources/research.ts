@@ -37,7 +37,8 @@ export const RESEARCH = trim`
     below word for word with the organization's name and the mail, oldest first, then split its answer at the
     \`## \` headings and pass the sections to the operation. Each replaces its section in the document; the sections
     the user writes stay.
-  - Research each organization once per run: keep a set of the organizations the stage has handled.
+  - Research each organization once per run, and again if a contact saved later in the run adds to its people: keep
+    each organization's people as the stage last saw them.
   - A message's organization is its sender's: the Person whose email matches, then that person's \`organization\`.
     A sender who is not a contact has none, so a newsletter or a cold pitch gets no document.
   - Count a document only when the operation returns \`created: true\`.
@@ -72,17 +73,17 @@ export const RESEARCH = trim`
     ...[item.properties?.to, item.properties?.cc].flatMap((list) => parseAddressList(list).map((entry) => entry.email)),
   ];
 
-  const researched = new Set();
+  // Each organization's people when the stage last judged it.
+  const researched = new Map();
   const research = Stage.map('research-organization', (message) =>
     Effect.gen(function* () {
       const people = yield* Database.query(Filter.type(Person)).run;
       const email = normalizeEmail(message.sender?.email);
       const person = people.find((person) => person.emails?.some((entry) => normalizeEmail(entry.value) === email));
       const organization = person?.organization ? yield* Database.load(person.organization) : undefined;
-      if (!organization || researched.has(organization.id)) {
+      if (!organization) {
         return message;
       }
-      researched.add(organization.id);
 
       // All the mail with the organization's people, both ways.
       const members = new Set();
@@ -91,6 +92,12 @@ export const RESEARCH = trim`
           (other.emails ?? []).forEach((entry) => members.add(normalizeEmail(entry.value)));
         }
       }
+      // Judged again only when a contact saved later in the run has added to its people, and so to its mail.
+      const seen = [...members].sort().join(',');
+      if (researched.get(organization.id) === seen) {
+        return message;
+      }
+      researched.set(organization.id, seen);
       const mail = messages
         .filter((item) => addressesOf(item).some((address) => members.has(normalizeEmail(address))))
         .sort((left, right) => left.created.localeCompare(right.created))

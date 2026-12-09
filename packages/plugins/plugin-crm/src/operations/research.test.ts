@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import { test } from 'vitest';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
@@ -25,7 +26,7 @@ const TestLayer = AssistantTestLayer({
 });
 
 describe('Research operations', () => {
-  it('applyProfileSections ignores a heading inside a fence, even one holding a shorter or different fence', ({
+  test('applyProfileSections ignores a heading inside a fence, even one holding a shorter or different fence', ({
     expect,
   }) => {
     const notes = ['## Notes', '', '~~~', '```', '## Risks', '~~~', 'After the example.'].join('\n');

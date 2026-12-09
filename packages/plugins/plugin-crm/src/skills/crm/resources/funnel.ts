@@ -19,8 +19,8 @@ export const FUNNEL = trim`
     its id sits in the arrangement. The columns, in order, are \`arrangement.order\`.
   - A message's organization is its sender's: the Person whose email matches, then that person's \`organization\`.
     A sender who is not a contact has none, so a newsletter or a cold pitch stays off the board.
-  - Judge each organization once per run, from all the mail with its people, and ask the model for one of the
-    board's column names. Take the answer only when it names a column; otherwise leave the card where it is.
+  - Judge each organization once per run, and again if a contact saved later in the run adds to its people, from
+    all the mail with its people. Ask the model for one of the board's column names. Take the answer only when it names a column; otherwise leave the card where it is.
   - Add an organization the board does not hold (check \`spec.items\`, not the columns: a card can be on the board
     before it has a column), and move one whose stage changed. Count only an organization you add.
 
@@ -42,7 +42,8 @@ export const FUNNEL = trim`
     ...[item.properties?.to, item.properties?.cc].flatMap((list) => parseAddressList(list).map((entry) => entry.email)),
   ];
 
-  const placed = new Set();
+  // Each organization's people when the stage last judged it.
+  const placed = new Map();
   const funnel = Stage.map('sales-funnel', (message) =>
     Effect.gen(function* () {
       // Read when the message reaches the stage, so a contact saved earlier in this run is found.
@@ -50,10 +51,9 @@ export const FUNNEL = trim`
       const email = normalizeEmail(message.sender?.email);
       const person = people.find((person) => person.emails?.some((entry) => normalizeEmail(entry.value) === email));
       const organization = person?.organization ? yield* Database.load(person.organization) : undefined;
-      if (!board || !organization || placed.has(organization.id)) {
+      if (!board || !organization) {
         return message;
       }
-      placed.add(organization.id);
 
       // All the mail with the organization's people, oldest first, both ways.
       const members = new Set();
@@ -62,6 +62,12 @@ export const FUNNEL = trim`
           (other.emails ?? []).forEach((entry) => members.add(normalizeEmail(entry.value)));
         }
       }
+      // Judged again only when a contact saved later in the run has added to its people, and so to its mail.
+      const seen = [...members].sort().join(',');
+      if (placed.get(organization.id) === seen) {
+        return message;
+      }
+      placed.set(organization.id, seen);
       const mail = messages
         .filter((item) => addressesOf(item).some((address) => members.has(normalizeEmail(address))))
         .sort((a, b) => a.created.localeCompare(b.created))
