@@ -24,7 +24,8 @@ import {
 } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
-import { makeOperationServiceLayer, wrapFunctionHandler } from './protocol.ts';
+import { makeOperationServiceLayer } from './edge-services/operation.ts';
+import { wrapFunctionHandler } from './protocol.ts';
 
 describe('wrapFunctionHandler', () => {
   test('wraps reply function and executes handler', async ({ expect }) => {
