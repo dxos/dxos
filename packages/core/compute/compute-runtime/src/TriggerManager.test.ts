@@ -22,7 +22,7 @@ import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
-import { Annotation, Database, DXN, Feed, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, DXN, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { invariant } from '@dxos/invariant';
 import { Person } from '@dxos/types';
@@ -76,23 +76,26 @@ const TestLayer = (
     Layer.provideMerge(Trace.layerNoop),
   );
 
-/** Asks to run again on its first call of a test, then succeeds. */
+const RUN_TWICE_MARKER = 'Run twice';
+
+/** Asks to run again until it has left its marker in the space, then succeeds. */
 const RunTwice = Operation.make({
   meta: { key: DXN.make('com.example.operation.triggerManager.runTwice'), name: 'Run twice' },
   input: Schema.Any,
   output: Schema.Void,
+  services: [Database.Service],
 });
-
-const runTwiceCalls = { count: 0 };
 
 const TestHandlers = OperationHandlerSet.make(
   RunTwice.pipe(
     Operation.withHandler(
       Effect.fn(function* () {
-        runTwiceCalls.count++;
-        if (runTwiceCalls.count === 1) {
-          return yield* Operation.runAgain();
+        const people = yield* Database.query(Filter.type(Person.Person)).run;
+        if (people.some((person) => person.fullName === RUN_TWICE_MARKER)) {
+          return;
         }
+        yield* Database.add(Obj.make(Person.Person, { fullName: RUN_TWICE_MARKER }));
+        return yield* Operation.runAgain();
       }),
     ),
   ),
@@ -407,7 +410,6 @@ describe('TriggerManager', () => {
 
   it.effect('runPending succeeds when a batch asks to run again and the continuation completes', ({ expect }) =>
     Effect.gen(function* () {
-      runTwiceCalls.count = 0;
       const functionObj = yield* registerOperation(RunTwice);
       const feed = yield* Database.add(Feed.make({ name: 'source' }));
       const trigger = Trigger.make({
@@ -419,8 +421,10 @@ describe('TriggerManager', () => {
       yield* Database.add(trigger);
       yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
 
+      const dispatcher = yield* TriggerDispatcher;
+      const registry = yield* Registry.AtomRegistry;
       yield* withMonitor((monitor) => monitor.runPending({ trigger }));
-      expect(runTwiceCalls.count).toBe(2);
+      expect(registry.get(dispatcher.state).invocations).toHaveLength(2);
     }).pipe(Effect.provide(TestLayer())),
   );
 
