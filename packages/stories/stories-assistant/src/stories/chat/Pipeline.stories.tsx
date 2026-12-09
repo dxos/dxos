@@ -21,7 +21,7 @@ import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import { translations as sheetTranslations } from '@dxos/plugin-sheet/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
-import { type Client, type Config } from '@dxos/react-client';
+import { type Config } from '@dxos/react-client';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { TagIndex } from '@dxos/schema';
 import { SupportProvider, SupportRole, seed, moduleSurfaces as supportSurfaces } from '@dxos/stories-support/testing';
@@ -31,7 +31,13 @@ import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlu
 import { Message, Organization, Person } from '@dxos/types';
 
 import { StoryRole } from '../../modules/index.ts';
-import { config, createDecorators, storyParameters } from '../../testing/index.ts';
+import {
+  config,
+  createDecorators,
+  provisionEdgeAgent,
+  runTriggersOnEdge,
+  storyParameters,
+} from '../../testing/index.ts';
 
 const TIMEOUT = { timeout: 60_000 };
 
@@ -99,18 +105,6 @@ const seedSpace = async (db: Database.Database, { pipeline, remote }: SeedOption
   return { sheet, script, routine };
 };
 
-/**
- * Registers the identity's EDGE agent and admits it to the HALO: EDGE runs a space's triggers only through that
- * agent, which joins each replicated space once its feed is notarized there.
- */
-const provisionEdgeAgent = async (client: Client) => {
-  const service = client.services.services.EdgeAgentService;
-  if (!service) {
-    throw new Error('The client exposes no EdgeAgentService; the story config enables no EDGE features.');
-  }
-  await service.createAgent(undefined, { timeout: 30_000 });
-};
-
 type DecoratorOptions = SeedOptions & {
   readonly config?: Config;
 };
@@ -146,6 +140,7 @@ const decorators = (
     onInit: async ({ client, space }) => {
       if (options.remote) {
         await provisionEdgeAgent(client);
+        runTriggersOnEdge(space.db);
       }
       return layout(await seedSpace(space.db, options));
     },
@@ -159,6 +154,14 @@ const decorators = (
     skills,
   });
 
+const AGENT_SKILLS = [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY];
+
+const agentLayout = ({ sheet }: Seeded): ModuleContainer.Layout => [
+  [StoryRole.Chat],
+  [SupportRole.Messages, Cell.article(sheet)],
+  [SupportRole.Routine],
+];
+
 /**
  * An inbox, an empty sheet and no pipeline, with the chat bound to both.
  *
@@ -171,14 +174,26 @@ const decorators = (
  * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
  */
 export const Default: Story = {
-  decorators: decorators(
-    {},
-    ({ sheet }) => [[StoryRole.Chat], [SupportRole.Messages, Cell.article(sheet)], [SupportRole.Routine]],
-    [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY],
-  ),
+  decorators: decorators({}, agentLayout, AGENT_SKILLS),
   args: {
     columns: 'minmax(20rem,28rem)_1fr_1fr',
   },
+};
+
+/**
+ * {@link Default} against a local EDGE stack (`pnpm stack start` in dxos/edge, on :8787): the agent writes and tests the
+ * pipeline here, and every trigger in the space is remote, so once enabled the pipeline runs on EDGE. The model is
+ * served by the stack's ai-service. Live, so excluded from CI.
+ *
+ * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each company into the
+ *    Email counts sheet, skipping personal addresses." The agent creates the pipeline, writes its script and tests it.
+ * 2. Click Enable in the pipeline's toolbar, then send more messages: EDGE runs the script on each, and the sheet and the
+ *    pipeline's counters follow.
+ */
+export const AgentEdge: Story = {
+  decorators: decorators({ config: config.edgeLocal, remote: true }, agentLayout, AGENT_SKILLS),
+  args: Default.args,
+  tags: ['!test'],
 };
 
 /** The pipeline as the agent leaves it before a run: run by hand from its toolbar, then enabled, with no model. */

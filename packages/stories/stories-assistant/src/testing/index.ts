@@ -20,3 +20,4 @@ export * from './launch-project.ts';
 export * from './crm.ts';
 export * from './product-catalog.ts';
 export * from './support.ts';
+export * from './edge.ts';
