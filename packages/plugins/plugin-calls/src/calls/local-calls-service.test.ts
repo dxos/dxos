@@ -30,6 +30,7 @@ const fakeMeeting = (meetingId: string, remote: RealtimeKitRemoteParticipant[] =
     meetingId,
     self: {
       id: 'self-peer',
+      customParticipantId: 'self-device',
       name: 'did:halo:self',
       audioEnabled: true,
       enableAudio: async () => {},
@@ -156,7 +157,7 @@ describe('local CallsService', () => {
     expect(participants).toEqual([
       {
         identity: 'did:halo:self',
-        device: 'self-peer',
+        device: 'self-device',
         host: false,
         hidden: false,
         audio: true,

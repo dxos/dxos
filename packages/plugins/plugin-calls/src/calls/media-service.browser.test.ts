@@ -5,7 +5,7 @@
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test, vi } from 'vitest';
 
-import { waitForCondition } from '@dxos/async';
+import { Trigger, waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 
 import { FakeMeeting, fakeSession } from '../testing/fake-meeting.ts';
@@ -184,6 +184,50 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('a failed replacement join clears the meeting it left', async ({ expect }) => {
+    const first = new FakeMeeting('meeting-1');
+    const registry = AtomRegistry.make();
+    const session = new RealtimeKitSessionImpl(async (authToken) => {
+      if (authToken === 'meeting-1') {
+        return first;
+      }
+      throw new Error('the SDK could not connect');
+    });
+    const media = new MediaServiceImpl({ session, registry });
+    await media.open();
+    await media.join(ticket('meeting-1'));
+    first.setRemoteParticipants([{ customParticipantId: 'bob-device', videoTrack: makeVideoTrack() }]);
+    expect(Object.keys(registry.get(media.tracks).pulledVideoStreams)).toHaveLength(1);
+
+    await expect(media.join(ticket('meeting-2'))).rejects.toThrow('could not connect');
+
+    expect(registry.get(media.state)).toMatchObject({ connection: 'idle', roomId: undefined, meetingId: undefined });
+    expect(registry.get(media.tracks).pulledVideoStreams).toEqual({});
+
+    await media.close();
+  });
+
+  test('joining another meeting without leaving publishes the microphone there too', async ({ expect }) => {
+    const first = new FakeMeeting('meeting-1');
+    const second = new FakeMeeting('meeting-2');
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({
+      session: fakeSession((authToken) => (authToken === 'meeting-1' ? first : second)),
+      registry,
+    });
+    await media.open();
+    await media.join(ticket('meeting-1'));
+    await media.setAudio(true);
+    await waitForCondition({ condition: () => first.published.audio !== undefined, timeout: 3_000 });
+
+    await media.join(ticket('meeting-2'));
+
+    await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });
+    expect(second.events).toContainEqual({ op: 'enable', kind: 'audio' });
+
+    await media.close();
+  });
+
   test('a failed join leaves the state idle', async ({ expect }) => {
     const registry = AtomRegistry.make();
     const session = new RealtimeKitSessionImpl(async () => {
@@ -205,9 +249,11 @@ describe('MediaService', () => {
       release = resolve;
     });
     const enableAudio = first.self.enableAudio;
+    const started = new Trigger();
     let stalePublish = Promise.resolve();
     first.self.enableAudio = (track) =>
       (stalePublish = (async () => {
+        started.wake();
         await gate;
         await enableAudio(track);
       })());
@@ -221,6 +267,8 @@ describe('MediaService', () => {
     await media.join(ticket('meeting-1'));
 
     await media.setAudio(true);
+    // The publish is under way and stalled when the device leaves.
+    await started.wait();
     await media.leave();
     release();
     await stalePublish;

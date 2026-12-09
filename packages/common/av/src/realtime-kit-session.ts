@@ -24,6 +24,7 @@ export interface RealtimeKitSessionApi {
 export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
   readonly changed = new Event<RealtimeKitMeeting | undefined>();
   #meeting?: RealtimeKitMeeting;
+  #unsubscribeRoomLeft?: () => void;
 
   constructor(private readonly _connect: ConnectRealtimeKit = connectRealtimeKit) {}
 
@@ -37,6 +38,12 @@ export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
     await this.#leave();
     const meeting = await this._connect(authToken);
     this.#meeting = meeting;
+    // RealtimeKit can end the session on its own (kicked, ended, disconnected); the device is then in no meeting.
+    this.#unsubscribeRoomLeft = meeting.onRoomLeft(() => {
+      if (this.#meeting === meeting) {
+        void this.leave();
+      }
+    });
     this.changed.emit(meeting);
     return meeting;
   }
@@ -51,6 +58,8 @@ export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
     if (!meeting) {
       return;
     }
+    this.#unsubscribeRoomLeft?.();
+    this.#unsubscribeRoomLeft = undefined;
     this.#meeting = undefined;
     try {
       await meeting.leave();

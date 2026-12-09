@@ -125,6 +125,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   async join(ticket: CallsService.RoomTicket): Promise<void> {
     this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
     this.#unsubscribe = [];
+    // The session leaves the current meeting as it joins the next, so nothing of the old meeting carries over.
+    this.#meeting = undefined;
+    this.#clearMeetingState();
     this.#ticket = ticket;
     this.#connection = 'joining';
     this.#leftReason = undefined;
@@ -163,6 +166,14 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     if (meeting && this._options.session.meeting === meeting) {
       await this._options.session.leave();
     }
+    this.#clearMeetingState();
+    this.#connection = 'idle';
+    this.#leftReason = undefined;
+    this.#emit();
+  }
+
+  /** Drops what belongs to the meeting the device was in; the captured mic and camera stay for the next one. */
+  #clearMeetingState(): void {
     this.#publishedAudio = undefined;
     this.#publishedVideo = undefined;
     this._state.connected = false;
@@ -172,9 +183,6 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this._state.screenshareEnabled = false;
     this._state.screenshareTrack = undefined;
     this._state.screenshareVideoStream = undefined;
-    this.#connection = 'idle';
-    this.#leftReason = undefined;
-    this.#emit();
   }
 
   async setAudio(on: boolean): Promise<void> {
