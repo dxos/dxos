@@ -131,7 +131,16 @@ const createDocument = async (page, name, text) => {
   const title = named ? name : 'New document';
   await objectLink(page, title).waitFor({ timeout: TIMEOUT });
   await plank(page).getByText(title).first().waitFor({ timeout: TIMEOUT });
-  await textbox(page).waitFor({ timeout: TIMEOUT });
+  // The last document's editor can linger a moment; typing into it would rename it by its new first heading.
+  const empty = (box) =>
+    box.evaluate((root) =>
+      [...root.querySelectorAll('.cm-line')].every(
+        (line) => !!line.querySelector('.cm-placeholder') || !line.textContent.trim(),
+      ),
+    );
+  await waitFor(async () => await empty(textbox(page)).catch(() => false), {
+    what: 'the new document to open',
+  });
   await textbox(page).fill(text);
   // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
   await page.keyboard.press('ControlOrMeta+Home');
