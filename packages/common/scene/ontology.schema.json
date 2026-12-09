@@ -323,6 +323,9 @@
           "items": {
             "$ref": "#/$defs/Scene.Constraint"
           }
+        },
+        "viewScale": {
+          "$ref": "#/$defs/Scene.ViewScale"
         }
       },
       "required": [
@@ -453,6 +456,9 @@
             "$ref": "#/$defs/Scene.Constraint"
           }
         },
+        "viewScale": {
+          "$ref": "#/$defs/Scene.ViewScale"
+        },
         "id": {
           "type": "string"
         }
@@ -538,6 +544,14 @@
       "description": "A grid pitch in scene px.",
       "type": "number",
       "minimum": 1
+    },
+    "Scene.ViewScale": {
+      "description": "How the Views a layout places scale their scenes: to fit, or by powers of the grid ratio.",
+      "type": "string",
+      "enum": [
+        "fit",
+        "grid"
+      ]
     },
     "Scene.Lattice": {
       "description": "Lattice mode's grid: shapes span whole cells and links run in the gutters.",

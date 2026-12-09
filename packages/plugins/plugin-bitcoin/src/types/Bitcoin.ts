@@ -103,9 +103,6 @@ export const isAddress = (value: string): boolean =>
  */
 export const isExtendedKey = (value: string): boolean => /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/.test(value.trim());
 
-/** Whether a string is something an account can watch: an address or an extended public key. */
-export const isWatchable = (value: string): boolean => isAddress(value) || isExtendedKey(value);
-
 /** An address as stored: Bech32 lower-cased (the case Esplora reports), Base58 as written (it is case-sensitive). */
 export const normalizeAddress = (value: string): string => {
   const trimmed = value.trim();

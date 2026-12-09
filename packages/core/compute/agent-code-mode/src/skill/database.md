@@ -53,8 +53,9 @@ yield* Database.remove(task);
 `Database.remove` leaves a collection that lists the object holding a ref to nothing; see Collections.
 It does not take an item of a feed: that fails, and names `Feed.remove`; see Feeds.
 
-Removing an object removes its children with it, and theirs, to any depth: everything whose parent
-(see Parents) is the object, such as a project's chats or a routine's trigger. Nothing asks first.
+Removing an object removes its children with it, and theirs, up to ten levels down: everything whose
+parent (see Parents) is the object, such as a project's chats or a routine's trigger. Nothing asks first.
+A descendant more than ten levels down stays; remove it on its own.
 List what would go before you delete, and give a child you want to keep another parent:
 
 ```js

@@ -17,6 +17,7 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { Bitcoin, BitcoinOperation } from '#types';
 
 import { BitcoinNamespace } from '../../namespace.ts';
+import { isWatchable } from '../../services/index.ts';
 
 const AddAccountForm = Schema.Struct({
   name: Schema.String.pipe(Schema.annotate({ title: 'Name', description: 'e.g. Cold storage' })),
@@ -26,7 +27,7 @@ const AddAccountForm = Schema.Struct({
     Schema.check(
       Schema.makeFilter((value: string) => {
         const addresses = Bitcoin.parseAddresses(value);
-        const invalid = addresses.filter((address) => !Bitcoin.isWatchable(address));
+        const invalid = addresses.filter((address) => !isWatchable(address));
         if (addresses.length === 0) {
           return 'Enter at least one address.';
         }

@@ -471,12 +471,12 @@ decision D-10: "Add Ethereum account" is a toolbar action on every portfolio tha
 ```
 
 ```mdl
-decision D-11: op:AddAccount ensures the portfolio's daily sync trigger also when the account already exists. Amends [D-10].
+decision D-11: op:AddAccount ensures the daily sync trigger also when the account already exists, on the portfolio that holds the account. Amends [D-10].
   date: 2026-12-08
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [AddAccount, F-2.4]
-  why: Accounts created by an import rather than the dialog had no trigger and never synced; re-adding one is how its trigger is restored, the same as plugin-bitcoin D-10.
+  why: Accounts created by an import rather than the dialog had no trigger and never synced; re-adding one is how its trigger is restored, as in plugin-bitcoin. An account found in another portfolio is synced by that portfolio's trigger, so that is the one ensured.
   rejected: A separate operation to schedule the sync, which an assistant would have to know to call.
 ```
 

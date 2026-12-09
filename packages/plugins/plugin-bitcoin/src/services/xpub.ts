@@ -8,6 +8,8 @@ import { bech32, createBase58check } from '@scure/base';
 import { HDKey } from '@scure/bip32';
 import * as Effect from 'effect/Effect';
 
+import { Bitcoin } from '#types';
+
 /** How an address spends: legacy pay-to-pubkey-hash, SegWit wrapped in pay-to-script-hash, or native SegWit. */
 export type Script = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh';
 
@@ -40,6 +42,13 @@ export const parseExtendedKey = (value: string): ExtendedKey | undefined => {
     return undefined;
   }
 };
+
+/**
+ * Whether a string is something an account can watch: an address, or an extended public key that decodes, so a key
+ * with a bad checksum is refused when the account is added rather than failing every sync.
+ */
+export const isWatchable = (value: string): boolean =>
+  Bitcoin.isAddress(value) || parseExtendedKey(value) !== undefined;
 
 const hash160 = (bytes: Uint8Array): Uint8Array => ripemd160(sha256(bytes));
 
@@ -86,8 +95,8 @@ export const GAP_LIMIT = 20;
 
 /**
  * The used addresses of an extended key: on each script it may use, the receiving and change branches are walked
- * until {@link GAP_LIMIT} unused addresses in a row. A script whose receiving branch starts with that many unused
- * addresses is skipped whole, so a key's unused scripts cost one gap each. `isUsed` answers from the chain.
+ * until {@link GAP_LIMIT} unused addresses in a row, each branch on its own, since coins can reach a change address
+ * that no receipt preceded. `isUsed` answers from the chain.
  */
 export const scanExtendedKey = Effect.fn('scanExtendedKey')(function* <E, R>(
   { key, scripts }: ExtendedKey,
@@ -97,19 +106,14 @@ export const scanExtendedKey = Effect.fn('scanExtendedKey')(function* <E, R>(
   for (const script of scripts) {
     for (const branch of [0, 1] as const) {
       let gap = 0;
-      let found = 0;
       for (let index = 0; gap < GAP_LIMIT; index++) {
         const address = deriveAddress(key, script, branch, index);
         if (yield* isUsed(address)) {
           used.push(address);
-          found++;
           gap = 0;
         } else {
           gap++;
         }
-      }
-      if (branch === 0 && found === 0) {
-        break;
       }
     }
   }

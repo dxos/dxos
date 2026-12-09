@@ -270,7 +270,7 @@ export const RemoveObjects = Operation.make({
     description:
       'Deletes entities (objects, relations, or persisted types) from the space and unlinks them ' +
       'from the collection that held them. Every object whose parent is removed is removed with it, ' +
-      'to any depth, and is reported in `cascaded`; move a child to another parent first to keep it. ' +
+      'up to ten levels down, and is reported in `cascaded`; move a child to another parent first to keep it. ' +
       'Name them with `refs` (as returned by queryObjects) when the entities themselves are not held.',
     icon: 'ph--trash--regular',
   },

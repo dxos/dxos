@@ -36,7 +36,9 @@ import {
   type Marker,
   type Node,
   type NodeId,
+  type Scene,
   type StyleMap,
+  type ViewId,
   isDiagramNode,
   isGeneratorNode,
   isInstanceNode,
@@ -640,6 +642,9 @@ export const lineWeight = (depth: number, zoom: number): number =>
 
 /** Scene px of a nominal unit for the layers below a `SceneLayer` given one, so nested scenes draw alike. */
 const CellContext = createContext(DEFAULT_CELL);
+
+/** How the Views a scene places scale their scenes into their frames, by that scene, as the canvas drills into them. */
+export const ViewScaleContext = createContext<(container: ViewId) => Scene.ViewScale>(() => 'fit');
 
 /** The lattice smart links route on, inherited by nested layers. */
 const LatticeContext = createContext<LatticeSpec | undefined>(undefined);
@@ -1671,12 +1676,16 @@ export const NoteNodeView = ({ node, editing }: NodeViewProps) => {
  * preview, then the live scene as it grows on screen), and a zoom-in control at the top-right.
  */
 export const ViewNodeView = (props: NodeViewProps) => {
-  const { node, lists, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
+  const { node, scene, lists, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
   const child = useAtomValue(lists.view(isViewNode(node) ? node.scene : ''));
   const contents = opening || (isViewNode(node) && showsContents(node));
   // Being entered, the portal is already the child scene on the canvas: live.
   const tier = !child ? 'dot' : opening ? 'live' : tierFor(node, zoom, depth, liveDepth);
-  const bounds = useMemo(() => (child ? portalFrame(node, contentBounds(child)) : undefined), [node, child]);
+  const viewScale = useContext(ViewScaleContext)(scene.id);
+  const bounds = useMemo(
+    () => (child ? portalFrame(node, contentBounds(child), viewScale) : undefined),
+    [node, child, viewScale],
+  );
   // A scene named by no one shows no title, rather than its id.
   const title = (isViewNode(node) ? node.label : undefined) ?? child?.name ?? '';
   // Too small to show anything inside (or with no child yet), it reads as a closed scene: frame and title.

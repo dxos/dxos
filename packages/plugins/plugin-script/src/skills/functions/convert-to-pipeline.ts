@@ -8,7 +8,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Feed, Obj, QueryAST, Ref, URI } from '@dxos/echo';
+import { Annotation, Database, Feed, Obj, QueryAST, Ref, URI } from '@dxos/echo';
 
 import { ConvertToPipeline } from './definitions.ts';
 import { resolveFeed } from './feed.ts';
@@ -54,10 +54,15 @@ export default ConvertToPipeline.pipe(
 
       // A feed trigger keeps a cursor, so the pipeline knows how far it has read and can be reset to the start.
       const feedSpec = Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE });
+      const previousFeed = spec?.kind === 'feed' && spec.feed ? yield* Database.load(spec.feed) : undefined;
       if (trigger !== undefined) {
         // The trigger is rewritten, not replaced: the routine's history is read by its trigger's id.
         Obj.update(trigger, (trigger) => {
           trigger.spec = feedSpec;
+          // A cursor is a position in one feed, so another feed is read from its start.
+          if (previousFeed !== undefined && previousFeed.id !== feed.id) {
+            Annotation.set(trigger, Feed.CursorAnnotation, Feed.START);
+          }
         });
       }
       // Disabled when new: nothing ran this routine by itself before, so nothing does until the user deploys it.

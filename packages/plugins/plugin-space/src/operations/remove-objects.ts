@@ -124,19 +124,21 @@ const loadRootCollection = Effect.fnUntraced(function* () {
   return ref ? yield* Database.load(ref) : undefined;
 });
 
+/** Parent hops ECHO traces a removal through (`ObjectCore.isDeleted`); a deeper descendant stays live. */
+const MAX_CASCADE_DEPTH = 10;
+
 /**
  * Every object owned (transitively, by the ECHO parent edge) by one of `entities` and not itself among them — i.e.
  * what `db.remove` will cascade to. Must run before the removal, while the parent edges still resolve.
- * Ownership nests arbitrarily deep, so the walk runs to exhaustion rather than to a depth cap; the
- * visited set (seeded with the roots, so a parent edge looping back cannot re-enqueue one) is what
- * bounds it on cyclic data.
+ * The walk stops at {@link MAX_CASCADE_DEPTH} levels, where the removal stops; the visited set (seeded with the
+ * roots, so a parent edge looping back cannot re-enqueue one) keeps cyclic data from repeating a level.
  */
 const collectOwnedDescendants = Effect.fnUntraced(function* (entities: readonly unknown[]) {
   const roots: Obj.Unknown[] = entities.filter(Obj.isObject);
   const visited = new Set(roots.map((object) => object.id));
   const descendants: SpaceOperation.CascadedObject[] = [];
   let frontier = roots;
-  while (frontier.length > 0) {
+  for (let depth = 0; depth < MAX_CASCADE_DEPTH && frontier.length > 0; depth++) {
     const next: Obj.Unknown[] = [];
     for (const object of frontier) {
       const db = Obj.getDatabase(object);

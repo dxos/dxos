@@ -51,9 +51,12 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
 
   return (
     <Panel.Root role={role}>
-      <Panel.Header>
-        <ActionToolbar {...menuActions} attendableId={attendableId} />
-      </Panel.Header>
+      {/* An embedding object (e.g. a meeting) owns recording, so only the standalone article offers it. */}
+      {role === 'article' && (
+        <Panel.Header>
+          <ActionToolbar {...menuActions} attendableId={attendableId} />
+        </Panel.Header>
+      )}
 
       <Panel.Body asChild>
         <Transcription model={model} transcript={transcript} />
