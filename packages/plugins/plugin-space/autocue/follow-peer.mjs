@@ -204,17 +204,35 @@ const createDocument = async (page, name, text) => {
   const dialog = page.locator('[data-scope="dialog"][data-part="content"][data-state="open"]');
   const form = page.getByTestId('create-object-form');
   await waitFor(async () => (await form.isVisible()) || !(await dialog.isVisible()), { what: 'the object form' });
-  if (await form.isVisible()) {
+  const named = await form.isVisible();
+  if (named) {
     await form.getByLabel('Name').fill(name);
     await dialog.getByTestId('save-button').click();
     await form.waitFor({ state: 'detached', timeout: TIMEOUT });
   }
-  // A document is created at once as "New document"; wait for its plank to replace the last one, then rename it
-  // through its navtree actions before typing, since its first heading would replace that label.
-  const untitled = objectLink(page, 'New document');
-  await untitled.waitFor({ timeout: TIMEOUT });
-  await plank(page).getByText('New document').first().waitFor({ timeout: TIMEOUT });
-  {
+  // Without the form, a document is created at once as "New document" and renamed through its navtree actions.
+  // Either way, wait for its plank to replace the last one before typing.
+  const title = named ? name : 'New document';
+  await objectLink(page, title).waitFor({ timeout: TIMEOUT });
+  await plank(page).getByText(title).first().waitFor({ timeout: TIMEOUT });
+  // The last document's editor can linger a moment; typing into it would rename it by its new first heading.
+  const empty = (box) =>
+    box.evaluate((root) =>
+      [...root.querySelectorAll('.cm-line')].every((line) => !!line.querySelector('.cm-placeholder') || !line.textContent.trim()),
+    );
+  await waitFor(async () => await empty(textbox(page)).catch(() => false), {
+    what: 'the new document to open',
+  });
+  await textbox(page).fill(text);
+  // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
+  await page.keyboard.press('ControlOrMeta+Home');
+  // A document takes its first heading as its name, so typing usually renames it already.
+  const renamed = await objectLink(page, name)
+    .waitFor({ timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!renamed) {
+    const untitled = objectLink(page, title);
     await untitled.hover();
     await untitled
       .getByTestId(/navtree\.treeItem\.actionsLevel\d+/)
@@ -232,10 +250,6 @@ const createDocument = async (page, name, text) => {
     }
   }
   await objectLink(page, name).waitFor({ timeout: TIMEOUT });
-  await textbox(page).waitFor({ timeout: TIMEOUT });
-  await textbox(page).fill(text);
-  // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
-  await page.keyboard.press('ControlOrMeta+Home');
   await clearChrome({ page });
 };
 
