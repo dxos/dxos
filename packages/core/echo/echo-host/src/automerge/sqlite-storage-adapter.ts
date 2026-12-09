@@ -9,6 +9,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
+import { SQL_MAX_BOUND_VARIABLES } from '@dxos/index-core';
 import { arraysEqual, countWork } from '@dxos/util';
 
 import { MIGRATIONS, MIGRATIONS_TABLE } from '../migrations/chunks/index.ts';
@@ -74,8 +75,8 @@ const countSave = (key: string, bytes: number): void => {
   countWork('automerge.saveBytes', bytes);
 };
 
-/** Rows per `IN (...)` lookup, under SQLite's bound-parameter limit on every build we ship. */
-const LOAD_MANY_CHUNK = 500;
+/** Keys per `IN (...)` statement, which binds nothing else: Durable Object SQLite caps a statement's variables. */
+const LOAD_MANY_CHUNK = SQL_MAX_BOUND_VARIABLES;
 
 /**
  * SQLite-backed storage for the Subduction backend, in the `automerge_chunks` table. Keys are the backend's own
