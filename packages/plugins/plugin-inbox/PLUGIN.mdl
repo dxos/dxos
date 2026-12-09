@@ -35,6 +35,7 @@ Appendix; the app terms (`node`, `deck`, `plank`, `companion`, `surface`, `menu`
 | `companion` | `org.dxos.mdl.companion@1.0`   |
 | `surface`   | `org.dxos.mdl.surface@1.0`     |
 | `menu`      | `org.dxos.mdl.menu@1.0`        |
+| `decision`  | `org.dxos.mdl.decision@1.0`    |
 
 ## External types
 
@@ -308,7 +309,7 @@ surface CalendarSurface
 surface EventSurface
   role: article | section
   subject: type:Event
-  component: component:EventArticle     # resolves calendar from node or parent
+  component: component:EventArticle     # calendar from the data's companionTo, else the parent graph node
 ```
 
 ```mdl
@@ -811,7 +812,17 @@ test QA-2: Create a draft calendar event and save it to Google
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
 
 ```mdl
-decision D-1: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it.
+decision D-1: The event surface takes its calendar from the surface data's `companionTo` when it is a Calendar, and otherwise from the event's parent graph node.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [EventSurface]
+  why: An event embedded outside its calendar's graph path (a meeting, a story) has no parent calendar node, so the surface rendered nothing.
+  rejected: Requiring every embedding to build the calendar's graph path; that ties a plain embed to the app graph.
+```
+
+```mdl
+decision D-2: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -819,7 +830,7 @@ decision D-1: The Inbox skill carries a `contacts` resource that points an agent
 ```
 
 ```mdl
-decision D-2: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them.
+decision D-3: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -827,7 +838,7 @@ decision D-2: `inbox.addSummary` saves one message's summary as an annotation on
 ```
 
 ```mdl
-decision D-3: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with `threadSummaryPrompt`. That prompt and `groupThreads`/`threadSubject` move from the mailbox summarizer into `@dxos/extractor-lib`, which the summarizer now imports, so a script writes summaries the same way the app does.
+decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with `threadSummaryPrompt`. That prompt and `groupThreads`/`threadSubject` move from the mailbox summarizer into `@dxos/extractor-lib`, which the summarizer now imports, so a script writes summaries the same way the app does.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -835,7 +846,7 @@ decision D-3: The Inbox skill carries a `summaries` resource: a summary covers a
 ```
 
 ```mdl
-decision D-4: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource built on `replyPrompt`, plugin-brain's reply prompt moved to `@dxos/extractor-lib`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
+decision D-5: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource built on `replyPrompt`, plugin-brain's reply prompt moved to `@dxos/extractor-lib`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah

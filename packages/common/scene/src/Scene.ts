@@ -280,6 +280,13 @@ export const Lattice = Schema.Struct({
 });
 export type Lattice = Schema.Schema.Type<typeof Lattice>;
 
+/**
+ * How a View placed in a layout scales its scene into its frame: `fit` just enough to fit; `grid` that rounded down to a
+ * power of the grid ratio, so the child's grid lines coincide with the parent's and drilling in keeps the grid continuous.
+ */
+export const ViewScale = Schema.Literals(['fit', 'grid']);
+export type ViewScale = Schema.Schema.Type<typeof ViewScale>;
+
 /** Where one element sits from another, in the words a diagram places a node with; `aligned` shares its row. */
 export const PLACEMENTS = ['right-of', 'left-of', 'above', 'below', 'aligned'] as const;
 export const Placement = Schema.Literals(PLACEMENTS);
@@ -299,6 +306,8 @@ const layout2DFields = {
   grid: Schema.optional(GridPitch),
   lattice: Schema.optional(Lattice),
   constraints: Schema.optional(Schema.Array(Constraint)),
+  /** How the Views this layout places scale their scenes into their frames; `fit` when unset. */
+  viewScale: Schema.optional(ViewScale),
 };
 
 /** The fields every layout has, over its element schema and the form its model reference takes. */

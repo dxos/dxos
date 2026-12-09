@@ -9,6 +9,8 @@ import { rootScene } from '@dxos/scene';
 
 import { type InspectorMode } from '../components/index.ts';
 import {
+  DefaultViewScaleContext,
+  DrawingSection,
   type EditorDisplay,
   LayersSection,
   ObjectsSection,
@@ -98,6 +100,7 @@ const Editor2DRoot = ({
   refitDuration,
   frame,
   fitZoom,
+  viewScale,
   children,
 }: Editor2DRootProps) => {
   const config = useMemo(
@@ -141,8 +144,8 @@ const Editor2DRoot = ({
       latest.current.onBackgroundGridChange?.(next.grid === false ? 'none' : next.gridKind);
   }, []);
   const host = useMemo<Canvas2DHostProps>(
-    () => ({ drift, onViewChange, refitKey, refitDuration, frame, fitZoom }),
-    [drift, onViewChange, refitKey, refitDuration, frame, fitZoom],
+    () => ({ drift, onViewChange, refitKey, refitDuration, frame, fitZoom, viewScale }),
+    [drift, onViewChange, refitKey, refitDuration, frame, fitZoom, viewScale],
   );
   // Kept for this view alone, so the camera bar's zoom has a camera to read and move.
   const [camera, setCamera] = useState<Camera>();
@@ -152,24 +155,26 @@ const Editor2DRoot = ({
   );
   return (
     <Canvas2DHost value={host}>
-      <SceneEditor.Root
-        config={config}
-        document={document}
-        scene={scene ?? rootScene(document)?.id ?? ''}
-        readonly={readonly}
-        onReadonlyChange={onReadonlyChange}
-        onIntent={onIntent}
-        onModelIntent={onModelIntent}
-        display={display}
-        onDisplayChange={onDisplayChange}
-        camera={camera}
-        authoredCamera={AUTHORED_CAMERA}
-        onCameraChange={setCamera}
-        docked={inspectors === 'docked'}
-        onDockedChange={onDockedChange}
-      >
-        {children}
-      </SceneEditor.Root>
+      <DefaultViewScaleContext.Provider value={viewScale ?? 'fit'}>
+        <SceneEditor.Root
+          config={config}
+          document={document}
+          scene={scene ?? rootScene(document)?.id ?? ''}
+          readonly={readonly}
+          onReadonlyChange={onReadonlyChange}
+          onIntent={onIntent}
+          onModelIntent={onModelIntent}
+          display={display}
+          onDisplayChange={onDisplayChange}
+          camera={camera}
+          authoredCamera={AUTHORED_CAMERA}
+          onCameraChange={setCamera}
+          docked={inspectors === 'docked'}
+          onDockedChange={onDockedChange}
+        >
+          {children}
+        </SceneEditor.Root>
+      </DefaultViewScaleContext.Provider>
     </Canvas2DHost>
   );
 };
@@ -193,5 +198,6 @@ export const Editor2D = {
   Views: ViewsSection,
   Layers: LayersSection,
   Objects: ObjectsSection,
+  Drawing: DrawingSection,
   RadialMenu: SceneRadialMenu,
 };
