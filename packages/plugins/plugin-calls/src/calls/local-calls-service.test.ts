@@ -7,6 +7,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
 import { describe, test } from 'vitest';
 
+import { waitForCondition } from '@dxos/async';
 import {
   type RealtimeKitMeeting,
   type RealtimeKitRemoteParticipant,
@@ -86,11 +87,7 @@ const setup = async (meetingId = 'meeting-1', remote: RealtimeKitRemoteParticipa
 
 /** Waits until the stream has subscribed to the session's transcript events. */
 const untilListening = (listening: () => boolean) =>
-  Effect.promise(async () => {
-    while (!listening()) {
-      await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-  });
+  Effect.promise(() => waitForCondition({ condition: listening, timeout: 1_000 }));
 
 describe('local CallsService', () => {
   test('transcript fails with NotJoined for a meeting the session is not in', async ({ expect }) => {

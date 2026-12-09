@@ -205,10 +205,12 @@ describe('MediaService', () => {
       release = resolve;
     });
     const enableAudio = first.self.enableAudio;
-    first.self.enableAudio = async (track) => {
-      await gate;
-      await enableAudio(track);
-    };
+    let stalePublish = Promise.resolve();
+    first.self.enableAudio = (track) =>
+      (stalePublish = (async () => {
+        await gate;
+        await enableAudio(track);
+      })());
     const second = new FakeMeeting('meeting-2');
     const registry = AtomRegistry.make();
     const media = new MediaServiceImpl({
@@ -221,7 +223,7 @@ describe('MediaService', () => {
     await media.setAudio(true);
     await media.leave();
     release();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await stalePublish;
     await media.join(ticket('meeting-2'));
 
     await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });

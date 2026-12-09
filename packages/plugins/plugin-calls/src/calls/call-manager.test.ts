@@ -253,7 +253,7 @@ const setup = async ({ unreachable, failConnect }: { unreachable?: string; failC
       const meetingId = options.meetingId ?? `meeting-${joins.length + 1}`;
       joins.push({ options, meetingId });
       if (options.meetingId !== undefined && options.meetingId === unreachable) {
-        throw new Error('the meeting is gone');
+        throw new Error(`meeting ${options.meetingId} is gone`);
       }
       return { meetingId, authToken: String(joins.length - 1) };
     },
