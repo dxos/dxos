@@ -9,7 +9,6 @@ import {
   UserStateSchema,
 } from '@dxos/protocols/buf/dxos/edge/calls_pb';
 
-
 export type UserState = buf.MessageInitShape<typeof UserStateSchema>;
 
 export type ActivityState = buf.MessageInitShape<typeof ActivitySchema>;

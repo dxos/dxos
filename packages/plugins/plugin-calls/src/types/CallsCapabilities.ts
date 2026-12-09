@@ -12,7 +12,7 @@ import { type MenuActionProperties } from '@dxos/ui-types';
 
 import { type CallManager as CallManagerImpl, type MediaServiceImpl } from '../calls/index.ts';
 import { CallsNamespace } from '../namespace.ts';
-import type * as CallsServiceApi from './CallsService.ts';
+import type * as CallsService from './CallsService.ts';
 
 /** The call manager; plugins that react to a call subscribe to its events (`roomJoined`, `left`, `transcript`, …). */
 export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNamespace.key}.capability.callManager`);
@@ -21,12 +21,12 @@ export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNames
 export const Session = Capability.makeSingleton<RealtimeKitSessionApi>()(`${CallsNamespace.key}.capability.session`);
 
 /** The device's media: capture, published and remote tracks, over the shared SDK session. */
-export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(`${CallsNamespace.key}.capability.mediaService`);
+export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(
+  `${CallsNamespace.key}.capability.mediaService`,
+);
 
 /** The app's `CallsService`: meeting administration and listening to a meeting's transcription. */
-export const CallsService = Capability.makeSingleton<CallsServiceApi.Service>()(
-  `${CallsNamespace.key}.capability.callsService`,
-);
+export const Calls = Capability.makeSingleton<CallsService.Service>()(`${CallsNamespace.key}.capability.callsService`);
 
 /**
  * Pluggable live-transport for a call, keyed by `kind`. A call is identified by

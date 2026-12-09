@@ -70,7 +70,9 @@ describe('CallsServiceClient', () => {
     });
 
     expect(await client.findCallRoomMeeting(ctx, 'echo:/room')).toBe('older');
-    expect(requests.map(({ route }) => route)).toEqual(['GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50']);
+    expect(requests.map(({ route }) => route)).toEqual([
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50',
+    ]);
   });
 
   test('findCallRoomMeeting returns undefined for a room with no meeting', async ({ expect }) => {

@@ -39,7 +39,7 @@ export default Capability.makeModule(
     return [
       Capability.contribute(CallsCapabilities.Session, session),
       Capability.contribute(CallsCapabilities.MediaService, media),
-      Capability.contribute(CallsCapabilities.CallsService, callsService),
+      Capability.contribute(CallsCapabilities.Calls, callsService),
       Capability.contribute(
         Capabilities.ServiceProvider,
         Service.provide(RealtimeKitSession, {

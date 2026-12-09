@@ -78,6 +78,16 @@
       "types": "./dist/types/src/types/CallsEvents.d.ts",
       "import": "./dist/lib/CallsEvents.mjs"
     },
+    "./CallsService": {
+      "source": "./src/types/CallsService.ts",
+      "types": "./dist/types/src/types/CallsService.d.ts",
+      "import": "./dist/lib/CallsService.mjs"
+    },
+    "./MediaService": {
+      "source": "./src/types/MediaService.ts",
+      "types": "./dist/types/src/types/MediaService.d.ts",
+      "import": "./dist/lib/MediaService.mjs"
+    },
     "./CallsPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
@@ -127,6 +137,7 @@
     "@dxos/devtools": "workspace:*",
     "@dxos/display-name": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/graph": "workspace:*",
     "@dxos/halo": "workspace:*",

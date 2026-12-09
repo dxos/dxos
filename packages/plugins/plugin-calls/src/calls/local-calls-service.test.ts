@@ -14,8 +14,9 @@ import {
   RealtimeKitSessionImpl,
   type RealtimeKitTranscript,
 } from '@dxos/av';
-import { type Context } from '@dxos/context';
 import { CallsServiceClient } from '@dxos/client/calls';
+import { type Context } from '@dxos/context';
+import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { makeLocalCallsService } from './local-calls-service.ts';
 
@@ -94,7 +95,7 @@ describe('local CallsService', () => {
     const { session } = await setup('meeting-1');
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const exit = await Effect.runPromiseExit(Stream.runCollect(service.transcript('meeting-2')));
+    const exit = await EffectEx.runPromise(Effect.exit(Stream.runCollect(service.transcript('meeting-2'))));
 
     expect(Exit.isFailure(exit)).toBe(true);
     expect(JSON.stringify(exit)).toContain('CallsNotJoinedError');
@@ -104,7 +105,7 @@ describe('local CallsService', () => {
     const { session, say, listening } = await setup();
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const segments = await Effect.runPromise(
+    const segments = await EffectEx.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(Stream.runCollect(service.transcript('meeting-1').pipe(Stream.take(2))));
         yield* untilListening(listening);
@@ -126,7 +127,7 @@ describe('local CallsService', () => {
     const { session, say, listening } = await setup();
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const segments = await Effect.runPromise(
+    const segments = await EffectEx.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(Stream.runCollect(service.transcript('meeting-1')));
         yield* untilListening(listening);
@@ -147,7 +148,7 @@ describe('local CallsService', () => {
     const edge = fakeEdge({});
     const service = makeLocalCallsService({ client: () => edge.client, session });
 
-    const participants = await Effect.runPromise(service.participants('meeting-1'));
+    const participants = await EffectEx.runPromise(service.participants('meeting-1'));
 
     expect(participants).toEqual([
       {
@@ -177,7 +178,7 @@ describe('local CallsService', () => {
     const { session } = await setup('meeting-1');
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const exit = await Effect.runPromiseExit(service.participants('meeting-2'));
+    const exit = await EffectEx.runPromise(Effect.exit(service.participants('meeting-2')));
 
     expect(JSON.stringify(exit)).toContain('CallsNotJoinedError');
   });
@@ -191,7 +192,7 @@ describe('local CallsService', () => {
     });
     const service = makeLocalCallsService({ client: () => client, session });
 
-    const ticket = await Effect.runPromise(service.joinRoom('echo:/room', 'device'));
+    const ticket = await EffectEx.runPromise(service.joinRoom('echo:/room', 'device'));
 
     expect(ticket).toEqual({ roomId: 'echo:/room', meetingId: 'meeting-1', authToken: 'auth-token' });
   });
@@ -203,16 +204,15 @@ describe('local CallsService', () => {
     });
     const service = makeLocalCallsService({ client: () => client, session });
 
-    expect(await Effect.runPromise(service.findMeeting('echo:/room'))).toBe('meeting-1');
+    expect(await EffectEx.runPromise(service.findMeeting('echo:/room'))).toBe('meeting-1');
   });
 
   test('a calls-service failure is a CallsError', async ({ expect }) => {
     const { session } = await setup();
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const exit = await Effect.runPromiseExit(service.findMeeting('echo:/room'));
+    const exit = await EffectEx.runPromise(Effect.exit(service.findMeeting('echo:/room')));
 
     expect(JSON.stringify(exit)).toContain('"CallsError"');
   });
 });
-

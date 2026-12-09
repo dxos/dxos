@@ -4,8 +4,8 @@
 
 import { describe, test } from 'vitest';
 
-import { type ConnectRealtimeKit, type RealtimeKitMeeting } from './realtime-kit.ts';
 import { RealtimeKitSessionImpl } from './realtime-kit-session.ts';
+import { type ConnectRealtimeKit, type RealtimeKitMeeting } from './realtime-kit.ts';
 
 /** A fake SDK that records every connect and leave, in order. */
 const fakeSdk = () => {

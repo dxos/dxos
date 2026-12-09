@@ -83,7 +83,7 @@ const config: Plugin.PluginConfig = Plugin.config({
         provides: [
           CallsCapabilities.Session,
           CallsCapabilities.MediaService,
-          CallsCapabilities.CallsService,
+          CallsCapabilities.Calls,
           Capabilities.ServiceProvider,
         ],
         activatesOn: ClientEvents.Initialized,

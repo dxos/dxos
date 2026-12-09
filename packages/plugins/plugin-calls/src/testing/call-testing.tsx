@@ -14,7 +14,13 @@ import { Config } from '@dxos/react-client';
 import * as CallsPlugin from '#meta';
 import { CallsCapabilities } from '#types';
 
-import { type CallManager, type GlobalState, type LocalMediaState, type UserState, remoteTrackKey } from '../calls/index.ts';
+import {
+  type CallManager,
+  type GlobalState,
+  type LocalMediaState,
+  type UserState,
+  remoteTrackKey,
+} from '../calls/index.ts';
 
 // CallManager reads the edge service config on construction and throws without it; the URL is never
 // dialed because stories seed state directly rather than joining a swarm.

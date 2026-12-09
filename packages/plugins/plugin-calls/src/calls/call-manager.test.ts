@@ -69,7 +69,12 @@ describe('CallManager', () => {
     await manager.join();
 
     const meeting = meetingOf(joins[0]);
-    const say = (id: string, transcript: string, started: string, options: { partial?: boolean; peerId?: string } = {}) =>
+    const say = (
+      id: string,
+      transcript: string,
+      started: string,
+      options: { partial?: boolean; peerId?: string } = {},
+    ) =>
       meeting.emitTranscript({
         id,
         name: 'did:halo:self',
