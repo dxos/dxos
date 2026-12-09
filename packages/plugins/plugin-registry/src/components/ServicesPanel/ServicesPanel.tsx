@@ -2,30 +2,38 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
+import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { RegistryNamespace } from '../../namespace.ts';
-import { type CredentialState, type RegistryRow, type ResultGroup } from '../../services.ts';
-import { SearchBar } from '../SearchBar/index.ts';
-import { RegistryChip } from './RegistryChip.tsx';
+import { type CredentialState, type RegistryRow, type ServicesTab, type VisibleServices } from '../../services.ts';
 import { ServiceDetail } from './ServiceDetail.tsx';
 import { ServiceResults } from './ServiceResults.tsx';
+
+/** The selected listing's pane is this wide, in rem, beside the cards; the cards keep their width and reflow. */
+export const SERVICE_DETAIL_WIDTH = 24;
+
+const TABS: readonly ServicesTab[] = ['recommended', 'all'];
 
 export type ServicesPanelProps = {
   /** Every source a search reaches, the app's own providers included. */
   registries: readonly RegistryRow[];
+  tab: ServicesTab;
+  onTabChange: (tab: ServicesTab) => void;
   query: string;
   onQueryChange: (query: string) => void;
   /** True while a search is in flight. */
   searching?: boolean;
-  /** What the last search found, or with no query what the app's own providers list; absent until either is known. */
-  groups?: readonly ResultGroup[];
+  /** The cards to show; absent until any are known. */
+  visible?: VisibleServices;
   /** Key of the selected listing. */
   selected?: string;
   onSelect: (key: string | undefined) => void;
@@ -35,76 +43,87 @@ export type ServicesPanelProps = {
 };
 
 /**
- * The services a space's agents can reach: the registries searched as one compact line, a search over all of them, the
- * results as cards, and the selected listing beside them. A registry's chip narrows the results to that registry.
+ * The services a space's agents can reach: one toolbar with the tabs (the recommended services, or everything every
+ * registry holds) and a search over them, the services as a masonry of fixed-width cards, and the selected listing in a
+ * fixed-width pane beside them, so selecting a card reflows the columns without resizing any card.
  *
  * Presentational: the container reads the registries from the app's capabilities and searches through its broker.
  */
 export const ServicesPanel = ({
   registries,
+  tab,
+  onTabChange,
   query,
   onQueryChange,
   searching,
-  groups,
+  visible,
   selected,
   onSelect,
   credential,
   compact,
 }: ServicesPanelProps) => {
   const { t } = Hooks.useTranslation(RegistryNamespace.key);
-  const [narrowed, setNarrowed] = useState<string>();
-  const shown = useMemo(
-    () => (narrowed === undefined ? groups : groups?.filter((group) => group.registry === narrowed)),
-    [groups, narrowed],
-  );
-  const service = groups?.flatMap((group) => group.services).find((candidate) => candidate.key === selected);
+  const service = visible?.services.find((candidate) => candidate.key === selected);
   const registry = registries.find((row) => row.id === service?.registry);
   const split = service !== undefined && !compact;
 
   return (
     <Panel.Root data-testid='services.panel'>
       <Panel.Header>
-        <Layout.Flex column>
-          <Layout.Flex
-            wrap
-            gap='xs'
-            role='group'
-            aria-label={t('services.registries.label')}
-            classNames='px-2 pt-2'
-            data-testid='services.registries'
+        <Toolbar.Root>
+          <Toolbar.ToggleGroup
+            type='single'
+            value={tab}
+            onValueChange={(next) => {
+              const chosen = TABS.find((candidate) => candidate === next);
+              if (chosen) {
+                onTabChange(chosen);
+              }
+            }}
+            aria-label={t('services.tabs.label')}
           >
-            {registries.map((row) => (
-              <RegistryChip
-                key={row.id}
-                registry={row}
-                active={row.id === narrowed}
-                onClick={(id) => setNarrowed((current) => (current === id ? undefined : id))}
-              />
+            {TABS.map((value) => (
+              <ToggleGroup.Item key={value} value={value} data-testid={`services.tab.${value}`}>
+                {t(`services.tab.${value}.label`)}
+              </ToggleGroup.Item>
             ))}
-          </Layout.Flex>
-          <SearchBar
-            label={t('services.search.label')}
+          </Toolbar.ToggleGroup>
+          <Input.Root
+            aria-label={t('services.search.label')}
             placeholder={t('services.search.placeholder')}
             value={query}
-            onChange={onQueryChange}
+            onChange={(event) => onQueryChange(event.target.value)}
           />
-        </Layout.Flex>
+        </Toolbar.Root>
       </Panel.Header>
       <Panel.Body asChild>
-        <Layout.Grid cols={split ? 2 : 1} classNames='min-h-0'>
+        <Layout.Grid cols={split ? ['fill', `${SERVICE_DETAIL_WIDTH}rem`] : 1} classNames='min-h-0'>
           {(!service || split) && (
             <ScrollArea.Root orientation='vertical' classNames='min-h-0'>
               <ScrollArea.Viewport>
-                <Layout.Container gutter='md' padBlock gap='md'>
-                  <Heading
-                    title={t(query.trim().length === 0 ? 'services.available.label' : 'services.results.label')}
-                  />
-                  {shown === undefined ? (
+                <Layout.Container gutter='md' padBlock>
+                  {visible === undefined ? (
                     <Status.Empty icon='ph--magnifying-glass--regular'>
-                      {t(searching ? 'services.searching.message' : 'services.prompt.message')}
+                      {t(searching ? 'services.searching.message' : 'services.loading.message')}
+                    </Status.Empty>
+                  ) : visible.services.length === 0 && visible.errors.length === 0 ? (
+                    <Status.Empty icon='ph--magnifying-glass--regular'>
+                      {t(
+                        searching
+                          ? 'services.searching.message'
+                          : tab === 'recommended'
+                            ? 'services.recommended.empty.message'
+                            : 'services.results.empty.message',
+                      )}
                     </Status.Empty>
                   ) : (
-                    <ServiceResults groups={shown} registries={registries} selected={selected} onSelect={onSelect} />
+                    <ServiceResults
+                      services={visible.services}
+                      errors={visible.errors}
+                      registries={registries}
+                      selected={selected}
+                      onSelect={onSelect}
+                    />
                   )}
                 </Layout.Container>
               </ScrollArea.Viewport>
@@ -128,7 +147,3 @@ export const ServicesPanel = ({
 };
 
 ServicesPanel.displayName = 'ServicesPanel';
-
-const Heading = ({ title }: { title: string }) => (
-  <h2 className='pt-2 uppercase text-sm font-medium text-fg-subtle'>{title}</h2>
-);

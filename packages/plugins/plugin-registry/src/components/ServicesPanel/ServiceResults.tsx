@@ -2,70 +2,89 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 
+import { Masonry } from '@dxos/react-ui-masonry';
 import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
-import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Typography from '@dxos/react-ui/Typography';
-import { ACCENT_HUES } from '@dxos/ui-theme';
+import { ACCENT_HUES, cardDefaultInlineSize } from '@dxos/ui-theme';
 
 import { RegistryNamespace } from '../../namespace.ts';
-import { type RegistryRow, type ResultGroup, type ServiceView, needsCredential } from '../../services.ts';
-import { CardGrid } from '../CardGrid/index.ts';
+import { type RegistryRow, type ServiceView, type SourceError, needsCredential } from '../../services.ts';
+
+/** Every card is this wide, in rem, so the columns that fit change with the room and a card never does. */
+export const SERVICE_CARD_WIDTH = cardDefaultInlineSize;
 
 export type ServiceResultsProps = {
-  groups: readonly ResultGroup[];
+  services: readonly ServiceView[];
+  errors?: readonly SourceError[];
   registries: readonly RegistryRow[];
   /** Key of the selected listing. */
   selected?: string;
   onSelect: (key: string | undefined) => void;
 };
 
-/**
- * What a search found, as one flat grid of cards in the order the registries are listed, each card tagged with the
- * registry that listed it, and a banner above for each source that could not answer.
- */
-export const ServiceResults = ({ groups, registries, selected, onSelect }: ServiceResultsProps) => {
-  const { t } = Hooks.useTranslation(RegistryNamespace.key);
-  const services = useMemo(() => groups.flatMap((group) => group.services), [groups]);
+type CardOptions = Pick<ServiceResultsProps, 'registries' | 'selected' | 'onSelect'>;
 
+const CardOptionsContext = createContext<CardOptions>({ registries: [], onSelect: () => {} });
+
+/**
+ * The listings as the standard masonry of fixed-width cards, each tagged with the registry that listed it, and a banner
+ * above for each source that could not answer.
+ */
+export const ServiceResults = ({ services, errors = [], registries, selected, onSelect }: ServiceResultsProps) => {
+  const options = useMemo(() => ({ registries, selected, onSelect }), [registries, selected, onSelect]);
   return (
     <Layout.Flex column gap='md'>
-      {groups
-        .filter((group) => group.error !== undefined)
-        .map((group) => (
-          <Banner.Root key={group.registry} valence='error' data-testid={`services.error.${group.registry}`}>
-            <Banner.Title>{t('services.error.title', { registry: group.name })}</Banner.Title>
-            <Banner.Body>{group.error}</Banner.Body>
-          </Banner.Root>
-        ))}
-      {services.length === 0 ? (
-        <Status.Empty icon='ph--magnifying-glass--regular'>{t('services.results.empty.message')}</Status.Empty>
-      ) : (
-        <div data-testid='services.results'>
-          <CardGrid label={t('services.results.label')}>
-            {services.map((service) => (
-              <ServiceCard
-                key={service.key}
-                service={service}
-                registry={registries.find((row) => row.id === service.registry)}
-                selected={service.key === selected}
-                onSelect={onSelect}
-              />
-            ))}
-          </CardGrid>
-        </div>
+      {errors.map((error) => (
+        <SourceErrorBanner key={error.registry} error={error} />
+      ))}
+      {services.length > 0 && (
+        <CardOptionsContext.Provider value={options}>
+          <Masonry.Root
+            Tile={ServiceTile}
+            minColumnWidth={SERVICE_CARD_WIDTH}
+            maxColumnWidth={SERVICE_CARD_WIDTH}
+            centered={false}
+          >
+            <Masonry.Viewport items={services} getId={getKey} scroll={false} data-testid='services.results' />
+          </Masonry.Root>
+        </CardOptionsContext.Provider>
       )}
     </Layout.Flex>
   );
 };
 
 ServiceResults.displayName = 'ServiceResults';
+
+const getKey = (service: ServiceView): string => service.key;
+
+const ServiceTile = ({ data: service }: { data: ServiceView }) => {
+  const { registries, selected, onSelect } = useContext(CardOptionsContext);
+  return (
+    <ServiceCard
+      service={service}
+      registry={registries.find((row) => row.id === service.registry)}
+      selected={service.key === selected}
+      onSelect={onSelect}
+    />
+  );
+};
+
+const SourceErrorBanner = ({ error }: { error: SourceError }) => {
+  const { t } = Hooks.useTranslation(RegistryNamespace.key);
+  return (
+    <Banner.Root valence='error' data-testid={`services.error.${error.registry}`}>
+      <Banner.Title>{t('services.error.title', { registry: error.name })}</Banner.Title>
+      <Banner.Body>{error.message}</Banner.Body>
+    </Banner.Root>
+  );
+};
 
 const MAX_METHODS = 4;
 
@@ -87,7 +106,6 @@ export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCa
   const more = methods.length - MAX_METHODS;
   return (
     <Card.Root
-      role='listitem'
       aria-labelledby={titleId}
       selected={selected}
       onClick={() => onSelect(selected ? undefined : service.key)}
@@ -115,6 +133,11 @@ export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCa
           </Typography.Text>
         )}
         <Button.Group>
+          {service.recommended && (
+            <Tag.Tag hue='green' data-testid='services.result.recommended'>
+              {t('services.recommended.tag')}
+            </Tag.Tag>
+          )}
           {registry && <Tag.Tag hue='info'>{registry.name}</Tag.Tag>}
           {service.price && <Tag.Tag hue='amber'>{service.price}</Tag.Tag>}
           {needsCredential(service) && (

@@ -43,40 +43,39 @@ component ServicesPanel
   desc: The Services page of a space's settings. Presentational; the space settings container reads the registries from the app's capabilities and searches through the app's service broker.
   props:
     registries: RegistryRow[]       # every source a search reaches, the Composer Plugin Registry last
+    tab: ServicesTab                # recommended | all
     query: string
     searching?: boolean
-    groups?: ResultGroup[]          # the search's answer, or the app's own providers with no query
+    visible?: VisibleServices       # the cards to show and the sources that could not answer
     selected?: string               # key of the selected listing
     credential?: CredentialState    # checking | present | missing, for the selected listing
   emits:
+    onTabChange(tab: ServicesTab)
     onQueryChange(query: string)
     onSelect(key?: string)
   layout: |
     ┌──────────────────────────────────────────────────────────────┐
-    │ (◇ APIs.guru 2,529) (◇ MCP Registry) (◇ Apify 18,342) (◇ …)  │
-    │ [search every registry…]                                     │
-    ├───────────────────────────────┬──────────────────────────────┤
-    │ RESULTS / AVAILABLE IN APP    │ ServiceDetail                │
-    │ [error banner per failed src] │  (only while one is selected)│
-    │ ┌────────────┐┌────────────┐  │                              │
-    │ │ ServiceCard││ ServiceCard│  │                              │
-    │ └────────────┘└────────────┘  │                              │
-    └───────────────────────────────┴──────────────────────────────┘
+    │ [Recommended|All] [search every registry…]                   │
+    ├───────────────────────────────────────┬──────────────────────┤
+    │ [error banner per failed source]      │ ServiceDetail        │
+    │ ┌──────────┐ ┌──────────┐ ┌──────────┐│ (24rem, only while   │
+    │ │ServiceCrd│ │ServiceCrd│ │ServiceCrd││  one is selected)    │
+    │ └──────────┘ └──────────┘ └──────────┘│                      │
+    │   masonry of fixed 20rem columns      │                      │
+    └───────────────────────────────────────┴──────────────────────┘
 ```
 
 ```mdl
-component RegistryChip
-  desc: One source of services as a chip in a wrapping line: its icon, name and size, or a warning when its size could not be read; its site, plugin and error in its tooltip. Pressing it narrows the results to that registry.
+component ServiceRegistries
+  desc: The Services page's companion. One row per source a search reaches, in a standard list — the registry's icon, name, site and the plugin that added it, its size or that it states none, a warning when it did not answer, and for a registry that calls with a credential whether the space holds one.
   props:
-    registry: RegistryRow           # name, site, icon, count?, exact?, plugin?, error?, credential?
-    active?: boolean
-  emits:
-    onClick(id: string)
+    registries: RegistryRow[]
+    credentials?: Record<string, CredentialState>   # by AccessToken source
 ```
 
 ```mdl
 component ServiceCard
-  desc: One listing on a card like a plugin's in the catalog: its title, key, a short description, its methods as a script calls them, and tags for the registry that listed it, its price and its authentication. Selecting it opens its detail.
+  desc: One listing on a fixed-width card like a plugin's in the catalog: its title, key, a short description, its methods as a script calls them, and tags for whether it is recommended, the registry that listed it, its price and its authentication. Selecting it opens its detail.
   props:
     service: ServiceView
     registry?: RegistryRow
@@ -109,22 +108,25 @@ feat F-1: The Services page of a space's settings
 
   req F-1.1: A space's settings section has a Services page.
 
-  req F-1.2: The page lists every registry contributed as `Capabilities.ServiceRegistry` by an enabled plugin compactly,
-    as one chip each in a single wrapping line above the search box, with the registry's name and the icon of the plugin
-    that contributed it; its id as its site and that plugin's name are in the chip's tooltip.
+  req F-1.2: The page's companion, Registries, lists every registry contributed as `Capabilities.ServiceRegistry` by an
+    enabled plugin, one row each in a standard list, with the registry's name, the icon of the plugin that contributed
+    it, its id as its site and that plugin's name. The page itself shows no registry strip.
 
-  req F-1.3: A registry's chip shows its size as the registry states it, with `+` where the size is a lower bound. A
-    registry that states no size shows no count; one whose size fails to load shows why.
+  req F-1.3: A registry's row shows its size as the registry states it, with `+` where the size is a lower bound. A
+    registry that states no size says so; one whose size fails to load is marked as not answering and shows why. A
+    registry that reads a credential when it calls shows whether the space holds one under the `AccessToken` source it
+    states.
 
-  req F-1.4: After the registries, the page lists the Composer Plugin Registry: the providers of the app's enabled
+  req F-1.4: After the registries, the companion lists the Composer Plugin Registry: the providers of the app's enabled
     plugins, counted live from what the app's service broker lists.
 
-  req F-1.5: A search box searches every registry and the app's own providers through the app's service broker
+  req F-1.5: The page has one toolbar holding its tabs and a search box. The search box searches every registry and the app's own providers through the app's service broker
     (`ServiceBroker.search({ text })`), bound to the space, once typing pauses for 300 ms. The last results stay on
     screen while a newer search runs.
 
-  req F-1.6: Results are one grid of cards in the order the sources are listed: a listing belongs to the registry whose
-    id is its host, and every other listing to the Composer Plugin Registry. A source that found nothing is left out.
+  req F-1.6: Results are one masonry of fixed-width cards: the recommended listings the query matches first, marked
+    recommended, then the other results in the order the sources are listed, each listing once. A listing belongs to
+    the registry whose id is its host, and every other listing to the Composer Plugin Registry.
 
   req F-1.7: Each result is a large card, like a plugin's in the catalog, showing the listing's title, its key, a short
     description, its methods as listed, a tag for the registry that listed it, its price where it states one, and its
@@ -133,7 +135,8 @@ feat F-1: The Services page of a space's settings
   req F-1.8: A source that could not answer is shown above the results as an error banner naming the source and its
     message, while the other sources' results still show.
 
-  req F-1.9: Selecting a result opens its detail beside the results: its description, each method with its parameters
+  req F-1.9: Selecting a result opens its detail in a fixed-width pane beside the results, which reflow into the columns
+    that still fit with no card changing width: its description, each method with its parameters
     (an optional one marked `?`) and summary where the listing describes them, every pricing field it states, how it
     authenticates, a link to its listing, and its categories. On a phone the detail replaces the results.
 
@@ -142,12 +145,15 @@ feat F-1: The Services page of a space's settings
     (`ServiceRegistry.credential`), read through the `CredentialsService` the service broker provides for the space. A
     listing from a registry that states no source shows how it authenticates and makes no claim about the space's tokens.
 
-  req F-1.11: With no query, the page shows the cards of the contracts the service broker lists on its own (the app's
-    own providers, which are local and free to list) under the heading Available in this app, rather than an empty grid;
-    the tags the app's runtime is built from are left out.
+  req F-1.11: The page has two tabs, Recommended and All, and opens on Recommended: the recommended services (a
+    curated list of well-known listings of the reachable registries and of the app's own providers, by listing key),
+    each looked up through the service broker's search by key, which reads listing metadata and calls nothing; a key no
+    reachable source lists is left out. With no query, All shows the recommended services and then the contracts the
+    service broker lists on its own (the app's own providers, which are local and free to list); the tags the app's
+    runtime is built from are left out.
 
-  req F-1.12: Pressing a registry's chip narrows the results to the listings that registry holds; pressing it again shows
-    every source's results.
+  req F-1.12: On Recommended, the query narrows the recommended services without a search. Typing a first word while on
+    Recommended moves to All, which searches every registry.
 ```
 
 ## QA
@@ -173,10 +179,14 @@ test QA-1: Find a paid service on the Services page, then let a budgeted agent d
   steps:
     - name: Open the Services page
       do: Open the space's Settings › Services.
-      expect: a chip per registry (Apify, APIs.guru, MCP Registry, Composer Plugin Registry), each sized except the MCP Registry
+      expect: |
+        the Recommended tab, with a grid of recommended cards (the Google Maps Scraper among them); the Registries
+        companion lists Apify, APIs.guru, MCP Registry and Composer Plugin Registry, each sized except the MCP Registry
     - name: Search every registry
       do: Type "google maps" in the search box.
-      expect: cards from Apify, APIs.guru and the MCP Registry, each tagged with its registry, Apify's with a price
+      expect: |
+        the All tab, with cards from Apify, APIs.guru and the MCP Registry, each tagged with its registry, Apify's with a
+        price, and the Google Maps Scraper first, marked recommended
     - name: Open the scraper
       do: Select the card "Google Maps Scraper" (apify.com/compass/crawler-google-places).
       expect: its detail lists `run()`, its pricing, and "This space holds a apify.com access token."
@@ -332,4 +342,38 @@ decision D-15: QA-1 walks the Services page into a budgeted agent run, the journ
   for: user:dmaretskyi
   affects: [F-1.1, F-1.5, F-1.9, F-1.10]
   why: The user asked for the service-discovery demo recorded in Composer, and a committed autocue flow binds a `.mdl` test; the page is only worth showing as the step before an agent spends against a budget.
+```
+
+```mdl
+decision D-16: The registries move out of the Services page into a companion of it.
+  date: 2026-12-09
+  by: user:dmaretskyi
+  affects: [F-1.2, F-1.3, F-1.4, ServiceRegistries, ServicesPanel]
+```
+
+```mdl
+decision D-17: The page shows a collection of services to select and filter from, like the plugin registry: about a dozen whitelisted services are the recommended set, and a search filters those and the remote registries' hundreds.
+  date: 2026-12-09
+  by: user:dmaretskyi
+  affects: [F-1.6, F-1.11, F-1.12, ServicesPanel, ServiceCard]
+```
+
+```mdl
+decision D-18: The cards are the standard masonry with one fixed card width, and the selected listing opens in a fixed-width pane beside it; the page has one toolbar with Recommended and All tabs and the search; the companion lists the registries in a standard list; narrowing by registry is dropped. Fills in [D-16] and [D-17].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-11
+  affects: [F-1.2, F-1.3, F-1.5, F-1.6, F-1.9, F-1.11, F-1.12, ServicesPanel, ServiceRegistries, ServiceCard]
+  why: |
+    A design review found the cards changed width when one was selected, a single card was hard to read as a catalog,
+    and the chip strip and the stacked header rows were non-standard. Columns of one width reflow when the detail pane
+    opens without resizing a card, and a pane of its own width keeps the detail readable at any plank width. The tabs
+    mirror the plugin registry's Recommended category in the one toolbar; typing moves to All because a search is for
+    every registry. The recommended set is looked up by key through the broker's search, so showing it reads metadata
+    and calls nothing, and in the mocked demo the mock registries answer for the same keys. Narrowing by registry needed
+    the chips, and the registry tag on each card already says where a listing comes from.
+  rejected: |
+    Opening the detail as its own plank, as a plugin's page does: a listing is no graph node, and making every search
+    hit one would put remote results in the app graph.
 ```

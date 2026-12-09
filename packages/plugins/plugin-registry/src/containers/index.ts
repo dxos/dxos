@@ -11,3 +11,4 @@ export const RegistryArticle: ComponentType<any> = lazy(() => import('./Registry
 export const RegistrySettingsContainer: ComponentType<any> = lazy(() => import('./RegistrySettingsContainer/index.ts'));
 export const SpacePluginsSettings: ComponentType<any> = lazy(() => import('./SpacePluginsSettings/index.ts'));
 export const SpaceServicesSettings: ComponentType<any> = lazy(() => import('./SpaceServicesSettings/index.ts'));
+export const SpaceServicesRegistries: ComponentType<any> = lazy(() => import('./SpaceServicesRegistries/index.ts'));

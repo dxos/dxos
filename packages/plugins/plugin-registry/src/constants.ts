@@ -20,3 +20,9 @@ export const SPACE_SERVICES_ID = 'services';
 
 /** Surface type of that panel's article. */
 export const SPACE_SERVICES_TYPE = `${RegistryNamespace.key}.space-services`;
+
+/** Companion variant of the services panel: the registries its search reaches. */
+export const SPACE_SERVICES_REGISTRIES_VARIANT = 'registries';
+
+/** Surface data of that companion. */
+export const SPACE_SERVICES_REGISTRIES_DATA = `${RegistryNamespace.key}.space-services.registries`;

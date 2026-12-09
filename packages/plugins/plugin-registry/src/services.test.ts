@@ -7,13 +7,14 @@ import { describe, test } from 'vitest';
 import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import { RECOMMENDED_KEYS } from './recommended.ts';
 import {
   COMPOSER_REGISTRY_ID,
   credentialSourceOf,
   groupResults,
   needsCredential,
   toServiceView,
-  visibleGroups,
+  visibleServices,
 } from './services.ts';
 import { composerServices, mockBroker, mockRegistries } from './testing/services.ts';
 
@@ -142,28 +143,90 @@ describe('credentialSourceOf', () => {
   });
 });
 
-describe('visibleGroups', () => {
-  const registries = rows(mockRegistries());
+describe('visibleServices', () => {
+  const sources = mockRegistries();
+  const registries = rows(sources);
+  const keysOf = (visible: ReturnType<typeof visibleServices>) => visible?.services.map((service) => service.key);
+  const lookUp = async () => {
+    const broker = mockBroker(sources);
+    const results = await Promise.all(RECOMMENDED_KEYS.map((key) => EffectEx.runPromise(broker.search({ key }, {}))));
+    return results.flatMap((result, index) =>
+      result.services
+        .filter((info) => info.key === RECOMMENDED_KEYS[index] || info.contract === RECOMMENDED_KEYS[index])
+        .slice(0, 1),
+    );
+  };
 
-  test('with no query, shows what the broker lists on its own under the Composer Plugin Registry', ({ expect }) => {
-    const groups = visibleGroups({ query: ' ', listed: composerServices }, registries);
-    expect(groups?.map((group) => [group.registry, group.services.length])).toEqual([[COMPOSER_REGISTRY_ID, 4]]);
+  test('the mock registries list every recommended key but the one no enabled plugin provides', async ({ expect }) => {
+    const recommended = await lookUp();
+    expect(recommended.map((info) => info.contract ?? info.key)).toEqual(
+      RECOMMENDED_KEYS.filter((key) => key !== 'org.dxos.service.finance.priceSource'),
+    );
   });
 
-  test('with no query, leaves out the tags the host lists', ({ expect }) => {
-    const tag = { ...composerServices[0], key: 'ClientService', id: 'ClientService', kind: 'tag' as const };
-    const groups = visibleGroups({ query: '', listed: [tag, ...composerServices] }, registries);
-    expect(groups?.flatMap((group) => group.services.map((service) => service.key))).not.toContain('ClientService');
-  });
-
-  test('with a query, shows the search result and nothing before it answers', ({ expect }) => {
-    expect(visibleGroups({ query: 'weather', listed: composerServices }, registries)).toBeUndefined();
-    const groups = visibleGroups(
-      { query: 'weather', result: { services: composerServices.slice(1, 2), errors: [] }, listed: composerServices },
+  test('the recommended tab shows the recommended listings, marked, in their order', async ({ expect }) => {
+    const recommended = await lookUp();
+    const visible = visibleServices(
+      { tab: 'recommended', query: '', recommended, listed: composerServices },
       registries,
     );
-    expect(groups?.flatMap((group) => group.services.map((service) => service.key))).toEqual([
-      'org.dxos.service.weather',
+    expect(visible?.services.every((service) => service.recommended)).toBe(true);
+    expect(keysOf(visible)?.[0]).toBe('apify.com/compass/crawler-google-places');
+    expect(keysOf(visible)).not.toContain('org.dxos.service.geocoder');
+  });
+
+  test('the recommended tab narrows by the query, without a search', async ({ expect }) => {
+    const recommended = await lookUp();
+    const visible = visibleServices({ tab: 'recommended', query: 'crawler', recommended }, registries);
+    expect(keysOf(visible)).toEqual([
+      'apify.com/compass/crawler-google-places',
+      'apify.com/apify/website-content-crawler',
     ]);
+  });
+
+  test('with no query, the all tab shows the recommended listings, then what the broker lists on its own', async ({
+    expect,
+  }) => {
+    const recommended = await lookUp();
+    const visible = visibleServices({ tab: 'all', query: ' ', recommended, listed: composerServices }, registries);
+    const keys = keysOf(visible) ?? [];
+    expect(keys.slice(0, recommended.length)).toEqual(recommended.map((info) => info.key));
+    expect(keys.slice(recommended.length)).toEqual([
+      'org.dxos.service.geocoder',
+      'org.dxos.service.weather',
+      'org.dxos.service.calendar',
+      'org.dxos.service.mailbox',
+    ]);
+  });
+
+  test('leaves out the tags the host lists', ({ expect }) => {
+    const tag = { ...composerServices[0], key: 'ClientService', id: 'ClientService', kind: 'tag' as const };
+    const visible = visibleServices({ tab: 'all', query: '', listed: [tag, ...composerServices] }, registries);
+    expect(keysOf(visible)).not.toContain('ClientService');
+  });
+
+  test('with a query, the all tab puts the recommended matches first and the search result after, once', async ({
+    expect,
+  }) => {
+    const recommended = await lookUp();
+    expect(visibleServices({ tab: 'all', query: 'weather', listed: composerServices }, registries)).toBeUndefined();
+    const result = await EffectEx.runPromise(mockBroker(sources).search({ text: 'booking' }, {}));
+    const visible = visibleServices({ tab: 'all', query: 'booking', recommended, result }, registries);
+    expect(keysOf(visible)).toEqual(['apify.com/voyager/booking-scraper']);
+    expect(visible?.services[0].recommended).toBe(true);
+
+    const weather = visibleServices(
+      { tab: 'all', query: 'weather', recommended, result: { services: composerServices.slice(1, 2), errors: [] } },
+      registries,
+    );
+    expect(keysOf(weather)).toEqual(['org.dxos.service.weather']);
+  });
+
+  test('reports the sources a search could not reach', ({ expect }) => {
+    const visible = visibleServices(
+      { tab: 'all', query: 'x', result: { services: [], errors: [{ registry: 'apis.guru', message: 'Down.' }] } },
+      registries,
+    );
+    expect(visible?.errors).toEqual([{ registry: 'apis.guru', name: 'APIs.guru', message: 'Down.' }]);
   });
 });
