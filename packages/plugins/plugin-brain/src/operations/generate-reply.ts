@@ -13,6 +13,7 @@ import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
 import { DraftMessage, Message } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -64,9 +65,7 @@ const factLine = (fact: Fact.Fact): string => {
 const generatePrompt = (options: { thread: string; facts: string; sender: string }): string => trim`
   Draft a reply to the email thread below, addressed to ${options.sender}.
   ${options.facts.length > 0 ? 'Use the known facts where relevant, hedging non-certain ones (factuality codes: CT certain, PR probable, PS possible; trailing "-" means negated).' : ''}
-  Match the tone of the thread, be concise, and answer any questions the last message asks.
-  Do not invent commitments or information that is not grounded in the thread or the facts.
-  Respond with ONLY the reply body text — no subject line, no salutation placeholders like [Name].
+  ${ReplyGeneration.INSTRUCTIONS}
 
   ${options.facts.length > 0 ? `Known facts about the participants:\n${options.facts}\n` : ''}
   Thread (oldest first):

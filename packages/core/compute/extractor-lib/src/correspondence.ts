@@ -2,8 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { normalizeEmail } from '@dxos/extractor-lib';
 import { type Message } from '@dxos/types';
+
+import { normalizeEmail } from './identity.ts';
 
 /** A person the user corresponds with, with the sender signals of the message(s) that qualified them. */
 export type Correspondent = {
