@@ -566,7 +566,15 @@ runnables, disabled by default, surfaced in the automations companion.
 ## Skills
 
 - **Inbox** (`org.dxos.skill.inbox`, agent-enableable; attached to Mailbox via SkillsAnnotation) —
-  mailbox management: ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage.
+  mailbox management: AddSummary, ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
+  resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
+  machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
+  saves them with `deriveCorrespondents` and `buildContactGraph`. Its `summaries` resource carries the mailbox
+  summarizer's prompt and shows a stage that groups the mail into conversations, summarizes each one a contact writes
+  in, and saves the result under the thread's newest message with AddSummary. Its `drafts` resource carries the reply
+  generator's instructions and shows a stage that drafts a reply to each conversation ending in a contact's question,
+  and saves it with DraftEmail as a reply that joins the thread. The script writes the thread grouping and transcript
+  itself.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -802,6 +810,8 @@ test QA-2: Create a draft calendar event and save it to Google
 
 ## Changelog
 
+Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
+
 ```mdl
 decision D-1: The event surface takes its calendar from the surface data's `companionTo` when it is a Calendar, and otherwise from the event's parent graph node.
   date: 2026-12-08
@@ -810,6 +820,65 @@ decision D-1: The event surface takes its calendar from the surface data's `comp
   affects: [EventSurface]
   why: An event embedded outside its calendar's graph path (a meeting, a story) has no parent calendar node, so the surface rendered nothing.
   rejected: Requiring every embedding to build the calendar's graph path; that ties a plain embed to the app graph.
+```
+
+```mdl
+decision D-2: A pipeline stage reuses the code the app already has for its work, which the agent finds through a skill resource rather than an operation it calls.
+  date: 2026-12-08
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-3: A contacts stage uses judgment: it saves no newsletters and no unsolicited inbound mail.
+  date: 2026-12-08
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-4: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it. Fills in [D-2] and [D-3].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The user wants a contacts stage to use judgment (no newsletters, no unsolicited inbound) and to reuse the rules the app already has, found through a skill resource rather than listed as an operation.
+```
+
+```mdl
+decision D-5: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them. Fills in [D-2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The summaries stage of the routine demo needs to save what the model writes; the existing summarize pass does its own generation and batching, which a pipeline stage does for itself.
+```
+
+```mdl
+decision D-6: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with the mailbox summarizer's prompt, which the resource carries as text, so a script writes summaries the way the app does. Fills in [D-2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: An agent left to write its own prompt sent the body alone and got headings, invented facts and a chat reply back as summaries. The user wants a stage to reuse the app's existing code through a skill resource.
+```
+
+```mdl
+decision D-7: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource that carries the reply instructions plugin-brain's generator uses, now `ReplyGeneration.INSTRUCTIONS`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column. Fills in [D-2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: A draft the agent made with `replyTo` set only `inReplyTo`, so it never joined its thread and the conversation view did not show it. The user wants a drafts stage to reuse the app's code through a skill resource.
+```
+
+```mdl
+decision D-8: Prompts, thread grouping and transcripts do not belong in `@dxos/extractor-lib`, which is for contact and organization extraction. They stay with the plugins that use them, the skill resources carry the prompt text, and the agent writes the rest of each stage. Refines [D-2].
+  date: 2026-12-09
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-9: The summary prompt and the reply instructions stay with the plugin code that uses them: the summary prompt in the mailbox summarizer's module, the reply instructions in `ReplyGeneration`, which plugin-brain's generator reads. The `summaries` and `drafts` resources carry their text, and a pipeline script writes the thread grouping and the transcript itself rather than importing them. Refines [D-6], [D-7]. Fills in [D-8].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: The user found prompts, thread grouping and transcripts out of place in `@dxos/extractor-lib`, whose job is contact and organization extraction, and chose to keep them with their plugins and let the agent generate the glue from the prompt text.
+  rejected: [moving them into `@dxos/extractor-lib` — not its job; a plugin module scripts import through `ScriptCapabilities.Modules` — kept as the fallback if generated glue proves unreliable]
 ```
 
 ## Appendix: Extension Definitions
