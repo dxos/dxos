@@ -5,6 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import type * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
@@ -317,6 +318,30 @@ describe('ParticipantControl', () => {
         expect(running.map((process) => process.pid)).not.toContain(first.pid);
         expect(running).toHaveLength(1);
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+
+  it.live('a stop while a start is still looking up processes wins: nothing listens', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        const starting = yield* ParticipantControl.start(manager, {
+          roomId: ROOM,
+          meeting,
+          meetingId: 'rtk-meeting',
+        }).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+
+        expect(yield* Fiber.join(starting)).toBe(false);
+        yield* Effect.sleep('300 millis');
+        expect(calls.record.meetingIds).toEqual([]);
+        const running = (yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state));
+        expect(running).toHaveLength(0);
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),
   );

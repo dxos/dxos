@@ -160,6 +160,10 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
       : undefined;
   const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
   for (const process of running) {
+    // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
+    if (listener.cancelled) {
+      return false;
+    }
     if (yield* submit(process, { _tag: 'listen', meetingId })) {
       listener.process = process;
       break;
@@ -167,6 +171,12 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
   }
   if (!listener.process) {
     let process = yield* spawn(manager, uri, space);
+    // A Stop during the spawn: the new process is stopped before it is ever told to listen.
+    if (listener.cancelled) {
+      stopping.add(process.pid);
+      yield* submit(process, { _tag: 'stop' });
+      return false;
+    }
     // EDGE can still refuse the process after the spawn looked accepted; the tab's own process takes over then.
     if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
       yield* process.terminate();

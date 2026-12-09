@@ -64,6 +64,15 @@ const MeetingIdCell = StorageService.cell(Schema.fromJsonString(Schema.String), 
 const PendingCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Accepted)), 'pending').pipe(
   StorageService.withDefault((): readonly Accepted[] => []),
 );
+/** How the process is to end once nothing is pending: kept while a failed append holds the end back. */
+const EndingCell = StorageService.cell(
+  Schema.fromJsonString(Schema.Struct({ failure: Schema.optional(Schema.String) })),
+  'ending',
+);
+
+/** How long an ending process waits before it retries appending what is still pending. */
+export const APPEND_RETRY_MS = 5_000;
+
 /** Set by `stop`, so an alarm after an eviction ends the process rather than listening again. */
 const StoppedCell = StorageService.cell(Schema.fromJsonString(Schema.Boolean), 'stopped').pipe(
   StorageService.withDefault(() => false),
@@ -117,9 +126,15 @@ export type Options = {
   listenWindowMs?: number;
   /** How far ahead listening is scheduled; {@link ALARM_DELAY_MS} unless a test shortens it. */
   alarmDelayMs?: number;
+  /** How long an ending process waits to retry a failed append; {@link APPEND_RETRY_MS} unless a test shortens it. */
+  appendRetryMs?: number;
 };
 
-export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_DELAY_MS }: Options = {}) =>
+export const make = ({
+  listenWindowMs = LISTEN_WINDOW_MS,
+  alarmDelayMs = ALARM_DELAY_MS,
+  appendRetryMs = APPEND_RETRY_MS,
+}: Options = {}) =>
   Operation.makeDurable({
     key: KEY,
     name: 'Meeting participant',
@@ -202,11 +217,24 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
           }
         });
 
-        /** Writes what is still pending and ends the process. */
-        const finish = Effect.gen(function* () {
-          yield* appendPending;
-          ctx.succeed();
-        });
+        /**
+         * Writes what is still pending, then ends the process as `ending` says. Ending clears the process's storage, so
+         * while a line is still pending the process stays and retries from an alarm instead.
+         */
+        const finish = (ending: { failure?: string } = {}) =>
+          Effect.gen(function* () {
+            yield* appendPending;
+            if ((yield* PendingCell.get).length > 0) {
+              yield* EndingCell.set(ending);
+              yield* ctx.setAlarm(appendRetryMs);
+              return;
+            }
+            if (ending.failure === undefined) {
+              ctx.succeed();
+            } else {
+              ctx.fail(new Error(ending.failure));
+            }
+          });
 
         /**
          * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
@@ -225,25 +253,19 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
               // Interrupting the stream closes the agent's socket from the invocation that opened it.
               yield* Fiber.interrupt(fiber);
               if (stopped) {
-                yield* finish;
+                yield* finish();
               } else {
                 yield* ctx.setAlarm(alarmDelayMs);
               }
               return;
             }
             const { exit } = outcome.value;
-            if (stopped) {
-              yield* finish;
+            if (stopped || Exit.isSuccess(exit)) {
+              yield* finish();
               return;
             }
-            // Ending clears the process's storage, so what a failed append kept goes in first.
-            yield* appendPending;
-            if (Exit.isSuccess(exit)) {
-              ctx.succeed();
-            } else {
-              log.warn('meeting transcript failed', { meetingId, cause: exit.cause });
-              ctx.fail(new Error(`The meeting's transcript failed: ${String(exit.cause)}`));
-            }
+            log.warn('meeting transcript failed', { meetingId, cause: exit.cause });
+            yield* finish({ failure: `The meeting's transcript failed: ${String(exit.cause)}` });
           });
 
         // Restarted after an eviction: what was accepted but not yet appended goes first; the alarm listens again.
@@ -253,8 +275,13 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
           onAlarm: () =>
             Effect.gen(function* () {
               const meetingId = Option.getOrUndefined(yield* MeetingIdCell.get);
+              const ending = yield* EndingCell.get;
+              if (Option.isSome(ending)) {
+                yield* finish(ending.value);
+                return;
+              }
               if (stopped || (yield* StoppedCell.get)) {
-                yield* finish;
+                yield* finish();
                 return;
               }
               if (meetingId === undefined) {
@@ -287,7 +314,7 @@ export const make = ({ listenWindowMs = LISTEN_WINDOW_MS, alarmDelayMs = ALARM_D
                   // A listening alarm notices within a poll, closes the socket from its own invocation and ends the
                   // process; with none listening, the process ends here.
                   if (!listening) {
-                    yield* finish;
+                    yield* finish();
                   }
                   return;
                 }
