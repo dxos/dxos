@@ -25,14 +25,14 @@
   "scripts": {
     "build": "tsc"
   },
+  "dependencies": {
+    "ws": "catalog:"
+  },
   "devDependencies": {
     "@playwright/test": "catalog:",
     "@types/ws": "catalog:"
   },
   "publishConfig": {
     "access": "restricted"
-  },
-  "dependencies": {
-    "ws": "catalog:"
   }
 }
