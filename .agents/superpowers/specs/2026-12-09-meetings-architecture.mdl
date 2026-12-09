@@ -168,8 +168,11 @@ type MediaState
 
 ## Services
 
-All three services are plain Effect context tags with the `application` lifecycle: one instance per
-app, which outlives every plugin module that reads it.
+All three services have the `application` lifecycle: one instance per app, which outlives every plugin
+module that reads it. `CallsService` is a `Service.make` contract (`CallsService.Contract`), since every
+value it passes is a schema. `RealtimeKitSession` and `MediaService` hold SDK objects and
+`MediaStreamTrack`s, which cannot cross a wire, so each is a plain function-form tag
+(`Context.Service<Shape>(key)`), never a class.
 
 ```mdl
 service RealtimeKitSession
@@ -928,4 +931,21 @@ question Q-8: Within what time does the process host restart an evicted Meeting 
     - The process's alarm fires within the grace period after an eviction. Recommended, because a typical eviction then loses nothing.
     - Best effort, with the gap marker as the only guarantee.
   source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-45: Services follow the repo's standard and are not classes.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [CallsService, MediaService, RealtimeKitSession]
+```
+
+```mdl
+decision D-46: `CallsService` is a `Service.make` contract whose methods take request schemas and stream the transcript; a failure is a `Service.CallError` carrying the calls error as its cause. `RealtimeKitSession` and `MediaService` are function-form `Context.Service` tags, because what they hold cannot cross a wire. Fills in [D-45].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-18
+  affects: [CallsService, MediaService, RealtimeKitSession]
+  why: The repo builds services through `Service.make` (rule `service-via-shared-factory`), and `@dxos/compute/Service` keeps a contract for what crosses hosts and a plain tag for what stays in one.
 ```
