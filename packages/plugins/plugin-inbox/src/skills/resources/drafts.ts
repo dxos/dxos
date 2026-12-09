@@ -23,8 +23,9 @@ export const DRAFTS = trim`
     It answers with the reply body alone, grounded in the thread, with no subject line or placeholders.
   - Save it with the Draft email operation, passing the message answered as \`replyTo\`: the draft then joins the
     thread, addressed to the sender with a \`Re:\` subject. Leave \`to\` and \`subject\` empty to take those defaults.
-  - A draft is not sent. Skip a message that already has one: drafts are Messages in the space (not the mailbox feed)
-    whose \`parentMessage\` is the answered message's id.
+  - A draft is not sent. Skip a message that already has a reply draft: drafts are Messages in the space (not the
+    mailbox feed) whose \`parentMessage\` is the message's id. A forward draft names its message too; its subject
+    starts with \`Fwd:\`, so it does not count.
 
   A reply is follow-up work: put the stage after the filter that keeps the emails asking the user something (a
   routine that files follow-ups already has one), so it drafts only for those and does not test for a question
@@ -39,16 +40,21 @@ export const DRAFTS = trim`
 
   const REPLY_INSTRUCTIONS = ${JSON.stringify(ReplyGeneration.INSTRUCTIONS)};
 
-  // Messages that already have a draft, so a second run writes no second one.
+  // Messages that already have a reply draft, so a second run writes no second one; a forward draft is not a reply.
   const drafted = new Set(
-    (yield* Database.query(Filter.type(Message.Message)).run).map((draft) => draft.parentMessage).filter(Boolean),
+    (yield* Database.query(Filter.type(Message.Message)).run)
+      .filter((draft) => draft.parentMessage && !/^fwd?:/i.test(draft.properties?.subject ?? ''))
+      .map((draft) => draft.parentMessage),
   );
 
   const draftReply = Stage.map('draft-reply', (message) =>
     Effect.gen(function* () {
       const thread = threadOf(message);
-      const fromContact = contacts.has(normalizeEmail(message.sender?.email) ?? '');
-      if (thread.at(-1).id !== message.id || !fromContact || drafted.has(message.id)) {
+      if (thread.at(-1).id !== message.id || drafted.has(message.id)) {
+        return message;
+      }
+      const contacts = yield* contactEmails;
+      if (!contacts.has(normalizeEmail(message.sender?.email) ?? '')) {
         return message;
       }
       const prompt = [
@@ -73,6 +79,6 @@ export const DRAFTS = trim`
   );
   \`\`\`
 
-  \`threadOf\`, \`transcript\` and \`contacts\` are as in the \`summaries\` resource. To check the drafts, open a thread that
+  \`threadOf\`, \`transcript\` and \`contactEmails\` are as in the \`summaries\` resource. To check the drafts, open a thread that
   ends in a question: the draft follows the message it answers.
 `;

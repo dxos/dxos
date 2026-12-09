@@ -56,7 +56,7 @@ export const upsertProfile = (
   sections: ReadonlyArray<ProfileSectionText> = [],
 ) =>
   Effect.gen(function* () {
-    const overview = sections.find((section) => sameHeading(section.heading, OVERVIEW))?.body;
+    const overview = latestSections(sections).find((section) => sameHeading(section.heading, OVERVIEW))?.body;
     const existing = yield* findProfileRelation(subject);
     if (existing) {
       const source = Relation.getSource(existing);
@@ -97,6 +97,15 @@ export const upsertProfile = (
 
 const sameHeading = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
 
+/** One section per heading, the last given winning, so the document and the relation's summary agree. */
+const latestSections = (sections: ReadonlyArray<ProfileSectionText>): ProfileSectionText[] =>
+  sections.filter(
+    (section, index) => !sections.slice(index + 1).some((later) => sameHeading(later.heading, section.heading)),
+  );
+
+/** A line that opens or closes a fenced code block. */
+const FENCE = /^\s*(```|~~~)/;
+
 /** The section researched text goes before when the profile lacks it, so it sits above the sections the user fills. */
 const INSERT_BEFORE = 'Key Links';
 
@@ -110,15 +119,20 @@ export const applyProfileSections = (markdown: string, sections: ReadonlyArray<P
   }
   const head: string[] = [];
   const blocks: { heading: string; lines: string[] }[] = [];
+  // A `## ` line inside a fenced block (an example in the user's notes) is text, not a section.
+  let fenced = false;
   for (const line of markdown.split('\n')) {
-    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+    }
+    const heading = fenced ? null : /^##\s+(.+?)\s*$/.exec(line);
     if (heading) {
       blocks.push({ heading: heading[1], lines: [] });
     } else {
       (blocks.at(-1)?.lines ?? head).push(line);
     }
   }
-  for (const section of sections) {
+  for (const section of latestSections(sections)) {
     const lines = ['', section.body.trim(), ''];
     const block = blocks.find((block) => sameHeading(block.heading, section.heading));
     if (block) {

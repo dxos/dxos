@@ -21,7 +21,10 @@ export const SUMMARIES = trim`
     question and never says where the exchange stands. Messages with the same \`threadId\` are one conversation; a
     message with none is its own.
   - It is filed under the thread's newest message with the Add summary operation, which skips a message that
-    already has one. A later reply makes a new newest message, so the next run summarizes the thread again.
+    already has one. Skip those before calling the model too, so a second run costs nothing. A later reply makes a
+    new newest message, so the next run summarizes the thread again.
+  - Look contacts up when a message reaches the stage, not once before the run: a contacts stage earlier in the
+    chain saves new ones as the run goes.
   - The model gets the prompt, then the thread's subject, its message count and a transcript, oldest message first,
     with each message's sender, date and text. Save the model's text trimmed, as it is.
 
@@ -60,18 +63,28 @@ export const SUMMARIES = trim`
       )
       .join('\\n\\n---\\n\\n');
 
-  // The senders who are contacts; a contacts stage earlier in the chain adds the ones it saves.
-  const contacts = new Set(
-    (yield* Database.query(Filter.type(Person)).run).flatMap((person) =>
-      (person.emails ?? []).map((email) => normalizeEmail(email.value)),
+  // The contacts' emails, read when a message reaches the stage so a contact saved earlier in this run counts.
+  const contactEmails = Database.query(Filter.type(Person)).run.pipe(
+    Effect.map(
+      (people) =>
+        new Set(people.flatMap((person) => (person.emails ?? []).map((email) => normalizeEmail(email.value)))),
     ),
+  );
+
+  // The messages that already have a summary, so a rerun calls the model only for threads with a new reply.
+  const annotations = mailbox.annotations ? yield* Database.load(mailbox.annotations) : undefined;
+  const summarized = new Set(
+    annotations ? (yield* Feed.query(annotations, Filter.type(Message.Message)).run).map((item) => item.parentMessage) : [],
   );
 
   const summarize = Stage.map('summarize', (message) =>
     Effect.gen(function* () {
       const thread = threadOf(message);
-      const isContact = (item) => contacts.has(normalizeEmail(item.sender?.email) ?? '');
-      if (thread.at(-1).id !== message.id || !thread.some(isContact)) {
+      if (thread.at(-1).id !== message.id || summarized.has(message.id)) {
+        return message;
+      }
+      const contacts = yield* contactEmails;
+      if (!thread.some((item) => contacts.has(normalizeEmail(item.sender?.email) ?? ''))) {
         return message;
       }
       const subject = thread.map((item) => item.properties?.subject).find(Boolean) ?? '(none)';
@@ -84,6 +97,7 @@ export const SUMMARIES = trim`
         { mailbox: Ref.make(mailbox), message: message.id, text: text.trim() },
         { spaceId: yield* Database.spaceId },
       );
+      summarized.add(message.id);
       if (added) {
         yield* Stage.created();
       }
@@ -92,6 +106,6 @@ export const SUMMARIES = trim`
   );
   \`\`\`
 
-  \`Message\` is \`@dxos/types\`'s. To check the summaries the stage wrote, open a thread in the mailbox: its summary
+  \`Message\` is \`@dxos/types\`'s and \`Feed\` is \`@dxos/echo\`'s. To check the summaries the stage wrote, open a thread in the mailbox: its summary
   is the first thing it shows.
 `;

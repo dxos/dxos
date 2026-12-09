@@ -37,7 +37,9 @@ describe('AddSummary operation', () => {
 
         const annotations = mailbox.annotations?.target;
         const summaries = annotations ? yield* Feed.query(annotations, Filter.type(Message.Message)).run : [];
-        expect(summaries.map(Mailbox.getSummaryText)).toEqual(['First.', 'Third.']);
+        // A feed query does not promise append order.
+        expect(summaries.map(Mailbox.getSummaryText).sort()).toEqual(['First.', 'Third.']);
+        expect(Mailbox.summaryIndex(summaries).get(message)).toBe('Third.');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

@@ -101,15 +101,20 @@ const ADDED_STAGES = [
     name: 'drafts',
     prompt: 'Add a stage that drafts a reply to each email from a contact that asks me something.',
     caption: 'A reply draft for each question a contact is waiting on',
-    holds: async (page) => (await draftCount(page)) === OPEN_QUESTIONS,
+    holds: async (page) => {
+      const { drafts, answered } = await draftCount(page);
+      return drafts === OPEN_QUESTIONS && answered === OPEN_QUESTIONS;
+    },
     // A reply is follow-up work, so its stage comes right after the filter that keeps the emails that ask something.
     order: (stages) => {
       const draft = stages.findIndex((id) => /draft|repl/i.test(id));
       const asks = stages.findIndex((id) => /question|ask/i.test(id));
       return asks >= 0 && draft === asks + 1;
     },
-    describe: async (page) =>
-      `The space holds ${await draftCount(page)} reply drafts, not one for each of the ${OPEN_QUESTIONS} open questions.`,
+    describe: async (page) => {
+      const { drafts, answered } = await draftCount(page);
+      return `The space holds ${drafts} reply drafts answering ${answered} messages, not one for each of the ${OPEN_QUESTIONS} open questions.`;
+    },
     // Carol's lunch email arrived while the routine was live; its thread now ends in a draft that answers it.
     show: async ({ demo, page }) => {
       await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
@@ -157,9 +162,14 @@ const ADDED_STAGES = [
     prompt:
       'Add a stage that keeps the company of each contact who writes to me on my Sales funnel, in the stage their mail suggests.',
     caption: "Each contact's company on the Sales funnel",
-    holds: async (page) => (await funnelCount(page)) === CORRESPONDENTS,
-    describe: async (page) =>
-      `The Sales funnel holds ${await funnelCount(page)} organizations, not the ${CORRESPONDENTS} contacts' companies.`,
+    holds: async (page) => {
+      const { placements, organizations } = await funnelCount(page);
+      return placements === CORRESPONDENTS && organizations === CORRESPONDENTS;
+    },
+    describe: async (page) => {
+      const { placements, organizations } = await funnelCount(page);
+      return `The Sales funnel places ${organizations} organizations in ${placements} cards, not each of the ${CORRESPONDENTS} contacts' companies once.`;
+    },
     // It needs the organization the contacts stage saves, so it runs after that stage.
     order: (stages) => {
       const funnel = stages.findIndex((id) => /funnel|sales|kanban/i.test(id));
@@ -290,7 +300,7 @@ const summaryCount = (page) =>
     { name: SPACE },
   );
 
-/** How many messages have a reply draft: drafts live in the space, each naming the message it answers. */
+/** The reply drafts and how many messages they answer: drafts live in the space, each naming the message it answers. */
 const draftCount = (page) =>
   page.evaluate(
     async ({ name }) => {
@@ -298,15 +308,16 @@ const draftCount = (page) =>
         const { client, DXN, Filter } = globalThis.dxos;
         const space = client.spaces.get().find((space) => space.properties?.name === name);
         const messages = await space.db.query(Filter.type(DXN.make('org.dxos.type.message'))).run();
-        return new Set(messages.map((message) => message.parentMessage).filter(Boolean)).size;
+        const drafts = messages.filter((message) => message.parentMessage);
+        return { drafts: drafts.length, answered: new Set(drafts.map((draft) => draft.parentMessage)).size };
       } catch {
-        return 0;
+        return { drafts: 0, answered: 0 };
       }
     },
     { name: SPACE },
   );
 
-/** How many organizations the Sales funnel places in a column. */
+/** The Sales funnel's cards and how many organizations they place: each organization should have one card. */
 const funnelCount = (page) =>
   page.evaluate(
     async ({ name, board }) => {
@@ -315,17 +326,17 @@ const funnelCount = (page) =>
         const space = client.spaces.get().find((space) => space.properties?.name === name);
         const kanbans = await space.db.query(Filter.type(DXN.make('org.dxos.type.kanban'))).run();
         const funnel = kanbans.find((kanban) => kanban.name === board);
-        return new Set(
-          (funnel?.arrangement.order ?? []).flatMap((column) => funnel.arrangement.columns[column]?.ids ?? []),
-        ).size;
+        const ids = (funnel?.arrangement.order ?? []).flatMap(
+          (column) => funnel.arrangement.columns[column]?.ids ?? [],
+        );
+        return { placements: ids.length, organizations: new Set(ids).size };
       } catch {
-        return 0;
+        return { placements: 0, organizations: 0 };
       }
     },
     { name: SPACE, board: FUNNEL },
   );
 
-/** The stages of the pipeline's last run, as the Pipeline tab's panel lists them: `id in out`. */
 /** The chain the Pipeline tab last showed, so a stage step can tell which card is new. */
 let shownStages = [];
 
@@ -338,13 +349,14 @@ const showStage = async (page, index) => {
   await page.waitForTimeout(BEAT);
 };
 
+/** The stages of the pipeline's last run, as the Pipeline tab's panel lists them: `id in out`, where an id may hold spaces. */
 const stageIds = (page) =>
   page.evaluate(
     (selector) =>
       (document.querySelector(selector)?.getAttribute('data-stages') ?? '')
         .split(',')
         .filter(Boolean)
-        .map((stage) => stage.split(' ')[0]),
+        .map((stage) => stage.split(' ').slice(0, -2).join(' ')),
     PANEL,
   );
 

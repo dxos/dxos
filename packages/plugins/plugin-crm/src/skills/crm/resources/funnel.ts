@@ -21,8 +21,8 @@ export const FUNNEL = trim`
     A sender who is not a contact has none, so a newsletter or a cold pitch stays off the board.
   - Judge each organization once per run, from all the mail with its people, and ask the model for one of the
     board's column names. Take the answer only when it names a column; otherwise leave the card where it is.
-  - Add an organization the board does not hold, and move one whose stage changed. Count only an organization you
-    add.
+  - Add an organization the board does not hold (check \`spec.items\`, not the columns: a card can be on the board
+    before it has a column), and move one whose stage changed. Count only an organization you add.
 
   A stage that does it, for a pipeline over the mailbox's messages (after a contacts stage, so a new contact's
   organization is already there):
@@ -33,17 +33,22 @@ export const FUNNEL = trim`
   import * as LanguageModel from 'effect/ai/LanguageModel';
   import * as Layer from 'effect/Layer';
   import { AiService } from '@dxos/ai';
-  import { normalizeEmail } from '@dxos/extractor-lib';
+  import { normalizeEmail, parseAddressList } from '@dxos/extractor-lib';
 
   const [board] = (yield* Database.query(Filter.type(Kanban)).run).filter((kanban) => kanban.name === 'Sales funnel');
-  const people = yield* Database.query(Filter.type(Person)).run;
-  const personOf = (email) =>
-    people.find((person) => person.emails?.some((entry) => normalizeEmail(entry.value) === normalizeEmail(email)));
+  // A message's sender and recipients; \`to\` and \`cc\` hold address lists such as "Bob <bob@example.com>, …".
+  const addressesOf = (item) => [
+    item.sender?.email,
+    ...[item.properties?.to, item.properties?.cc].flatMap((list) => parseAddressList(list).map((entry) => entry.email)),
+  ];
 
   const placed = new Set();
   const funnel = Stage.map('sales-funnel', (message) =>
     Effect.gen(function* () {
-      const person = personOf(message.sender?.email);
+      // Read when the message reaches the stage, so a contact saved earlier in this run is found.
+      const people = yield* Database.query(Filter.type(Person)).run;
+      const email = normalizeEmail(message.sender?.email);
+      const person = people.find((person) => person.emails?.some((entry) => normalizeEmail(entry.value) === email));
       const organization = person?.organization ? yield* Database.load(person.organization) : undefined;
       if (!board || !organization || placed.has(organization.id)) {
         return message;
@@ -58,7 +63,7 @@ export const FUNNEL = trim`
         }
       }
       const mail = messages
-        .filter((item) => [item.sender?.email, item.properties?.to].some((email) => members.has(normalizeEmail(email))))
+        .filter((item) => addressesOf(item).some((address) => members.has(normalizeEmail(address))))
         .sort((a, b) => a.created.localeCompare(b.created))
         .map((item) => \`From: \${item.sender?.name ?? item.sender?.email}\\n\${item.blocks.map((block) => block.text ?? '').join('')}\`)
         .join('\\n---\\n');
@@ -80,9 +85,9 @@ export const FUNNEL = trim`
         return message;
       }
 
-      // The arrangement holds every card the board does, so it says both whether and where the organization is.
+      // \`spec.items\` says whether the organization is on the board; the arrangement says which column it is in.
+      const onBoard = board.spec.items.some((item) => Ref.equals(item, Ref.make(organization)));
       const current = stages.find((column) => board.arrangement.columns[column]?.ids.includes(organization.id));
-      const onBoard = Object.values(board.arrangement.columns).some((column) => column.ids.includes(organization.id));
       if (current === stage && onBoard) {
         return message;
       }

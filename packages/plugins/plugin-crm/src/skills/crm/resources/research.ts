@@ -51,7 +51,7 @@ export const RESEARCH = trim`
   import * as LanguageModel from 'effect/ai/LanguageModel';
   import * as Layer from 'effect/Layer';
   import { AiService } from '@dxos/ai';
-  import { normalizeEmail } from '@dxos/extractor-lib';
+  import { normalizeEmail, parseAddressList } from '@dxos/extractor-lib';
 
   const PROFILE_PROMPT = ${JSON.stringify(PROFILE_PROMPT)};
 
@@ -65,6 +65,12 @@ export const RESEARCH = trim`
         return { heading: heading.trim(), body: body.join('\\n').trim() };
       })
       .filter((section) => section.body.length > 0);
+
+  // A message's sender and recipients; \`to\` and \`cc\` hold address lists such as "Bob <bob@example.com>, …".
+  const addressesOf = (item) => [
+    item.sender?.email,
+    ...[item.properties?.to, item.properties?.cc].flatMap((list) => parseAddressList(list).map((entry) => entry.email)),
+  ];
 
   const researched = new Set();
   const research = Stage.map('research-organization', (message) =>
@@ -86,7 +92,7 @@ export const RESEARCH = trim`
         }
       }
       const mail = messages
-        .filter((item) => [item.sender?.email, item.properties?.to].some((address) => members.has(normalizeEmail(address))))
+        .filter((item) => addressesOf(item).some((address) => members.has(normalizeEmail(address))))
         .sort((left, right) => left.created.localeCompare(right.created))
         .map((item) =>
           [

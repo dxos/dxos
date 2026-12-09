@@ -823,7 +823,19 @@ decision D-1: The event surface takes its calendar from the surface data's `comp
 ```
 
 ```mdl
-decision D-2: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it.
+decision D-2: A pipeline stage reuses the code the app already has for its work, which the agent finds through a skill resource rather than an operation it calls.
+  date: 2026-12-08
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-3: A contacts stage uses judgment: it saves no newsletters and no unsolicited inbound mail.
+  date: 2026-12-08
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-4: The Inbox skill carries a `contacts` resource that points an agent writing a contacts stage at `@dxos/extractor-lib`'s strict gate rather than rules of its own; the instructions name the resource. `deriveCorrespondents` moves from the plugin's correspondents operation into extractor-lib, beside the gate it feeds, so a script can import it. Fills in [D-2] and [D-3].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -831,7 +843,7 @@ decision D-2: The Inbox skill carries a `contacts` resource that points an agent
 ```
 
 ```mdl
-decision D-3: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them.
+decision D-5: `inbox.addSummary` saves one message's summary as an annotation on its mailbox, the record the message view and a contact's related mail read, and keeps a message to its first summary unless `replace` is set. The Inbox skill lists it, so a pipeline script that writes summaries with the language model can save them where the app shows them. Fills in [D-2].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -839,7 +851,7 @@ decision D-3: `inbox.addSummary` saves one message's summary as an annotation on
 ```
 
 ```mdl
-decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with the mailbox summarizer's prompt, which the resource carries as text, so a script writes summaries the way the app does.
+decision D-6: The Inbox skill carries a `summaries` resource: a summary covers a thread, is filed under its newest message with `inbox.addSummary`, and is written with the mailbox summarizer's prompt, which the resource carries as text, so a script writes summaries the way the app does. Fills in [D-2].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -847,7 +859,7 @@ decision D-4: The Inbox skill carries a `summaries` resource: a summary covers a
 ```
 
 ```mdl
-decision D-5: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource that carries the reply instructions plugin-brain's generator uses, now `ReplyGeneration.INSTRUCTIONS`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column.
+decision D-7: `inbox.draftEmail` builds a reply draft with the composer's own helper (`createDraftMessage`), so a draft with `replyTo` carries the thread id, the parent message and the threading headers, and an empty `to` or `subject` takes the sender and a `Re:` subject. The Inbox skill gains a `drafts` resource that carries the reply instructions plugin-brain's generator uses, now `ReplyGeneration.INSTRUCTIONS`. The draft editor's subject field spans the form's three columns again: the span sat on the input inside its `Field.Root`, which is the grid item, so a draft opened on its own showed the subject in the narrow label column. Fills in [D-2].
   date: 2026-12-08
   by: agent:claude-code
   for: user:wittjosiah
@@ -855,7 +867,13 @@ decision D-5: `inbox.draftEmail` builds a reply draft with the composer's own he
 ```
 
 ```mdl
-decision D-6: The summary prompt and the reply instructions stay with the plugin code that uses them: the summary prompt in the mailbox summarizer's module, the reply instructions in `ReplyGeneration`, which plugin-brain's generator reads. The `summaries` and `drafts` resources carry their text, and a pipeline script writes the thread grouping and the transcript itself rather than importing them. Refines [D-4], [D-5].
+decision D-8: Prompts, thread grouping and transcripts do not belong in `@dxos/extractor-lib`, which is for contact and organization extraction. They stay with the plugins that use them, the skill resources carry the prompt text, and the agent writes the rest of each stage. Refines [D-2].
+  date: 2026-12-09
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-9: The summary prompt and the reply instructions stay with the plugin code that uses them: the summary prompt in the mailbox summarizer's module, the reply instructions in `ReplyGeneration`, which plugin-brain's generator reads. The `summaries` and `drafts` resources carry their text, and a pipeline script writes the thread grouping and the transcript itself rather than importing them. Refines [D-6], [D-7]. Fills in [D-8].
   date: 2026-12-09
   by: agent:claude-code
   for: user:wittjosiah

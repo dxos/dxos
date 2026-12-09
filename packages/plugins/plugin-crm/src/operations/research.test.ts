@@ -156,6 +156,8 @@ describe('Research operations', () => {
         const { profile } = yield* Operation.invoke(CrmOperation.ResearchOrganization, {
           subject: Ref.make(organization),
           sections: [
+            // Given twice, the last one is written to the document and to the relation's summary.
+            { heading: 'Overview', body: 'Lumenlabs sells lamps.' },
             { heading: 'Overview', body: 'Lumenlabs builds lighting.' },
             { heading: 'Open items', body: '- A quote by Friday.' },
           ],
@@ -163,12 +165,14 @@ describe('Research operations', () => {
         const document = yield* Database.load(profile);
         const text = yield* Database.load(document.content);
         expect(text.content).toContain('## Overview\n\nLumenlabs builds lighting.');
+        expect(text.content).not.toContain('Lumenlabs sells lamps.');
         // A section the skeleton lacks goes above the ones the user fills in.
         expect(text.content.indexOf('## Open items')).toBeLessThan(text.content.indexOf('## Key Links'));
 
-        // A re-run replaces only the sections it names; the user's notes stay.
+        // A re-run replaces only the sections it names; the user's notes stay, a heading in a code block among them.
+        const example = '```\n## Open items\nKeep this example.\n```';
         Obj.update(text, (text) => {
-          text.content = text.content.replace('## Notes\n', '## Notes\n\nMet at the fair.\n');
+          text.content = text.content.replace('## Notes\n', `## Notes\n\nMet at the fair.\n\n${example}\n`);
         });
         yield* Operation.invoke(CrmOperation.ResearchOrganization, {
           subject: Ref.make(organization),
@@ -178,6 +182,7 @@ describe('Research operations', () => {
         expect(text.content).not.toContain('A quote by Friday.');
         expect(text.content).toContain('Lumenlabs builds lighting.');
         expect(text.content).toContain('Met at the fair.');
+        expect(text.content).toContain(example);
         const [relation] = yield* Database.query(Filter.type(ProfileOf.ProfileOf)).run;
         expect(relation.summary).toBe('Lumenlabs builds lighting.');
       },
