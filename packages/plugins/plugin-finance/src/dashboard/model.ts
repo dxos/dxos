@@ -673,14 +673,20 @@ export const positionsOf = (
   base: string,
   today: string,
 ): LotInfo[] => {
+  // A stored lot that carries no value of its own (a chain balance) is valued at the cached close, as a derived one is.
+  const shown = prices
+    ? stored.map((lot) =>
+        lot.value === undefined && lot.markPrice === undefined ? markLots([lot], prices, base, today)[0] : lot,
+      )
+    : [...stored];
   if (stored.some((lot) => lot.account === undefined)) {
-    return [...stored];
+    return shown;
   }
   const storedAccounts = storedAccountsOf(stored);
   const derived = lotsFromTransactions(
     transactions.filter((transaction) => !storedAccounts.has(transaction.account ?? '')),
   );
-  return [...stored, ...(prices ? markLots(derived, prices, base, today) : derived)];
+  return [...shown, ...(prices ? markLots(derived, prices, base, today) : derived)];
 };
 
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
