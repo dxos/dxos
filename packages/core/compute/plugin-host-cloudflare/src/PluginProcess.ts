@@ -170,7 +170,12 @@ export const make = (
     });
     const entities = InvocationRegistry.registryEntities(activation);
     const functionContext = await new FunctionContext(protocolContext, {
-      types: [...activation.registeredTypes, ...(process.types ?? [])],
+      // The types each operation the process may invoke declares, which an invocation of it registers too.
+      types: [
+        ...activation.registeredTypes,
+        ...(process.types ?? []),
+        ...activation.operationHandlers.flatMap((handler) => handler.types ?? []),
+      ],
       registry: entities,
       toolkits: [...activation.toolkits],
       registrySource: InvocationRegistry.edgeRegistry(env, entities),
