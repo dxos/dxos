@@ -126,7 +126,14 @@ export const workerdAgentSocket: AgentSocketConnect = ({ url, token }, handlers)
       webSocket.addEventListener('close', (event) => handlers.onClose(event.code, event.reason));
       return Effect.succeed<AgentSocket>({
         send: (text) => webSocket.send(text),
-        close: (code, reason) => webSocket.close(code, reason),
+        close: (code, reason) => {
+          try {
+            webSocket.close(code, reason);
+          } catch (error) {
+            // A Durable Object closes a socket only from the invocation that opened it; that invocation's end closes it.
+            log.info('agent socket not closed from this invocation', { error });
+          }
+        },
       });
     }),
   );
