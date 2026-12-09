@@ -44,7 +44,7 @@ Start/Stop transcription only decides whether browsers save their segments. Clou
 
 | Component | Repo | Change |
 | --- | --- | --- |
-| `TranscriptWriter` | dxos, plugin-transcription | New host-independent module: takes speaker segments, dedupes, maps speakers to identities, queues, and invokes the append operation. Runs in the Durable Object and in the browser. |
+| `TranscriptWriter` | dxos, plugin-transcription | New host-independent module: takes speaker segments, dedupes, maps speakers to identities, runs the transcription pipeline (entity extraction included), and appends ready blocks. Runs in the Durable Object and in the browser. |
 | `Transcriber` capability | dxos, plugin-meeting | New: `start(room)`, `stop(room)` and a state atom. `EdgeTranscriber` calls calls-service; `LocalTranscriber` runs `TranscriptWriter` in the browser. |
 | `TranscriberDO` | edge, calls-service | New Durable Object, one per RealtimeKit meeting. Holds the agent socket and runs `TranscriptWriter`. |
 | calls-service API | edge | New routes `POST /transcription/start` and `POST /transcription/stop`, and a read of the current state. |
@@ -74,9 +74,10 @@ Start/Stop transcription only decides whether browsers save their segments. Clou
    verified, so the participant record carries the DID.
 3. It drops a segment it has already written, keyed on speaker and `started_at`, because events can be delivered
    twice after a Cloudflare restart and carry no segment id.
-4. It queues the segment and invokes the append operation through compute-service's `OperationService.invoke`, with
-   the `spaceId`. That request gives the operation `Database.Service` and `Feed.FeedService`. Entity linking runs in
-   the same invocation when the space has it enabled.
+4. It pushes the segment into the meeting's transcription pipeline as a transcript block (see
+   [Entity extraction](#entity-extraction-in-the-pipeline)). The pipeline decides when a block is ready to append.
+5. It appends ready blocks through compute-service's `OperationService.invoke`, with the `spaceId`. That request
+   gives the append operation `Database.Service` and `Feed.FeedService`.
 
 One queue per Durable Object keeps segments in arrival order, as `TranscriptSink` does in the browser today.
 
@@ -92,6 +93,74 @@ render (the menu's checked state). The client that called start or stop sets it 
 nothing in the UI reads calls-service directly. If the Durable Object stops on its own (session end, failure), the
 activity can be stale until someone toggles it again. See [Open questions](#open-questions).
 
+## Entity extraction in the pipeline
+
+Entity extraction runs as a stage of `@dxos/pipeline-transcription`'s `PipelineRuntime`, inside the single writer,
+not per segment in each browser.
+
+### Today
+
+`CallExtension` calls `TranscriptOperation.EnrichMessage` on each segment before appending it. The operation runs
+`linkTranscriptMessage`: it finds proper nouns deterministically, searches the space's people and organizations
+(`makeDatabaseLookup`), links a noun only when its top match out-ranks the next, and keeps the rest as candidates.
+It sees one segment at a time, and a per-device setting (`TranscriptionCapabilities.Settings.entityExtraction`)
+turns it on or off, so participants in one call can disagree.
+
+### With a single writer
+
+The writer runs one live pipeline per meeting (`runLivePipeline`), fed by the speaker segments:
+
+| Pipeline input | From |
+| --- | --- |
+| `block` events | Each final segment, as a `ContentBlock.Transcript` carrying its speaker. |
+| `silence` events | A gap in `transcript.received` longer than a threshold, which triggers `on-silence` stages. |
+| `lookup` | An `EntityLookup` over the space's people and organizations. |
+| `stages` | Built with `buildStages` from the meeting's `PipelineConfig`. The `Meeting` preset is `correct`, `extract`, `summarize`. |
+| `commit` | The writer's commit function, below. |
+
+The `extract` stage (`makeExtractionStage`) is the windowed form of what `EnrichMessage` does today. It runs per
+block over the last 8 blocks with `latest-wins`, so a name split across two segments, or one that only becomes
+unambiguous later in the window, still links. Its output is a `BlockUpdate` per block: `references`, `candidates`,
+and `corrected` text with inline links.
+
+The other stages come with it. `correct` repairs ASR text over the window, and `summarize` patches the `Transcript`
+object on silence. The meeting's `PipelineConfig` replaces the per-device setting, so everyone in the call gets the
+same transcript.
+
+### Committing into an immutable feed
+
+The stages patch blocks after they arrive, but a feed message cannot change once appended. The writer therefore
+holds each block until its per-block stages have run, then appends the final message:
+
+1. A block enters a pending buffer when its segment arrives.
+2. The commit function applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live
+   object.
+3. A block is appended once it has left the extraction window, or after a short timeout (about 5 s) so a quiet
+   speaker's last line is not held back.
+4. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
+   object and can change.
+
+The cost is a few seconds of delay before a line appears in the Transcript tab. The alternative, appending raw
+lines at once and writing enrichment to a second annotations feed keyed by message id, shows lines sooner but makes
+every reader merge two feeds. See [Open questions](#open-questions).
+
+### Where the lookup and the models run
+
+The pipeline itself needs no database; its two outside needs are the lookup and the model calls.
+
+- **Lookup.** On start, the writer loads the space's people and organizations once (names and DXNs) through a
+  compute-service operation, and builds an in-memory `EntityLookup` that applies the same ranking rule as
+  `makeDatabaseLookup`. It reloads on a timer so a person added during the call can be linked. Searching the space
+  through an operation per noun would also work but costs one invocation per name.
+- **Models.** `extract` needs no model. `correct` uses a model only when given a corrector
+  (`correctWithLanguageModel`, `DEFAULT_STAGE_MODEL`), and `summarize` is deterministic until its model seam lands.
+  On edge the writer reaches a model through ai-service, which compute-service already binds (`AiServiceBinding`).
+
+### Local and edge parity
+
+The same pipeline, stages, config and commit run in the browser host for storybook (below). A story can assert that a
+seeded `Person` is linked in the appended messages, with the deterministic `extract` stage and no network. Without a corrector, `correct` runs its deterministic form, as its tests already do.
+
 ## Local and storybook testing
 
 Storybook and local development must work with no edge, no RealtimeKit account and no network. The design keeps that
@@ -100,7 +169,7 @@ by putting the writer's logic in dxos and making the host swappable.
 ### One writer, two hosts
 
 `TranscriptWriter` (plugin-transcription) holds everything the Durable Object does per segment: drop partials, dedupe
-on speaker and start time, map the speaker to an identity, queue, and invoke the append operation. It reads segments
+on speaker and start time, map the speaker to an identity, run the transcription pipeline, and append ready blocks. It reads segments
 from a `TranscriptSource`:
 
 ```ts
@@ -190,7 +259,12 @@ of the call briefly on each toggle, and we should not ship it.
 4. **Live preset change.** Whether `PATCH participant preset_name` takes effect without a rejoin.
 5. **Room membership.** calls-service does not check that a caller may read the space a meeting belongs to (noted
    in its `api.ts`). Start checks space membership, but joining the call itself still does not.
-6. **Package for `TranscriptWriter`.** plugin-transcription (where `EnrichMessage` lives) or
+6. **Hold or annotate.** Hold blocks until extraction has run (a few seconds of delay, one feed), or append raw
+   lines at once and write enrichment to a second annotations feed (no delay, two feeds to merge).
+7. **Pipeline host on edge.** The Durable Object runs the pipeline and reaches the database through operations. A
+   long-running compute-service process with its own `Database.Service` would avoid the entity snapshot, if
+   compute-service can host one per meeting. Not checked.
+8. **Package for `TranscriptWriter`.** plugin-transcription (where `EnrichMessage` lives) or
    `@dxos/pipeline-transcription` (where entity linking lives). edge consumes either as a published `@dxos` package.
 
 ## Alternatives considered
