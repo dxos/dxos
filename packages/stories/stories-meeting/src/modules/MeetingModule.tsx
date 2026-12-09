@@ -2,17 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import React from 'react';
 
-import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { Obj } from '@dxos/echo';
-import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
-import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import { type Space } from '@dxos/react-client/echo';
 import { AttendableContainer } from '@dxos/react-ui-attention';
 
@@ -21,14 +16,18 @@ import { useMeetingFlow } from './useMeetingFlow.ts';
 
 type ModuleProps = { data?: { attendableId?: string } };
 
-/** The primary plank: the selected event's meeting, whose Call tab holds the call. */
+/**
+ * The primary plank: the selected event's meeting, whose Call tab holds the call. While joined it stays on the call's
+ * meeting, so selecting another event doesn't unmount the call's controls.
+ */
 export const MeetingModule = () => {
   const space = ToolkitHooks.useActiveSpace();
   return space ? <MeetingModuleContainer space={space} /> : null;
 };
 
 const MeetingModuleContainer = ({ space }: { space: Space }) => {
-  const { event, meeting } = useMeetingFlow(space);
+  const { event, meeting: selectedMeeting, callMeeting } = useMeetingFlow(space);
+  const meeting = callMeeting ?? selectedMeeting;
   if (!meeting) {
     return (
       <Placeholder
@@ -57,9 +56,8 @@ export const MeetingCompanionModule = ({ data }: ModuleProps) => {
 };
 
 const MeetingCompanionModuleContainer = ({ space, attendableId }: { space: Space; attendableId?: string }) => {
-  const { meeting } = useMeetingFlow(space);
-  const inCall = useInMeetingCall(meeting);
-  if (!meeting || !inCall) {
+  const { callMeeting } = useMeetingFlow(space);
+  if (!callMeeting) {
     return (
       <Placeholder
         title='Meeting companion'
@@ -69,13 +67,5 @@ const MeetingCompanionModuleContainer = ({ space, attendableId }: { space: Space
     );
   }
 
-  return <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />;
-};
-
-/** Whether this client is joined to the meeting's call, whose room is the meeting's URI. */
-const useInMeetingCall = (meeting?: Meeting.Meeting): boolean => {
-  const callManager = Hooks.useCapability(CallsCapabilities.Manager);
-  const joined = useAtomValue(callManager.joinedAtom);
-  const roomId = useAtomValue(callManager.roomIdAtom);
-  return !!meeting && joined && roomId === Obj.getURI(meeting);
+  return <Surface.Surface type={AppSurface.Article} data={{ subject: callMeeting, attendableId }} limit={1} />;
 };

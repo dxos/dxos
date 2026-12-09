@@ -2,9 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
+
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
-import { Filter, Query } from '@dxos/echo';
+import { Filter, Obj, Query } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
+import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
 import { type Space, useQuery } from '@dxos/react-client/echo';
@@ -21,9 +25,11 @@ export type MeetingFlow = {
   eventPath?: string;
   /** The meeting made for the selected event. */
   meeting?: Meeting.Meeting;
+  /** The meeting whose call this client has joined (its room is the meeting's URI), whatever is selected. */
+  callMeeting?: Meeting.Meeting;
 };
 
-/** What every cell reads: the calendar, the event selected in it, and that event's meeting. */
+/** What every cell reads: the calendar, the event selected in it, that event's meeting, and the joined call's. */
 export const useMeetingFlow = (space: Space): MeetingFlow => {
   const [calendar] = useQuery(space.db, Filter.type(Calendar.Calendar));
   const feed = useResolveRef(calendar?.feed);
@@ -39,5 +45,10 @@ export const useMeetingFlow = (space: Space): MeetingFlow => {
   const eventPath = calendarPath && event ? `${calendarPath}/${event.id}` : undefined;
   const meeting = event ? Meeting.findMeetingForEvent(meetings, event) : undefined;
 
-  return { calendar, calendarPath, event, eventPath, meeting };
+  const callManager = Hooks.useCapability(CallsCapabilities.Manager);
+  const joined = useAtomValue(callManager.joinedAtom);
+  const roomId = useAtomValue(callManager.roomIdAtom);
+  const callMeeting = joined ? meetings.find((candidate) => Obj.getURI(candidate) === roomId) : undefined;
+
+  return { calendar, calendarPath, event, eventPath, meeting, callMeeting };
 };
