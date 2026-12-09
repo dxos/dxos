@@ -60,6 +60,28 @@ describe('CallsServiceClient', () => {
     expect(requests.some(({ route }) => route === 'POST /meetings')).toBe(false);
   });
 
+  test('findCallRoomMeeting returns the oldest meeting with the exact title and creates none', async ({ expect }) => {
+    const { client, requests } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [
+        { id: 'newer', title: 'echo:/room', created_at: '2026-11-10T10:00:01Z' },
+        { id: 'child', title: 'echo:/room/child', created_at: '2026-11-10T09:00:00Z' },
+        { id: 'older', title: 'echo:/room', created_at: '2026-11-10T10:00:00Z' },
+      ],
+    });
+
+    expect(await client.findCallRoomMeeting(ctx, 'echo:/room')).toBe('older');
+    expect(requests.map(({ route }) => route)).toEqual(['GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50']);
+  });
+
+  test('findCallRoomMeeting returns undefined for a room with no meeting', async ({ expect }) => {
+    const { client, requests } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [],
+    });
+
+    expect(await client.findCallRoomMeeting(ctx, 'echo:/room')).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
   test('a returning participant refreshes its token rather than adding another', async ({ expect }) => {
     const { client, requests } = fakeEdge({
       'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
