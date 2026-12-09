@@ -6,6 +6,7 @@ group browser "Browser" {
 group server "Edge" right-of browser {
   node CallsSvc "calls-service"
   node DO "Transcriber (new)"
+  node Pipeline "Pipeline: correct, extract, summarize"
   node Compute "compute-service"
 }
 group cf "Cloudflare" right-of server {
@@ -17,6 +18,7 @@ edge Calls -> CallsSvc "start / stop"
 edge CallsSvc -> DO
 edge DO -> RTK "agent socket"
 edge RTK -> DO "transcript"
-edge DO -> Compute "append"
+edge DO -> Pipeline "blocks"
+edge Pipeline -> Compute "append"
 edge Compute -> Feed "write"
 edge Feed -> Meeting "replicate"
