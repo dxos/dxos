@@ -174,25 +174,38 @@ same transcript.
 The stages patch blocks after they arrive, but a feed message cannot change once appended. The writer therefore
 holds each block until its per-block stages have run, then appends the final message (decided above):
 
-1. A block enters a pending buffer when its segment arrives, with an empty set of stages that have covered it.
-2. The writer's commit function receives each run's write together with the slice the run covered
-   (`CommitFn(write, window)`). It applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to
-   a live object, and only once that succeeds records the stage as covering every block in the slice. A per-block
-   stage covers its whole slice in one run (extraction skips only blocks already linked), so a run with no updates
-   still counts. Completion is tracked here, per block and after the commit, not from the runtime's telemetry:
-   `StageOutcome` names no blocks and is reported before the commit runs.
-3. A block is appended once every per-block stage has covered it, never before.
-4. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
+1. A block enters a pending buffer when its segment arrives, in arrival order, with an empty set of stages that have
+   covered it.
+2. The writer's commit function receives each run's write, the slice the run covered and the stage that ran. It
+   applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live object, and only once
+   that succeeds records the stage as covering every block in the slice. A per-block stage covers its whole slice in
+   one run (extraction skips only blocks already linked), so a run with no updates still counts.
+3. A failed run is reported the same way: the runtime hands the writer the stage and the slice it failed on, and the
+   writer marks those blocks as failed for that stage. A failed block is final without that stage's updates: its text
+   stays unlinked and its proper nouns (`extractProperNouns`, which needs no lookup) become candidates.
+4. The writer appends the longest prefix of the pending buffer whose blocks are all final, in arrival order, so a
+   later block that finishes first waits for the earlier ones. A block is final once every per-block stage has
+   covered it or failed on it.
+5. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
    slow while many blocks arrive, a block can leave the window without any run covering it. The writer therefore runs
-   a catch-up pass: a pending block that a stage has not covered once it is older than the stage's window is run
-   through that stage directly (`stage.run` over the window ending at that block), outside the runtime's queue, and
-   committed the same way. Every block is covered by a run or by catch-up.
-5. If a stage has not covered a block within a latency target (about 5 s, for example because the lookup is slow),
-   the block keeps waiting and the Transcript tab shows nothing for it yet. If the stage fails on it, in a run or in
-   catch-up, the block is appended without links, and its nouns stay as candidates. A later run never rewrites a
-   block that has been appended.
-6. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
+   a catch-up pass: a pending block that a stage has neither covered nor failed on, once it is older than the stage's
+   window, is run through that stage directly (`stage.run` over the window ending at that block), outside the
+   runtime's queue, and recorded the same way.
+6. If a block is not final within a latency target (about 5 s, for example because the lookup is slow), it keeps
+   waiting, and so does every block after it; the Transcript tab shows nothing for them yet. A later run never
+   rewrites a block that has been appended.
+7. On stop, the writer runs catch-up over every pending block that is not final, then appends the whole buffer in
+   order. A block still not final at that point (catch-up failed or the process is shutting down) gets the failed
+   form from step 3.
+8. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
    object and can change.
+
+This needs two changes to `PipelineRuntime`, both in `@dxos/pipeline-transcription`:
+
+- `CommitFn` gains the stage id (`commit(write, window, stageId)`), carried through the runtime's internal `Enriched`
+  record, so the writer can tell which stage covered a block.
+- A failure hook, `onStageError(stageId, window, cause)`. Today a failed run is logged and swallowed, and its
+  telemetry names the stage but not the slice.
 
 The cost is a few seconds of delay before a line appears in the Transcript tab. The pending buffer lives in the
 process's Durable Object storage, so an eviction does not lose held lines.
