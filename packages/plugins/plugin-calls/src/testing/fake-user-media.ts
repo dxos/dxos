@@ -27,7 +27,7 @@ export const fakeUserMedia = async (src: string): Promise<{ start: () => Promise
     devices.map((device) => ({ ...device, groupId: 'fake', toJSON: () => device }));
   mediaDevices.getUserMedia = async (constraints) =>
     new MediaStream([
-      ...(constraints?.video && videoTrack ? [videoTrack.clone()] : []),
+      ...(constraints?.video ? [videoTrack.clone()] : []),
       ...(constraints?.audio ? [audioTrack.clone()] : []),
     ]);
 

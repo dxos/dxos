@@ -496,7 +496,7 @@ op SetSimulatedParticipants
     in; `transcript` lines are emitted as `CallManager.simulatedUtterance` when their `start` is
     reached, timed by the participants' files.
   input:
-    participants: { name: string, src: string, screenshare?: { src: string, start: number }, avatar?: boolean | { visualization: string, config?: Record<string, number | string> } }[]   # src is a video URL (WebM in Chromium), or sound only to join with the camera off; with avatar, an agent visualization driven by src's sound replaces its picture, so src may be audio only, where the caller of CallManager.simulate supplies an avatar renderer
+    participants: { name: string, src: string, screenshare?: { src: string, start: number }, avatar?: boolean | { visualization: string, config?: Record<string, number | string> } }[]   # src is a video URL (WebM in Chromium); with avatar, an agent visualization driven by src's sound replaces its picture, so src may be audio only, where the caller of CallManager.simulate supplies an avatar renderer
     transcript?: { speaker: string, start: number, text: string }[]   # speaker is a display name; start in seconds
   requires: [CallsCapabilities.Manager]
   effects: [device]
@@ -1045,14 +1045,6 @@ decision D-15: `CallMenu.items(roomId)` is an atom of items, each with menu acti
   why: Contributors need the call manager's atoms to decide checked state and visibility, and an atom per room lets CallArticle subscribe once.
   rejected:
     - Graph actions on a call node: a meeting's call has no node of its own, only the meeting's room id.
-```
-
-```mdl
-decision D-16: A simulated participant whose file has sound but no picture joins with the camera off, so its tile is the same blank tile as a person, the local user included, who has not turned their camera on.
-  date: 2026-12-09
-  by: user:wittjosiah
-  affects: [op:SetSimulatedParticipants]
-  source: plugin-meeting QA-6, where the colleagues' tiles showed pictures beside the local user's blank one
 ```
 
 ## Appendix: Extension Definitions

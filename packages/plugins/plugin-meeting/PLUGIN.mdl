@@ -423,20 +423,23 @@ test QA-1: Create a meeting, set it active, and generate a summary
 ```
 
 ```mdl
-test QA-2: A four-person meeting call, with notes taken during it
+test QA-2: From a calendar event to a four-person meeting call, with notes taken during it
   desc: |
-    The local user joins a Meeting's call after three colleagues have started, is greeted, they talk, and the local user
-    writes the action items into the meeting's notes. The colleagues are simulated participants
+    The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
+    then joins its call after three colleagues have started, is greeted, they talk, and the local user
+    writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated participants
     (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
     local camera and microphone are a fourth video, so the test needs no camera and no EDGE. The
     seam also carries the script's lines, which stand in for live transcription.
   actors: agent
-  covers: [F-1.1, F-1.2, T-1]
-  status: passing             # 2026-10-17, recorded by autocue/four-person-call.mjs with Higgsfield characters voiced by HeyGen, light mode; outline and transcript entry on each line's speaker
+  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, T-1]
+  status: passing             # 2026-12-09, autocue/four-person-call.mjs from the calendar on stand-in tracks; 2026-10-17, recorded with Higgsfield characters voiced by HeyGen, light mode; outline and transcript entry on each line's speaker
   given:
     - an identity exists, with display name "Astrid Holm"
     - space: the Alien Labs sample space (plugin-debug template) is open
-    - plugin-calls and plugin-meeting are enabled — both default ON only in dev builds
+    - event: its Alien Labs calendar holds "Cairn dashboard plugin: scoping", with Astrid Holm, Lucía Ferreira, Ben
+      Achterberg and Tomás Vidal, and no meeting yet
+    - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
@@ -449,11 +452,19 @@ test QA-2: A four-person meeting call, with notes taken during it
       participant's display name (`four-person-call.mjs` does this)
     - screen: `{ src: <lucia-screen.webm URL>, start: <timeline.json screenshares[0].start> }`
   steps:
-    - name: Create and open the meeting
-      do: Create a Meeting named "Cairn dashboard plugin: scoping" in the space and open it.
-      invoke: [op:Create] { name: "Cairn dashboard plugin: scoping", db: $given.space.db }
+    - name: Open the calendar
+      do: Open Calendars › Alien Labs in the sidebar.
+      expect: the calendar opens, its events listed newest first
+    - name: Find the event
+      do: Type "scoping" into the calendar's filter, then click the "Cairn dashboard plugin: scoping" event.
+      expect: the list narrows to that event, and the event opens in the companion
+    - name: Create the event's meeting
+      do: Choose Create meeting from the event's toolbar menu.
+      expect: the event's heading ends in a button labelled "Cairn dashboard plugin: scoping"
+    - name: Open the meeting
+      do: Click the meeting button at the end of the event's heading.
       capture: created
-      expect: MeetingArticle opens with the Notes, Transcript, Summary and Call tabs
+      expect: MeetingArticle opens in the plank with the Notes, Transcript, Summary and Call tabs
     - name: Make the meeting active
       do: (no UI — test seam) Make the new meeting the active one, so the call's lines reach its transcript.
       invoke: [op:SetActive] { object: $created }
@@ -463,7 +474,7 @@ test QA-2: A four-person meeting call, with notes taken during it
       invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
       expect: nothing visible yet — the participants appear on join
     - name: Join with camera and microphone on
-      do: Open the Call tab, turn the camera on, unmute, and click Join.
+      do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
       expect: |
         the grid shows four tiles named Astrid Holm, Lucía Ferreira, Ben Achterberg and Tomás Vidal,
         each playing its video; the toolbar's participant count reads 4
@@ -551,66 +562,6 @@ test QA-5: Two tabs share one meeting through an invitation
     - name: Start transcription
       do: In the host tab, click Start transcription in the call's toolbar.
       expect: both tabs' call toolbars turn to Stop transcription
-```
-
-```mdl
-test QA-6: From a calendar event to its meeting's call
-  desc: |
-    The way into a meeting in Composer: find an event in the calendar, create the event's meeting from its toolbar,
-    open the meeting and join its call. While joined, the call holds the primary plank and the meeting sits beside it
-    as the companion, where its transcript fills in as the colleagues speak. The colleagues are plugin-calls' simulated
-    participants, voiced from a script, so the test needs no camera, microphone or EDGE call.
-  actors: agent
-  covers: [F-1.1, F-1.2, F-1.3, F-3.7, F-7.1, F-7.2, F-7.3]
-  status: unverified
-  given:
-    - an identity exists, with display name "Astrid Holm"
-    - space: the Alien Labs sample space (plugin-debug template) is open; its calendar holds the team's events
-    - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
-    - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured, not reachable)
-    - no Meeting exists for the latest "Team sync" event — ABORT rather than deleting one this test did not create
-    - tracks: one equal-length, sound-only WebM per colleague (Lucía Ferreira, June Okonkwo, Omar Haddad), made by
-      `autocue/voice-tracks.mjs` from `autocue/team-sync.conversation.json`; its `timeline.json` gives each line's
-      speaker, start and text
-  steps:
-    - name: Open the calendar
-      do: In the navtree, open the Alien Labs calendar.
-      expect: the calendar lists the team's events
-    - name: Find the event
-      do: Click the latest "Team sync" event.
-      expect: the event opens in the companion with its time, attendees and agenda, and its toolbar's menu offers
-        Create meeting
-    - name: Create the event's meeting
-      do: Choose Create meeting from the event's toolbar menu.
-      invoke: [op:Create] { name: "Team sync", event: $given.event }
-      expect: a Meeting named "Team sync" is linked to the event, and the event's heading ends in a meeting button
-    - name: Open the meeting
-      do: Click the meeting button at the end of the event's heading.
-      expect: the meeting opens in the primary plank with its Notes, Transcript, Summary and Call tabs
-    - name: Fill the call
-      do: (no UI — test seam) Put the three colleagues in the meeting's call, with the script's timed lines.
-      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: $given.tracks, transcript: $given.lines }
-      expect: nothing visible yet — the colleagues appear on join
-    - name: Join the call
-      do: Open the meeting's Call tab and click Join.
-      expect: the grid shows the colleagues' tiles beside the local one, and the call keeps the primary plank
-      note: a track that ends while joined plays again from the top rather than holding its last frame, so the
-        tracks carry 30 s of silence after the last line to outlast the rest of the test
-    - name: Open the meeting beside the call
-      do: Open the companion side-by-side, choose the meeting companion, then its Transcript tab.
-      expect: the meeting shows in the companion while the call stays in the plank, and each line appears in the
-        transcript under its speaker's name as it is spoken
-    - name: Write the action items
-      do: Open the companion's Notes tab and type the action items June took on.
-      expect: the notes hold "June: move the second billing cohort to the metered line" and "June: send the dry run
-        invoices to finance"
-    - name: Leave
-      do: Click Leave.
-      expect: the call returns to the lobby, and the meeting companion is no longer offered
-  after:
-    - name: Remove the simulated colleagues and the meeting
-      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [] }
-      expect: the call manager has no simulated participants; delete the "Team sync" meeting
 ```
 
 ---
@@ -838,61 +789,37 @@ decision D-25: op:SetTranscription requests for a room are ordered: a later requ
 ```
 
 ```mdl
-decision D-26: QA-6 records the way into a meeting in Composer: in a calendar, find an event, create a meeting for it, open the meeting, and join its call; while joined, the call is the primary and the meeting is in the companion, whose own Transcript tab is the transcript.
+decision D-26: QA-2 records the way into a meeting in Composer: in the calendar, find the event, create its meeting, open the meeting from the event's heading, and join its call; while joined, the call is the primary and the meeting is in the companion, whose own Transcript tab is the transcript. QA-2 starts from the calendar rather than from a meeting created off camera.
   date: 2026-12-09
   by: user:wittjosiah
-  affects: [QA-6]
+  affects: [QA-2]
+  rejected:
+    - A separate test for the calendar half, with its own colleagues and voices: its call half repeated QA-2's.
 ```
 
 ```mdl
-decision D-27: The other participants in QA-6's call are simulated colleagues.
-  date: 2026-12-09
-  by: user:wittjosiah
-  affects: [QA-6]
-```
-
-```mdl
-decision D-28: F-7 states the behavior QA-6 walks, as plugin-meeting already contributes it to the app graph: Create meeting on an Event with no Meeting, Open meeting on one that has one, and the meeting as a companion only while joined to its own room. Fills in [D-26].
+decision D-27: F-7 states the behavior QA-2 now walks, as plugin-meeting already contributes it to the app graph: Create meeting on an Event with no Meeting, a button in the event's heading and Open meeting on one that has one, and the meeting as a companion only while joined to its own room. Fills in [D-26].
   date: 2026-12-09
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [F-7.1, F-7.2, F-7.3, QA-6]
-  why: QA-6's steps exercise these behaviors, and no requirement described them, so the test had nothing to cover.
+  affects: [F-7.1, F-7.2, F-7.3, QA-2]
+  why: QA-2's steps exercise these behaviors, and no requirement described them, so the test had nothing to cover.
 ```
 
 ```mdl
-decision D-29: QA-6 opens the latest "Team sync" in the Alien Labs calendar, whose attendees include Lucía Ferreira, June Okonkwo and Omar Haddad, and whose agenda (the billing migration) is what they discuss. They join as simulated participants played from tracks that `autocue/voice-tracks.mjs` voices with HeyGen, sound only, and the script's lines stand in for live transcription. The local user ends by writing the action items into the meeting's notes in the companion. Fills in [D-27].
+decision D-28: plugin-debug's Alien Labs calendar gains "Cairn dashboard plugin: scoping", later on the reference day, with Astrid, Lucía, Ben and Tomás, for QA-2 to start from. Fills in [D-26].
   date: 2026-12-09
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [QA-6]
-  why: A real event, its real attendees and its own agenda keep the test in step with the sample space; Team sync is the latest event Astrid attends.
-  rejected:
-    - Joining alone on the EDGE: one tile and an empty transcript, and it needs the identity to have an EDGE account.
-    - HeyGen-voiced avatars as in QA-2: a longer setup and credits, for a test about navigation.
+  affects: [QA-2]
+  why: No event had QA-2's four people; one still to come carries no meeting notes, as the call has not happened yet.
 ```
 
 ```mdl
-decision D-30: QA-6 opens the meeting from the button at the end of the event's heading, which plugin-inbox shows once the event has a meeting, rather than from Open meeting in the toolbar's menu. F-7.2 names both.
+decision D-29: QA-2 opens the meeting from the button at the end of the event's heading, which plugin-inbox shows once the event has a meeting, rather than from Open meeting in the toolbar's menu. F-7.2 names both.
   date: 2026-12-09
   by: user:wittjosiah
-  affects: [F-7.2, QA-6]
-```
-
-```mdl
-decision D-31: QA-6's colleagues join with their cameras off, so every tile in the call, the local user's included, is the same blank tile; who is speaking shows in the tile's outline and the transcript. Amends [D-29].
-  date: 2026-12-09
-  by: user:wittjosiah
-  affects: [QA-6]
-  rejected:
-    - Each colleague's portrait over a waveform of their voice: their tiles had pictures while the local user's was blank.
-```
-
-```mdl
-decision D-32: QA-6's colleagues speak with HeyGen voices rather than macOS `say`; Lucía keeps the voice she has in QA-2. Amends [D-29].
-  date: 2026-12-09
-  by: user:wittjosiah
-  affects: [QA-6]
+  affects: [F-7.2, QA-2]
 ```
 
 ## Appendix: Extension Definitions
