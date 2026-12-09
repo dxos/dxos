@@ -30,7 +30,7 @@ export type CallDebugPanelProps = Util.ThemedClassName<{
 /** The call's status as a card in the devtools stats stack. */
 export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) => {
   const { t } = UiHooks.useTranslation(CallsNamespace.key);
-  // `useCapabilities` tolerates the manager being absent, which is the case in stories.
+  // `useCapabilities` tolerates the manager being absent, as in an app without the calls plugin.
   const [manager] = Hooks.useCapabilities(CallsCapabilities.Manager);
   const liveState = useAtomValue(manager?.stateAtom ?? noCallState);
   const state = stateOverride ?? liveState;
