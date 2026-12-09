@@ -383,6 +383,10 @@ export class DocumentsSynchronizer extends Resource {
     if (heads === undefined) {
       return;
     }
+    // Nothing to send since the last send, which the lease would find only after reloading an evicted document.
+    if (!syncState.confirm && syncState.lastSentHead && sameHeads(heads, syncState.lastSentHead)) {
+      return;
+    }
     using lease = this._params.automergeHost.acquireDoc<DatabaseDirectory>(documentId);
     if (!lease.loaded) {
       try {

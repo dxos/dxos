@@ -418,6 +418,12 @@ export class DocumentLeaseRegistry {
   }
 
   #open(documentId: DocumentId): DocumentQuery<any> {
+    // Every lease access resolves, and a repo lookup hashes the id twice; until this query settles the repo returns it.
+    const resolved = this.#resolved.get(documentId);
+    const status = resolved?.state().status;
+    if (resolved && status !== 'failed' && status !== 'deleted') {
+      return resolved;
+    }
     const query = this.#params.open(documentId);
     this.#resolved.set(documentId, query);
     return query;

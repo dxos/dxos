@@ -122,7 +122,7 @@ describe('document lease eviction policy', () => {
     const evicted: DocumentId[] = [];
     const attempts = new Map<DocumentId, number>();
     const registry = new DocumentLeaseRegistry({
-      open: () => ({}) as any,
+      open: () => ({ state: () => ({ status: 'loading' }) }) as any,
       evict: async (documentId) => {
         const attempt = (attempts.get(documentId) ?? 0) + 1;
         attempts.set(documentId, attempt);
