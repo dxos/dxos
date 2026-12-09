@@ -47,4 +47,11 @@ describe('insertReferences', () => {
       '[Amco](echo:///01JTG9JW11XGWJZ32AW8ET93D1) and [Amco](echo:///01JTG9JW11XGWJZ32AW8ET93D1) again.',
     );
   });
+
+  test('links a short quote only as a whole word', () => {
+    const quotes = { references: [{ quote: 'Al', id: '01JTG9JW11XGWJZ32AW8ET93D1' }] };
+    expect(insertReferences('I met Al in Dallas.', quotes)).toEqual(
+      'I met [Al](echo:///01JTG9JW11XGWJZ32AW8ET93D1) in Dallas.',
+    );
+  });
 });

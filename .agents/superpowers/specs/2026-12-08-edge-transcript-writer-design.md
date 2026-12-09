@@ -154,9 +154,16 @@ The process runs one live pipeline per meeting (`runLivePipeline`), fed by the s
 | `commit` | The writer's commit function, below. |
 
 The `extract` stage (`makeExtractionStage`) is the windowed form of what `EnrichMessage` does today. It runs per
-block over the last 8 blocks with `latest-wins`, so a name split across two segments, or one that only becomes
-unambiguous later in the window, still links. Its output is a `BlockUpdate` per block: `references`, `candidates`,
-and `corrected` text with inline links.
+block over the last 8 blocks with `latest-wins`, so a block whose invocation was interrupted is still covered by the
+next one. Its output is a `BlockUpdate` per block: `references`, `candidates`, and `corrected` text with inline links.
+
+The window only schedules the work. `resolveEntities` still reads one block's text at a time, so:
+
+- a name split across two segments is not joined;
+- a tie between two matches (two people named Alex) is not broken by a later block naming Alex's organization, and
+  stays a candidate.
+
+Resolving against the window is the stage's existing `TODO(LLM seam)`, and is not part of this proposal.
 
 The other stages come with it. `correct` repairs ASR text over the window, and `summarize` patches the `Transcript`
 object on silence. The meeting's `PipelineConfig` replaces the per-device setting, so everyone in the call gets the
@@ -170,9 +177,12 @@ holds each block until its per-block stages have run, then appends the final mes
 1. A block enters a pending buffer when its segment arrives.
 2. The commit function applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live
    object.
-3. A block is appended once it has left the extraction window, or after a short timeout (about 5 s) so a quiet
-   speaker's last line is not held back.
-4. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
+3. A block is appended once every per-block stage has finished with it, never before. The runtime reports each
+   invocation's outcome (`StageOutcome`), so the writer knows when a block's `extract` run has committed.
+4. If a stage has not finished within a latency target (about 5 s, for example because the lookup is slow), the block
+   keeps waiting and the Transcript tab shows nothing for it yet. If the stage fails, the block is appended without
+   links, and its nouns stay as candidates. A later run never rewrites a block that has been appended.
+5. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
    object and can change.
 
 The cost is a few seconds of delay before a line appears in the Transcript tab. The pending buffer lives in the

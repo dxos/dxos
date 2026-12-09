@@ -37,8 +37,9 @@ export const insertReferences = (text: string, quotes: ReferencedQuotes): string
     .sort((left, right) => right.quote.length - left.quote.length);
 
   for (const quote of references) {
-    // Case-insensitive match of the (regex-escaped) quote.
-    const regex = new RegExp(quote.quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    // Case-insensitive match of the (regex-escaped) quote as a whole mention, so "Al" never rewrites "Dallas".
+    const escaped = quote.quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu');
     text = replaceOutsideLinks(text, regex, `[${quote.quote}](${EID.make({ entityId: quote.id })})`);
   }
 

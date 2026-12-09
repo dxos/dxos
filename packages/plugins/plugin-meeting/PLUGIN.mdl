@@ -6,6 +6,12 @@ version: 0.1.0
 
 A meeting management plugin for DXOS Composer that captures notes, transcribes audio in real time, and generates AI-powered summaries of meetings held inside a call or video session.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and activities the transcript follows, and `CallsCapabilities.CallMenu`, which carries the transcription toggle.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -146,7 +152,7 @@ op SetTranscription
   output: void
   effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: The only toggle is the call menu's item (capability:CallsCapabilities.CallMenu), offered while joined to that room.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room.
 ```
 
 ```mdl
@@ -221,7 +227,7 @@ feat F-3: Real-Time Transcription
   req F-3.6:
     when: the user is joined to a call (a Meeting's own room or a channel's)
     then: the call article's menu offers Start transcription (Stop once on), contributed through
-      capability:CallsCapabilities.CallMenu; it invokes op:SetTranscription with the room, which makes the room's
+      org.dxos.plugin.calls#CallsCapabilities.CallMenu; it invokes op:SetTranscription with the room, which makes the room's
       meeting active first (a channel's call creates one when none is active and opens the transcript companion)
 
   req F-3.7:
@@ -729,6 +735,16 @@ decision D-23: The Meeting story shows the meeting alone, without a second colum
   by: user:richburdon
   affects: [QA-4, QA-5]
   supersedes: D-20
+```
+
+```mdl
+decision D-24: The spec depends on org.dxos.plugin.calls, and refers to its call menu as org.dxos.plugin.calls#CallsCapabilities.CallMenu. op:SetTranscription checks that the caller is still joined to the room after each wait, so a lookup that outlives the call neither reactivates its meeting nor sets the activity on a later call.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: CallMenu is the calls plugin's capability; and leaving or switching rooms during the room lookup restored a meeting the call had cleared and could send another room's speech to it.
+  source: https://github.com/dxos/dxos/pull/14803
 ```
 
 ## Appendix: Extension Definitions

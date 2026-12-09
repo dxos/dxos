@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
@@ -18,9 +19,15 @@ import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from 
 
 import { resolveUri } from './resolve-uri.ts';
 
-/** Makes the meeting the room's transcript goes to active: the room's own meeting, or a new one for a channel. */
-const activateRoomMeeting = Effect.fnUntraced(function* (roomId: string) {
+/**
+ * Makes the meeting the room's transcript goes to active: the room's own meeting, or a new one for a channel.
+ * `inRoom` is checked after each wait, so a lookup that outlives the call never reactivates its meeting.
+ */
+const activateRoomMeeting = Effect.fnUntraced(function* (roomId: string, inRoom: () => boolean) {
   const anchor = yield* resolveUri(roomId);
+  if (!inRoom()) {
+    return;
+  }
   if (Obj.instanceOf(Meeting.Meeting, anchor)) {
     yield* Operation.invoke(MeetingOperation.SetActive, { object: anchor });
     return;
@@ -36,6 +43,9 @@ const activateRoomMeeting = Effect.fnUntraced(function* (roomId: string) {
     const { object } = yield* Operation.invoke(MeetingOperation.Create, { channel: anchor });
     const { object: added } = yield* Operation.invoke(SpaceOperation.AddObject, { object }, { spaceId: db.spaceId });
     invariant(Obj.instanceOf(Meeting.Meeting, added));
+    if (!inRoom()) {
+      return;
+    }
     yield* Operation.invoke(MeetingOperation.SetActive, { object: added });
   }
   // A channel's call shows the transcript as a companion beside the channel.
@@ -45,11 +55,19 @@ const activateRoomMeeting = Effect.fnUntraced(function* (roomId: string) {
 const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> = MeetingOperation.SetTranscription.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ enabled, roomId }) {
+      const callManager = yield* Capability.get(CallsCapabilities.Manager);
+      const registry = yield* Capability.get(Capabilities.AtomRegistry);
+      const inRoom = () =>
+        roomId === undefined ||
+        (registry.get(callManager.joinedAtom) && registry.get(callManager.roomIdAtom) === roomId);
       if (enabled && roomId) {
-        yield* activateRoomMeeting(roomId);
+        yield* activateRoomMeeting(roomId, inRoom);
+      }
+      // The call may have changed while the meeting was resolved; its activity belongs to the new call.
+      if (!inRoom()) {
+        return;
       }
 
-      const callManager = yield* Capability.get(CallsCapabilities.Manager);
       // Shared with the call, so every participant keeps or stops keeping their own speech together.
       callManager.setActivity(MeetingActivity.TRANSCRIPTION_KEY, {
         enabled,

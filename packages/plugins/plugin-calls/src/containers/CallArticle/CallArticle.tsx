@@ -4,7 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
@@ -55,6 +55,24 @@ export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
     [menus, roomId],
   );
   const items = useAtomValue(itemsAtom);
+  // An item stays disabled until its run settles, since the menu action itself does not await it; the ref guards
+  // a second click that lands before the disabled state renders.
+  const running = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const runItem = useCallback((item: CallsCapabilities.CallMenuItem) => {
+    if (running.current.has(item.id)) {
+      return;
+    }
+    running.current.add(item.id);
+    setPending(new Set(running.current));
+    Promise.resolve()
+      .then(() => item.run())
+      .catch((error) => log.catch(error))
+      .finally(() => {
+        running.current.delete(item.id);
+        setPending(new Set(running.current));
+      });
+  }, []);
   const menuActions = useMenuBuilder(
     () =>
       MenuBuilder.make()
@@ -63,14 +81,14 @@ export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
           for (const item of items) {
             builder.action(
               item.id,
-              item.properties,
-              () => void Promise.resolve(item.run()).catch((error) => log.catch(error)),
+              { ...item.properties, disabled: pending.has(item.id) || item.properties.disabled },
+              () => runItem(item),
             );
           }
           return builder;
         })
         .build(),
-    [items],
+    [items, pending, runItem],
   );
 
   return (
