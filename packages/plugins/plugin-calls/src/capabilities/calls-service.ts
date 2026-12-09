@@ -56,9 +56,9 @@ export default Capability.makeModule(
       ),
       Capability.contribute(
         Capabilities.ServiceProvider,
-        Service.provide(CallsService.CallsService, {
+        Service.provide(CallsService.Contract, {
           lifecycle: 'application',
-          make: () => Layer.succeed(CallsService.CallsService, callsService),
+          make: () => Layer.succeed(CallsService.Contract, callsService),
         }),
       ),
     ];

@@ -4,11 +4,9 @@
 
 // @import-as-namespace
 
-import * as Context from 'effect/Context';
-import type * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import type * as Stream from 'effect/Stream';
 
+import * as Service from '@dxos/compute/Service';
 import { BaseError } from '@dxos/errors';
 
 /** calls-service or RealtimeKit refused or failed. */
@@ -26,6 +24,7 @@ export class NotSupportedError extends BaseError.extend(
   'Not supported in this environment.',
 ) {}
 
+/** What a failed call carries as its `cause`. */
 export type Failure = CallsError | NotAllowedError | NotJoinedError | NotSupportedError;
 
 /** What a device needs to join a room's RealtimeKit meeting. */
@@ -66,19 +65,36 @@ export const SpeakerSegment = Schema.Struct({
 });
 export type SpeakerSegment = Schema.Schema.Type<typeof SpeakerSegment>;
 
-export interface Service {
-  /** The room's meeting and a token to join it, creating the meeting if the room has none; local only. */
-  joinRoom(roomId: string, deviceKey: string): Effect.Effect<RoomTicket, Failure>;
-  /** The room's meeting id, never creating a meeting or adding a participant. */
-  findMeeting(roomId: string): Effect.Effect<string | undefined, Failure>;
-  /** The meeting's current roster, hidden participants marked. */
-  participants(meetingId: string): Effect.Effect<readonly Participant[], Failure>;
-  /** Every speaker's final segments, once each, in arrival order, until the meeting's session ends. */
-  transcript(meetingId: string): Stream.Stream<SpeakerSegment, Failure>;
-}
+/** Names a room by the ECHO URI of the object the call is for. */
+export const RoomRequest = Schema.Struct({ roomId: Schema.String });
+export type RoomRequest = Schema.Schema.Type<typeof RoomRequest>;
+
+export const JoinRoomRequest = Schema.Struct({ roomId: Schema.String, deviceKey: Schema.String });
+export type JoinRoomRequest = Schema.Schema.Type<typeof JoinRoomRequest>;
+
+/** Names a meeting by its RealtimeKit meeting id. */
+export const MeetingRequest = Schema.Struct({ meetingId: Schema.String });
+export type MeetingRequest = Schema.Schema.Type<typeof MeetingRequest>;
 
 /**
  * Meeting administration and listening to a meeting's transcription. One implementation per environment: the SDK
- * session locally, the RealtimeKit agent WebSocket on EDGE.
+ * session locally, the RealtimeKit agent WebSocket on EDGE. A failure is a `Service.CallError` whose cause is one of
+ * this module's errors.
  */
-export class CallsService extends Context.Service<CallsService, Service>()('@dxos/plugin-calls/CallsService') {}
+export const Contract = Service.make('org.dxos.service.calls', {
+  version: '0.1.0',
+  methods: {
+    /** The room's meeting and a token to join it, creating the meeting if the room has none; local only. */
+    joinRoom: { payload: JoinRoomRequest, success: RoomTicket },
+    /** The room's meeting id, never creating a meeting or adding a participant. */
+    findMeeting: { payload: RoomRequest, success: Schema.UndefinedOr(Schema.String) },
+    /** The meeting's current roster, hidden participants marked. */
+    participants: { payload: MeetingRequest, success: Schema.Array(Participant) },
+    /** Every speaker's final segments, once each, in arrival order, until the meeting's session ends. */
+    transcript: { payload: MeetingRequest, success: SpeakerSegment, stream: true },
+  },
+  properties: {},
+  events: {},
+});
+
+export type Client = Service.Client<(typeof Contract)['shape']>;

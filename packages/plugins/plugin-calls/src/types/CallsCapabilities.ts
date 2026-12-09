@@ -26,7 +26,7 @@ export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(
 );
 
 /** The app's `CallsService`: meeting administration and listening to a meeting's transcription. */
-export const Calls = Capability.makeSingleton<CallsService.Service>()(`${CallsNamespace.key}.capability.callsService`);
+export const Calls = Capability.makeSingleton<CallsService.Client>()(`${CallsNamespace.key}.capability.callsService`);
 
 /**
  * Pluggable live-transport for a call, keyed by `kind`. A call is identified by

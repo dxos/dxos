@@ -63,7 +63,5 @@ export class RealtimeKitSessionImpl implements RealtimeKitSessionApi {
   }
 }
 
-/** The device's one RealtimeKit SDK session; browser only. */
-export class RealtimeKitSession extends Context.Service<RealtimeKitSession, RealtimeKitSessionApi>()(
-  '@dxos/av/RealtimeKitSession',
-) {}
+/** The device's one RealtimeKit SDK session; browser only, so a plain tag rather than a contract. */
+export const RealtimeKitSession = Context.Service<RealtimeKitSessionApi>('@dxos/av/RealtimeKitSession');

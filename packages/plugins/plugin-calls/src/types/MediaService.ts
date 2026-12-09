@@ -59,5 +59,8 @@ export interface Service {
   getStats(): Promise<MediaStats>;
 }
 
-/** The device's half of a call: capture, published and remote tracks, over the device's SDK session. Browser only. */
-export class MediaService extends Context.Service<MediaService, Service>()('@dxos/plugin-calls/MediaService') {}
+/**
+ * The device's half of a call: capture, published and remote tracks, over the device's SDK session. Browser only, so a
+ * plain tag rather than a contract: its tracks cannot cross a wire.
+ */
+export const MediaService = Context.Service<Service>('@dxos/plugin-calls/MediaService');

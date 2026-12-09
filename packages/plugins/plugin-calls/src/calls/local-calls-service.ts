@@ -14,6 +14,7 @@ import {
   transcriptStarted,
 } from '@dxos/av';
 import { type CallsServiceClient } from '@dxos/client/calls';
+import * as Service from '@dxos/compute/Service';
 import { Context } from '@dxos/context';
 import { EdgeCallFailedError } from '@dxos/protocols';
 
@@ -26,17 +27,25 @@ export type LocalCallsServiceOptions = {
   session: RealtimeKitSessionApi;
 };
 
-/** calls-service answers a caller outside the room's space with 403. */
-const toFailure = (error: unknown): CallsService.Failure =>
-  error instanceof EdgeCallFailedError && error.status === 403
-    ? new CallsService.NotAllowedError({ cause: error })
-    : new CallsService.CallsError({ cause: error });
+/** A failed call: the contract's `CallError`, carrying this service's error as its cause. */
+const callFailure = (cause: CallsService.Failure): Service.CallError =>
+  new Service.CallError({ message: cause.message, cause });
 
-const callEdge = <A>(call: (ctx: Context) => Promise<A>): Effect.Effect<A, CallsService.Failure> =>
+/** calls-service answers a caller outside the room's space with 403. */
+const toFailure = (error: unknown): Service.CallError =>
+  callFailure(
+    error instanceof EdgeCallFailedError && error.status === 403
+      ? new CallsService.NotAllowedError({ cause: error })
+      : new CallsService.CallsError({ cause: error }),
+  );
+
+const callEdge = <A>(call: (ctx: Context) => Promise<A>): Effect.Effect<A, Service.CallError> =>
   Effect.tryPromise({ try: () => call(Context.default()), catch: toFailure });
 
 const notJoined = (meetingId: string) =>
-  new CallsService.NotJoinedError({ message: 'This device is not in the meeting.', context: { meetingId } });
+  callFailure(
+    new CallsService.NotJoinedError({ message: 'This device is not in the meeting.', context: { meetingId } }),
+  );
 
 const toParticipant = (
   participant: RealtimeKitSelf | RealtimeKitRemoteParticipant,
@@ -59,15 +68,15 @@ const joinedMeeting = (session: RealtimeKitSessionApi, meetingId: string): Realt
  * `CallsService` for a local host: meeting administration over HTTP through calls-service, and the roster and
  * transcript of the meeting the device's SDK session is in.
  */
-export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOptions): CallsService.Service => ({
-  joinRoom: (roomId, deviceKey) =>
+export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOptions): CallsService.Client => ({
+  joinRoom: ({ roomId, deviceKey }) =>
     callEdge((ctx) => client().joinCallRoom(ctx, { roomId, deviceKey })).pipe(
       Effect.map(({ meetingId, authToken }) => ({ roomId, meetingId, authToken })),
     ),
 
-  findMeeting: (roomId) => callEdge((ctx) => client().findCallRoomMeeting(ctx, roomId)),
+  findMeeting: ({ roomId }) => callEdge((ctx) => client().findCallRoomMeeting(ctx, roomId)),
 
-  participants: (meetingId) =>
+  participants: ({ meetingId }) =>
     Effect.suspend(() => {
       const meeting = joinedMeeting(session, meetingId);
       if (!meeting) {
@@ -82,13 +91,13 @@ export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOpti
       ]);
     }),
 
-  transcript: (meetingId) =>
+  transcript: ({ meetingId }) =>
     Stream.suspend(() => {
       const meeting = joinedMeeting(session, meetingId);
       if (!meeting) {
         return Stream.fail(notJoined(meetingId));
       }
-      return Stream.callback<CallsService.SpeakerSegment, CallsService.Failure>((queue) =>
+      return Stream.callback<CallsService.SpeakerSegment, Service.Failure>((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             // RealtimeKit revises a segment under one id, then sends its final text, sometimes twice.
