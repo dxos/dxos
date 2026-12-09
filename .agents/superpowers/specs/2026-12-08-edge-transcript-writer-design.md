@@ -180,25 +180,41 @@ holds each block until its per-block stages have run, then appends the final mes
    applies each `BlockUpdate` to the pending block, as `makeEchoCommit` applies it to a live object, and only once
    that succeeds records the stage as covering every block in the slice. A per-block stage covers its whole slice in
    one run (extraction skips only blocks already linked), so a run with no updates still counts.
-3. A failed run is reported the same way: the runtime hands the writer the stage and the slice it failed on, and the
+3. A write to `corrected` is applied only if it was derived from the block's current text. Correction and extraction
+   are peer stages and run concurrently, so extraction can read a block, await its lookup, and return links over
+   text that correction has since changed. Before applying an extraction update, the commit strips its links
+   (`[name](echo:…)` back to `name`) and compares the result with the block's current `corrected ?? text`. On a
+   mismatch it discards that block's update and leaves the block uncovered by extraction, so catch-up (step 7) runs
+   extraction again over the corrected text. A correction update is
+   applied only while the block has no `corrected` text yet, which is the text it was computed from. No committed change is overwritten by a write computed from older text.
+4. The commit function never fails out of the runtime. It is the writer's own code, so it catches its own errors
+   (a storage write failing, for example), retries them a few times, and then marks the slice as failed for that
+   stage (step 5). The runtime's own commit-failure log is never reached.
+5. A failed run is reported the same way: the runtime hands the writer the stage and the slice it failed on, and the
    writer marks those blocks as failed for that stage. A failed block is final without that stage's updates: its text
    stays unlinked and its proper nouns (`extractProperNouns`, which needs no lookup) become candidates.
-4. The writer appends the longest prefix of the pending buffer whose blocks are all final, in arrival order, so a
+6. The writer appends the longest prefix of the pending buffer whose blocks are all final, in arrival order, so a
    later block that finishes first waits for the earlier ones. A block is final once every per-block stage has
    covered it or failed on it.
-5. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
+7. A run can be skipped. Under `latest-wins` the runtime keeps one queued slice and drops older ones, so if one run is
    slow while many blocks arrive, a block can leave the window without any run covering it. The writer therefore runs
    a catch-up pass: a pending block that a stage has neither covered nor failed on, once it is older than the stage's
    window, is run through that stage directly (`stage.run` over the window ending at that block), outside the
    runtime's queue, and recorded the same way.
-6. If a block is not final within a latency target (about 5 s, for example because the lookup is slow), it keeps
+8. If a block is not final within a latency target (about 5 s, for example because the lookup is slow), it keeps
    waiting, and so does every block after it; the Transcript tab shows nothing for them yet. A later run never
    rewrites a block that has been appended.
-7. On stop, the writer runs catch-up over every pending block that is not final, then appends the whole buffer in
+9. On stop, the writer runs catch-up over every pending block that is not final, then appends the whole buffer in
    order. A block still not final at that point (catch-up failed or the process is shutting down) gets the failed
-   form from step 3.
-8. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
+   form from step 5.
+10. A `transcriptUpdate` (the running summary) is written to the `Transcript` object, which is an ordinary ECHO
    object and can change.
+
+Appending is idempotent across an eviction. The writer gives each block its message id when the block enters the
+buffer, and stores the id with the block. It appends a block and then removes it from the buffer; an eviction between
+the two leaves a block that is already in the feed, and the feed assigns a repeated append a new sequence rather than
+rejecting it. So on restart, before appending anything, the writer reads the feed's tail back to the oldest pending
+block's arrival and drops every pending block whose message id is already there.
 
 This needs two changes to `PipelineRuntime`, both in `@dxos/pipeline-transcription`:
 
