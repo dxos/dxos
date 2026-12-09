@@ -283,6 +283,24 @@ describe('SqliteStorageAdapter', () => {
     expect(await adapter.list('')).toEqual([]);
   });
 
+  test('a re-sent identical record is not written again, while a differing one replaces it', async ({ expect }) => {
+    const saved: string[][] = [];
+    const adapter = await setup({ callbacks: { afterSave: (treeIds) => saved.push([...treeIds]) } });
+    const [signedKey, blobKey] = commitKeys(TREE_A, '1'.repeat(64));
+    const record: [string, Uint8Array][] = [
+      [`${SUBDUCTION_IDS_PREFIX}${TREE_A}`, new Uint8Array()],
+      [signedKey, bytes('signed by alice')],
+      [blobKey, bytes('blob')],
+    ];
+    await adapter.saveBatch(record);
+    await adapter.saveBatch(record);
+    expect(saved).toEqual([[TREE_A]]);
+
+    await adapter.saveBatch([...record.slice(0, 1), [signedKey, bytes('signed by bob')], ...record.slice(2)]);
+    expect(saved).toEqual([[TREE_A], [TREE_A]]);
+    expect((await adapter.loadMany([signedKey, blobKey])).map(text)).toEqual(['signed by bob', 'blob']);
+  });
+
   test('reports stored and loaded bytes to the monitor', async ({ expect }) => {
     const recorded = { stored: 0, loaded: 0 };
     const adapter = await setup({

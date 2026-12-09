@@ -242,6 +242,12 @@ export class AutomergeHost extends Resource {
    */
   readonly #treeDocumentIds = new Map<string, DocumentId>();
   /**
+   * Trees written since the engine last had a macrotask to apply them: the engine applies a stored record only after
+   * the write returns, so their heads read now are the old ones and must not be cached.
+   */
+  readonly #unsettledTrees = new Set<string>();
+  #settleTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
    * Heads last announced per sedimentree. A peer re-sends records the host already stores, and announcing those
    * unchanged heads makes listeners load an evicted document, whose open fetches the same records again.
    */
@@ -500,6 +506,9 @@ export class AutomergeHost extends Resource {
     this.#staleTreeHeads.clear();
     this.#announcedTreeHeads.clear();
     this.#treeDocumentIds.clear();
+    clearTimeout(this.#settleTimer);
+    this.#settleTimer = undefined;
+    this.#unsettledTrees.clear();
     this.#treeHeadsComplete = false;
     this._syncTask = undefined;
     this._onHeadsChangedTask = undefined;
@@ -1166,6 +1175,26 @@ export class AutomergeHost extends Resource {
     }
     this._onHeadsChangedTask?.schedule();
     this.documentsSaved.emit();
+    for (const treeId of treeIds) {
+      this.#unsettledTrees.add(treeId);
+    }
+    this.#settleTimer ??= setTimeout(() => this.#settleSavedTrees());
+  }
+
+  /** Announces and re-indexes the trees saved before the engine applied them, now that their heads are current. */
+  #settleSavedTrees(): void {
+    this.#settleTimer = undefined;
+    const treeIds = Array.from(this.#unsettledTrees);
+    this.#unsettledTrees.clear();
+    if (!this.isOpen || treeIds.length === 0) {
+      return;
+    }
+    for (const treeId of treeIds) {
+      this._savedTrees.add(treeId);
+      this.#invalidateTreeHeads(treeId);
+    }
+    this._onHeadsChangedTask?.schedule();
+    this.documentsSaved.emit();
   }
 
   /**
@@ -1218,7 +1247,7 @@ export class AutomergeHost extends Resource {
     const version = this.#treeHeadsVersion.get(treeId);
     const heads = await this._backend.subduction.getHeads(treeId);
     const sorted = heads && heads.length > 0 ? [...heads].sort() : undefined;
-    if (this.isOpen && this.#treeHeadsVersion.get(treeId) === version) {
+    if (this.isOpen && this.#treeHeadsVersion.get(treeId) === version && !this.#unsettledTrees.has(treeId)) {
       this.#cacheTreeHeads(treeId, sorted && [...sorted]);
     }
     return sorted;
@@ -1369,7 +1398,7 @@ export class AutomergeHost extends Resource {
         return;
       }
       for (const { id, heads } of all) {
-        if ((this.#treeHeadsVersion.get(id) ?? 0) <= tick) {
+        if ((this.#treeHeadsVersion.get(id) ?? 0) <= tick && !this.#unsettledTrees.has(id)) {
           this.#cacheTreeHeads(id, heads.length > 0 ? [...heads].sort() : undefined);
         } else {
           this.#staleTreeHeads.add(id);

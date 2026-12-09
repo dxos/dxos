@@ -55,10 +55,39 @@ describe('AutomergeHost heads cache', () => {
     await host.flush(Context.default());
     await changed;
 
-    const calls = engineHeads.mock.calls.length;
+    // The engine applies a record after its write returns, so the cache fills once the save has settled.
+    await expect
+      .poll(async () => {
+        const calls = engineHeads.mock.calls.length;
+        await host.getStoredHeads([lease.documentId]);
+        return engineHeads.mock.calls.length === calls;
+      })
+      .toBe(true);
     const [stored] = await host.getStoredHeads([lease.documentId]);
     expect(stored).toEqual([...getHeads(lease.doc())].sort());
-    expect(engineHeads.mock.calls.length).toBe(calls);
+  });
+
+  test('heads read before the engine applies a save are not cached', async ({ expect }) => {
+    const host = await openHost();
+    const lease = await host.createDoc<Text>({ text: 'one' });
+    await host.flush(Context.default());
+    await expect.poll(async () => (await listHeads(host)).get(lease.documentId)).toBeDefined();
+
+    // A listing that runs as the edit's write lands reads the engine before it applies the edit.
+    const listings: Promise<Map<DocumentId, string[]>>[] = [];
+    const unsubscribe = host.documentsSaved.on(() => {
+      listings.push(listHeads(host));
+    });
+    lease.change((doc) => {
+      doc.text = 'two';
+    });
+    await host.flush(Context.default());
+    unsubscribe();
+    await Promise.all(listings);
+
+    await expect
+      .poll(async () => (await listHeads(host)).get(lease.documentId))
+      .toEqual([...getHeads(lease.doc())].sort());
   });
 
   test('a removal drops the cached heads', async ({ expect }) => {
