@@ -47,6 +47,7 @@ const PROMPT_EDITOR = '[data-testid="assistant.prompt"] .cm-content';
 const ACTIVITY = '[data-testid="assistant.chat-activity"]';
 const SEARCH = 'input[placeholder="Search every registry…"]';
 const VIEWPORT = '[data-testid="feed.viewport"]';
+const REGISTRIES = '[data-testid="deck.companion"] [data-testid="services.registries"]';
 
 const BEAT = 1_200;
 
@@ -160,16 +161,36 @@ export const steps = [
     },
   },
   {
-    name: 'Open the Services page: every registry the space reaches, with its size',
+    name: 'Open the Services page: the recommended services, and every registry the space reaches in its companion',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Service discovery in Composer (mocked)', subtitle: SUBTITLE, hold: 3_000 });
       await demo.caption({
-        value: 'Space settings → Services: the registries agents reach (mocks here)',
+        value: 'Space settings → Services: recommended services agents can call (mocks here)',
         subtitle: SUBTITLE,
       });
       await demo.click({ text: 'Services', exact: true, label: 'Services' });
-      await visible(page, '[data-testid="services.registry.apify.com"] [data-testid="services.registry.count"]');
-      await visible(page, '[data-testid="services.registry.apis.guru"] [data-testid="services.registry.count"]');
+      await visible(page, '[data-testid="services.tab.recommended"][data-state="on"]');
+      await visible(page, '[data-testid="services.result.apify.com/compass/crawler-google-places"]');
+      await page.waitForTimeout(BEAT);
+      // The registries live in the page's companion; open it unless a companion is already showing.
+      if (
+        !(await page
+          .locator(REGISTRIES)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
+        await demo.click({ selector: `${PLANK} [data-testid="plankHeading.companion"] >> nth=0`, label: 'Registries' });
+      }
+      await demo.caption({ value: 'The Registries companion: every source a search reaches', subtitle: SUBTITLE });
+      await visible(
+        page,
+        `${REGISTRIES} [data-testid="services.registry.apify.com"] [data-testid="services.registry.count"]`,
+      );
+      await visible(
+        page,
+        `${REGISTRIES} [data-testid="services.registry.apis.guru"] [data-testid="services.registry.count"]`,
+      );
       await page.waitForTimeout(BEAT * 2);
     },
   },
@@ -179,6 +200,8 @@ export const steps = [
       await demo.caption({ value: 'One search across every registry and the app itself', subtitle: SUBTITLE });
       await demo.click({ selector: SEARCH, label: 'Search' });
       await typeSlowly(page, 'google maps', 70);
+      // Typing moves the page to its All tab, where the search reaches every registry.
+      await visible(page, '[data-testid="services.tab.all"][data-state="on"]');
       const scraper = '[data-testid="services.result.apify.com/compass/crawler-google-places"]';
       await visible(page, scraper);
       await page.waitForTimeout(BEAT);
