@@ -1113,3 +1113,10 @@ question Q-10: Who creates the hidden `dxos_call_agent` preset in the dev and pr
     - Create it through RealtimeKit's preset API with `permissions.hidden_participant` set, once per app. Recommended.
     - Create it in the Cloudflare dashboard.
 ```
+
+```mdl
+decision D-60: The transcription agent is a visible participant: the `dxos_call_agent` preset does not hide it, produces no media and does not transcribe the agent itself. The roster still marks it `hidden` by its fixed `custom_participant_id`, so no listener counts it as a human. The dev RealtimeKit app has the preset; the production app does not yet. Answers [Q-10] for dev.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [F-2.6, F-5.1, D-58]
+```
