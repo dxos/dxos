@@ -336,7 +336,10 @@ export interface Manager {
 
   /**
    * Rewind a feed trigger to the start of its feed, so every item is delivered again (e.g. after an
-   * extractor's prompt or model changes). Routed by the trigger's `remote` flag, like {@link invokeTrigger}.
+   * extractor's prompt or model changes). Writes `Feed.START` to the trigger's cursor in ECHO, local or remote: the
+   * dispatcher that runs the trigger reads it there. A reset made while a batch that started from `Feed.START` is in
+   * flight is lost, since that batch's advance sees the cursor it started from: that batch's items keep the result they
+   * got before the reset, so reset again once it finishes.
    * Fails with {@link TriggerNotResettableError} for a trigger that is not a feed trigger.
    */
   readonly resetTrigger: (options: ResetOptions) => Effect.Effect<void, TriggerNotResettableError>;

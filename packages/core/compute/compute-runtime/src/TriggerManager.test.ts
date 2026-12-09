@@ -82,7 +82,6 @@ const TestLayer = (
  */
 const recordingRemoteManager = () => {
   const invocations: string[] = [];
-  const resets: string[] = [];
   const layer: Layer.Layer<RemoteTriggerManager.Service, never, Registry.AtomRegistry> = Layer.effect(
     RemoteTriggerManager.Service,
     Effect.gen(function* () {
@@ -92,11 +91,10 @@ const recordingRemoteManager = () => {
       return {
         triggers,
         invokeTrigger: ({ trigger }) => Effect.sync(() => void invocations.push(trigger.id)),
-        resetTrigger: ({ trigger }) => Effect.sync(() => void resets.push(trigger.id)),
       } satisfies RemoteTriggerManager.Manager;
     }),
   );
-  return { invocations, resets, layer };
+  return { invocations, layer };
 };
 
 /**
@@ -346,7 +344,6 @@ describe('TriggerManager', () => {
         Effect.gen(function* () {
           yield* monitor.resetTrigger({ trigger });
           expect(Annotation.get(trigger, Feed.CursorAnnotation).pipe(Option.getOrUndefined)).toBe(Feed.START);
-          expect(recorder.resets).toEqual([]);
         }),
       );
     }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
@@ -383,7 +380,7 @@ describe('TriggerManager', () => {
   });
 
   it.effect(
-    'resetTrigger sends a remote feed trigger to the remote manager and refuses a non-feed trigger',
+    'resetTrigger rewinds a remote feed trigger in ECHO, as a local one, and refuses a non-feed trigger',
     ({ expect }) => {
       const recorder = recordingRemoteManager();
       return Effect.gen(function* () {
@@ -403,13 +400,17 @@ describe('TriggerManager', () => {
         });
         yield* Database.add(remote);
         yield* Database.add(timer);
+        Obj.update(remote, (remote) => {
+          Annotation.set(remote, Feed.CursorAnnotation, Feed.Cursor.make('7'));
+        });
 
         yield* withMonitor((monitor) =>
           Effect.gen(function* () {
             yield* monitor.resetTrigger({ trigger: remote });
             const error = yield* Effect.flip(monitor.resetTrigger({ trigger: timer }));
             expect(error).toBeInstanceOf(Trigger.TriggerNotResettableError);
-            expect(recorder.resets).toEqual([remote.id]);
+            expect(Annotation.get(remote, Feed.CursorAnnotation).pipe(Option.getOrUndefined)).toBe(Feed.START);
+            expect(recorder.invocations).toEqual([]);
           }),
         );
       }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
