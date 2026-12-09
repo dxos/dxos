@@ -88,6 +88,9 @@ const advance = (duration: Duration.Duration, slices = 8): Effect.Effect<void> =
     { discard: true },
   );
 
+/** The rejection a browser gives an `import()` of a chunk that a deploy removed. */
+const staleChunkError = () => new TypeError('Failed to fetch dynamically imported module');
+
 describe('PluginManager', () => {
   let plugins: Plugin.Plugin[] = [];
   const pluginLoader = Effect.fn(function* (id: string) {
@@ -1974,20 +1977,22 @@ describe('PluginManager', () => {
         ModuleImport.clear();
         const lazyMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleChunk'), name: 'Stale Chunk' });
         const LazyTest = Plugin.lazy(lazyMeta, () =>
-          // @effect-diagnostics-next-line globalErrorInEffectFailure:off
-          Promise.reject<{ default: Plugin.PluginFactory }>(
-            new TypeError('Failed to fetch dynamically imported module'),
-          ),
+          Promise.reject<{ default: Plugin.PluginFactory }>(staleChunkError()),
         );
         plugins = [LazyTest()];
 
         const reported: ModuleImport.Failure[] = [];
         const unsubscribe = ModuleImport.subscribe((failure) => reported.push(failure));
         const registry = Registry.make();
-        const manager = PluginManager.make({ pluginLoader, registry });
-        yield* manager.add(lazyMeta.profile.key);
-        const exit = yield* Effect.exit(manager.enable(lazyMeta.profile.key));
+        // Enabled as persisted from an earlier session, which is the state a reload restores.
+        const manager = PluginManager.make({ pluginLoader, registry, enabled: [lazyMeta.profile.key] });
+        // Adding an already-enabled plugin resolves it, so the import fails here.
+        const exit = yield* Effect.exit(manager.add(lazyMeta.profile.key));
         unsubscribe();
+        // Lets a forked auto-disable, were one scheduled, run before the assertion below.
+        for (let turn = 0; turn < 10; turn++) {
+          yield* Effect.yieldNow;
+        }
 
         assert.isTrue(Exit.isFailure(exit));
         assert.strictEqual(reported.length, 1);
@@ -2005,9 +2010,10 @@ describe('PluginManager', () => {
         const meta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleModule'), name: 'Stale Module' });
         const StalePlugin = Plugin.define(meta).pipe(
           Plugin.addModule(
-            Capability.lazyModule('Stale', { activatesOn: ActivationEvents.Startup, provides: [] }, () =>
-              // @effect-diagnostics-next-line globalErrorInEffectFailure:off
-              Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+            Capability.lazyModule(
+              'Stale',
+              { activatesOn: ActivationEvents.Startup, provides: [] },
+              (): Promise<{ default: () => Effect.Effect<void> }> => Promise.reject(staleChunkError()),
             ),
           ),
           Plugin.make,
