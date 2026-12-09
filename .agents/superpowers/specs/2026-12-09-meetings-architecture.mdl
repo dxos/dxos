@@ -1043,3 +1043,32 @@ question Q-9: How does compute-service give the Meeting Participant Process its 
     - compute-service registers the process by key and provides `CallsService` from its process Durable Object, built with `makeEdgeCallsService` over a calls-service binding. Recommended, because the socket then lives exactly as long as the process.
     - A `HostServiceAdapter` in plugin-calls over a compute-service wire service, as plugin-agent's `BrainService` does.
 ```
+
+```mdl
+decision D-54: The EDGE `CallsService` is not served as a `call`-lifecycle plugin contract; it is exported as `@dxos/plugin-calls/EdgeCallsService` for compute-service to build inside the process's Durable Object. Fills in [Q-9].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5]
+  why: EDGE's plugin host collects a stream member whole before it replies (`PluginService.serve`), so a transcript would arrive only when the meeting ends; a process on EDGE resolves no plugin contract (its broker holds the SQL and function services only); and compute-service spawns only the keys in its own `PROCESSES` table.
+  rejected:
+    - A `call`-lifecycle provider in plugin-calls' workerd bundle: it would build, but no process could reach it and its stream would not be live.
+```
+
+```mdl
+decision D-55: While it listens, the Meeting Participant Process keeps an alarm 30 s ahead, so a host that evicts it restarts it from the alarm; the restart appends what was stored and listens again. Fills in [F-3.5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.5]
+  why: On EDGE a fiber that outlives its handler is dropped with the Durable Object, and only an alarm or an input wakes an evicted process.
+```
+
+```mdl
+decision D-56: The Meeting story spawns the process through the app's `Process.ManagerService`, in the tab or on EDGE as its `processHost` arg says, and loads the routine plugin, which supplies EDGE process control as Composer does. On preview EDGE the spawn is refused with `Unknown process key`, which is the first compute-service change [Q-9] needs; the story needs no change once compute-service registers the key. Fills in [T-3].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1, T-1, T-3]
+  why: A story that already asks EDGE shows where the remaining work is, and proves the spawn's target, space and input are what compute-service will receive.
+```
