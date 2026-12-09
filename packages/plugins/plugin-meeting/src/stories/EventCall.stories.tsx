@@ -4,12 +4,15 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import React from 'react';
-import { expect, screen, userEvent, within } from 'storybook/test';
+import React, { useEffect } from 'react';
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as AppGraph from '@dxos/app-graph/AppGraph';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
@@ -19,17 +22,48 @@ import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
 import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
+import { SpacePlugin } from '@dxos/plugin-space/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
 import { Config } from '@dxos/react-client';
 import { useSpaces } from '@dxos/react-client/echo';
+import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
 import { TagIndex, Text } from '@dxos/schema';
 import { Actor, AnchoredTo, Event, Transcript } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
 import { Meeting } from '#types';
+
+// plugin-inbox keeps its path helpers private; this is the same path its graph builder files calendars under.
+const { getObjectPath: getCalendarPath } = GraphPath.createTypeSectionPaths(Calendar.Calendar, {
+  groupId: GraphPath.GroupSegments.communications,
+});
+
+/**
+ * Opens the event toolbar's overflow menu and returns the named item. The graph expands the event's node
+ * after first render, and an open menu does not pick up actions added later, so reopen until it shows.
+ */
+const findOverflowItem = async (canvasElement: HTMLElement, name: string): Promise<HTMLElement> => {
+  // Two articles render and either toolbar may appear first, so scope to the event's pane; its toolbar has
+  // other menu triggers (the view menu), so pick the overflow by name.
+  const eventPane = await within(canvasElement).findByTestId('event-pane', undefined, { timeout: 10_000 });
+  const eventToolbar = await within(eventPane).findByRole('toolbar', undefined, { timeout: 10_000 });
+  const more = await within(eventToolbar).findByRole('button', { name: 'More' });
+  return waitFor(
+    async () => {
+      await userEvent.click(more);
+      const item = screen.queryByRole('menuitem', { name });
+      if (!item) {
+        await userEvent.keyboard('{Escape}');
+        throw new Error(`menu item not shown: ${name}`);
+      }
+      return item;
+    },
+    { timeout: 10_000, interval: 500 },
+  );
+};
 
 type StoryArgs = {
   /** Seed a Meeting already linked to the event (toolbar shows "Open meeting"); otherwise "Create meeting". */
@@ -52,21 +86,35 @@ const DefaultStory = (_: StoryArgs) => {
   // The selected feed event (first by chronological order from the builder).
   const event = events[0];
 
+  // The event's node in the app graph, where plugin-meeting files its "Open/Create meeting" action.
+  const { graph } = ToolkitHooks.useAppGraph();
+  const nodeId = space && calendar && event ? `${getCalendarPath(space.id, calendar.id)}/${event.id}` : undefined;
+  useEffect(() => {
+    if (nodeId) {
+      // Graph nodes are built lazily; the deck's navtree normally expands the path.
+      AppGraph.expandPath(graph, nodeId);
+    }
+  }, [graph, nodeId]);
+
+  // Each pane is its own attention target, so its toolbar enables when the pane is clicked.
+  const eventAttention = useAttentionAttributes(event && Obj.getURI(event));
+  const meetingAttention = useAttentionAttributes(meeting && Obj.getURI(meeting));
+
   if (!db || !calendar || !event) {
     return <Loading data={{ db: !!db, calendar, event, meeting }} />;
   }
 
   return (
     <div className='dx-expand grid grid-cols-2 gap-2'>
-      <div className='dx-expand'>
+      <div className='dx-expand' data-testid='event-pane' {...eventAttention}>
         <Surface.Surface
           type={AppSurface.Article}
-          data={{ subject: event, attendableId: Obj.getURI(event), companionTo: calendar }}
+          data={{ subject: event, attendableId: Obj.getURI(event), nodeId, companionTo: calendar }}
           limit={1}
         />
       </div>
       {meeting && (
-        <div className='dx-expand'>
+        <div className='dx-expand' {...meetingAttention}>
           <Surface.Surface
             type={AppSurface.Article}
             data={{ subject: meeting, attendableId: Obj.getURI(meeting) }}
@@ -190,6 +238,7 @@ const meta = {
             }),
         }),
         StorybookPlugin.make({}),
+        SpacePlugin.make({}),
         InboxPlugin.make(),
         CallsPlugin.make(),
         TranscriptionPlugin.make(),
@@ -219,26 +268,12 @@ export const Default: Story = {
  * The story seeds a Meeting already linked to the event, so the action resolves to its open variant.
  */
 export const MeetingAction: Story = {
-  // TODO(burdon): Skipped — the event toolbar's overflow dropdown does not yet render contributed
-  //   graph actions, so the "Open meeting" menu item isn't surfaced (pending react-ui-menu work).
-  // TODO(wittjosiah): Also blocked on the hidden Event.Event node not materializing in this story.
-  tags: ['!test'],
   args: {
     withMeeting: true,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    // Contributed actions live in the event toolbar's overflow dropdown. Two articles render, so scope to
-    // the event toolbar (first) and open its overflow via the dropdown trigger (aria-haspopup="menu") —
-    // not the "More" label, which needs react-ui-menu translations not registered in this story.
-    const [eventToolbar] = await canvas.findAllByRole('toolbar', undefined, { timeout: 10_000 });
-    const trigger = eventToolbar.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    invariant(trigger, 'event toolbar overflow trigger');
-    await userEvent.click(trigger);
     // A meeting exists, so the action reads "Open meeting" (not "Create meeting"); items render in a portal.
-    await expect(
-      await screen.findByRole('menuitem', { name: 'Open meeting' }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    await expect(await findOverflowItem(canvasElement, 'Open meeting')).toBeInTheDocument();
     await expect(screen.queryByRole('menuitem', { name: 'Create meeting' })).toBeNull();
   },
 };
@@ -247,21 +282,12 @@ export const MeetingAction: Story = {
  * Asserts the contributed action resolves to "Create meeting" when the event has no meeting yet.
  */
 export const CreateMeetingAction: Story = {
-  // TODO(burdon): Skipped — see MeetingAction (overflow dropdown does not yet render contributed actions).
-  tags: ['!test'],
   args: {
     withMeeting: false,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     // No meeting yet → the contributed action in the event toolbar's overflow reads "Create meeting".
-    const [eventToolbar] = await canvas.findAllByRole('toolbar', undefined, { timeout: 10_000 });
-    const trigger = eventToolbar.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    invariant(trigger, 'event toolbar overflow trigger');
-    await userEvent.click(trigger);
-    await expect(
-      await screen.findByRole('menuitem', { name: 'Create meeting' }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    await expect(await findOverflowItem(canvasElement, 'Create meeting')).toBeInTheDocument();
     await expect(screen.queryByRole('menuitem', { name: 'Open meeting' })).toBeNull();
   },
 };
