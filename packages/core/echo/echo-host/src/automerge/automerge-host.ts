@@ -237,6 +237,11 @@ export class AutomergeHost extends Resource {
   #treeHeadsComplete = false;
   #treeHeadsTick = 0;
   /**
+   * Document id per sedimentree, since deriving one costs a base58check encode, which hashes twice, and every index
+   * pass lists every tree.
+   */
+  readonly #treeDocumentIds = new Map<string, DocumentId>();
+  /**
    * Heads last announced per sedimentree. A peer re-sends records the host already stores, and announcing those
    * unchanged heads makes listeners load an evicted document, whose open fetches the same records again.
    */
@@ -357,7 +362,7 @@ export class AutomergeHost extends Resource {
               return [];
             }
             this.#announcedTreeHeads.set(treeId, announced);
-            return [[sedimentreeHexToDocumentId(treeId), heads]];
+            return [[this.#documentIdOfTree(treeId), heads]];
           }),
         )
       ).flat();
@@ -494,6 +499,7 @@ export class AutomergeHost extends Resource {
     this.#treeHeadsVersion.clear();
     this.#staleTreeHeads.clear();
     this.#announcedTreeHeads.clear();
+    this.#treeDocumentIds.clear();
     this.#treeHeadsComplete = false;
     this._syncTask = undefined;
     this._onHeadsChangedTask = undefined;
@@ -974,6 +980,7 @@ export class AutomergeHost extends Resource {
     const treeId = documentIdToSedimentreeIdHex(documentId);
     this._savedTrees.delete(treeId);
     this.#announcedTreeHeads.delete(treeId);
+    this.#treeDocumentIds.delete(treeId);
 
     // One transaction before the engine forgets the tree: the orphan scan lists trees by their id markers, so a
     // partial wipe would strand records no later scan finds. It also takes a half record the engine never loaded.
@@ -1150,7 +1157,7 @@ export class AutomergeHost extends Resource {
     for (const treeId of treeIds) {
       this._savedTrees.add(treeId);
       this.#invalidateTreeHeads(treeId);
-      const documentId = sedimentreeHexToDocumentId(treeId);
+      const documentId = this.#documentIdOfTree(treeId);
       const doc = this._readyHandle(documentId)?.doc();
       if (doc) {
         const { numChanges, numOps } = stats(doc);
@@ -1220,6 +1227,15 @@ export class AutomergeHost extends Resource {
   #cacheTreeHeads(treeId: string, heads: Heads | undefined): void {
     this.#treeHeads.set(treeId, heads ?? null);
     this.#staleTreeHeads.delete(treeId);
+  }
+
+  #documentIdOfTree(treeId: string): DocumentId {
+    let documentId = this.#treeDocumentIds.get(treeId);
+    if (documentId === undefined) {
+      documentId = sedimentreeHexToDocumentId(treeId);
+      this.#treeDocumentIds.set(treeId, documentId);
+    }
+    return documentId;
   }
 
   #invalidateTreeHeads(treeId: string): void {
@@ -1372,12 +1388,12 @@ export class AutomergeHost extends Resource {
     const fresh = new Map(await Promise.all(stale.map(async (id) => [id, await this.#storedTreeHeads(id)] as const)));
     for (const [id, heads] of Array.from(this.#treeHeads)) {
       if (heads && !fresh.has(id)) {
-        yield { documentId: sedimentreeHexToDocumentId(id), heads: [...heads] };
+        yield { documentId: this.#documentIdOfTree(id), heads: [...heads] };
       }
     }
     for (const [id, heads] of fresh) {
       if (heads) {
-        yield { documentId: sedimentreeHexToDocumentId(id), heads };
+        yield { documentId: this.#documentIdOfTree(id), heads };
       }
     }
   }
