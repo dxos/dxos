@@ -383,6 +383,42 @@ describe('TriggerManager', () => {
   });
 
   it.effect(
+    'runPending runs a switched-off remote feed trigger here, and leaves an enabled one to EDGE',
+    ({ expect }) => {
+      const recorder = recordingRemoteManager();
+      return Effect.gen(function* () {
+        const functionObj = yield* registerOperation(Reply);
+        const feed = yield* Database.add(Feed.make({ name: 'source' }));
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: false,
+          remote: true,
+          spec: Trigger.specFeed(feed),
+        });
+        yield* Database.add(trigger);
+        yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+        const dispatcher = yield* TriggerDispatcher;
+        const registry = yield* Registry.AtomRegistry;
+        yield* withMonitor((monitor) =>
+          Effect.gen(function* () {
+            yield* monitor.runPending({ trigger });
+            expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
+
+            yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'Jane Doe' })]);
+            Obj.update(trigger, (trigger) => {
+              trigger.enabled = true;
+            });
+            yield* monitor.runPending({ trigger });
+            expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
+            expect(recorder.invocations).toEqual([]);
+          }),
+        );
+      }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+    },
+  );
+
+  it.effect(
     'resetTrigger sends a remote feed trigger to the remote manager and refuses a non-feed trigger',
     ({ expect }) => {
       const recorder = recordingRemoteManager();

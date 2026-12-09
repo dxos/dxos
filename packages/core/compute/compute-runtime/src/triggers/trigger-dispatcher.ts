@@ -240,6 +240,9 @@ const MAX_TRACKED_INVOCATIONS = 10;
 const MAX_TRACKED_ERRORS = 10;
 
 // TODO(dmaretskyi): Extract a separate TriggerMonmitor service to @dxos/compute that would work with both local and edge dispatcher.
+/** Whether this dispatcher holds the trigger: EDGE runs a remote one only while it is enabled. */
+const isLocal = (trigger: Trigger.Trigger): boolean => !trigger.remote || !trigger.enabled;
+
 export class TriggerDispatcher extends Context.Service<
   TriggerDispatcher,
   {
@@ -1228,16 +1231,17 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
   private _fetchTriggers = () =>
     Effect.gen({ self: this }, function* () {
-      // The local dispatcher only runs triggers that are not explicitly routed to edge.
+      // The local dispatcher runs triggers that are not routed to edge, and a remote one while it is switched off: EDGE
+      // does not run it then, so a run by hand happens here.
       if (this.#triggerQuery) {
         // `#subscribeToTriggers` keeps this query current reactively — reuse its cached results
         // instead of issuing a fresh database query on every poll tick.
-        return this.#triggerQuery.results.filter((t) => !t.remote);
+        return this.#triggerQuery.results.filter(isLocal);
       }
       const objects = yield* Database.query(
         Query.select(Filter.type(Trigger.Trigger)).debugLabel('TriggerDispatcher.fetchTriggers'),
       ).run;
-      return objects.filter((t) => !t.remote);
+      return objects.filter(isLocal);
     }).pipe(Effect.withSpan('TriggerDispatcher.fetchTriggers'));
 
   /**

@@ -27,7 +27,7 @@ import { TriggerDispatcher, type TriggerRuntimeStatus, resetFeedCursor } from '.
  * `invokeTrigger` refuses a disabled trigger, then routes by the trigger's `remote` flag: remote
  * triggers are dispatched via the remote manager, local ones via the local dispatcher. `resetTrigger`
  * routes the same way: a local feed trigger's cursor lives on the trigger object, a remote one's on EDGE.
- * `runPending` hands a local feed trigger's next batch to the dispatcher, switched on or not.
+ * `runPending` hands a feed trigger's next batch to the dispatcher, switched on or not, unless EDGE runs it.
  */
 export const layer: Layer.Layer<
   Trigger.ManagerService,
@@ -129,7 +129,7 @@ export const layer: Layer.Layer<
               ),
 
       runPending: (options: Trigger.ResetOptions) =>
-        options.trigger.spec?.kind !== 'feed' || options.trigger.remote === true
+        options.trigger.spec?.kind !== 'feed' || (options.trigger.remote === true && options.trigger.enabled)
           ? Effect.void
           : dispatcher
               .invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [options.trigger.id], manual: true })
