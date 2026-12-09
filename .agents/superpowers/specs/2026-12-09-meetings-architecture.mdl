@@ -275,7 +275,8 @@ feat F-1: MediaService
           participants are left out
   req F-1.7:
     when: any code uses the RealtimeKit client SDK
-    then: it goes through `@dxos/av`, whose types derive from the SDK's own, and the SDK loads on the first join
+    then: it goes through `@dxos/av`, whose types derive from the SDK's own, and the SDK loads on the first
+          operation that needs it, a lobby preview or a join; the join reuses what the preview loaded
 ```
 
 ```mdl
@@ -302,10 +303,12 @@ feat F-2: CallsService
           the session's `meetingId` differs, and completes when the device leaves the call
   req F-2.6:
     when: the EDGE implementation is asked for a meeting's transcript
-    then: it reads the roster over REST and, when no human is in the call, completes at once without
-          connecting, because a connected agent keeps a session open and billed; otherwise it gets an
-          agent token from calls-service, which adds the agent as a hidden participant, connects the
-          agent WebSocket from the process's Durable Object, and yields the socket's final segments
+    then: calls-service reads the meeting's title, which is the room id, and refuses with `NotAllowed` unless
+          the room's object is in the process's own space; it then gets an agent token, for which
+          calls-service adds the agent as a hidden participant, connects the agent WebSocket from the
+          process's Durable Object, and only after the socket subscribes reads the roster over REST: when no
+          human is in the call it closes the socket at once and completes, because a connected agent keeps
+          a session open and billed; otherwise it yields the socket's final segments
   req F-2.7:
     when: the process closes its stream, the last human leaves, or RealtimeKit reports `session.ended`
     then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
@@ -313,7 +316,9 @@ feat F-2: CallsService
   req F-2.8:
     when: the agent WebSocket drops
     then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
-          `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s
+          `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s; when the
+          grace period has passed, it connects afresh while a human remains in the call, writes a gap
+          marker to the feed so readers see where speech may be missing, and otherwise completes
   req F-2.9:
     when: the EDGE implementation's `joinRoom` is called
     then: it fails with `NotSupported`, because a process on EDGE listens to a call and never joins one
@@ -337,16 +342,18 @@ feat F-3: Meeting Participant Process
           `Meeting`'s transcript feed once, in arrival order, with the segment's speaker as the message's sender
   req F-3.3:
     when: the same segment arrives twice, or the process restarts between an append and its bookkeeping
-    then: the feed holds the segment once: the process dedupes on speaker and start time, and checks the
-          feed's tail for the message id before it appends again
+    then: the feed holds the segment once: the process stores each accepted segment with its message id
+          in its durable state before it acknowledges it, dedupes on speaker and start time, and checks the
+          feed's tail for the message id before it appends a stored segment again
   req F-3.4:
     when: the user stops transcription, or the transcript stream completes
-    then: the process closes its stream and ends
+    then: the process closes its stream, appends every segment it has accepted, with its pipeline results
+          or without them if a stage fails, and then ends
   req F-3.5:
     when: the process listens on EDGE
     then: its Durable Object keeps running, with the agent WebSocket open, until the process ends; after
-          an eviction the process host restarts the process, which reconnects with the stored
-          `connection_id` and resumes its dedupe from the feed's tail
+          an eviction the process host restarts the process from its alarm, which appends the segments
+          stored but not yet in the feed and reconnects as F-2.8 says [Q-8]
   req F-3.6:
     when: the room already has a running process
     then: a second start reaches it, because the spawn's idempotency key is the room, so a room has at
@@ -386,7 +393,7 @@ feat F-5: Client state
 
 ```mdl
 scenario T-1: Transcribe a call on EDGE
-  given: two members of a space in a room's call, and a third participant who is not a member
+  given: two members of a space in a room's call, and a third participant who is not a member [Q-7]
   when: one member starts transcription from the call's menu
   then:
     - every participant's final segments land in the meeting's feed once, in arrival order
@@ -845,4 +852,80 @@ decision D-39: Every participant sees whether a call is transcribed from the hid
   for: user:mykola-vrmchk
   affects: [MediaState, F-5.1]
   why: A participant outside the space cannot read the process's state in the space, yet scenario T-1 shows transcription on for all three participants. RealtimeKit's agent docs say clients receive a hidden agent's join and leave events; whether the SDK's roster lists the agent is not checked.
+```
+
+```mdl
+decision D-40: The EDGE `transcript` checks that the meeting's room is in the process's space before it mints an agent token, and subscribes to the agent WebSocket before it reads the roster, closing the socket at once when no human is in the call. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6]
+  why: A meeting id carries no space, so a process could otherwise listen to another space's call; and a leave between a roster read and the subscription would never be reported, leaving the agent connected and billed.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-41: An agent reconnect after RealtimeKit's resume grace period connects afresh while a human remains, and writes a gap marker to the feed. Fills in [D-25].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.8, F-3.5]
+  why: Events in the gap are lost; a silent restart would hide that from readers of the transcript.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-42: The process stores each accepted segment durably before acknowledging it, appends what it stored after an eviction, and drains every accepted segment before it ends. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.3, F-3.4, F-3.5]
+  why: A segment received but not yet appended is in no other store; the feed tail can only show what was appended.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-43: The SDK loads on its first use, a lobby preview or a join, and the join reuses it. Fills in [D-8].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.7]
+  why: F-1.2's preview uses the SDK before any join.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-44: Old and new clients share a room only while new clients keep advertising and following the swarm's meeting, which milestone 1 does; the swarm is removed only once no client relies on it. Fills in [D-28].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5]
+  why: An old client follows the swarm's advertised meeting, not the oldest one, so a new client that ignored the swarm could land in a different meeting. D-28's claim that old clients take the oldest meeting holds only when nobody advertises one.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+question Q-7: How does a participant who is not a member of the space join a call, given that `joinRoom` refuses non-members?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.2, T-1]
+  context: Lost speech from non-members is a problem this design solves, but F-2.2 admits only space members, and today's guest flow admits the guest to the space first.
+  options:
+    - A call invitation: calls-service mints a token for an invited identity without space membership, recording the grant per room. Recommended, because it keeps the guest out of the space's data.
+    - Members only: a guest is admitted to the space first, as today; T-1's third participant is dropped.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+question Q-8: Within what time does the process host restart an evicted Meeting Participant Process?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.5]
+  context: Inside RealtimeKit's 5 s grace period the agent resumes with no gap; after it, events are lost and F-2.8 writes a gap marker.
+  options:
+    - The process's alarm fires within the grace period after an eviction. Recommended, because a typical eviction then loses nothing.
+    - Best effort, with the gap marker as the only guarantee.
+  source: https://github.com/dxos/dxos/pull/14811
 ```
