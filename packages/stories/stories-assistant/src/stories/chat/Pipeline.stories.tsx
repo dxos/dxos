@@ -173,11 +173,7 @@ const decorators = (
 export const Default: Story = {
   decorators: decorators(
     {},
-    ({ sheet }) => [
-      [StoryRole.Chat],
-      [SupportRole.Messages, Cell.article(sheet)],
-      [SupportRole.Routine, SupportRole.Script],
-    ],
+    ({ sheet }) => [[StoryRole.Chat], [SupportRole.Messages, Cell.article(sheet)], [SupportRole.Routine]],
     [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY],
   ),
   args: {
@@ -190,7 +186,6 @@ export const Flow: Story = {
   decorators: decorators({ pipeline: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
     [SupportRole.Routine],
-    [SupportRole.Script],
   ]),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
@@ -268,7 +263,6 @@ export const Edge: Story = {
   decorators: decorators({ config: config.edgeLocal, pipeline: true, remote: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
     [SupportRole.Routine],
-    [SupportRole.Script],
   ]),
   tags: ['!test'],
 };

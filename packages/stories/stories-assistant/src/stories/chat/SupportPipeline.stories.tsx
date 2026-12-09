@@ -90,7 +90,7 @@ export const Default: Story = {
       return [
         [StoryRole.Chat],
         [SupportRole.Messages],
-        [SupportRole.Routine, SupportRole.Script],
+        [SupportRole.Routine],
         [SupportRole.Objects, SupportRole.Facts, SupportRole.Tasks],
       ];
     },
