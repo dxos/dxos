@@ -10,7 +10,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type MenuActionProperties } from '@dxos/ui-types';
 
-import { type CallManager as CallManagerImpl } from '../calls/index.ts';
+import { type CallManager as CallManagerImpl, type MediaServiceImpl } from '../calls/index.ts';
 import { CallsNamespace } from '../namespace.ts';
 import type * as CallsServiceApi from './CallsService.ts';
 
@@ -19,6 +19,9 @@ export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNames
 
 /** The device's one RealtimeKit SDK session, shared by `CallManager` and the local `CallsService`. */
 export const Session = Capability.makeSingleton<RealtimeKitSessionApi>()(`${CallsNamespace.key}.capability.session`);
+
+/** The device's media: capture, published and remote tracks, over the shared SDK session. */
+export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(`${CallsNamespace.key}.capability.mediaService`);
 
 /** The app's `CallsService`: meeting administration and listening to a meeting's transcription. */
 export const CallsService = Capability.makeSingleton<CallsServiceApi.Service>()(

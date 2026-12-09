@@ -9,7 +9,10 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test } from 'vitest';
 
 import { Stream, waitForCondition } from '@dxos/async';
+import { RealtimeKitSessionImpl } from '@dxos/av';
+import { type JoinCallRoomRequest } from '@dxos/client/calls';
 import { type Identity } from '@dxos/halo';
+import { invariant } from '@dxos/invariant';
 import { IdentityDid, PublicKey } from '@dxos/keys';
 import { buf } from '@dxos/protocols/buf';
 import { ActivitySchema } from '@dxos/protocols/buf/dxos/edge/calls_pb';
@@ -21,10 +24,10 @@ import {
 } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import { type ContentBlock } from '@dxos/types';
 
-import { FakeTransport } from '../testing/fake-transport.ts';
+import { FakeMeeting } from '../testing/fake-meeting.ts';
 import { CallManager } from './call-manager.ts';
 import { type CallNetworkService, MEETING_ACTIVITY_KEY } from './call-swarm-synchronizer.ts';
-import { type CreateTransportOptions } from './media-transport.ts';
+import { MediaServiceImpl } from './media-service.ts';
 import { codec } from './types.ts';
 
 const SELF_DEVICE = PublicKey.random().toHex();
@@ -32,12 +35,12 @@ const REMOTE_DEVICE = PublicKey.random().toHex();
 const ROOM_ID = 'echo:/room-under-test';
 
 describe('CallManager', () => {
-  test('joins through the transport factory and advertises the meeting it got', async ({ expect }) => {
-    const { manager, transports, network, advertised } = await setup();
+  test('joins through calls-service and advertises the meeting it got', async ({ expect }) => {
+    const { manager, joins, network, advertised } = await setup();
     manager.setRoomId(ROOM_ID);
     await manager.join();
 
-    expect(transports.map(({ options }) => options)).toEqual([
+    expect(joins.map(({ options }) => options)).toEqual([
       { roomId: ROOM_ID, meetingId: undefined, deviceKey: SELF_DEVICE },
     ]);
     expect(manager.joined).toBe(true);
@@ -47,7 +50,7 @@ describe('CallManager', () => {
     network.setQueryPeers([peer(REMOTE_DEVICE, 'meeting-remote')]);
     await manager.leave();
     await manager.join();
-    expect(transports.at(-1)?.options).toEqual({
+    expect(joins.at(-1)?.options).toEqual({
       roomId: ROOM_ID,
       meetingId: 'meeting-remote',
       deviceKey: SELF_DEVICE,
@@ -57,7 +60,7 @@ describe('CallManager', () => {
   });
 
   test('emits only the final text of its own speech, in order', async ({ expect }) => {
-    const { manager, transports } = await setup();
+    const { manager, joins } = await setup();
     manager.setRoomId(ROOM_ID);
     const segments: ContentBlock.Transcript[] = [];
     manager.transcript.on((segment) => {
@@ -65,11 +68,21 @@ describe('CallManager', () => {
     });
     await manager.join();
 
-    const transport = transports[0].transport;
-    transport.emitTranscript({ text: 'hello', pending: true });
-    transport.emitTranscript({ text: 'hello there ', started: '2026-11-10T12:00:00.000Z' });
-    transport.emitTranscript({ text: '   ' });
-    transport.emitTranscript({ text: 'and again', started: '2026-11-10T12:00:02.000Z' });
+    const meeting = meetingOf(joins[0]);
+    const say = (id: string, transcript: string, started: string, options: { partial?: boolean; peerId?: string } = {}) =>
+      meeting.emitTranscript({
+        id,
+        name: 'did:halo:self',
+        peerId: options.peerId ?? 'self-peer',
+        transcript,
+        isPartialTranscript: options.partial ?? false,
+        date: new Date(started),
+      });
+    say('s1', 'hello', '2026-11-10T12:00:00.000Z', { partial: true });
+    say('s1', 'hello there ', '2026-11-10T12:00:00.000Z');
+    say('s2', 'not mine', '2026-11-10T12:00:01.000Z', { peerId: 'other-peer' });
+    say('s3', '   ', '2026-11-10T12:00:01.500Z');
+    say('s4', 'and again', '2026-11-10T12:00:02.000Z');
 
     expect(segments).toEqual([
       { _tag: 'transcript', started: '2026-11-10T12:00:00.000Z', text: 'hello there' },
@@ -77,44 +90,44 @@ describe('CallManager', () => {
     ]);
 
     await manager.leave();
-    transport.emitTranscript({ text: 'after leaving' });
+    say('s5', 'after leaving', '2026-11-10T12:00:03.000Z');
     expect(segments).toHaveLength(2);
     await manager.close();
   });
 
   test('moves to the meeting the swarm agreed on when two peers raced into an empty room', async ({ expect }) => {
-    const { manager, transports, network } = await setup();
+    const { manager, joins, network } = await setup();
     manager.setRoomId(ROOM_ID);
     await manager.join();
-    expect(transports[0].transport.meetingId).toBe('meeting-1');
+    expect(joins[0].meeting?.meetingId).toBe('meeting-1');
 
     // The remote peer's advertisement wins last-write-wins (a later version).
     network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-remote', 5)]));
-    await waitForCondition({ condition: () => transports.length === 2, timeout: 3_000 });
+    await waitForCondition({ condition: () => joins.length === 2, timeout: 3_000 });
 
-    expect(transports[1].options).toEqual({ roomId: ROOM_ID, meetingId: 'meeting-remote', deviceKey: SELF_DEVICE });
-    expect(transports[0].transport.isOpen).toBe(false);
-    expect(transports[1].transport.isOpen).toBe(true);
+    expect(joins[1].options).toEqual({ roomId: ROOM_ID, meetingId: 'meeting-remote', deviceKey: SELF_DEVICE });
+    expect(isOpen(joins[0])).toBe(false);
+    expect(isOpen(joins[1])).toBe(true);
 
     await manager.close();
   });
 
   test('returns to its meeting when the one the swarm agreed on cannot be joined', async ({ expect }) => {
-    const { manager, transports, network, advertised } = await setup({ unreachable: 'meeting-gone' });
+    const { manager, joins, network, advertised } = await setup({ unreachable: 'meeting-gone' });
     manager.setRoomId(ROOM_ID);
     await manager.join();
 
     network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 5)]));
-    await waitForCondition({ condition: () => transports.length === 4, timeout: 5_000 });
+    await waitForCondition({ condition: () => joins.length === 4, timeout: 5_000 });
 
     // One retry of the agreed meeting, then back to our own.
-    expect(transports.map(({ options }) => options.meetingId)).toEqual([
+    expect(joins.map(({ options }) => options.meetingId)).toEqual([
       undefined,
       'meeting-gone',
       'meeting-gone',
       'meeting-1',
     ]);
-    expect(transports[3].transport.isOpen).toBe(true);
+    expect(isOpen(joins[3])).toBe(true);
     expect(manager.joined).toBe(true);
     // Returning does not re-advertise our meeting, which would pull every other peer out of the agreed one.
     expect(advertised()).toBe('meeting-gone');
@@ -122,24 +135,24 @@ describe('CallManager', () => {
     // Further state updates do not retry the meeting that failed.
     network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 6)]));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(transports).toHaveLength(4);
+    expect(joins).toHaveLength(4);
 
     await manager.close();
   });
 
   test('leaves when the meeting ends and rejoins it when the connection is lost', async ({ expect }) => {
-    const { manager, transports } = await setup();
+    const { manager, joins } = await setup();
     manager.setRoomId(ROOM_ID);
     await manager.join();
 
-    transports[0].transport.closed.emit('lost');
-    await waitForCondition({ condition: () => transports.length === 2, timeout: 3_000 });
-    expect(transports[1].options.meetingId).toBe('meeting-1');
+    meetingOf(joins[0]).emitRoomLeft('disconnected');
+    await waitForCondition({ condition: () => joins.length === 2, timeout: 3_000 });
+    expect(joins[1].options.meetingId).toBe('meeting-1');
     expect(manager.joined).toBe(true);
 
-    transports[1].transport.closed.emit('ended');
+    meetingOf(joins[1]).emitRoomLeft('ended');
     await waitForCondition({ condition: () => !manager.joined, timeout: 3_000 });
-    expect(transports[1].transport.isOpen).toBe(false);
+    expect(isOpen(joins[1])).toBe(false);
 
     await manager.close();
   });
@@ -179,26 +192,46 @@ const identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'> = 
   getDevicesSnapshot: () => [{ key: SELF_DEVICE, current: true }],
 };
 
+type Join = { options: JoinCallRoomRequest; meetingId: string; meeting?: FakeMeeting };
+
+/** True while the join's meeting is the one the device is in. */
+const isOpen = (join: Join): boolean => join.meeting !== undefined && !join.meeting.left;
+
+const meetingOf = (join: Join): FakeMeeting => {
+  invariant(join.meeting, 'the join opened no meeting');
+  return join.meeting;
+};
+
 const setup = async ({ unreachable }: { unreachable?: string } = {}) => {
   const network = createMockNetwork();
   const registry = AtomRegistry.make();
-  const transports: { options: CreateTransportOptions; transport: FakeTransport }[] = [];
+  // Each join request, and the meeting its token opened if calls-service let it join.
+  const joins: Join[] = [];
+  const session = new RealtimeKitSessionImpl(async (authToken) => {
+    const join = joins[Number(authToken)];
+    join.meeting = new FakeMeeting(join.meetingId);
+    return join.meeting;
+  });
+  const media = new MediaServiceImpl({ session, registry });
+  await media.open();
   const manager = new CallManager({
     registry,
     identity,
     networkService: network.service,
-    createTransport: (options) => {
-      const transport = new FakeTransport({
-        meetingId: options.meetingId ?? `meeting-${transports.length + 1}`,
-        failOpen: options.meetingId !== undefined && options.meetingId === unreachable,
-      });
-      transports.push({ options, transport });
-      return transport;
+    session,
+    media,
+    joinRoom: async (options) => {
+      const meetingId = options.meetingId ?? `meeting-${joins.length + 1}`;
+      joins.push({ options, meetingId });
+      if (options.meetingId !== undefined && options.meetingId === unreachable) {
+        throw new Error('the meeting is gone');
+      }
+      return { meetingId, authToken: String(joins.length - 1) };
     },
   });
   await manager.open();
   const advertised = (): unknown => registry.get(manager.activityAtom(MEETING_ACTIVITY_KEY))?.payload?.meetingId;
-  return { manager, transports, network, advertised };
+  return { manager, joins, network, advertised };
 };
 
 const swarmEvent = (peers: SwarmResponse['peers']): SwarmResponse => buf.create(SwarmResponseSchema, { peers });

@@ -35,18 +35,18 @@ export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) =>
   const liveState = useAtomValue(manager?.stateAtom ?? noCallState);
   const state = stateOverride ?? liveState;
 
-  // Polls the transport's send-side stats only while the switch is on and a session is live.
+  // Polls the session's send-side stats only while the switch is on and a session is live.
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<MediaStats>();
-  const transport = state?.media.transport;
+  const connected = state?.media.connected ?? false;
   useEffect(() => {
-    if (!showStats || !transport) {
+    if (!showStats || !connected || !manager) {
       setStats(undefined);
       return;
     }
     let active = true;
     const poll = () =>
-      void transport.getStats().then(
+      void manager.getStats().then(
         (next) => active && setStats(next),
         (error) => log.catch(error),
       );
@@ -56,7 +56,7 @@ export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) =>
       active = false;
       clearInterval(interval);
     };
-  }, [showStats, transport]);
+  }, [showStats, connected, manager]);
 
   const rows = useMemo(() => getCallStatusRows(state), [state?.call.users, state?.media.pulledAudioTracks]);
 
@@ -144,6 +144,6 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
         ]
       : []),
     ...userRows,
-    { label: 'Media', value: state.media.transport?.isOpen ? 'connected' : 'no connection' },
+    { label: 'Media', value: state.media.connected ? 'connected' : 'no connection' },
   ];
 };

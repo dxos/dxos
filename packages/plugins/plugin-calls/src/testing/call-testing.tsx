@@ -14,7 +14,7 @@ import { Config } from '@dxos/react-client';
 import * as CallsPlugin from '#meta';
 import { CallsCapabilities } from '#types';
 
-import { type CallManager, type GlobalState, type MediaState, type UserState, remoteTrackKey } from '../calls/index.ts';
+import { type CallManager, type GlobalState, type LocalMediaState, type UserState, remoteTrackKey } from '../calls/index.ts';
 
 // CallManager reads the edge service config on construction and throws without it; the URL is never
 // dialed because stories seed state directly rather than joining a swarm.
@@ -46,7 +46,7 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
     ],
   });
 
-const emptyMedia: MediaState = { pulledAudioTracks: {}, pulledVideoStreams: {} };
+const emptyMedia: LocalMediaState = { pulledAudioTracks: {}, pulledVideoStreams: {} };
 
 /** Builds a mock participant. */
 export const makeUser = (
@@ -62,7 +62,7 @@ export const makeUser = (
 });
 
 /** Builds deterministic call/media state for stories. */
-export const makeCallState = (self: UserState, users: UserState[], media?: Partial<MediaState>): GlobalState => ({
+export const makeCallState = (self: UserState, users: UserState[], media?: Partial<LocalMediaState>): GlobalState => ({
   call: { roomId: 'story-room', joined: true, self, users },
   media: { ...emptyMedia, audioEnabled: true, videoEnabled: true, ...media },
 });
