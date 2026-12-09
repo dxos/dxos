@@ -19,6 +19,8 @@
 
 const TEMPLATE = 'Alien Labs';
 const SHEET = 'Cache hit rate, last 60 days';
+/** An entry in the Alien Labs Home's Recent list. */
+const HOME_ENTRY = 'Okapi incident timeline';
 /** Contributes the Alien Labs space template. */
 const DEBUG = 'org.dxos.plugin.debug';
 const SHEETS = 'org.dxos.plugin.sheet';
@@ -67,14 +69,9 @@ export const steps = [
         .locator('[data-testid="create-space-dialog"] button:has-text("Create"):not([disabled])')
         .waitFor({ timeout: 30_000 });
       await demo.click({ selector: '[data-testid="create-space-dialog"] button:has-text("Create")', hud: false });
-      // The template's last partial adds the Projects collection, then opens the space's Home.
-      await page
-        .locator('[data-testid="deck.sidebar"] [data-part="branch-control"]:has(:text-is("Projects"))')
-        .first()
-        .waitFor({ state: 'visible', timeout: 180_000 });
-      await page.waitForTimeout(BEAT * 2);
-
-      // The sheet is not in the space's Recent list, so open it by id.
+      // The template ends by opening the space's Home, after its last partial has made the sheet; a sheet opened
+      // before then would be replaced. The Home's Recent list shows this entry once it is open.
+      await page.locator(`${PLANK} :text-is("${HOME_ENTRY}")`).first().waitFor({ timeout: 180_000 });
       const [spaceId, sheetId] = await page.evaluate(
         async ([template, name]) => {
           const space = dxos.client.spaces
@@ -96,10 +93,6 @@ export const steps = [
         throw new Error(`no sheet named "${SHEET}"`);
       }
       await page.evaluate(
-        (spaceId) => composer.invoke('org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` }),
-        spaceId,
-      );
-      await page.evaluate(
         ([spaceId, sheetId]) =>
           composer.invoke('org.dxos.operation.appToolkit.open', {
             subject: [`root/${spaceId}/system/database/org.dxos.type.sheet/${sheetId}`],
@@ -119,8 +112,11 @@ export const steps = [
       await page.waitForTimeout(BEAT * 2);
       await demo.click({ selector: '[data-testid="deck.companion.tab.charts"]', label: 'Charts' });
       await page.waitForTimeout(BEAT * 2);
-      // The pointer runs along the chart, so its tooltip reads out the days.
-      const chart = await page.locator(`${COMPANION} svg`).first().boundingBox();
+      // The pointer runs along the chart, so its tooltip reads out the days. Observable Plot marks its SVG with a
+      // `plot-` class, which sets it apart from the companion's icons.
+      const plot = page.locator(`${COMPANION} svg[class^="plot-"]`).first();
+      await plot.waitFor({ state: 'visible', timeout: 15_000 });
+      const chart = await plot.boundingBox();
       if (chart) {
         const y = chart.y + chart.height / 2;
         for (let step = 1; step <= 20; step++) {

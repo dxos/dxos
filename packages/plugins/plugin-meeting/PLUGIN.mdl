@@ -460,14 +460,15 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       expect: the list narrows to that event, and the event opens in the companion
     - name: Create the event's meeting
       do: Choose Create meeting from the event's toolbar menu.
+      invoke: [op:Create] { event: $given.event }
+      capture: created
       expect: the event's heading ends in a button labelled "Cairn dashboard plugin: scoping"
     - name: Open the meeting
       do: Click the meeting button at the end of the event's heading.
-      capture: created
       expect: MeetingArticle opens in the plank with the Notes, Transcript, Summary and Call tabs
     - name: Make the meeting active
       do: (no UI — test seam) Make the new meeting the active one, so the call's lines reach its transcript.
-      invoke: [op:SetActive] { object: $created }
+      invoke: [op:SetActive] { object: $created.object }
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
