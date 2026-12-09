@@ -2,6 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
+import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
@@ -118,6 +119,8 @@ import { isTruthy } from '@dxos/util';
 
 import { type PluginConfig, getCorePlugins } from './plugin-defs.core.tsx';
 import * as PipelineSupportPlugin from './plugins/PipelineSupportPlugin.ts';
+import * as ServiceDiscoveryDemoPlugin from './plugins/ServiceDiscoveryDemoPlugin.ts';
+import { type ScriptedScene } from './util/index.ts';
 
 export type { PluginConfig, State } from './plugin-defs.core.tsx';
 
@@ -129,8 +132,14 @@ export type { PluginConfig, State } from './plugin-defs.core.tsx';
  *
  * NOTE: Keep alphabetically sorted.
  */
-export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[] =>
+export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginConfig): string[] =>
   [
+    // The mocked service-discovery scene: its mock services and the budget its demo sets.
+    scriptedModel === 'service-discovery' && [
+      ServiceDiscoveryDemoPlugin.meta.profile.key,
+      BudgetPlugin.meta.profile.key,
+    ],
+
     // Default
     AssistantPlugin.meta.profile.key,
     ReviewPlugin.meta.profile.key,
@@ -247,17 +256,36 @@ const codeModeTurnProducer =
     );
   };
 
-// Loaded on first model resolution: the script and the operation definitions it names stay out of the
-// boot graph, which `check-boot-budget` gates.
-const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Service => ({
-  ...upstream,
-  languageModel: () =>
-    Layer.unwrap(
-      Effect.promise(() => import('./util/scripted-model.ts')).pipe(
-        Effect.flatMap(({ makeScriptedModel }) => makeScriptedModel()),
+/** What every scripted scene's module exports. */
+type ScriptModule = { readonly makeScriptedModel: () => Effect.Effect<Layer.Layer<LanguageModel.LanguageModel>> };
+
+// Loaded on first model resolution: each script and what it names stay out of the boot graph, which
+// `check-boot-budget` gates.
+const scriptedAiServiceMiddleware =
+  (scene: ScriptedScene) =>
+  (upstream: AiService.Service): AiService.Service => ({
+    ...upstream,
+    languageModel: () =>
+      Layer.unwrap(
+        Effect.promise((): Promise<ScriptModule> =>
+          scene === 'service-discovery'
+            ? import('./demo/service-discovery/model.ts')
+            : import('./util/scripted-model.ts'),
+        ).pipe(Effect.flatMap(({ makeScriptedModel }) => makeScriptedModel())),
       ),
-    ),
-});
+  });
+
+/** The assistant's options for a scene: the perf script calls no `eval`, the service-discovery one only `eval`. */
+const assistantOptions = (scene: ScriptedScene | undefined): Parameters<typeof AssistantPlugin.make>[0] => {
+  switch (scene) {
+    case undefined:
+      return { codeModeTurnProducer };
+    case 'perf':
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene) };
+    case 'service-discovery':
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer };
+  }
+};
 
 /**
  * Full Composer plugin registry (preview and dev): shared core infrastructure plus every content
@@ -269,10 +297,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
   const { logStore, isDev, isLocal, isTauri, isPopover, isMobile } = config;
   return [
     ...getCorePlugins(config),
-    AssistantPlugin.make(
-      // Code mode offers the model only its `eval` tool, which the script does not call.
-      config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
-    ),
+    AssistantPlugin.make(assistantOptions(config.scriptedModel)),
     ApifyPlugin.make(),
     ApisGuruPlugin.make(),
     AutocuePlugin.make(),
@@ -326,6 +351,8 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     PipelinePlugin.make(),
     // Not in a production build: the support stages are an unpublished package, served to scripts as a module.
     (isDev || isLocal) && PipelineSupportPlugin.make(),
+    // Never in a normal run: its mock registries would answer a real user's searches.
+    config.scriptedModel === 'service-discovery' && ServiceDiscoveryDemoPlugin.make(),
     PresenterPlugin.make(),
     QaPlugin.make(),
     // Records a presentation's voice-over; it asks for the microphone only when Record is pressed.

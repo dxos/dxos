@@ -18,7 +18,8 @@ import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { EffectDialect } from './dialect-effect.ts';
-import { EVAL_TOOL_NAME, makeEvalToolkit } from './eval-tool.ts';
+import { EVAL_TOOL_NAME, labelEvaluation, makeEvalToolkit } from './eval-tool.ts';
+import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
 import { makeProcessManager } from './testing/process-manager.ts';
 
@@ -185,5 +186,61 @@ describe('metered service calls', () => {
     );
     expect(result.error).toBeUndefined();
     expect(seen).toEqual(['tc-7']);
+  }, 30_000);
+
+  test('an evaluation records the services its code called, so its row is named after them', async () => {
+    const builder = new EchoTestBuilder();
+    await builder.open();
+    onTestFinished(async () => void (await builder.close()));
+    const db = await (await builder.createPeer()).createDatabase();
+    const { manager, dispose } = await makeProcessManager(ServiceBroker.fromRegistries([registry]));
+    onTestFinished(dispose);
+
+    const runtime = Context.make(Database.Service, { db }).pipe(
+      Context.add(Operation.Service, {
+        invoke: () => Effect.die('No operations.'),
+        schedule: () => Effect.die('No operations.'),
+        invokePromise: () => Promise.resolve({ error: new Error('No operations.') }),
+      }),
+      Context.add(Process.ManagerService, manager),
+    );
+
+    const evaluations: Runner.Evaluation[] = [];
+    const operations = [{ name: 'save', parameters: {}, invoke: () => Effect.void }];
+    const result = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const toolkit = makeEvalToolkit({
+          dialect: EffectDialect,
+          sandbox: Sandbox.inProcess,
+          runtime,
+          operations,
+          onEvaluated: (evaluation) => void evaluations.push(evaluation),
+        });
+        return yield* callTool(yield* toolkit.handlers, {
+          _tag: 'toolCall',
+          toolCallId: 'tc-2',
+          name: EVAL_TOOL_NAME,
+          input: JSON.stringify({
+            code: `
+              const { services } = yield* ServiceBroker.search({ text: 'clips' });
+              const [video] = yield* ServiceBroker.query(services.find((service) => service.methods.includes('generate')).key);
+              const clip = yield* (yield* video).generate({ prompt: 'waves', duration: 4 });
+              yield* Tools.save({});
+              yield* print(clip.url);
+            `,
+          }),
+          providerExecuted: false,
+        });
+      }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(evaluations.map(({ services }) => services)).toEqual([
+      [{ key: video.key, method: 'generate', name: 'Video' }],
+    ]);
+    // The service first: it is what the program did, the operation after it bookkeeping.
+    expect(labelEvaluation(operations)(evaluations[0])).toEqual({ displayName: 'Video, save' });
+    expect(labelEvaluation(operations)({ code: 'yield* Tools.save({});', invocations: [] })).toEqual({
+      displayName: 'save',
+    });
   }, 30_000);
 });
