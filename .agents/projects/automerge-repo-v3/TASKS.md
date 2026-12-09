@@ -43,8 +43,23 @@ Numbers on today's versions, before any dependency changes, so the migration is 
 
 ### Tasks
 
-- [ ] **Link dxos into edge** (`pnpm link-packages`).
-- [ ] **Full dxos suite** — compare failures with `main`'s Check run.
-- [ ] **Edge suites.**
-- [ ] **Bladerunner ×3 on the linked stack** — compare with Phase 1.
+- [x] **Link dxos into edge** (`pnpm link-packages`).
+- [ ] **Full dxos suite** — compare failures with `main`'s Check run. First sweep: 7 port failures; fixed in
+      7c26d5e1 (root placement by caller), 55b17b23 (index cursor = heads read), b792295c (branch waits for
+      member docs). Re-sweep pending.
+- [x] **Edge suites.** `b55f0a0` drops `useSubduction`; remaining compute-e2e failures likely plugin-bundle skew.
+- [x] **Bladerunner ×3 on the linked stack** — synced median 4.4–4.7 s vs 6.8–18.7 s baseline; 15/15 joiners.
+- [x] **Patch `@cloudflare/vite-plugin` rc.5** in edge `patchedDependencies` (`ac241ce`).
 - [ ] **Report** the `@cloudflare/vite-plugin` WebSocket subprotocol bug upstream.
+- [ ] **`large-space-edit-replication`** (v3 regression): edit after join waits behind ~470 duplicate frames
+      (2.8 copies per record) on the sender's outbound queue. Dedups cut 4.7 s → 2.3 s; single-flight rounds
+      per (document, peer) and anti-churn in progress.
+- [ ] **`contact-book` flake** — 1 in 4 alone; not yet attributed.
+
+## Follow-ups
+
+- [ ] **Incremental index pass**: `AutomergeDataSource` re-reads and decodes every cursor row
+      (index-tracker.ts:91) per pass; a dirty set from `documentsSaved` makes a pass O(changed docs).
+- [ ] **Remove `reIndexHeads` end to end** (deprecated no-op).
+- [ ] **Upstream**: Subduction 0.29 stores one copy of a record per concurrent sync round, if single-flight in
+      our layer proves insufficient.
