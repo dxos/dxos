@@ -169,6 +169,10 @@ const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           break;
         }
         entry.active = false;
+        // What the call turned out to do, which its result knows and its call could not (a code-mode `eval`'s services).
+        if (block.displayName) {
+          entry.title = block.displayName;
+        }
         if (block.error) {
           entry.error = block.error;
         } else {
