@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import * as Credential from '@dxos/compute/Credential';
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
@@ -17,7 +17,6 @@ import {
   COMPOSER_REGISTRY_ID,
   type CredentialState,
   type RegistryRow,
-  type ServicesTab,
   type VisibleServices,
   credentialSourceOf,
   visibleServices,
@@ -110,22 +109,6 @@ export const useRegistryRows = ({
     ],
     [sources, sizes, broker, composer, listed],
   );
-};
-
-/**
- * What the broker lists without a search: the app's own enabled-plugin providers, which are local and free to list.
- * Absent until the broker first answers.
- */
-export const useListedServices = (
-  broker?: ServiceBroker.ServiceBroker,
-): readonly ServiceBroker.ServiceInfo[] | undefined => {
-  const [listed, setListed] = useState<readonly ServiceBroker.ServiceInfo[]>();
-  const listing = useMemo(
-    () => broker?.services.changes.pipe(Stream.runForEach((services) => Effect.sync(() => setListed(services)))),
-    [broker],
-  );
-  useFork(listing);
-  return listed;
 };
 
 /** How long typing must pause before a search starts, so a word is searched once rather than per letter. */
@@ -258,8 +241,6 @@ export const useRecommendedServices = ({
 };
 
 export type ServicesPage = {
-  readonly tab: ServicesTab;
-  readonly onTabChange: (tab: ServicesTab) => void;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
   readonly searching: boolean;
@@ -271,8 +252,7 @@ export type ServicesPage = {
 };
 
 /**
- * The state of the Services page over `registries`: the tab, the query and the selected listing, and what they show.
- * Typing a first word on the recommended tab moves to the all tab, since a search is for every registry.
+ * The state of the Services page over `registries`: the query and the selected listing, and what they show.
  */
 export const useServicesPage = ({
   broker,
@@ -283,37 +263,23 @@ export const useServicesPage = ({
   broker?: ServiceBroker.ServiceBroker;
   space?: SpaceId;
   registries: readonly RegistryRow[];
-  initial?: { readonly tab?: ServicesTab; readonly query?: string; readonly selected?: string };
+  initial?: { readonly query?: string; readonly selected?: string };
 }): ServicesPage => {
-  const [tab, setTab] = useState<ServicesTab>(initial.tab ?? 'recommended');
   const [query, setQuery] = useState(initial.query ?? '');
   const [selected, setSelected] = useState(initial.selected);
   const { searching, result } = useServiceSearch({ broker, space, text: query });
-  const listed = useListedServices(broker);
   const recommended = useRecommendedServices({ broker, space, keys: RECOMMENDED_KEYS });
   const visible = useMemo(
-    () => visibleServices({ tab, query, recommended, result, listed }, registries),
-    [tab, query, recommended, result, listed, registries],
+    () => visibleServices({ query, recommended, result }, registries),
+    [query, recommended, result, registries],
   );
   const service = visible?.services.find((candidate) => candidate.key === selected);
   const credential = useCredential({ broker, space, source: service && credentialSourceOf(service, registries) });
 
-  const onQueryChange = useCallback(
-    (next: string) => {
-      if (query.trim().length === 0 && next.trim().length > 0) {
-        setTab('all');
-      }
-      setQuery(next);
-    },
-    [query],
-  );
-
   return {
-    tab,
-    onTabChange: setTab,
     query,
-    onQueryChange,
-    searching: tab === 'all' && searching,
+    onQueryChange: setQuery,
+    searching: query.trim().length > 0 && searching,
     visible,
     selected,
     onSelect: setSelected,

@@ -169,7 +169,6 @@ export const steps = [
         subtitle: SUBTITLE,
       });
       await demo.click({ text: 'Services', exact: true, label: 'Services' });
-      await visible(page, '[data-testid="services.tab.recommended"][data-state="on"]');
       await visible(page, '[data-testid="services.result.apify.com/compass/crawler-google-places"]');
       await page.waitForTimeout(BEAT);
       // The registries live in the page's companion; open it unless a companion is already showing.
@@ -200,8 +199,6 @@ export const steps = [
       await demo.caption({ value: 'One search across every registry and the app itself', subtitle: SUBTITLE });
       await demo.click({ selector: SEARCH, label: 'Search' });
       await typeSlowly(page, 'google maps', 70);
-      // Typing moves the page to its All tab, where the search reaches every registry.
-      await visible(page, '[data-testid="services.tab.all"][data-state="on"]');
       const scraper = '[data-testid="services.result.apify.com/compass/crawler-google-places"]';
       await visible(page, scraper);
       await page.waitForTimeout(BEAT);

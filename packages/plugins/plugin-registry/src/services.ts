@@ -112,9 +112,6 @@ export const groupResults = (
   });
 };
 
-/** Which services the page shows: the recommended set alone, or everything a search reaches. */
-export type ServicesTab = 'recommended' | 'all';
-
 /** A source that could not answer the last search. */
 export type SourceError = {
   readonly registry: string;
@@ -129,24 +126,19 @@ export type VisibleServices = {
 };
 
 /**
- * The cards the page shows. The recommended tab shows the recommended listings the query matches; the all tab puts
- * those first, then, with no query, what the broker lists on its own (the app's own providers, local and free to
- * list), or with one, what the search found. Absent until there is something to show.
+ * The cards the page shows. With no query, the recommended listings; with one, what the search found across every
+ * registry, the recommended matches first. Absent until there is something to show.
  */
 export const visibleServices = (
   {
-    tab,
     query,
     recommended,
     result,
-    listed,
   }: {
-    tab: ServicesTab;
     query: string;
     /** The recommended listings the broker found, in the order they are recommended. */
     recommended?: readonly ServiceBroker.ServiceInfo[];
     result?: ServiceBroker.SearchResult;
-    listed?: readonly ServiceBroker.ServiceInfo[];
   },
   registries: readonly Pick<RegistryRow, 'id' | 'name'>[],
 ): VisibleServices | undefined => {
@@ -157,20 +149,12 @@ export const visibleServices = (
     .filter((service) =>
       ServiceRegistry.matches(text, [service.key, service.title, service.description, ...service.categories]),
     );
-  if (tab === 'recommended') {
+  if (text.length === 0) {
     return picked && { services: picked, errors: [] };
   }
 
-  const others =
-    text.length > 0
-      ? result && groupResults(result, registries)
-      : listed &&
-        groupResults(
-          // Only contracts: the host also lists the tags its runtime is built from, which no script calls.
-          { services: listed.filter((info) => info.kind === 'contract'), errors: [] },
-          registries,
-        );
-  if (picked === undefined && others === undefined) {
+  const others = result && groupResults(result, registries);
+  if (others === undefined) {
     return undefined;
   }
   const keys = new Set(picked?.map((service) => service.key));

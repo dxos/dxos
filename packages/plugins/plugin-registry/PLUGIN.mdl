@@ -43,19 +43,17 @@ component ServicesPanel
   desc: The Services page of a space's settings. Presentational; the space settings container reads the registries from the app's capabilities and searches through the app's service broker.
   props:
     registries: RegistryRow[]       # every source a search reaches, the Composer Plugin Registry last
-    tab: ServicesTab                # recommended | all
     query: string
     searching?: boolean
     visible?: VisibleServices       # the cards to show and the sources that could not answer
     selected?: string               # key of the selected listing
     credential?: CredentialState    # checking | present | missing, for the selected listing
   emits:
-    onTabChange(tab: ServicesTab)
     onQueryChange(query: string)
     onSelect(key?: string)
   layout: |
     ┌──────────────────────────────────────────────────────────────┐
-    │ [Recommended|All] [search every registry…]                   │
+    │ [search every registry…]                                     │
     ├───────────────────────────────────────┬──────────────────────┤
     │ [error banner per failed source]      │ ServiceDetail        │
     │ ┌──────────┐ ┌──────────┐ ┌──────────┐│ (24rem, only while   │
@@ -120,12 +118,12 @@ feat F-1: The Services page of a space's settings
   req F-1.4: After the registries, the companion lists the Composer Plugin Registry: the providers of the app's enabled
     plugins, counted live from what the app's service broker lists.
 
-  req F-1.5: The page has one toolbar holding its tabs and a search box. The search box searches every registry and the app's own providers through the app's service broker
+  req F-1.5: The page has one toolbar holding a search box, and no tabs. The search box searches every registry and the app's own providers through the app's service broker
     (`ServiceBroker.search({ text })`), bound to the space, once typing pauses for 300 ms. The last results stay on
     screen while a newer search runs.
 
-  req F-1.6: Results are one masonry of fixed-width cards: the recommended listings the query matches first, marked
-    recommended, then the other results in the order the sources are listed, each listing once. A listing belongs to
+  req F-1.6: Results are one masonry of fixed-width cards: with a query, the recommended listings it matches first,
+    marked recommended, then the other results in the order the sources are listed, each listing once. A listing belongs to
     the registry whose id is its host, and every other listing to the Composer Plugin Registry.
 
   req F-1.7: Each result is a large card, like a plugin's in the catalog, showing the listing's title, its key, a short
@@ -145,15 +143,11 @@ feat F-1: The Services page of a space's settings
     (`ServiceRegistry.credential`), read through the `CredentialsService` the service broker provides for the space. A
     listing from a registry that states no source shows how it authenticates and makes no claim about the space's tokens.
 
-  req F-1.11: The page has two tabs, Recommended and All, and opens on Recommended: the recommended services (a
-    curated list of well-known listings of the reachable registries and of the app's own providers, by listing key),
-    each looked up through the service broker's search by key, which reads listing metadata and calls nothing; a key no
-    reachable source lists is left out. With no query, All shows the recommended services and then the contracts the
-    service broker lists on its own (the app's own providers, which are local and free to list); the tags the app's
-    runtime is built from are left out.
+  req F-1.11: With no query the page shows the recommended services alone: a curated list of well-known listings of the
+    reachable registries and of the app's own providers, by listing key, each looked up through the service broker's
+    search by key, which reads listing metadata and calls nothing; a key no reachable source lists is left out.
 
-  req F-1.12: On Recommended, the query narrows the recommended services without a search. Typing a first word while on
-    Recommended moves to All, which searches every registry.
+  req F-1.12: Typing searches every registry (F-1.5), and clearing the search box shows the recommended services again.
 ```
 
 ## QA
@@ -180,12 +174,12 @@ test QA-1: Find a paid service on the Services page, then let a budgeted agent d
     - name: Open the Services page
       do: Open the space's Settings › Services.
       expect: |
-        the Recommended tab, with a grid of recommended cards (the Google Maps Scraper among them); the Registries
+        a grid of recommended cards (the Google Maps Scraper among them); the Registries
         companion lists Apify, APIs.guru, MCP Registry and Composer Plugin Registry, each sized except the MCP Registry
     - name: Search every registry
       do: Type "google maps" in the search box.
       expect: |
-        the All tab, with cards from Apify, APIs.guru and the MCP Registry, each tagged with its registry, Apify's with a
+        cards from Apify, APIs.guru and the MCP Registry, each tagged with its registry, Apify's with a
         price, and the Google Maps Scraper first, marked recommended
     - name: Open the scraper
       do: Select the card "Google Maps Scraper" (apify.com/compass/crawler-google-places).
@@ -376,4 +370,11 @@ decision D-18: The cards are the standard masonry with one fixed card width, and
   rejected: |
     Opening the detail as its own plank, as a plugin's page does: a listing is no graph node, and making every search
     hit one would put remote results in the app graph.
+```
+
+```mdl
+decision D-19: The page has no tabs: the recommended services show while the search box is empty, and a search shows every registry's results. Replaces the tabs of [D-18].
+  date: 2026-12-09
+  by: user:dmaretskyi
+  affects: [F-1.5, F-1.6, F-1.11, F-1.12, ServicesPanel]
 ```

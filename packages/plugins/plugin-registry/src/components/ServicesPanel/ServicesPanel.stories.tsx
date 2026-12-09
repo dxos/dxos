@@ -14,7 +14,6 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import { useCredentials, useRegistryRows, useServicesPage } from '../../hooks/useServices.ts';
-import { type ServicesTab } from '../../services.ts';
 import {
   type MockBrokerOptions,
   type MockRegistryOptions,
@@ -36,8 +35,6 @@ const COMPOSER = {
 
 type StoryArgs = MockRegistryOptions &
   MockBrokerOptions & {
-    /** The tab as the story opens. */
-    tab?: ServicesTab;
     /** The text in the search box as the story opens. */
     query?: string;
     /** The listing selected as the story opens. */
@@ -47,11 +44,11 @@ type StoryArgs = MockRegistryOptions &
   };
 
 /** The page over mocked registries, through the same hooks and broker composition the containers use. */
-const DefaultStory = ({ tab, query, selected, failing, latency, tokens, companion }: StoryArgs) => {
+const DefaultStory = ({ query, selected, failing, latency, tokens, companion }: StoryArgs) => {
   const sources = useMemo(() => mockRegistries({ failing, latency }), [failing, latency]);
   const broker = useMemo(() => mockBroker(sources, { tokens }), [sources, tokens]);
   const registries = useRegistryRows({ sources, broker, composer: COMPOSER });
-  const page = useServicesPage({ broker, space: SPACE, registries, initial: { tab, query, selected } });
+  const page = useServicesPage({ broker, space: SPACE, registries, initial: { query, selected } });
   const credentialSources = useMemo(
     () => registries.flatMap((registry) => (registry.credential !== undefined ? [registry.credential] : [])),
     [registries],
@@ -86,7 +83,6 @@ const widthOf = (element: HTMLElement) => Math.round(element.getBoundingClientRe
 export const Recommended: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByTestId('services.tab.recommended')).toHaveAttribute('data-state', 'on');
     const scraper = await canvas.findByTestId('services.result.apify.com/compass/crawler-google-places');
     await expect(within(scraper).getByTestId('services.result.recommended')).toBeInTheDocument();
     await canvas.findByTestId('services.result.apis.guru/wikimedia.org');
@@ -95,42 +91,30 @@ export const Recommended: Story = {
     await canvas.findByTestId('services.result.org.dxos.service.studio.videoGenerator/mock');
     // A recommended key no source lists is left out rather than shown empty.
     await expect(canvas.queryByTestId('services.result.org.dxos.service.finance.priceSource')).toBeNull();
-    // The app's own providers that are not recommended wait for the All tab.
+    // The app's own providers that are not recommended wait for a search.
     await expect(canvas.queryByTestId('services.result.org.dxos.service.geocoder')).toBeNull();
   },
 };
 
-/** The All tab with no query: the recommended services first, then the app's own providers. */
-export const All: Story = {
-  args: { tab: 'all' },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByTestId('services.result.org.dxos.service.geocoder');
-    await canvas.findByTestId('services.result.apify.com/compass/crawler-google-places');
-  },
-};
-
-/** Typing moves to the All tab and searches every registry; the recommended matches come first, marked. */
+/** Typing searches every registry; the recommended matches come first, marked, and clearing it shows the recommended set again. */
 export const Search: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByTestId('services.result.apis.guru/wikimedia.org');
     await userEvent.type(canvas.getByPlaceholderText('Search every registry…'), 'scraper');
-    await waitFor(() => expect(canvas.getByTestId('services.tab.all')).toHaveAttribute('data-state', 'on'));
     const booking = await canvas.findByTestId('services.result.apify.com/voyager/booking-scraper');
     await expect(within(booking).getByTestId('services.result.recommended')).toBeInTheDocument();
     const weather = await canvas.findByTestId('services.result.apify.com/apify/weather-scraper');
     await expect(within(weather).queryByTestId('services.result.recommended')).toBeNull();
-    // Back on the recommended tab the query narrows the recommended set alone.
-    await userEvent.click(canvas.getByTestId('services.tab.recommended'));
+    await userEvent.clear(canvas.getByPlaceholderText('Search every registry…'));
     await waitFor(() => expect(canvas.queryByTestId('services.result.apify.com/apify/weather-scraper')).toBeNull());
-    await expect(canvas.getByTestId('services.result.apify.com/voyager/booking-scraper')).toBeInTheDocument();
+    await canvas.findByTestId('services.result.apis.guru/wikimedia.org');
   },
 };
 
 /** A search that every source answers: one card per listing, tagged with its registry. */
 export const Results: Story = {
-  args: { tab: 'all', query: 'weather' },
+  args: { query: 'weather' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const guru = await canvas.findByTestId('services.result.apis.guru/weather.gov');
@@ -143,7 +127,7 @@ export const Results: Story = {
 
 /** A registry whose catalog does not load is reported, and the others still answer. */
 export const FailingRegistry: Story = {
-  args: { tab: 'all', query: 'weather', failing: ['apis.guru'] },
+  args: { query: 'weather', failing: ['apis.guru'] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByTestId('services.error.apis.guru')).toHaveTextContent(
@@ -176,7 +160,7 @@ export const Selected: Story = {
 
 /** Selecting a listing whose token the space lacks says to add one; selecting one with parameters lists them. */
 export const Test: Story = {
-  args: { tab: 'all', query: 'weather' },
+  args: { query: 'weather' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByTestId('services.result.apify.com/apify/weather-scraper'));

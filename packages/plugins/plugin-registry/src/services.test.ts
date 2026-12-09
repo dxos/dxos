@@ -164,59 +164,24 @@ describe('visibleServices', () => {
     );
   });
 
-  test('the recommended tab shows the recommended listings, marked, in their order', async ({ expect }) => {
+  test('with no query, shows the recommended listings alone, marked, in their order', async ({ expect }) => {
     const recommended = await lookUp();
-    const visible = visibleServices(
-      { tab: 'recommended', query: '', recommended, listed: composerServices },
-      registries,
-    );
+    const visible = visibleServices({ query: ' ', recommended }, registries);
     expect(visible?.services.every((service) => service.recommended)).toBe(true);
-    expect(keysOf(visible)?.[0]).toBe('apify.com/compass/crawler-google-places');
+    expect(keysOf(visible)).toEqual(recommended.map((info) => info.key));
     expect(keysOf(visible)).not.toContain('org.dxos.service.geocoder');
   });
 
-  test('the recommended tab narrows by the query, without a search', async ({ expect }) => {
+  test('with a query, puts the recommended matches first and the search result after, once', async ({ expect }) => {
     const recommended = await lookUp();
-    const visible = visibleServices({ tab: 'recommended', query: 'crawler', recommended }, registries);
-    expect(keysOf(visible)).toEqual([
-      'apify.com/compass/crawler-google-places',
-      'apify.com/apify/website-content-crawler',
-    ]);
-  });
-
-  test('with no query, the all tab shows the recommended listings, then what the broker lists on its own', async ({
-    expect,
-  }) => {
-    const recommended = await lookUp();
-    const visible = visibleServices({ tab: 'all', query: ' ', recommended, listed: composerServices }, registries);
-    const keys = keysOf(visible) ?? [];
-    expect(keys.slice(0, recommended.length)).toEqual(recommended.map((info) => info.key));
-    expect(keys.slice(recommended.length)).toEqual([
-      'org.dxos.service.geocoder',
-      'org.dxos.service.weather',
-      'org.dxos.service.calendar',
-      'org.dxos.service.mailbox',
-    ]);
-  });
-
-  test('leaves out the tags the host lists', ({ expect }) => {
-    const tag = { ...composerServices[0], key: 'ClientService', id: 'ClientService', kind: 'tag' as const };
-    const visible = visibleServices({ tab: 'all', query: '', listed: [tag, ...composerServices] }, registries);
-    expect(keysOf(visible)).not.toContain('ClientService');
-  });
-
-  test('with a query, the all tab puts the recommended matches first and the search result after, once', async ({
-    expect,
-  }) => {
-    const recommended = await lookUp();
-    expect(visibleServices({ tab: 'all', query: 'weather', listed: composerServices }, registries)).toBeUndefined();
+    expect(visibleServices({ query: 'weather', recommended }, registries)).toBeUndefined();
     const result = await EffectEx.runPromise(mockBroker(sources).search({ text: 'booking' }, {}));
-    const visible = visibleServices({ tab: 'all', query: 'booking', recommended, result }, registries);
+    const visible = visibleServices({ query: 'booking', recommended, result }, registries);
     expect(keysOf(visible)).toEqual(['apify.com/voyager/booking-scraper']);
     expect(visible?.services[0].recommended).toBe(true);
 
     const weather = visibleServices(
-      { tab: 'all', query: 'weather', recommended, result: { services: composerServices.slice(1, 2), errors: [] } },
+      { query: 'weather', recommended, result: { services: composerServices.slice(1, 2), errors: [] } },
       registries,
     );
     expect(keysOf(weather)).toEqual(['org.dxos.service.weather']);
@@ -224,7 +189,7 @@ describe('visibleServices', () => {
 
   test('reports the sources a search could not reach', ({ expect }) => {
     const visible = visibleServices(
-      { tab: 'all', query: 'x', result: { services: [], errors: [{ registry: 'apis.guru', message: 'Down.' }] } },
+      { query: 'x', result: { services: [], errors: [{ registry: 'apis.guru', message: 'Down.' }] } },
       registries,
     );
     expect(visible?.errors).toEqual([{ registry: 'apis.guru', name: 'APIs.guru', message: 'Down.' }]);
