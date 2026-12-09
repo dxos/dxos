@@ -1,0 +1,848 @@
+---
+id: org.dxos.meetings.architecture
+name: MeetingsArchitecture
+version: 0.1.0
+---
+
+How Composer runs a call and writes its transcript. Three Effect services split a call between the
+device and the meeting, and one durable process writes the transcript.
+
+- The **SDK session** (`RealtimeKitSession`) is the device's one Cloudflare RealtimeKit client SDK
+  session. `MediaService` and the local `CallsService` both use it.
+- `MediaService` is the device's half of a call: devices, capture, published and remote tracks, the
+  roster and raised hands. It joins and leaves the SDK session. The UI reads it.
+- `CallsService` resolves a room to its RealtimeKit meeting, reads a meeting's roster and lets a caller
+  listen to a meeting's transcription. It has one implementation per environment: locally it reads the
+  RealtimeKit client SDK session and administers meetings through calls-service; on EDGE it listens
+  through the RealtimeKit agent WebSocket and does no meeting administration.
+- **calls-service** is the EDGE-deployed worker that holds RealtimeKit's API key. It is stateless: it
+  finds a room's meeting, checks that a caller may join the room, and mints participant tokens, the
+  agent's among them. Both `CallsService` implementations reach RealtimeKit's REST API only through it.
+- The **Meeting Participant Process** is a durable compute process that the app spawns, locally or on
+  EDGE. It listens to the room's transcription through `CallsService`, writes each final line to the
+  meeting's feed once, and runs the transcript pipeline: a Script that post-processes each line, such
+  as extracting the people and organizations it names.
+- The app reads the feed. Browsers do not write transcript lines.
+
+![Architecture](diagrams/meetings-architecture.dx.svg)
+
+```diagram
+diagram flow=up aspect=4:3
+node App "App" ref="packages/apps/composer-app"
+group browser "Browser only" {
+  node Media "MediaService" ref="packages/plugins/plugin-calls"
+  node Session "SDK session" ref="packages/common/av" above Media
+}
+node Calls "CallsService" ref="packages/plugins/plugin-calls" right-of Session
+node Proc "Participant Process" ref="packages/core/compute/pipeline-transcription" right-of Calls
+node Pipe "Pipeline (Script)" ref="packages/core/compute/pipeline-transcription" right-of Proc
+node Feed "Transcript feed" below Proc
+node RTK "RealtimeKit"
+edge App -> Media "media"
+edge App -> Calls "joinRoom"
+edge App -> Proc "spawn"
+edge App -> Feed "read"
+edge Media -> Session "join / tracks"
+edge Calls -> Session "local: SDK"
+edge Session -> RTK "SDK"
+edge Calls -> RTK "EDGE: agent ws"
+edge Proc -> Calls "listen"
+edge Proc -> Feed "write"
+edge Proc -> Pipe
+edge Pipe -> Feed "read / write"
+```
+
+The process requires `CallsService` and runs unchanged in either environment; the environment it runs
+in decides which implementation it gets.
+
+## Problems this solves
+
+1. **Lost speech.** Today each browser writes only its own speech, into the meeting it has active. A
+   participant whose app has no meeting plugin, whose device has not synced the meeting, or who is not
+   a member of the meeting's space has nowhere to write, so their speech is dropped. A closed tab
+   drops its speaker for the rest of the call.
+2. **Many writers.** Each browser appends to the same feed, so ordering across speakers depends on
+   each device's clock and sync timing, and entity linking runs once per browser.
+3. **The toggle misleads.** Stop transcription stops saving, not transcribing, and its state lives in
+   the call swarm, where it goes stale.
+4. **Two wrappers over one SDK.** The calls plugin reaches RealtimeKit through `MediaTransport` and
+   `@dxos/av`'s `RealtimeKitMeeting`, and `CallManager` mixes media, meeting agreement and transcript
+   events in one class.
+
+## RealtimeKit capabilities
+
+What RealtimeKit offers today, from the client SDK's own types (`@cloudflare/realtimekit` 2.0.4) and
+Cloudflare's RealtimeKit documentation, and which part of this design uses it.
+
+| Capability                                                 | RealtimeKit surface                                                                                        | Used by                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Devices and a local preview before joining                 | SDK `Client.initMedia`, `self.getAudioDevices` / `getVideoDevices` / `getSpeakerDevices`, `self.setDevice` | `MediaService`                         |
+| Publish and stop audio, video and screen share             | SDK `self.enableAudio` / `disableAudio` and the video and screen-share pairs                               | `MediaService`                         |
+| Roster with track state, host and hidden flags             | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
+| Active speaker (remote participants only)                  | SDK `participants` `activeSpeaker` event                                                                   | `MediaService`                         |
+| Session key-value store                                    | SDK `stores`                                                                                               | `MediaService` (raised hands)          |
+| Live transcript of every speaker, on every joined client   | SDK `ai` `transcript` event: `id`, `name`, `peerId`, `customParticipantId`, `transcript`, `isPartialTranscript`, `date` | `CallsService`, local, through the SDK session |
+| Live transcript, joins and leaves, with no media           | Agent WebSocket `agent-ws/v1` (participant token as `Bearer`, subprotocol `realtimekit.v1`): `transcript.received` (`text`, `is_final`, `started_at`, `ended_at`, `speaker`; no segment id), `participant.join` / `leave`, `session.ended`; can send chat, polls and broadcasts; no media, no roster snapshot or history; 5 s resume grace with `connection_id` | `CallsService`, EDGE, in the process's Durable Object |
+| Change a participant's permissions during a call           | SDK `participants.updatePermissions`, including `transcriptionEnabled`; REST edit participant `preset_name` | [Q-4]                                  |
+| Meetings: create and list; no caller-chosen id, no get-or-create | REST                                                                                                 | calls-service, for the local `joinRoom` and `findMeeting` |
+| Participants: add with a preset, name and custom id; tokens | REST                                                                                                      | calls-service, for the local `joinRoom` and the EDGE agent's token |
+| Meeting started and ended, participant joined and left     | Webhooks                                                                                                   | not used: the agent WebSocket reports them |
+| Transcript and summary after the meeting ends              | REST; `meeting.transcript` and `meeting.summary` webhooks                                                  | not used                               |
+| Broadcast messages, chat, polls, recording, livestream, stage, breakout rooms | SDK and REST                                                                            | not used                               |
+
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.calls: Hosts `MediaService`, the local `CallsService` and the UI that reads them; its `CallManager`, `MediaManager` and `MediaTransport` are what the two services replace.
+```
+
+```mdl
+uses org.dxos.plugin.meeting: Owns the `Meeting` object, its transcript feed and the call-menu item that starts and stops transcription.
+```
+
+```mdl
+uses org.dxos.plugin.transcription: Owns the `Transcript` type and the one-person dictation path, which keeps the client SDK.
+```
+
+## Extensions
+
+| Term       | URI                           |
+| ---------- | ----------------------------- |
+| `uses`     | `dxos.spec.core/uses`         |
+| `type`     | `org.dxos.mdl.type@1.0`       |
+| `service`  | `org.dxos.mdl.service@1.0`    |
+| `feat`     | `org.dxos.mdl.feat@1.0`       |
+| `scenario` | `org.dxos.mdl.scenario@1.0`   |
+| `decision` | `org.dxos.mdl.decision@1.0`   |
+| `question` | `org.dxos.mdl.question@1.0`   |
+
+## Types
+
+```mdl
+type RoomTicket
+  desc: What a device needs to join a room's RealtimeKit meeting.
+  fields:
+    roomId: string                 # the ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel
+    meetingId: string              # the RealtimeKit meeting the room maps to
+    authToken: string              # a RealtimeKit participant token, minted by calls-service
+```
+
+```mdl
+type Participant
+  desc: One participant of a room's meeting, as RealtimeKit reports it.
+  fields:
+    identity: IdentityDid          # the participant's RealtimeKit `name`, which calls-service sets to the verified DID
+    device: string                 # `customParticipantId`; client-supplied, so never used to attribute speech
+    host: boolean
+    hidden: boolean                # a hidden participant, such as the agent; never shown in the roster
+    audio: boolean
+    video: boolean
+    screenshare: boolean
+```
+
+```mdl
+type SpeakerSegment
+  desc: One final transcribed span of one speaker's speech.
+  fields:
+    speaker: IdentityDid           # from the participant's `name`
+    text: string
+    started: string                # ISO-8601: the SDK's `date`, or the agent's `started_at`, when RealtimeKit received it; with `speaker`, the dedupe key
+    ended?: string                 # the agent WebSocket reports it; the SDK does not
+```
+
+```mdl
+type MediaState
+  desc: The device's call, as the UI renders it.
+  fields:
+    roomId?: string                # the ECHO URI of the object the call is for
+    meetingId?: string             # the RealtimeKit meeting the session is in
+    connection: idle | joining | joined | reconnecting | left
+    leftReason?: ended | lost      # ended: RealtimeKit ended, kicked or rejected the session; lost: the connection failed
+    audio: boolean
+    video: boolean
+    screenshare: boolean
+    speaking: boolean              # the local speaking signal; the SDK reports remote speakers only
+    handRaised: boolean
+    transcribing: boolean          # a hidden agent participant is in the call
+```
+
+## Services
+
+All three services are plain Effect context tags with the `application` lifecycle: one instance per
+app, which outlives every plugin module that reads it.
+
+```mdl
+service RealtimeKitSession
+  desc: |
+    The device's one RealtimeKit client SDK session, from `@dxos/av`. Browser only. `MediaService`
+    joins and leaves it; the local `CallsService` reads its transcript events.
+  ops:
+    join(ticket: RoomTicket) → void                          # [F-1.3]
+    leave → void                                             # [F-1.3]
+    meeting → RealtimeKitMeeting?                            # an atom: the joined SDK meeting [F-2.5]
+  errors:
+    MediaError: the SDK failed to join
+```
+
+```mdl
+service MediaService
+  desc: |
+    The device's half of a call: devices, tracks and the roster, over the device's SDK session.
+    Browser only: it holds `MediaStreamTrack`s.
+  ops:
+    devices → DeviceList                                     # an atom: microphones, cameras and speakers [F-1.2]
+    setDevice(device: MediaDeviceInfo) → void                # before or during a call [F-1.2]
+    preview(audio: boolean, video: boolean) → void           # local tracks before joining [F-1.2]
+    join(ticket: RoomTicket) → void                          # [F-1.3]
+    leave → void                                             # [F-1.3]
+    setAudio(on: boolean) → void                             # [F-1.4]
+    setVideo(on: boolean) → void                             # [F-1.4]
+    setScreenShare(on: boolean) → void                       # [F-1.4]
+    setHandRaised(on: boolean) → void                        # the meeting's session store [F-1.6]
+    state → MediaState                                       # an atom [F-1.5]
+    participants → Participant[]                             # an atom, hidden participants left out [F-1.6]
+    remoteTracks(identity: IdentityDid) → MediaStreamTrack[] # [F-1.6]
+    activeSpeaker → IdentityDid?                             # an atom [F-1.6]
+  errors:
+    MediaError: a device or the SDK failed
+```
+
+```mdl
+service CallsService
+  desc: |
+    Resolving a room to its meeting, a meeting's roster, and listening to a meeting's transcription.
+    The Meeting Participant Process requires it; the environment supplies the implementation. Only
+    the two room operations take a room id; everything else takes the RealtimeKit meeting id.
+  ops:
+    joinRoom(roomId: string, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
+    findMeeting(roomId: string) → string?                       # the room's meeting id, never creating one [F-2.10]
+    participants(meetingId: string) → Participant[]             # [F-2.3]
+    transcript(meetingId: string) → Stream<SpeakerSegment>      # every speaker's final segments [F-2.4]
+  errors:
+    CallsError: calls-service or RealtimeKit refused or failed
+    NotAllowed: the caller is not a member of the space of the room's object
+    NotJoined: the local implementation was asked for the transcript of a meeting this device is not in
+    NotSupported: the EDGE implementation was asked to join a room
+```
+
+| Implementation | Environment                         | `joinRoom`, `findMeeting`                                | `participants`                                        | `transcript`                                                                        |
+| -------------- | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Local          | the browser app, stories and tests  | calls-service routes over HTTP, as the client's identity | the SDK session while it is in that meeting, else REST through calls-service | the `transcript` events of the device's SDK session (`RealtimeKitSession`)          |
+| EDGE           | compute-service, inside the Meeting Participant Process's Durable Object | `joinRoom` fails with `NotSupported`; `findMeeting` through calls-service | REST through calls-service | the agent WebSocket, which the implementation opens and keeps alive in the process's Durable Object, with an agent token from calls-service |
+
+The EDGE implementation reaches calls-service through its WorkerEntrypoint, a service binding.
+
+calls-service keeps no state. `joinRoom` finds a room's meeting with one rule, so callers that race
+converge without coordinating:
+
+1. List the room's active meetings, titled exactly the room id, oldest first. Use the oldest.
+2. If there is none, create one, list again, and use the oldest.
+
+Two callers that both find no meeting both create one, then both pick the older of the two. The other
+stays empty, and the rule never picks it. The room id is the ECHO URI of the object the call is for
+(`echo://<spaceId>/<objectId>`), so `joinRoom` and `findMeeting` take the space id from it and check
+the caller's membership of that space before they answer. A call that names only a meeting is checked
+the same way: calls-service reads the meeting's title, which is the room id. Calls from compute-service
+come through its service binding, and the process spawn has already checked membership.
+
+## Features
+
+```mdl
+feat F-1: MediaService
+  req F-1.1:
+    when: plugins that read `MediaService` activate, deactivate and activate again
+    then: they get the same instance each time, and it holds one SDK session and one subscription per event
+  req F-1.2:
+    when: the user opens a call's lobby
+    then: they can list and pick microphones, cameras and speakers and see a local preview before
+          joining; the picked devices carry into the call, and a device swapped during the call is
+          unpublished before the new one is published
+  req F-1.3:
+    when: the app joins a room
+    then: it gets a ticket from `CallsService.joinRoom` and passes it to `MediaService.join`, which joins
+          the device's SDK session to that meeting; leaving ends the session and releases the devices
+  req F-1.4:
+    when: the user turns audio, video or screen share on or off
+    then: the track is published or unpublished
+  req F-1.5:
+    when: the connection, mute, camera, screen share, hand or local speaking signal changes
+    then: `MediaService.state` reflects it and the UI renders from that atom; when the session ends,
+          `leftReason` says why, and on `lost` `MediaService` rejoins the same meeting with its ticket
+  req F-1.6:
+    when: a remote participant joins, leaves, changes a track, speaks or raises a hand
+    then: `participants`, `remoteTracks` and `activeSpeaker` follow the SDK, keyed by identity DID;
+          raised hands live in the meeting's session store, so a late joiner sees them; hidden
+          participants are left out
+  req F-1.7:
+    when: any code uses the RealtimeKit client SDK
+    then: it goes through `@dxos/av`, whose types derive from the SDK's own, and the SDK loads on the first join
+```
+
+```mdl
+feat F-2: CallsService
+  req F-2.1:
+    when: two devices join the same room at the same time and the room has no meeting
+    then: both get a ticket for the same meeting: each creates one if it finds none, lists the room's
+          meetings again and takes the oldest
+  req F-2.2:
+    when: a caller that is not a member of the space of the room's object calls `joinRoom`,
+          `findMeeting` or `participants`
+    then: the call fails with `NotAllowed`
+  req F-2.3:
+    when: a caller asks for a meeting's participants
+    then: it gets the current roster, hidden participants marked; the local implementation reads the
+          SDK session while the device is in that meeting, and REST through calls-service otherwise
+  req F-2.4:
+    when: a caller listens to a meeting's transcript
+    then: the stream yields each final segment of every speaker once, in arrival order, attributed to
+          the speaker's identity DID; it completes when the meeting's session ends
+  req F-2.5:
+    when: the local implementation is asked for a meeting's transcript
+    then: it reads the transcript events of the device's SDK session; it fails with `NotJoined` when
+          the session's `meetingId` differs, and completes when the device leaves the call
+  req F-2.6:
+    when: the EDGE implementation is asked for a meeting's transcript
+    then: it reads the roster over REST and, when no human is in the call, completes at once without
+          connecting, because a connected agent keeps a session open and billed; otherwise it gets an
+          agent token from calls-service, which adds the agent as a hidden participant, connects the
+          agent WebSocket from the process's Durable Object, and yields the socket's final segments
+  req F-2.7:
+    when: the process closes its stream, the last human leaves, or RealtimeKit reports `session.ended`
+    then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
+          its billed minutes stop, and the stream completes
+  req F-2.8:
+    when: the agent WebSocket drops
+    then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
+          `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s
+  req F-2.9:
+    when: the EDGE implementation's `joinRoom` is called
+    then: it fails with `NotSupported`, because a process on EDGE listens to a call and never joins one
+          as a media participant
+  req F-2.10:
+    when: a caller asks for a room's meeting with `findMeeting`
+    then: it gets the oldest active meeting titled the room id, or nothing; it never creates a meeting
+          and never adds a participant
+```
+
+```mdl
+feat F-3: Meeting Participant Process
+  req F-3.1:
+    when: the user starts transcription from the call's menu
+    then: the app spawns the Meeting Participant Process in the meeting's space, keyed by the room, with
+          the RealtimeKit meeting id to listen to and the ECHO `Meeting` to write to; a second start
+          reaches the same process; only a member of the space can spawn it
+  req F-3.2:
+    when: the process runs
+    then: it listens through `CallsService.transcript(meetingId)` and appends each segment to the
+          `Meeting`'s transcript feed once, in arrival order, with the segment's speaker as the message's sender
+  req F-3.3:
+    when: the same segment arrives twice, or the process restarts between an append and its bookkeeping
+    then: the feed holds the segment once: the process dedupes on speaker and start time, and checks the
+          feed's tail for the message id before it appends again
+  req F-3.4:
+    when: the user stops transcription, or the transcript stream completes
+    then: the process closes its stream and ends
+  req F-3.5:
+    when: the process listens on EDGE
+    then: its Durable Object keeps running, with the agent WebSocket open, until the process ends; after
+          an eviction the process host restarts the process, which reconnects with the stored
+          `connection_id` and resumes its dedupe from the feed's tail
+  req F-3.6:
+    when: the room already has a running process
+    then: a second start reaches it, because the spawn's idempotency key is the room, so a room has at
+          most one agent
+```
+
+```mdl
+feat F-4: Transcript pipeline
+  req F-4.1:
+    when: the process has a final line
+    then: it runs the meeting's pipeline, a Script that only post-processes the line, such as entity
+          extraction, and writes its results to the feed; whether the line waits for it before it is
+          appended is open [Q-2]
+  req F-4.2:
+    when: the pipeline runs
+    then: it runs once per line for the whole meeting, with the meeting's pipeline config, not a
+          per-device setting
+  req F-4.3:
+    when: a pipeline stage fails on a line
+    then: the line is kept without that stage's results, and the pipeline goes on with the next line
+```
+
+```mdl
+feat F-5: Client state
+  req F-5.1:
+    when: a client renders the call's transcription indicator or the call menu's transcription item
+    then: it reads `MediaService.state.transcribing`, which is true while a hidden agent participant is
+          in the call, so every participant sees it, members of the space or not; a locally spawned
+          process has no agent, so the device that spawned it also shows its own process's state
+  req F-5.2:
+    when: a client joins a room
+    then: it learns the room's meeting from `CallsService.joinRoom` or `findMeeting`, not from the call swarm
+  req F-5.3:
+    when: a call runs
+    then: presence, tracks, speaking and raised hands come from `MediaService`; calls do not join the swarm
+```
+
+```mdl
+scenario T-1: Transcribe a call on EDGE
+  given: two members of a space in a room's call, and a third participant who is not a member
+  when: one member starts transcription from the call's menu
+  then:
+    - every participant's final segments land in the meeting's feed once, in arrival order
+    - each line names its speaker's identity DID
+    - the call menu shows transcription on for all three participants
+    - when the last person leaves, the agent leaves and the process ends
+```
+
+```mdl
+scenario T-2: Rejoin the call after a plugin reload
+  given: a joined call with audio on
+  when: the calls plugin's modules deactivate and activate again
+  then:
+    - the call stays joined with the same SDK session
+    - no event handler is registered twice
+```
+
+```mdl
+scenario T-3: Transcribe locally in a story
+  given: a story whose call is joined through `MediaService`, with a fake SDK session that plays scripted transcript events
+  when: the story spawns the Meeting Participant Process locally
+  then:
+    - the process listens through the local `CallsService`
+    - the scripted segments land in the meeting's feed once, in order, with their speakers
+```
+
+## Alternatives
+
+1. **Post-meeting transcription and the `meeting.transcript` webhook.** One writer and no agent, but
+   nothing is written until the call ends, and Cloudflare keeps the transcript in its own storage.
+2. **Elect one browser as the writer.** No EDGE work, but the elected browser still needs every
+   speaker's segments and space membership, and a handover when it leaves.
+3. **Keep a writer per browser.** Correct only when every participant runs Composer with the meeting
+   plugin and is a member of the space.
+
+## Changelog
+
+```mdl
+decision D-1: Hold each transcript line until entity extraction has run, then append it once: one feed, a few seconds of delay.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-4.1]
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-2: Run the transcript pipeline in a compute-service process, which has the space's `Database.Service`, rather than in calls-service.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-3, F-4]
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-3: Move the writer that appends a call's transcription to the feed onto EDGE, possibly as a process that can run either locally or on EDGE.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [F-3]
+```
+
+```mdl
+decision D-4: Calls use Effect services: one manages the client's media, one manages the server call and pulls every client and all their media. Each is a singleton that lives as long as the app.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [MediaControls, CallsService, F-1.1]
+```
+
+```mdl
+decision D-5: The architecture is: the app uses `MediaControls` (drawn as MediaService: local, the RealtimeKit SDK), which uses `CallsService`. `CallsService` has two implementations with different capabilities, a local one over HTTP and an EDGE one over the RealtimeKit WebSocket; both reach the Cloudflare calls service. The EDGE implementation sends an event stream to the Meeting Participant Process, a durable process the app spawns. The process uses `CallsService`, writes to the transcript feed and runs the pipeline, a Script that reads and writes the feed. The app reads the feed.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [MediaControls, CallsService, F-3, F-4]
+```
+
+```mdl
+decision D-6: The calls SDK is refactored into two Effect services: `MediaControls`, for the UI, and `CallsService`, for transcription and meeting administration.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [MediaControls, CallsService]
+```
+
+```mdl
+decision D-7: `MediaControls` is a plain Effect context tag; `CallsService` is a `Service.make` contract whose values are wire schemas. Both have the `application` lifecycle on a local host. Fills in [D-4] and [D-6].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaControls, CallsService, F-1.1]
+  why: A contract is reached by RPC across hosts, and a `MediaStreamTrack` cannot cross a wire. `CallsService` must be reachable from a process on EDGE, where the plugin host serves only the `call` lifecycle, so it must be a contract.
+  rejected:
+    - Both as contracts: `MediaControls` values cannot be serialized.
+    - Both as plain tags: a process on EDGE could not require `CallsService`.
+```
+
+```mdl
+decision D-8: `MediaTransport` is removed; `@dxos/av` stays the only code that imports the RealtimeKit SDK, and its types derive from the SDK's own. Fills in [D-6].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.7]
+  why: Two wrappers over one provider means every SDK feature crosses two hand-written interfaces, and the hand-copied types drift. A type-only import keeps the SDK lazily loaded.
+  rejected:
+    - Keep `MediaTransport` and drop `@dxos/av`: only worth it if a second media provider is planned, and none is.
+```
+
+```mdl
+decision D-9: The HTTP implementation serves local hosts; the EDGE implementation serves compute-service and alone has `startTranscription` and `stopTranscription`. Fills in [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6]
+  why: The agent WebSocket needs a holder that outlives one call. On EDGE that is a calls-service Durable Object. A browser cannot set the bearer header the agent WebSocket needs.
+```
+
+```mdl
+decision D-10: calls-service keeps one Durable Object per room, not per RealtimeKit meeting. It serializes the room's meeting get-or-create, holds the room's transcription state and the agent WebSocket, and checks that the caller may join the room. Fills in [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.1, F-2.3, F-2.4, F-2.5, F-3.6]
+  why: The meeting id is what clients race to agree on, and RealtimeKit has no get-or-create, so two meetings can exist for one room; a room key removes the race. The calls-service proxy has no room-membership check today.
+  rejected:
+    - One Durable Object per meeting (the 2026-12-08 design): transcription attaches to one of two racing meetings.
+```
+
+```mdl
+decision D-11: The room's Durable Object delivers events to the process as process input, through compute-service's WorkerEntrypoint, in batches with an idempotency key. The app spawns the process as the user, so compute-service's own membership check applies to the spawn. Fills in [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.3, F-3.1]
+  why: EDGE has no scope that outlives a call, so a stream cannot be a service method there. A call into another worker goes through its WorkerEntrypoint, as discord-service reaches agent processes.
+```
+
+```mdl
+decision D-12: Calls stop using the swarm. The room's meeting and transcription state come from `CallsService`; presence, tracks, speaking and raised hands come from the RealtimeKit roster and `MediaControls`. Fills in [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5]
+  why: The architecture has no swarm. The swarm's meeting agreement is what the room's Durable Object replaces, and a swarm flag is what goes stale when the agent stops.
+  rejected:
+    - Keep the swarm for presence only: RealtimeKit's roster already carries it, and two sources of presence disagree.
+```
+
+```mdl
+decision D-13: The process attributes speech to the participant's identity DID, reads the roster when it starts, and stops transcription when the last human leaves. Fills in [D-5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2, F-3.4, F-3.5]
+  why: calls-service sets each participant's name to the verified DID, while `custom_participant_id` is client-supplied. A connected agent keeps the meeting billed after everyone leaves, and its WebSocket gives no roster snapshot.
+```
+
+```mdl
+question Q-1: What feeds a Meeting Participant Process that the app spawns locally?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3, CallsService]
+  context: The HTTP implementation has no event stream ([D-9]). RealtimeKit sends every speaker's segments to every joined client, so a local process could read them from the client's own SDK session.
+  options:
+    - The client SDK: a local process reads every speaker's segments from `MediaControls`' SDK session; stories and tests script them. Recommended, because local and EDGE runs then share one writer.
+    - Scripted only: a local process runs only in stories and tests, on scripted segments; live calls always use EDGE.
+```
+
+```mdl
+question Q-2: How does the pipeline write to the feed, given that a feed message cannot change once appended?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [D-1, F-3.2, F-4.1]
+  context: [D-1] holds each line until extraction has run. The architecture has the process write lines and the pipeline read and write the feed, which needs a line in the feed before the pipeline sees it.
+  options:
+    - Raw first, derived later: the process appends each line at once; the pipeline appends its links and summaries as later entries that name the line's message id, and the transcript view merges them. Recommended, because a line is saved even when a stage is slow or fails.
+    - Hold ([D-1]): the process runs the pipeline on a line before it appends it; the pipeline reads the feed only for context.
+```
+
+```mdl
+question Q-3: Which identity does the process append lines as?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2]
+  context: The app spawns the process as the user who started transcription; that user may leave before the call ends. Each line's sender names its speaker either way.
+  options:
+    - The process's own identity: the one compute-service processes already write with. Recommended, because it does not depend on the starting user staying.
+    - The starting user's identity: lines carry the authority of the user who started transcription.
+```
+
+```mdl
+question Q-4: Does Stop transcription also stop Cloudflare from transcribing?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.3]
+  context: RealtimeKit transcribes a participant only when their preset enables it, and there is no meeting-level switch. Switching presets live needs one test against the API; if it forces a rejoin, every participant drops out briefly on each toggle.
+  options:
+    - Switch presets: participants move to a transcribing preset on start and back on stop, if the change applies without a rejoin.
+    - Leave it on: every participant's preset transcribes; Stop only removes the agent, so nothing is saved.
+```
+
+```mdl
+decision D-14: Listening to a room's transcription is a `CallsService` capability, because the Meeting Participant Process uses it to write the transcript to the feed.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [CallsService, F-2.4, F-3.2]
+```
+
+```mdl
+decision D-15: `CallsService` and `MediaService` are specified from the capabilities RealtimeKit's API offers today.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [CallsService, MediaService]
+```
+
+```mdl
+decision D-16: `CallsService` is an Effect service with one implementation per environment: on EDGE the Meeting Participant Process listens to the transcription through the RealtimeKit WebSocket, and locally through the RealtimeKit client SDK. calls-service is the EDGE-deployed worker.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  answers: Q-1
+  affects: [CallsService, F-2.5, F-2.6]
+```
+
+```mdl
+decision D-17: `MediaControls` is named `MediaService`, the name the architecture diagram and [D-15] give it. Fills in [D-6].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaService, F-1]
+```
+
+```mdl
+decision D-18: Both services are plain Effect context tags with the `application` lifecycle; the environment supplies `CallsService`'s implementation, so no host calls it across a wire. Fills in [D-16].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-7
+  affects: [CallsService, MediaService]
+  why: Each environment has its own implementation, and the process reaches the one in its own host. A `Service.make` contract is for a service one host serves to another, which nothing here needs.
+  rejected:
+    - `CallsService` as a `Service.make` contract: its only gain is cross-host calls, and EDGE's plugin host serves contracts only for one call, which a stream outlives.
+```
+
+```mdl
+decision D-19: `CallsService` has `joinRoom`, `participants` and `transcript`. Listening is what turns the agent on, so there are no start and stop operations and no transcription state; the call menu shows whether the room's process runs. Fills in [D-14].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-9
+  affects: [CallsService, F-2, F-5.1]
+  why: A separate start, stop and state duplicate what the process's lifecycle already says, and a state kept beside it can go stale, as the swarm flag does today.
+```
+
+```mdl
+decision D-20: The local implementation reads the transcript events of the SDK session `MediaService` holds, and fails with `NotJoined` when the device is not in the room's call. `MediaService.join` takes a `RoomTicket`, which the app gets from `CallsService.joinRoom`. Fills in [D-16].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.3, F-2.5, MediaService]
+  why: RealtimeKit sends every speaker's segments to every joined client, so the device's own session is enough. A device opens one SDK session, and `MediaService` owns it. With the ticket passed in, `MediaService` does not require `CallsService` while the local `CallsService` requires `MediaService`, so the layers form no cycle.
+  rejected:
+    - A second, listen-only SDK session for the local implementation: two sessions put the device in the meeting twice.
+```
+
+```mdl
+decision D-21: On EDGE, calls-service's room Durable Object holds the agent WebSocket and forwards final segments to each listening process as process input, which the EDGE implementation turns into the stream. It reads the roster over REST when it connects, attributes speech to the participant's `name` (the verified DID), and disconnects the agent when the last listener stops, the last human leaves or the meeting ends. Fills in [D-16].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-13
+  affects: [F-2.6, F-2.7, F-2.8, F-3.4]
+  why: calls-service holds RealtimeKit's API key and protocol, and a Durable Object is EDGE's long-lived holder for an outbound socket, as discord-service's bot is. The process then needs no RealtimeKit knowledge in either environment.
+  rejected:
+    - The process's host opens the socket itself: compute-service would need RealtimeKit's protocol and a reconnect watchdog in its generic process host.
+```
+
+```mdl
+decision D-22: `MediaService` exposes devices and a preview before joining, the roster, remote tracks, the active speaker and raised hands, kept in the meeting's session store. It does not expose transcript events, chat, polls, recording, livestream, stage or breakout rooms. Fills in [D-15].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaService, F-1.2, F-1.6]
+  why: These are the call features the calls UI has today. Transcript events reach callers through `CallsService` ([D-14]), so one service owns listening.
+  rejected:
+    - Raised hands as broadcast messages: a broadcast is not kept, so a late joiner would miss a raised hand.
+```
+
+```mdl
+question Q-5: When does the app spawn the Meeting Participant Process locally rather than on EDGE?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1]
+  context: A local process listens only while its device is in the call, so it stops when that tab closes. An EDGE process needs the meeting's space replicated to EDGE.
+  options:
+    - EDGE whenever compute-service is reachable: local only in stories, tests and development without compute-service. Recommended, because the transcript then survives closed tabs.
+    - A setting: the user picks where the process runs.
+```
+
+```mdl
+decision D-23: `MediaService` is likely not the only service with access to the RealtimeKit client SDK.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [MediaService, CallsService]
+```
+
+```mdl
+decision D-24: The device's one SDK session is its own service, `RealtimeKitSession` from `@dxos/av`. `MediaService` joins and leaves it and drives its media; the local `CallsService` reads its transcript events and fails with `NotJoined` when the session is not in the room's call. `MediaService.join` takes a `RoomTicket`, which the app gets from `CallsService.joinRoom`. Fills in [D-23].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-20
+  affects: [RealtimeKitSession, MediaService, F-1.3, F-2.5]
+  why: RealtimeKit sends every speaker's segments to every joined client, so the device's session is enough to listen. A second session would put the device in the meeting twice. A shared session gives each service the part it needs, and neither service requires the other.
+  rejected:
+    - The local `CallsService` reads transcripts through `MediaService`: it ties listening to the media service, which has no other reason to carry transcripts.
+    - A second, listen-only SDK session: the device would appear in the meeting twice.
+```
+
+```mdl
+decision D-25: The EDGE implementation follows RealtimeKit's agent protocol: the agent is a participant added with a hidden preset, it connects with its participant token as `Bearer` and the `realtimekit.v1` subprotocol, takes final `transcript.received` events, which carry no segment id and whose `started_at` is when RealtimeKit received them, pings every 20 s, resumes with `connection_id` inside the 5 s grace period, and leaves at once when closed with code 1000. Fills in [D-16].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [SpeakerSegment, F-2.6, F-2.7, F-2.8]
+  source: https://developers.cloudflare.com/realtime/realtimekit/agents/
+```
+
+```mdl
+decision D-26: The Meeting Participant Process runs in its process Durable Object, and keeps the agent WebSocket alive there.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  supersedes: D-21
+  affects: [CallsService, F-2.6, F-2.7, F-2.8, F-3.5]
+```
+
+```mdl
+decision D-27: There is no room Durable Object.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  supersedes: D-10
+  affects: [F-2.1, F-2.2]
+```
+
+```mdl
+decision D-28: calls-service stays stateless. `joinRoom` takes the room's oldest active meeting, or creates one, lists again and takes the oldest; it checks the caller's membership of the space of the room's object; and calls-service mints every participant token, the agent's included, for compute-service through its WorkerEntrypoint. Fills in [D-27].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.1, F-2.2, F-2.6]
+  why: Listing again after a create makes two racing callers pick the same oldest meeting before either joins, with no coordination, and older clients that still use the swarm take the oldest too. The room id names an object, so membership needs only the space id in it.
+  rejected:
+    - A D1 table keyed by room: atomic, but only needed if RealtimeKit's list does not show a meeting created a moment earlier, which is not checked.
+```
+
+```mdl
+decision D-29: The EDGE `CallsService` implementation runs in the process's host. It reads the roster when it connects, attributes speech to the participant's verified DID, and closes the socket when the process stops listening, the last human leaves or RealtimeKit reports `session.ended`. One process per room, keyed by the room, means one agent per room. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-11
+  affects: [F-2.6, F-2.7, F-3.5, F-3.6]
+  why: With the socket in the process, nothing forwards events between workers, so the process host must keep the process running while it listens and restart it after an eviction. That host behaviour is not checked yet.
+```
+
+```mdl
+question Q-6: Without the swarm, how does a device learn which Meeting a Channel's call is for?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5]
+  context: A meeting's own call uses the Meeting's URI as its room id. A Channel's call gets a new Meeting when transcription starts, and today only the swarm's meeting activity tells other devices which one; the Meeting stores no link to the Channel.
+  options:
+    - A `room` field on `Meeting`: devices query the newest Meeting for the room in ECHO. Recommended, because only space members need it and ECHO replicates to them.
+    - The SDK session store: the meeting's URI is kept for the call's session only.
+```
+
+```mdl
+decision D-30: Part of `CallsService` is supported only locally: meeting administration (creating and listing meetings, adding participants and minting their tokens). The EDGE implementation fails when asked for it.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [CallsService, F-2.9]
+```
+
+```mdl
+decision D-31: `joinRoom` is the local-only operation and fails on EDGE with `NotSupported`; `participants` and `transcript` work in both environments. The EDGE implementation reaches calls-service only to look up the room's existing meeting, never creating one, and to get the agent's token. Fills in [D-30].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-2.9]
+  why: `joinRoom` creates meetings and mints tokens for a device that joins with media, which a process on EDGE never does. `participants` only reads, and the EDGE implementation reads the roster anyway when it connects. A room with no meeting has no call to listen to, so the EDGE implementation has no reason to create one.
+```
+
+```mdl
+decision D-32: A room id is the ECHO URI of the object the call is for.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [RoomTicket, F-2.2]
+```
+
+```mdl
+decision D-33: The transcript pipeline does only post-processing, such as entity extraction. It runs in a compute-service process, which has the space's `Database.Service`.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  supersedes: D-2
+  affects: [F-4]
+```
+
+```mdl
+decision D-34: Whether the process holds each line until entity extraction has run is an open question, [Q-2], not a decision.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  supersedes: D-1
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-35: `CallsService` should always use `meetingId`.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [CallsService]
+```
+
+```mdl
+decision D-36: `participants` and `transcript` take the RealtimeKit meeting id. Only `joinRoom` and a new `findMeeting` take a room id, since resolving a room to its meeting is where a room id is needed; `findMeeting` never creates a meeting or adds a participant. calls-service checks membership for a meeting-keyed call through the meeting's title, which is the room id. Fills in [D-35].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-19
+  affects: [CallsService, F-2.2, F-2.3, F-2.10, F-3.1]
+  why: A caller cannot know a room's meeting before resolving it, so the room operations must take the room id. After that, keying by meeting avoids a room lookup on every call, and the local `NotJoined` check compares the SDK's own `meta.meetingId`.
+```
+
+```mdl
+decision D-37: The local `participants` reads the SDK session while the device is in that meeting, and REST through calls-service otherwise. Fills in [D-36].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.3]
+  why: The joined session already has the roster, so a REST call would only add latency and load; before joining, the SDK has no session, and getting one would mean creating a meeting for a lobby.
+```
+
+```mdl
+decision D-38: The EDGE `transcript` connects the agent only when a human is in the call; otherwise it completes without connecting. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6]
+  why: A connected agent keeps a RealtimeKit session open and billed after everyone has left, so connecting to an empty meeting would start a session nobody uses.
+```
+
+```mdl
+decision D-39: Every participant sees whether a call is transcribed from the hidden agent's presence, exposed as `MediaState.transcribing`; a device that spawned a local process also shows that process's state. Fills in [D-36].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaState, F-5.1]
+  why: A participant outside the space cannot read the process's state in the space, yet scenario T-1 shows transcription on for all three participants. RealtimeKit's agent docs say clients receive a hidden agent's join and leave events; whether the SDK's roster lists the agent is not checked.
+```
