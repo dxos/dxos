@@ -180,6 +180,25 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
+  it.live('keeps a wake-up alarm armed while it listens', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const before = Date.now();
+        const handle = yield* spawn(meeting);
+        for (let turn = 0; turn < 200 && handle.alarmDueAt === null; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+
+        expect(handle.alarmDueAt).toBeGreaterThanOrEqual(before + MeetingParticipantProcess.WAKE_INTERVAL_MS);
+        yield* Queue.end(events);
+        expect((yield* untilEnded(handle))._tag).toBe('Success');
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+
   it.live('a failed transcript fails the process', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();

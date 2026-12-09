@@ -35,6 +35,12 @@ export type Input = Schema.Schema.Type<typeof Input>;
 const Accepted = Schema.Struct({ id: EntityId, key: Schema.String, event: CallsService.TranscriptEvent });
 type Accepted = Schema.Schema.Type<typeof Accepted>;
 
+/**
+ * While listening, the process keeps an alarm this far ahead: a host that evicts it (a Durable Object on EDGE) restarts
+ * it from the alarm, and the restart appends what was stored and listens again.
+ */
+export const WAKE_INTERVAL_MS = 30_000;
+
 /** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
 const SEEN_LIMIT = 500;
 
@@ -164,6 +170,7 @@ export const make = () =>
             yield* MeetingIdCell.set(meetingId);
             // Forked into the process's scope: a handler returns at once, and the listener lives as long as the process.
             listener = yield* listen(meetingId).pipe(Effect.forkIn(processScope));
+            yield* ctx.setAlarm(WAKE_INTERVAL_MS);
           });
 
         // Restarted after an eviction: what was accepted but not yet appended goes first, then the listener resumes.
@@ -175,12 +182,15 @@ export const make = () =>
 
         return {
           onAlarm: () =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               if (ended?.error) {
                 ctx.fail(ended.error);
               } else if (ended) {
                 ctx.succeed();
+              } else if (listener) {
+                return ctx.setAlarm(WAKE_INTERVAL_MS);
               }
+              return Effect.void;
             }),
           onInput: (input: Input) =>
             Effect.gen(function* () {
