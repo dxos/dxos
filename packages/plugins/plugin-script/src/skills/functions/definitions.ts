@@ -353,7 +353,8 @@ export const DeployPipeline = Operation.make({
     key: DXN.make('org.dxos.operation.script.deployPipeline'),
     name: 'Deploy pipeline',
     description:
-      'Deploys a pipeline, so its script runs by itself on every new item in its feed; or pauses a deployed one. ' +
+      'Switches a pipeline on, so its script runs by itself on every new item in its feed (on EDGE when its trigger is remote); or pauses one. ' +
+      'Nothing is published: each run reads the script as it is then, so an edit takes effect from the next run. ' +
       'Deploy only a pipeline whose last test passed, and only when the user asks.',
     icon: 'ph--rocket-launch--regular',
   },

@@ -908,10 +908,43 @@ export default Operation.make({
         expect(trigger.enabled).toBe(true);
         yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine), enabled: false }, { on: 'local' });
         expect(trigger.enabled).toBe(false);
+
+        // On EDGE too deploying publishes nothing: a trigger an earlier deploy left on a published function runs the
+        // Script again, which EDGE reads on every run.
+        const published = yield* Database.add(
+          Operation.serialize(
+            Operation.make({
+              meta: { key: DXN.make('com.example.operation.emailCounts'), name: 'Email counts' },
+              input: Schema.Void,
+              output: Schema.Void,
+            }),
+          ),
+        );
+        Obj.update(published, (published) => {
+          published.source = Ref.make(script);
+        });
+        Obj.update(trigger, (trigger) => {
+          trigger.remote = true;
+          trigger.runnable = Ref.make(published);
+        });
+        yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(trigger.enabled).toBe(true);
+        expect(trigger.remote).toBe(true);
+        expect(trigger.runnable?.uri).toBe(Ref.make(script).uri);
       },
       Effect.provide(
         testLayer(
-          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          [
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Sheet,
+            Routine.Routine,
+            Script.Script,
+            Trigger.Trigger,
+            Text.Text,
+            Operation.PersistentOperation,
+          ],
           OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
         ),
       ),

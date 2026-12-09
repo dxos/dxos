@@ -3,7 +3,6 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import React, { type ReactNode, useCallback, useContext, useMemo } from 'react';
@@ -12,13 +11,10 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
-import * as EffectEx from '@dxos/effect/EffectEx';
-import { Source } from '@dxos/pipeline';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -32,6 +28,7 @@ import { PipelineItems, PipelinePanel, PipelineSummary, RoutineForm, RoutineForm
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
+import { wireTriggers } from '../../util/index.ts';
 import { usePipeline } from './usePipeline.ts';
 import { RoutineTab, routineViewAspect } from './view-state.ts';
 
@@ -117,18 +114,10 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     ).finally(() => registry.set(runningAtom, false));
   }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
-  const handleDeploy = useCallback(async () => {
-    // A remote trigger runs on EDGE, which invokes only a deployed function: publish the action first, and stay
-    // paused if that fails.
-    if (!deployed && db && routine.triggers.some((ref) => ref.target?.remote === true)) {
-      const result = await invokePromise(
-        RoutineOperation.PublishRoutine,
-        { routine: Ref.make(subject) },
-        { spaceId: db.spaceId, notify: { error: ['publish-error.message', { ns: RoutineNamespace.key }] } },
-      );
-      if (result?.error) {
-        return;
-      }
+  const handleDeploy = useCallback(() => {
+    // A trigger an earlier deploy left on a published function goes back to the Script, which EDGE reads on every run.
+    if (!deployed && subject.spec) {
+      wireTriggers(subject);
     }
     for (const ref of routine.triggers) {
       const target = ref.target;
@@ -138,22 +127,21 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         });
       }
     }
-  }, [invokePromise, db, subject, routine.triggers, deployed]);
+  }, [subject, routine.triggers, deployed]);
 
   // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
   const resettable = trigger?.spec?.kind === 'feed';
   const handleReset = useCallback(() => {
-    const target = routine.triggers.at(0)?.target;
-    if (!target) {
+    if (!db) {
       return;
     }
-    resetFeedCursor(target);
-    // A script that reads through `Source.feed` keeps its own position on the feed, which the trigger's cursor does not move.
-    const feed = target.spec?.kind === 'feed' ? target.spec.feed?.target : undefined;
-    if (feed && db) {
-      void Source.reset(feed).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
-    }
-  }, [routine.triggers, db]);
+    // Through the trigger manager: a remote trigger's position is held by EDGE, which only it can rewind.
+    void invokePromise(
+      RoutineOperation.ResetRoutine,
+      { routine: Ref.make(subject) },
+      { spaceId: db.spaceId, notify: { error: ['reset-error.message', { ns: RoutineNamespace.key }] } },
+    );
+  }, [invokePromise, db, subject]);
 
   const menuActions = useArticleMenuActions({
     tabs,
@@ -315,7 +303,7 @@ type ArticleMenuActionsOptions = {
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
   /** Set for a pipeline: Run reads Run now, Reset rewinds it to its feed's start, and the Enable switch turns its trigger on. */
-  pipeline?: { deployed: boolean; handleDeploy: () => Promise<void>; handleReset?: () => void };
+  pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
 const useArticleMenuActions = ({
@@ -378,7 +366,7 @@ const useArticleMenuActions = ({
             disabled: !deployed && !canRun,
             testId: 'routine.toolbar.deploy',
           },
-          () => void handleDeploy(),
+          () => handleDeploy(),
         )
         .build();
     },

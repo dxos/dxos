@@ -114,9 +114,9 @@ describe('wire', () => {
     });
   });
 
-  // EDGE runs only a deployed function, so `PublishRoutine` points a remote trigger at the function its Script was
-  // published as; a later rewire (saving the trigger, say) must not point it back at the Script.
-  test('a remote trigger keeps the function its Script was published as', ({ expect }) => {
+  // EDGE runs a Script itself, reading its source on every run, so a remote trigger left on the function an earlier
+  // deploy published must come back to the Script or it keeps running what was published then.
+  test('a remote trigger goes back from the function its Script was published as to the Script', ({ expect }) => {
     const script = Script.make({ name: 'Pipeline' });
     const published = Operation.serialize(
       Operation.make({
@@ -140,15 +140,7 @@ describe('wire', () => {
     });
 
     wireTriggers(routine);
-    expect(remote.runnable?.target).toBe(published);
+    expect(remote.runnable?.target).toBe(script);
     expect(local.runnable?.target).toBe(script);
-
-    // A new action is not what the function was published from, so the trigger takes it.
-    const other = Script.make({ name: 'Other' });
-    Obj.update(routine, (routine) => {
-      routine.spec = { kind: 'runnable', runnable: Ref.make(other) };
-    });
-    wireTriggers(routine);
-    expect(remote.runnable?.target).toBe(other);
   });
 });

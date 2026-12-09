@@ -3,7 +3,6 @@
 //
 
 import type * as Instructions from '@dxos/compute/Instructions';
-import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import type * as Trigger from '@dxos/compute/Trigger';
 import { Obj, Ref } from '@dxos/echo';
@@ -26,20 +25,6 @@ const forOperation = (input: Record<string, unknown> | undefined): Record<string
 };
 
 /**
- * Whether a `remote` trigger already runs the function `runnable` was published as (`PublishRoutine`): EDGE invokes only
- * deployed functions, so such a trigger keeps the function rather than going back to the Script.
- */
-const runsPublished = (trigger: Trigger.Trigger, runnable: Ref.Ref<Obj.Unknown> | undefined): boolean => {
-  if (trigger.remote !== true || runnable === undefined) {
-    return false;
-  }
-  const current = trigger.runnable?.peek();
-  return (
-    Obj.instanceOf(Operation.PersistentOperation, current) && current.source?.uri.toString() === runnable.uri.toString()
-  );
-};
-
-/**
  * Wire the routine's owned triggers to dispatch its current action (`spec`): an instructions action sets each
  * trigger's `runnable` to RunInstructions with the owned instructions bound into `input`; an operation action
  * binds the operation directly and drops any stale instructions binding. Call after the action (`spec`) changes
@@ -53,11 +38,8 @@ export const wireTriggers = (routine: Routine.Routine): void => {
     if (!trigger) {
       continue;
     }
-    const published = !instructions && runsPublished(trigger, fn);
     Obj.update(trigger, (trigger) => {
-      if (!published) {
-        trigger.runnable = fn;
-      }
+      trigger.runnable = fn;
       trigger.input = instructions ? { input: {}, ...trigger.input, instructions } : forOperation(trigger.input);
     });
   }
