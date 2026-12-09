@@ -29,10 +29,11 @@ export const freeDisplay = () => {
   throw new Error('no free X display between :99 and :199');
 };
 
-/** Whether Xvfb and an ffmpeg with x11grab are on the path. */
+/** Whether Xvfb is on the path and ffmpeg has x11grab and libx264, which the grab encodes with. */
 export const canGrabX11 = () =>
   spawnSync('which', ['Xvfb']).status === 0 &&
-  (spawnSync(FFMPEG, ['-hide_banner', '-devices'], { encoding: 'utf8' }).stdout ?? '').includes('x11grab');
+  (spawnSync(FFMPEG, ['-hide_banner', '-devices'], { encoding: 'utf8' }).stdout ?? '').includes('x11grab') &&
+  (spawnSync(FFMPEG, ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout ?? '').includes('libx264');
 
 /**
  * Starts Xvfb with a screen of `size` device pixels.

@@ -9,8 +9,10 @@ import { describe, test } from 'vitest';
 import { EVAL_TOOL_NAME } from '@dxos/agent-code-mode';
 import { type ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Budget from '@dxos/compute/Budget';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import * as RecommendedServices from '@dxos/plugin-registry/RecommendedServices';
 
 import { CHAT_NAME, CLIP_NAME, PLAN_NAME, SCRAPE, TEASER, generate, planMarkdown, scrapedPlaces } from './model.ts';
 import { PLACES, weekendOf } from './places.ts';
@@ -128,7 +130,40 @@ describe('service-discovery scene', () => {
   });
 });
 
+const titleOf = (info: ServiceBroker.ServiceInfo): unknown =>
+  typeof info.metadata === 'object' && info.metadata !== null && 'title' in info.metadata
+    ? info.metadata.title
+    : undefined;
+
 describe('mock services', () => {
+  test('list every recommended listing a registry holds, so the Services page opens on a full grid', async ({
+    expect,
+  }) => {
+    const sources = registries();
+    const keys = RecommendedServices.RECOMMENDED_KEYS.filter((key) =>
+      sources.some((registry) => ServiceRegistry.nameOf(registry.id, key) !== undefined),
+    );
+    expect(keys.length).toBeGreaterThanOrEqual(10);
+    const broker = ServiceBroker.fromRegistries(sources);
+    for (const key of keys) {
+      const { services } = await EffectEx.runPromise(broker.search({ key }, {}));
+      expect(services.map((info) => info.key)).toEqual([key]);
+    }
+  });
+
+  test("the scripted programs' searches still find the services they call", async ({ expect }) => {
+    const broker = ServiceBroker.fromRegistries(registries());
+    const scrapers = await EffectEx.runPromise(broker.search({ text: 'google maps scraper', limit: 5 }, {}));
+    expect(scrapers.services.filter((info) => titleOf(info) === 'Google Maps Scraper').map((info) => info.key)).toEqual(
+      [ServiceRegistry.keyOf(APIFY, SCRAPER)],
+    );
+    const weather = await EffectEx.runPromise(broker.search({ text: 'weather', limit: 5 }, {}));
+    const forecast = weather.services.find(
+      (info) => info.methods.includes('forecast') && Budget.priceOf(info.metadata, {}, {}) === 0,
+    );
+    expect(forecast?.key).toBe(ServiceRegistry.keyOf(APIS_GURU, FORECAST));
+  });
+
   test('the scraper reports its listed price for the places it returns', async ({ expect }) => {
     const [, , apify] = registries();
     const [listing] = await EffectEx.runPromise(apify.search({ key: `${APIFY}/${SCRAPER}` }, {}));

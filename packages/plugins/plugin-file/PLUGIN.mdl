@@ -199,8 +199,8 @@ op CreateFromSource
     name?: string
   output: { object: File }
   errors:
-    FileTooLargeError: the base64 arm decodes to more than 1 MB, or a fetch exceeds 10 MB
-    FileReadError: the payload does not decode, or the URL is refused or does not answer
+    FileTooLargeError: the base64 arm decodes to more than 1 MB, or the bytes exceed what the space can store
+    FileReadError: the payload does not decode, the URL is refused or does not answer, or a fetch exceeds 10 MB
 ```
 
 ## Features
@@ -510,6 +510,15 @@ decision D-3: op:CreateFromSource files the new File in the space via SpaceOpera
   why: A file an agent saved was in the database but in no collection, so the navtree showed it only under Database while the documents the same agent wrote appeared under Collections.
   rejected:
     - Filing it from the caller: every agent program would have to repeat the step, and a model that forgets it leaves the file hidden.
+```
+
+```mdl
+decision D-4: op:CreateFromSource reports a fetch over 10 MB as FileReadError, as the handler already does, not FileTooLargeError.
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CreateFromSource]
+  why: The spec listed the fetch cap under FileTooLargeError, but safeFetchBytes throws on it and the handler wraps every fetch failure as FileReadError; the spec now says what callers receive.
 ```
 
 ## Appendix: Extension Definitions

@@ -19,6 +19,14 @@ const APIS_GURU = 'apis.guru';
 const MCP = 'registry.modelcontextprotocol.io';
 const APIFY = 'apify.com';
 
+/** A recommended listing as its registry would state it, trimmed to what a card shows. */
+const recommendedListing = (
+  registry: string,
+  name: string,
+  methods: string[],
+  metadata: ServiceRegistry.Metadata,
+): ServiceBroker.ServiceInfo => ServiceRegistry.listing({ registry, name, methods, metadata });
+
 const apisGuru = [
   ServiceRegistry.listing({
     registry: APIS_GURU,
@@ -78,6 +86,54 @@ const apisGuru = [
       },
     },
   }),
+  recommendedListing(APIS_GURU, 'wikimedia.org', ['getPageSummary', 'search'], {
+    source: APIS_GURU,
+    title: 'Wikimedia',
+    description: 'Wikipedia articles, page summaries and media, free and with no key.',
+    categories: ['open_data', 'media'],
+    url: 'https://wikimedia.org/api/rest_v1',
+    auth: 'none',
+  }),
+  recommendedListing(APIS_GURU, 'nasa.gov:apod', ['getApod'], {
+    source: APIS_GURU,
+    title: 'APOD',
+    description: "NASA's astronomy picture of the day, with its explanation.",
+    categories: ['open_data'],
+    url: 'https://api.nasa.gov/planetary',
+    auth: 'apiKey',
+  }),
+  recommendedListing(APIS_GURU, 'exchangerate-api.com', ['getLatest'], {
+    source: APIS_GURU,
+    title: 'ExchangeRate-API',
+    description: 'Currency conversion rates, updated daily.',
+    categories: ['financial'],
+    url: 'https://open.er-api.com/v6',
+    auth: 'none',
+  }),
+  recommendedListing(APIS_GURU, 'nytimes.com:article_search', ['articlesearch'], {
+    source: APIS_GURU,
+    title: 'Article Search API',
+    description: 'Search New York Times articles from 1851 to today.',
+    categories: ['media'],
+    url: 'https://api.nytimes.com/svc/search/v2',
+    auth: 'apiKey',
+  }),
+  recommendedListing(APIS_GURU, 'github.com', ['reposGet', 'issuesListForRepo', 'pullsList'], {
+    source: APIS_GURU,
+    title: 'GitHub v3 REST API',
+    description: 'Repositories, issues, pull requests and their reviews.',
+    categories: ['developer_tools'],
+    url: 'https://api.github.com',
+    auth: 'apiKey',
+  }),
+  recommendedListing(APIS_GURU, 'xkcd.com', ['getLatest', 'getComic'], {
+    source: APIS_GURU,
+    title: 'XKCD',
+    description: 'The latest xkcd comic, or any by number.',
+    categories: ['entertainment'],
+    url: 'https://xkcd.com',
+    auth: 'none',
+  }),
 ];
 
 const mcp = [
@@ -109,6 +165,20 @@ const mcp = [
         },
       },
     },
+  }),
+  recommendedListing(MCP, 'com.microsoft/microsoft-learn-mcp', ['microsoftDocsSearch', 'microsoftDocsFetch'], {
+    source: MCP,
+    title: 'Microsoft Learn MCP',
+    description: 'Search and read Microsoft documentation.',
+    url: 'https://learn.microsoft.com/api/mcp',
+    auth: 'none',
+  }),
+  recommendedListing(MCP, 'ai.exa/exa', ['webSearchExa', 'crawlingExa'], {
+    source: MCP,
+    title: 'Exa',
+    description: 'Web search and page crawling built for agents.',
+    url: 'https://mcp.exa.ai/mcp',
+    auth: 'none',
   }),
 ];
 
@@ -176,11 +246,39 @@ const apify = [
       users: 3_204,
     },
   }),
+  recommendedListing(APIFY, 'apify/website-content-crawler', ['run'], {
+    source: APIFY,
+    title: 'Website Content Crawler',
+    description: 'Crawls a site and returns its pages as clean text and Markdown for an agent to read.',
+    categories: ['AI', 'DEVELOPER_TOOLS'],
+    url: 'https://apify.com/apify/website-content-crawler',
+    auth: 'apiKey',
+    pricing: { model: 'FREE', free: true },
+    pricingModel: 'FREE',
+  }),
+  recommendedListing(APIFY, 'streamers/youtube-scraper', ['run'], {
+    source: APIFY,
+    title: 'YouTube Scraper',
+    description: 'Videos, channels and their view, like and subscriber counts.',
+    categories: ['VIDEOS', 'SOCIAL_MEDIA'],
+    url: 'https://apify.com/streamers/youtube-scraper',
+    auth: 'apiKey',
+    pricing: { model: 'PAY_PER_EVENT', free: false, primaryEvent: 'video', primaryEventUsd: 0.005 },
+    pricingModel: 'PAY_PER_EVENT',
+    priceUsd: 0.005,
+  }),
 ];
 
-const provider = (key: string, methods: string[], title: string, description: string): ServiceBroker.ServiceInfo => ({
+const provider = (
+  key: string,
+  methods: string[],
+  title: string,
+  description: string,
+  contract?: string,
+): ServiceBroker.ServiceInfo => ({
   id: key,
   key,
+  ...(contract !== undefined ? { contract } : {}),
   host: 'local',
   lifecycle: 'space',
   kind: 'contract',
@@ -205,6 +303,13 @@ export const composerServices: readonly ServiceBroker.ServiceInfo[] = [
     'Events in the calendars this space syncs.',
   ),
   provider('org.dxos.service.mailbox', ['search', 'send'], 'Mailbox', 'Search and send mail from a synced mailbox.'),
+  provider(
+    'org.dxos.service.studio.videoGenerator/mock',
+    ['generate'],
+    'Mock video model',
+    'Short clips from a prompt, priced per second.',
+    'org.dxos.service.studio.videoGenerator',
+  ),
 ];
 
 export type MockRegistryOptions = {
