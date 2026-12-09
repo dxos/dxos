@@ -11,14 +11,12 @@ import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
-import { type ContactGraph, buildContactGraph, getIdentityIndex } from '@dxos/extractor-lib';
+import { type ContactGraph, buildContactGraph, deriveCorrespondents, getIdentityIndex } from '@dxos/extractor-lib';
 import { log } from '@dxos/log';
 import { Pipeline, Stage } from '@dxos/pipeline';
 import { Message } from '@dxos/types';
 
 import { InboxOperation } from '#types';
-
-import { deriveCorrespondents } from './correspondence.ts';
 
 /**
  * Materializes the user's correspondents as Person objects: derives "anyone I have sent or replied

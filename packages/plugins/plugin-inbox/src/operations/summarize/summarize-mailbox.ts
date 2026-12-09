@@ -16,21 +16,14 @@ import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { normalizeEmail } from '@dxos/extractor-lib';
 import { log } from '@dxos/log';
 import { Message, Person } from '@dxos/types';
-import { trim } from '@dxos/util';
 
 import * as InboxOperation from '../../types/InboxOperation.ts';
 import * as Mailbox from '../../types/Mailbox.ts';
 import { isAiUnavailableCause } from '../extractor/ai-gate.ts';
 import { withMailboxLock } from '../mailbox-lock.ts';
+import { SUMMARY_PROMPT } from './summary-prompt.ts';
 
 const DEFAULT_MODEL = 'com.anthropic.model.claude-haiku-4-5.default';
-
-const SUMMARY_PROMPT = trim`
-  Summarize this email conversation in one or two plain sentences for someone triaging their inbox:
-  where the exchange stands now, and any action or deadline it leaves open. Cover the whole thread
-  rather than only its latest message, and prefer the most recent state when messages disagree. No
-  preamble, no greeting, no bullet points — just the summary.
-`;
 
 /** Per-message body cap in a thread transcript, so a long exchange still fits one prompt. */
 const MAX_MESSAGE_CHARS = 2_000;

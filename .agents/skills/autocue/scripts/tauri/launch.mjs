@@ -20,6 +20,7 @@ import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import { freeDisplay } from '../x11.mjs';
 import { createTauriPage } from './page.mjs';
 import { startSnapshotRecorder, startX11Recorder } from './recorder.mjs';
 import { createSession } from './webdriver.mjs';
@@ -51,16 +52,6 @@ const waitForHttp = async (url, timeout, what) => {
     await sleep(200);
   }
   throw new Error(`${what} did not answer on ${url} within ${timeout}ms`);
-};
-
-/** A free X display number: the lock file Xvfb writes is the only reliable sign one is taken. */
-const freeDisplay = () => {
-  for (let number = 99; number < 200; number++) {
-    if (!existsSync(`/tmp/.X${number}-lock`)) {
-      return `:${number}`;
-    }
-  }
-  throw new Error('no free X display between :99 and :199');
 };
 
 /**

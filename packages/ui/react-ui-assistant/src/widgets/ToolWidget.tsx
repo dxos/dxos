@@ -76,7 +76,7 @@ export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect }
  * and reasoning join the same list because they narrate the same run: emitted as their own widgets
  * they broke a run into a panel per call.
  */
-type ToolEntry = {
+export type ToolEntry = {
   id: string;
   kind: 'call' | 'status' | 'reasoning';
   /** Present tense while the call is unanswered, which is what the summary advertises. */
@@ -107,10 +107,10 @@ const callTitle = (block: ContentBlock.ToolCall): string =>
 /**
  * Groups a run's blocks by row.
  *
- * Calls are keyed on `toolCallId` where the transport supplies one; a result without it answers the
- * most recent unanswered call, which is the order the runtime emits them in.
+ * Calls are keyed on `toolCallId` where the transport supplies one, and a result answers the call with
+ * its id; a result without one answers the most recent unanswered call, the order the runtime emits them in.
  */
-const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
+export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
   const entries: ToolEntry[] = [];
   const indexById = new Map<string, number>();
 
@@ -163,12 +163,17 @@ const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
             entries[previous] = entry;
           }
         } else {
-          entry = pending();
+          const index = block.toolCallId === undefined ? undefined : indexById.get(block.toolCallId);
+          entry = index === undefined ? pending() : entries[index];
         }
         if (!entry) {
           break;
         }
         entry.active = false;
+        // What the call turned out to do, which its result knows and its call could not (a code-mode `eval`'s services).
+        if (block.displayName) {
+          entry.title = block.displayName;
+        }
         if (block.error) {
           entry.error = block.error;
         } else {
