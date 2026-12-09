@@ -87,6 +87,13 @@ const sheetOperations = (cells: Record<string, string | number>) =>
     }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
   );
 
+/** The app keeps its operations' records in the registry, which is where a script's `dxn:` import finds them. */
+const registerOperations = (handlers: OperationHandlerSet.OperationHandlerSet) =>
+  Effect.gen(function* () {
+    const { db } = yield* Database.Service;
+    db.registry.add(handlers.definitions().map((definition) => Operation.serialize(definition)));
+  });
+
 const message = (email: string, text = 'Hi') =>
   Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text }] });
 
@@ -651,13 +658,7 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
-        // The app keeps its operations' records in the registry, where the example's `dxn:` import finds setRange.
-        const { db } = yield* Database.Service;
-        db.registry.add(
-          sheetOperations(cells)
-            .definitions()
-            .map((definition) => Operation.serialize(definition)),
-        );
+        yield* registerOperations(sheetOperations(cells));
         yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
         yield* Database.flush({ indexes: true });
 
@@ -683,6 +684,7 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(companyCells));
         yield* Feed.append(feed, [
           message('ada@lumen.example'),
           message('eli@gmail.com'),
@@ -868,6 +870,7 @@ export default Operation.make({
         const feed = yield* Database.add(Feed.make());
         const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(pipelineCells));
         yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
         yield* Database.flush({ indexes: true });
 
@@ -959,6 +962,7 @@ export default Operation.make({
         const feed = yield* Database.add(Feed.make());
         const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(convertedCells));
         yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
         yield* Database.flush({ indexes: true });
 
