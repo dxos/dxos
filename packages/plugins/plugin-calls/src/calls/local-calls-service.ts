@@ -11,7 +11,6 @@ import {
   type RealtimeKitRemoteParticipant,
   type RealtimeKitSelf,
   type RealtimeKitSessionApi,
-  transcriptStarted,
 } from '@dxos/av';
 import { type CallsServiceClient } from '@dxos/client/calls';
 import * as Service from '@dxos/compute/Service';
@@ -53,7 +52,7 @@ const toParticipant = (
 ): CallsService.Participant => ({
   identity: participant.name ?? '',
   device,
-  host: participant.isHost ?? false,
+  host: 'isHost' in participant ? (participant.isHost ?? false) : false,
   hidden: ('flags' in participant && participant.flags?.hiddenParticipant) ?? false,
   audio: participant.audioEnabled ?? false,
   video: participant.videoEnabled ?? false,
@@ -108,7 +107,7 @@ export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOpti
                 return;
               }
               seen.add(transcript.id);
-              Queue.offerUnsafe(queue, { speaker: transcript.name, text, started: transcriptStarted(transcript) });
+              Queue.offerUnsafe(queue, { speaker: transcript.name, text, started: transcript.date.toISOString() });
             });
             // The stream ends when the device leaves this meeting.
             const unsubscribeSession = session.changed.on((current) => {

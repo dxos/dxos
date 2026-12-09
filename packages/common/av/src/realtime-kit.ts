@@ -9,7 +9,6 @@ export interface RealtimeKitSelf {
   readonly id: string;
   /** The participant name, which calls-service sets to the verified identity DID. */
   readonly name?: string;
-  readonly isHost?: boolean;
   readonly audioEnabled?: boolean;
   readonly videoEnabled?: boolean;
   readonly screenShareEnabled?: boolean;
@@ -52,9 +51,8 @@ export interface RealtimeKitTranscript {
   peerId: string;
   transcript: string;
   isPartialTranscript: boolean;
-  /** The SDK types the time as `date`; RealtimeKit's docs call it `timestamp` (epoch ms), so both are read. */
-  date?: Date;
-  timestamp?: number;
+  /** When RealtimeKit received the segment. */
+  date: Date;
 }
 
 /** WebRTC send-side stats for each locally-published track. */
@@ -78,12 +76,6 @@ export interface RealtimeKitMeeting {
 
 /** Joins a RealtimeKit meeting with a participant token minted by calls-service. */
 export type ConnectRealtimeKit = (authToken: string) => Promise<RealtimeKitMeeting>;
-
-/** Time of a transcript as an ISO string, from either field RealtimeKit sends, else now. */
-export const transcriptStarted = ({ date, timestamp }: RealtimeKitTranscript): string => {
-  const time = date instanceof Date ? date.getTime() : timestamp;
-  return new Date(time !== undefined && Number.isFinite(time) ? time : Date.now()).toISOString();
-};
 
 /** Binds {@link RealtimeKitMeeting} to the real SDK, imported lazily so it loads only when a session starts. */
 export const connectRealtimeKit: ConnectRealtimeKit = async (authToken) => {

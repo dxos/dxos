@@ -7,7 +7,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { Event, sleep, synchronized } from '@dxos/async';
-import { type RealtimeKitSessionApi, transcriptStarted } from '@dxos/av';
+import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
 import { type Identity } from '@dxos/halo';
@@ -430,7 +430,7 @@ export class CallManager extends Resource {
         // final text, and a transcript keeps only what was finally said.
         const text = event.transcript.trim();
         if (event.peerId === meeting.self.id && !event.isPartialTranscript && text.length > 0) {
-          this.transcript.emit({ _tag: 'transcript', started: transcriptStarted(event), text });
+          this.transcript.emit({ _tag: 'transcript', started: event.date.toISOString(), text });
         }
       });
       ctx.onDispose(unsubscribe);
