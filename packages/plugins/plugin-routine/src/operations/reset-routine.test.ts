@@ -31,50 +31,55 @@ const PIPELINE = 'extract';
 /** What the feed holds. */
 const Item = Type.makeObject(DXN.make('com.example.type.item', '0.1.0'))(Schema.Struct({ text: Schema.String }));
 
-/** What the manager saw at each rewind: the trigger, and where the script's own position on the feed stood then. */
-const resets: { trigger: string; remote: boolean; scriptAtStart: boolean }[] = [];
+type Reset = { trigger: string; remote: boolean; scriptAtStart: boolean };
 
-/** The feed whose script position the manager reads when it is asked to rewind. */
-let observed: Feed.Feed | undefined;
+/**
+ * Stands in for the aggregate manager, whose real implementation rewinds a `remote` trigger on EDGE over HTTP, and
+ * records what it saw at each rewind: the trigger, and where the script's own position on `watch`'s feed stood then.
+ */
+const recordingManager = () => {
+  const resets: Reset[] = [];
+  const watch: { feed?: Feed.Feed } = {};
+  const layer = Layer.succeed(Trigger.ManagerService, {
+    triggers: Atom.make<readonly Trigger.State[]>([]),
+    localDispatcherEnabled: false,
+    invokeTrigger: () => Effect.void,
+    resetTrigger: ({ trigger }) =>
+      trigger.spec?.kind !== 'feed'
+        ? Effect.fail(new Trigger.TriggerNotResettableError(trigger.id))
+        : Effect.sync(() => {
+            resets.push({
+              trigger: trigger.id,
+              remote: trigger.remote === true,
+              scriptAtStart: watch.feed !== undefined && Source.cursor(watch.feed, PIPELINE) === Feed.START,
+            });
+          }),
+    runPending: () => Effect.void,
+  });
+  return { resets, watch, layer };
+};
 
-/** Stands in for the aggregate manager, whose real implementation rewinds a `remote` trigger on EDGE over HTTP. */
-const TestManager = Layer.succeed(Trigger.ManagerService, {
-  triggers: Atom.make<readonly Trigger.State[]>([]),
-  localDispatcherEnabled: false,
-  invokeTrigger: () => Effect.void,
-  resetTrigger: ({ trigger }) =>
-    trigger.spec?.kind !== 'feed'
-      ? Effect.fail(new Trigger.TriggerNotResettableError(trigger.id))
-      : Effect.sync(() => {
-          resets.push({
-            trigger: trigger.id,
-            remote: trigger.remote === true,
-            scriptAtStart: observed !== undefined && Source.cursor(observed, PIPELINE) === Feed.START,
-          });
-        }),
-  runPending: () => Effect.void,
-});
-
-const TestLayer = AssistantTestLayer({
-  operationHandlers: OperationHandlerSet.make(ResetRoutineHandler),
-  types: [Routine.Routine, Trigger.Trigger, Script.Script, Feed.Feed, Item],
-  disableLlmMemoization: true,
-  // `ResetRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
-  extraServices: Layer.mergeAll(
-    Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
-    TestManager,
-  ),
-});
+const testLayer = (manager: Layer.Layer<Trigger.ManagerService>) =>
+  AssistantTestLayer({
+    operationHandlers: OperationHandlerSet.make(ResetRoutineHandler),
+    types: [Routine.Routine, Trigger.Trigger, Script.Script, Feed.Feed, Item],
+    disableLlmMemoization: true,
+    // `ResetRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
+    extraServices: Layer.mergeAll(
+      Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
+      manager,
+    ),
+  });
 
 describe('ResetRoutine', () => {
   for (const remote of [true, false]) {
     it.effect(
       `rewinds the script's position before it hands a ${remote ? 'remote' : 'local'} feed trigger to the manager`,
-      Effect.fnUntraced(
-        function* ({ expect }) {
-          resets.length = 0;
+      Effect.fnUntraced(function* ({ expect }) {
+        const { resets, watch, layer } = recordingManager();
+        yield* Effect.gen(function* () {
           const { routine, trigger, feed } = yield* addPipeline(remote);
-          observed = feed;
+          watch.feed = feed;
           // A run moves the script's own position past what it read.
           yield* Source.feed(feed, { name: PIPELINE, filter: Filter.type(Item) }, () => Effect.void);
           expect(Source.cursor(feed, PIPELINE)).not.toBe(Feed.START);
@@ -83,18 +88,16 @@ describe('ResetRoutine', () => {
 
           // EDGE replays as soon as the trigger is rewound, so the script's position must already be at the start.
           expect(resets).toEqual([{ trigger: trigger.id, remote, scriptAtStart: true }]);
-        },
-        Effect.provide(TestLayer),
-        TestHelpers.provideTestContext,
-      ),
+        }).pipe(Effect.provide(testLayer(layer)));
+      }, TestHelpers.provideTestContext),
     );
   }
 
   it.effect(
     'refuses a routine whose trigger keeps no position',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        resets.length = 0;
+    Effect.fnUntraced(function* ({ expect }) {
+      const { resets, layer } = recordingManager();
+      yield* Effect.gen(function* () {
         const script = yield* Database.add(Script.make({ name: 'Scan', source: 'return 1;' }));
         const trigger = Trigger.make({ enabled: true, spec: Trigger.specTimer('*/10 * * * *') });
         const routine = yield* Database.add(
@@ -108,10 +111,8 @@ describe('ResetRoutine', () => {
 
         expect(exit._tag).toBe('Failure');
         expect(resets).toEqual([]);
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
+      }).pipe(Effect.provide(testLayer(layer)));
+    }, TestHelpers.provideTestContext),
   );
 });
 

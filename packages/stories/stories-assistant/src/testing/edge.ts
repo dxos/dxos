@@ -13,7 +13,10 @@ import { type Client } from '@dxos/react-client';
 export const provisionEdgeAgent = async (client: Client): Promise<void> => {
   const service = client.services.services.EdgeAgentService;
   if (!service) {
-    throw new Error('The client exposes no EdgeAgentService; the story config enables no EDGE features.');
+    const edge = client.config.values.runtime?.services?.edge?.url ?? 'none';
+    throw new Error(
+      `The client exposes no EdgeAgentService (EDGE: ${edge}); the story config enables no EDGE features.`,
+    );
   }
   await service.createAgent(undefined, { timeout: 30_000 });
 };
