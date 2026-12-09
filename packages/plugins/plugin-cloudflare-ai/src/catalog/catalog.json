@@ -1,0 +1,513 @@
+{
+  "source": "https://developers.cloudflare.com/ai/models/",
+  "models": [
+    {
+      "id": "alibaba/hh1-t2v",
+      "name": "HappyHorse 1.0 T2V",
+      "vendor": "Alibaba",
+      "description": "Alibaba's HappyHorse 1.0 text-to-video model. Generates videos from a text prompt with configurable resolution, aspect ratio, and duration (3-15s).",
+      "prices": {
+        "default": 0.28,
+        "1080p": 0.28,
+        "720p": 0.14
+      },
+      "duration": {
+        "min": 3,
+        "max": 15
+      },
+      "resolutions": ["720P", "1080P"]
+    },
+    {
+      "id": "alibaba/hh1.1-t2v",
+      "name": "HappyHorse 1.1 T2V",
+      "vendor": "Alibaba",
+      "description": "Alibaba's HappyHorse 1.1 text-to-video model. Generates videos from a text prompt with stronger dynamic expressiveness, better visual quality, and improved instruction following over 1.0. Configurable resolution, aspect ratio, and duration (3-15s).",
+      "prices": {
+        "default": 0.18,
+        "1080p": 0.18,
+        "720p": 0.14
+      },
+      "duration": {
+        "min": 3,
+        "max": 15
+      },
+      "resolutions": ["720P", "1080P"]
+    },
+    {
+      "id": "alibaba/wan-3.0",
+      "name": "Wan 3.0 Video",
+      "vendor": "Alibaba",
+      "description": "Alibaba's Wan 3.0 text-to-video model. Generates cinematic videos from text prompts with adaptive aspect ratio, 480P, 720P, or 1080P resolution, and configurable duration.",
+      "prices": {
+        "default": 0.05,
+        "1080p": 0.2,
+        "480p": 0.05,
+        "720p": 0.1
+      },
+      "duration": {
+        "min": 1,
+        "max": 15
+      },
+      "resolutions": ["480P", "720P", "1080P"]
+    },
+    {
+      "id": "alibaba/wan-3.0-prime",
+      "name": "Wan 3.0 Prime Video",
+      "vendor": "Alibaba",
+      "description": "Alibaba's Wan 3.0 Prime text-to-video model. Generates cinematic videos from text prompts with adaptive aspect ratio, 480P, 720P, or 1080P resolution, and configurable duration.",
+      "prices": {
+        "default": 0.068,
+        "1080p": 0.28,
+        "480p": 0.068,
+        "720p": 0.14
+      },
+      "duration": {
+        "min": 1,
+        "max": 15
+      },
+      "resolutions": ["480P", "720P", "1080P"]
+    },
+    {
+      "id": "bytedance/seedance-1-pro",
+      "name": "Seedance 1.0 Pro",
+      "vendor": "ByteDance",
+      "description": "ByteDance's first-generation cinematic video model. Generates 1080p video from text or images with strong prompt adherence, stable motion, and native multi-shot narrative coherence. Supports first/last-frame image-to-video and image references.",
+      "prices": {
+        "default": 0.05148,
+        "1080p": 0.1224,
+        "480p": 0.0243,
+        "720p": 0.05148
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p", "1080p"]
+    },
+    {
+      "id": "bytedance/seedance-1-pro-fast",
+      "name": "Seedance 1.0 Pro Fast",
+      "vendor": "ByteDance",
+      "description": "A speed- and cost-optimized variant of Seedance 1.0 Pro, delivering roughly 30-60% faster inference at about 60% lower cost while keeping the same capability surface. Suited to rapid iteration, storyboarding, and platform-scale video workloads.",
+      "prices": {
+        "default": 0.020592,
+        "1080p": 0.04896,
+        "480p": 0.00972,
+        "720p": 0.020592
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p", "1080p"]
+    },
+    {
+      "id": "bytedance/seedance-1.5-pro",
+      "name": "Seedance 1.5 Pro",
+      "vendor": "ByteDance",
+      "description": "ByteDance's joint audio-video model. A dual-branch diffusion transformer generates synchronized native audio and video in a single pass, giving millisecond-precision lip-sync across English, Mandarin, Japanese, Korean, Spanish, Portuguese, Indonesian, and Chinese dialects, plus cinematic camera control and character consistency at up to 1080p.",
+      "prices": {
+        "default": 0.0247104,
+        "1080p": 0.058752,
+        "1080p w/ audio": 0.117504,
+        "480p": 0.011664,
+        "480p w/ audio": 0.023328,
+        "720p": 0.0247104,
+        "720p w/ audio": 0.0494208
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p", "1080p"]
+    },
+    {
+      "id": "bytedance/seedance-2.0",
+      "name": "Seedance 2.0",
+      "vendor": "ByteDance",
+      "description": "ByteDance's next-generation video model with a unified multimodal architecture. Generates high-quality video with synchronized audio from text, images, video clips, and audio inputs. Supports multimodal references (up to 9 images, 3 videos, 3 audio files), native audio generation, video editing, video extension, intelligent duration, and adaptive aspect ratio.",
+      "prices": {
+        "default": 0.15,
+        "1080p non-video input": 0.37,
+        "1080p video input": 0.914,
+        "480p non-video input": 0.07,
+        "480p video input": 0.172,
+        "4k non-video input": 0.78,
+        "4k video input": 1.866,
+        "720p non-video input": 0.15,
+        "720p video input": 0.372
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p", "1080p", "4k"]
+    },
+    {
+      "id": "bytedance/seedance-2.0-fast",
+      "name": "Seedance 2.0 Fast",
+      "vendor": "ByteDance",
+      "description": "Faster variant of ByteDance's Seedance 2.0 video model. Trades some quality for speed while sharing the same multimodal architecture. Supports text-to-video, image-to-video, native audio generation, multimodal references (images, videos, audio), video editing, and video extension.",
+      "prices": {
+        "default": 0.12,
+        "480p non-video input": 0.06,
+        "480p video input": 0.132,
+        "720p non-video input": 0.12,
+        "720p video input": 0.286
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p"]
+    },
+    {
+      "id": "bytedance/seedance-2.0-mini",
+      "name": "Seedance 2.0 Mini",
+      "vendor": "ByteDance",
+      "description": "ByteDance's compact, cost-efficient video generation model from the Seedance 2.0 family. Supports text-to-video, image-to-video, reference video, and reference audio for background music. Ideal for high-volume workloads where speed and cost matter.",
+      "prices": {
+        "default": 0.09,
+        "480p non-video input": 0.04,
+        "480p video input": 0.084,
+        "720p non-video input": 0.09,
+        "720p video input": 0.182
+      },
+      "duration": {
+        "min": 4,
+        "max": 12,
+        "default": 5
+      },
+      "resolutions": ["480p", "720p"]
+    },
+    {
+      "id": "bytedance/seedance-2.5",
+      "name": "Seedance 2.5",
+      "vendor": "ByteDance",
+      "description": "ByteDance's next-generation video model with a unified multimodal reference-to-video architecture. Generates video from text, up to 30 reference images, 10 reference videos, and 10 reference audio clips — including audio-only input with no image or video required. Supports first/last-frame image-to-video, video editing, video extension, intelligent duration (including automatic selection), and adaptive aspect ratio.",
+      "prices": {
+        "default": 0.2312,
+        "480p non-video input": 0.1028,
+        "480p video input": 0.4304,
+        "720p non-video input": 0.2312,
+        "720p video input": 0.9676
+      },
+      "duration": {
+        "default": 5
+      },
+      "resolutions": ["480p", "720p", "1080p", "4k"]
+    },
+    {
+      "id": "google/veo-3.1",
+      "name": "Veo 3.1",
+      "vendor": "Google",
+      "description": "Google's latest video generation model with improved quality, motion, and audio generation.",
+      "prices": {
+        "default": 0.4,
+        "1080p": 0.2,
+        "1080p w/ audio": 0.4,
+        "4k": 0.4,
+        "4k w/ audio": 0.6,
+        "720p": 0.2,
+        "720p w/ audio": 0.4
+      },
+      "duration": {
+        "default": "6s",
+        "values": ["4s", "6s", "8s"]
+      },
+      "resolutions": ["720p", "1080p"]
+    },
+    {
+      "id": "google/veo-3.1-fast",
+      "name": "Veo 3.1 Fast",
+      "vendor": "Google",
+      "description": "A faster version of Veo 3.1 optimized for lower latency while maintaining high-quality video and audio output.",
+      "prices": {
+        "default": 0.08,
+        "1080p": 0.1,
+        "1080p w/ audio": 0.12,
+        "4k": 0.25,
+        "4k w/ audio": 0.3,
+        "720p": 0.08,
+        "720p w/ audio": 0.1
+      },
+      "duration": {
+        "default": "6s",
+        "values": ["4s", "6s", "8s"]
+      },
+      "resolutions": ["720p", "1080p"]
+    },
+    {
+      "id": "klingai/kling-v3",
+      "name": "Kling v3",
+      "vendor": "Kling",
+      "description": "Kling V3 is Kling AI's text-to-video model with audio generation support.",
+      "prices": {
+        "default": 0.112,
+        "default w/ audio": 0.168
+      },
+      "duration": {
+        "min": 3,
+        "max": 15,
+        "default": 5
+      },
+      "resolutions": []
+    },
+    {
+      "id": "klingai/kling-v3-omni",
+      "name": "Kling v3 Omni",
+      "vendor": "Kling",
+      "description": "Kling V3 Omni is Kling AI's multimodal video generation model supporting text-to-video with audio.",
+      "prices": {
+        "default": 0.113,
+        "default w/ audio": 0.145
+      },
+      "duration": {
+        "min": 3,
+        "max": 15,
+        "default": 5
+      },
+      "resolutions": []
+    },
+    {
+      "id": "klingai/kling-v4",
+      "name": "Kling 4.0",
+      "vendor": "Kling",
+      "description": "Kling 4.0 is Kling AI's video generation model for text-to-video and multi-keyframe image-to-video, producing up to 30 seconds of 720p or 1080p video from prompts of up to 26,000 characters and up to 10 keyframes.",
+      "prices": {
+        "default": 0.235,
+        "1080p": 0.235,
+        "720p": 0.157
+      },
+      "duration": {
+        "min": 3,
+        "max": 30,
+        "default": 5
+      },
+      "resolutions": ["720p", "1080p"]
+    },
+    {
+      "id": "klingai/kling-v4-flash",
+      "name": "Kling 4.0 Flash",
+      "vendor": "Kling",
+      "description": "Kling 4.0 Flash is Kling AI's fast text-to-video model, producing 3 to 20 seconds of 720p video from prompts of up to 26,000 characters.",
+      "prices": {
+        "default": 0.094,
+        "720p": 0.094
+      },
+      "duration": {
+        "min": 3,
+        "max": 20,
+        "default": 5
+      },
+      "resolutions": ["720p"]
+    },
+    {
+      "id": "kwaivgi/kling-v2.6",
+      "name": "Kling v2.6",
+      "vendor": "Kling",
+      "description": "Kling v2.6 generates cinematic 5- or 10-second videos with synchronized audio from text prompts or a base64-encoded starting image. It supports 16:9, 9:16, and 1:1 aspect ratios, with optional negative prompts and standard or pro quality modes.",
+      "prices": {
+        "default": 0.07,
+        "default w/ audio": 0.14
+      },
+      "duration": {
+        "default": "5",
+        "values": ["5", "10"]
+      },
+      "resolutions": []
+    },
+    {
+      "id": "lightricks/ltx-2-3-fast",
+      "name": "LTX-2.3 Fast",
+      "vendor": "Lightricks",
+      "description": "Lightricks LTX-2.3 Fast is a low-cost video generation model for text-to-video and image-to-video, with synchronized audio, first-to-last frame control, portrait and landscape output up to 4K, and clips up to 20 seconds.",
+      "prices": {
+        "default": 0.03,
+        "1080p": 0.06,
+        "2k": 0.12,
+        "4k": 0.24,
+        "720p": 0.03
+      },
+      "duration": {
+        "default": 8
+      },
+      "resolutions": [
+        "1280x720",
+        "720x1280",
+        "1920x1080",
+        "1080x1920",
+        "2560x1440",
+        "1440x2560",
+        "3840x2160",
+        "2160x3840"
+      ]
+    },
+    {
+      "id": "lightricks/ltx-2-3-pro",
+      "name": "LTX-2.3 Pro",
+      "vendor": "Lightricks",
+      "description": "Lightricks LTX-2.3 Pro is a high-fidelity video generation model for text-to-video and image-to-video, with synchronized audio, first-to-last frame control, and portrait and landscape output up to 4K, in 6, 8 or 10 second clips.",
+      "prices": {
+        "default": 0.04,
+        "1080p": 0.08,
+        "2k": 0.16,
+        "4k": 0.32,
+        "720p": 0.04
+      },
+      "duration": {
+        "default": 8
+      },
+      "resolutions": [
+        "1280x720",
+        "720x1280",
+        "1920x1080",
+        "1080x1920",
+        "2560x1440",
+        "1440x2560",
+        "3840x2160",
+        "2160x3840"
+      ]
+    },
+    {
+      "id": "minimax/hailuo-2.3",
+      "name": "MiniMax Hailuo 2.3",
+      "vendor": "MiniMax",
+      "description": "A high-fidelity video generation model optimized for realistic human motion, cinematic VFX, expressive characters, and strong prompt and style adherence across text-to-video and image-to-video workflows.",
+      "prices": {
+        "default": 0.047
+      },
+      "duration": {
+        "default": 6
+      },
+      "resolutions": ["768P", "1080P"]
+    },
+    {
+      "id": "pixverse/v5.6",
+      "name": "Pixverse v5.6",
+      "vendor": "PixVerse",
+      "description": "Pixverse v5.6 is a video generation model supporting text-to-video and image-to-video with audio generation, customizable aspect ratios, and up to 1080p output.",
+      "prices": {
+        "default": 0.08
+      },
+      "duration": {
+        "default": 5
+      },
+      "resolutions": []
+    },
+    {
+      "id": "pixverse/v6",
+      "name": "Pixverse v6",
+      "vendor": "PixVerse",
+      "description": "Pixverse v6 is the latest Pixverse video model with support for up to 15-second videos, customizable duration from 1 to 15 seconds, and audio generation.",
+      "prices": {
+        "default": 0.06,
+        "1080p": 0.09,
+        "1080p w/ audio": 0.115,
+        "360p": 0.025,
+        "360p w/ audio": 0.035,
+        "540p": 0.035,
+        "540p w/ audio": 0.045,
+        "720p": 0.045,
+        "720p w/ audio": 0.06
+      },
+      "duration": {
+        "min": 1,
+        "max": 15,
+        "default": 5
+      },
+      "resolutions": []
+    },
+    {
+      "id": "pruna/p-video",
+      "name": "P-Video",
+      "vendor": "Pruna AI",
+      "description": "Pruna's P-Video is a premium video generation model supporting text-to-video, image-to-video, and audio-conditioned generation up to 1080p at 24 or 48 fps, with configurable duration up to 20 seconds.",
+      "prices": {
+        "default": 0.02,
+        "1080p": 0.04,
+        "1080p draft": 0.01,
+        "720p": 0.02,
+        "720p draft": 0.005
+      },
+      "duration": {
+        "min": 1,
+        "max": 20,
+        "default": 5
+      },
+      "resolutions": ["720p", "1080p"]
+    },
+    {
+      "id": "runwayml/gen-4.5",
+      "name": "RunwayML Gen-4.5",
+      "vendor": "Runway",
+      "description": "RunwayML's video generation model supporting both text-to-video and image-to-video with customizable duration, aspect ratio, and content moderation controls.",
+      "prices": {
+        "default": 0.12
+      },
+      "duration": {
+        "min": 2,
+        "max": 10,
+        "default": 5
+      },
+      "resolutions": []
+    },
+    {
+      "id": "vidu/q3-pro",
+      "name": "Vidu Q3 Pro",
+      "vendor": "Vidu",
+      "description": "Vidu Q3 Pro is a high-quality video generation model supporting text-to-video, image-to-video, and start/end-frame-to-video workflows with audio and up to 16-second clips.",
+      "prices": {
+        "default": 0.125,
+        "1080p": 0.15,
+        "540p": 0.05,
+        "720p": 0.125
+      },
+      "duration": {
+        "min": 1,
+        "max": 16,
+        "default": 5
+      },
+      "resolutions": ["540p", "720p", "1080p"]
+    },
+    {
+      "id": "vidu/q3-turbo",
+      "name": "Vidu Q3 Turbo",
+      "vendor": "Vidu",
+      "description": "Vidu Q3 Turbo is a faster version of Vidu Q3 optimized for lower latency video generation while maintaining audio support and up to 16-second clips.",
+      "prices": {
+        "default": 0.06,
+        "1080p": 0.07,
+        "540p": 0.04,
+        "720p": 0.06
+      },
+      "duration": {
+        "min": 1,
+        "max": 16,
+        "default": 5
+      },
+      "resolutions": ["540p", "720p", "1080p"]
+    },
+    {
+      "id": "xai/grok-imagine-video",
+      "name": "Grok Imagine Video",
+      "vendor": "xAI",
+      "description": "xAI's video generation model. Generates, edits, and extends videos from text and image inputs with native synchronized audio including dialogue, sound effects, and music. Supports multiple creative modes (normal, fun, custom).",
+      "prices": {
+        "default": 0.05,
+        "480p": 0.05,
+        "720p": 0.07
+      },
+      "duration": {
+        "min": 1,
+        "max": 15
+      },
+      "resolutions": ["480p", "720p"]
+    }
+  ]
+}

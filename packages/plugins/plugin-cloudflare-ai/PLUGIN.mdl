@@ -1,0 +1,125 @@
+---
+id: org.dxos.plugin.cloudflareAi
+name: CloudflareAiPlugin
+version: 0.1.0
+---
+
+A headless plugin that offers the text-to-video models of Cloudflare's AI catalog as services. It provides
+plugin-studio's `VideoGenerator` contract once per model, each provider stating the model's price per second, so a
+consumer finds the models through the service broker and chooses one by what it costs.
+
+It has no connector of its own. A run is billed to the Cloudflare account that the Cloudflare plugin connects, through
+Cloudflare's unified billing.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.studio: The `VideoGenerator` service contract this plugin provides.
+```
+
+```mdl
+uses org.dxos.plugin.cloudflare: The connector whose grant, stored under the source `cloudflare.com`, pays for a run.
+```
+
+```mdl
+uses org.dxos.services: Providers, metadata and discovery through the service broker.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Features
+
+```mdl
+feat F-1: The model catalog
+
+  req F-1.1: The plugin carries a catalog of Cloudflare's third-party text-to-video models: each model's id, name,
+    vendor, price in US dollars per second by tier (`default`, and one per resolution where Cloudflare lists it), the
+    range or list of durations it accepts and its resolutions.
+
+  req F-1.2: The catalog is a committed file that `plugin-cloudflare-ai:update-catalog` rebuilds from Cloudflare's
+    model docs. A model with no per-second price, or one that needs an input other than a prompt, is left out.
+```
+
+```mdl
+feat F-2: Video generators
+
+  req F-2.1: The plugin provides a `VideoGenerator` for each catalog model, with the model's id as the provider's id
+    and metadata stating its name, model, vendor, default price per second, resolutions and longest clip.
+
+  req F-2.2: A provider is scoped to a space and built on first use. It reads the grant stored under `cloudflare.com`
+    on each call, so an account connected later is found, and fails the call when there is none.
+
+  req F-2.3: `generate` fits the request to the model: a duration is clamped to the model's range, or moved to the
+    shortest listed value that covers it; a resolution the model does not list is left to the model's default.
+
+  req F-2.4: `generate` runs the model on the grant's first account and returns the clip's URL, the seconds asked for
+    after fitting, and the cost as the catalog prices it: the resolution's tier where one is listed, else the default,
+    times the seconds.
+
+  req F-2.5: When Cloudflare refuses a run, the call fails with Cloudflare's own message.
+
+  req F-2.6: A request Cloudflare throttles with code 971 is retried up to three times, after 1, 2 and 4 seconds. No
+    other failure is retried: a refusal with another code, an answer that was lost, or one that cannot be read.
+```
+
+## Changelog
+
+```mdl
+decision D-1: Video generation for the service-discovery demo uses Cloudflare AI, with the Cloudflare token the workspace already has.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-2.1]
+```
+
+```mdl
+decision D-2: The catalog is a committed file rebuilt by a script from Cloudflare's model docs.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.2]
+  why: Cloudflare's model API lists only its own hosted models; the third-party video models, their prices and their input schemas are published only as docs pages.
+  rejected: Reading the docs at run time, which would put a scrape of pages meant for people on the path of every query.
+```
+
+```mdl
+decision D-3: The plugin has no connector; it uses the grant the Cloudflare plugin stores, and asks Cloudflare which account the grant is for.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2, F-2.4]
+  why: The Cloudflare plugin already runs the OAuth flow with the `ai.write` scope, and a second connection to the same service would leave two credentials under one source.
+```
+
+```mdl
+question Q-1: Which account pays when a grant reaches several?
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4]
+  options:
+    - First: the first account Cloudflare lists, as now.
+    - Chosen: the person picks the account when connecting, and the connection keeps its id.
+```
+
+```mdl
+decision D-4: Retry only Cloudflare's throttle, code 971, with exponential backoff, and never an answer that may have run.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: Cloudflare answers 971 before anything runs, so a retry cannot double-charge; a lost or unreadable answer may belong to a run that was billed.
+  rejected: Retrying every failed run, which could pay for a clip twice.
+```

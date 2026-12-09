@@ -17,6 +17,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { DXN, SpaceId } from '@dxos/keys';
@@ -242,6 +243,82 @@ describe('process manager late providers', () => {
       expect(rejected).toHaveLength(1);
 
       remove();
+    }),
+  );
+});
+
+const registriesMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.registries'), name: 'Registries' });
+const LateRegistryEvent = ActivationEvent.make('org.dxos.test.lateRegistry');
+
+/** A registry of one listing, recording the space each resolution was made for. */
+const makeRegistry = (id: string, spaces: (SpaceId | undefined)[]): ServiceRegistry.ServiceRegistry => {
+  const info = ServiceRegistry.listing({
+    registry: id,
+    name: 'weather',
+    methods: ['forecast'],
+    metadata: { title: `Weather from ${id}`, description: 'Daily forecast.', source: id },
+  });
+  return {
+    id,
+    name: id,
+    size: Effect.succeed({ count: 1, exact: true }),
+    search: (request) =>
+      Effect.succeed(
+        (request.key === undefined || request.key === info.key) &&
+          ServiceRegistry.matches(request.text, [info.key, 'weather'])
+          ? [info]
+          : [],
+      ),
+    resolve: (listing, context) =>
+      Effect.sync(() => {
+        spaces.push(context.space);
+        return ServiceRegistry.client(listing, () => Effect.succeed(`sunny, from ${id}`));
+      }),
+  };
+};
+
+describe('service registries', () => {
+  it.effect('searches every contributed registry, a late one included, and resolves under the bound space', () =>
+    Effect.gen(function* () {
+      const spaces: (SpaceId | undefined)[] = [];
+      const Registries = Plugin.make(
+        Plugin.define(registriesMeta).pipe(
+          Plugin.addModule({
+            id: 'boot-registry',
+            activatesOn: ActivationEvents.Startup,
+            provides: [Capabilities.ServiceRegistry],
+            activate: () =>
+              Effect.succeed([Capability.contribute(Capabilities.ServiceRegistry, makeRegistry('boot.test', spaces))]),
+          }),
+          Plugin.addModule({
+            id: 'late-registry',
+            activatesOn: LateRegistryEvent,
+            provides: [Capabilities.ServiceRegistry],
+            activate: () =>
+              Effect.succeed([Capability.contribute(Capabilities.ServiceRegistry, makeRegistry('late.test', spaces))]),
+          }),
+        ),
+      );
+      const manager = makeManager({ plugins: [Registries()], enabled: [registriesMeta.profile.key] });
+      yield* manager.activate(ActivationEvents.Startup);
+      const space = SpaceId.random();
+      const broker = ServiceBroker.bind(yield* manager.capabilities.waitFor(Capabilities.ServiceBroker), { space });
+      const searchKeys = Effect.map(
+        ServiceBroker.search({ text: 'weather' }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker)),
+        (found) => found.services.map(({ key }) => key),
+      );
+
+      expect(yield* searchKeys).toEqual(['boot.test/weather']);
+      yield* manager.activate(LateRegistryEvent);
+      expect(yield* searchKeys).toEqual(['boot.test/weather', 'late.test/weather']);
+
+      const answers = yield* Effect.gen(function* () {
+        const [boot] = yield* ServiceBroker.query('boot.test/weather');
+        const [late] = yield* ServiceBroker.query('late.test/weather');
+        return [yield* (yield* boot).forecast(null), yield* (yield* late).forecast(null)];
+      }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker), Effect.scoped);
+      expect(answers).toEqual(['sunny, from boot.test', 'sunny, from late.test']);
+      expect(spaces).toEqual([space, space]);
     }),
   );
 });

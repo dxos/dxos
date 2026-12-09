@@ -15,8 +15,9 @@ import { OpaqueToolkit } from '@dxos/ai';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { type Database } from '@dxos/echo';
+import { Database } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import { ContentBlock } from '@dxos/types';
 
@@ -113,40 +114,19 @@ export type EvalToolkitOptions = EvaluationOptions & {
 };
 
 /** One evaluation, as {@link evaluate} runs it: the program, plus everything that binds it to a workspace. */
-export type EvaluateOptions = EvaluationOptions & {
-  /** Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler. */
-  readonly runtime: Context.Context<Database.Service | Operation.Service>;
+export type EvaluateOptions = EvalToolkitOptions & {
   /** The program, in the dialect's own syntax, before the dialect wraps it. */
   readonly code: string;
 };
 
 /**
- * Runs one program as no process, for a caller with none to run it as (e.g. `dx eval`), and answers with the same
- * text the `eval` tool shows the model: what the code printed, or — failing — what it printed before the throw with
- * the error as the last line.
+ * Runs one program for a caller that is no agent turn (e.g. `dx eval`, an MCP server's `runScript`) exactly as the
+ * `eval` tool runs a model's: as a script process spawned through the caller's process manager. Answers with the
+ * text the tool shows the model: what the code printed, or — failing — what it printed before the throw with the
+ * error as the last line.
  */
-export const evaluate = Effect.fnUntraced(function* ({ code, ...options }: EvaluateOptions) {
-  const dialect = options.dialect.name;
-  if (!Operation.isScriptDialect(dialect)) {
-    return yield* Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
-  }
-  const evaluation = captureEvaluation(options.onEvaluated);
-  const { exit, prints } = yield* ScriptRunner.runCollecting(
-    // The caller's own dialect under its name, since it may be a variant of the canonical one (extra bindings).
-    Runner.make({ ...options, dialects: { [dialect]: options.dialect }, onEvaluated: evaluation.set }),
-    {
-      source: Operation.inlineScript(code, { dialect }),
-      ...(options.maxOutput !== undefined ? { maxOutput: options.maxOutput } : {}),
-    },
-  );
-  const { output } = yield* answer({
-    exit,
-    prints,
-    invocations: evaluation.invocations(),
-    maxOutput: options.maxOutput,
-  });
-  return output;
-});
+export const evaluate = ({ code, ...options }: EvaluateOptions): Effect.Effect<string, string> =>
+  runAsProcess(options, code, undefined).pipe(Effect.map(({ output }) => output));
 
 /** Key every `eval` call's script operation carries, which is the key its process is listed under. */
 const EVAL_SCRIPT_KEY = DXN.make('org.dxos.operation.codeMode.eval');
@@ -189,17 +169,42 @@ const runAsProcess = Effect.fnUntraced(function* (
   });
   // The turn's own dialect under its name, since a producer may hand the model a variant of it (extra bindings).
   // Run without the child process's services, so the code's operations stay the turn's: invoked through its
-  // operation service, with the conversation and grants the turn holds.
-  const runner = Runner.make({
-    ...options,
-    dialects: { [dialect]: options.dialect },
-    toolCallId,
-    onEvaluated: evaluation.set,
+  // operation service, with the conversation and grants the turn holds. Its broker is the exception, bound to
+  // the process so the code reaches services only as that process may (and metered there).
+  // Each operation the code invokes is stamped with this call, so what its process spends is the call's too.
+  const forCall = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    toolCallId === undefined ? effect : effect.pipe(Effect.provideService(Trace.CurrentToolCall, toolCallId));
+  const turnOperations = Context.get(options.runtime, Operation.Service);
+  const operations = Context.add(options.runtime, Operation.Service, {
+    schedule: (op, ...args) => forCall(turnOperations.schedule(op, ...args)),
+    invoke: (op, ...args) => forCall(turnOperations.invoke(op, ...args)),
+    invokePromise: (op, ...args) => turnOperations.invokePromise(op, ...args),
   });
+  const runner = (runtime?: ScriptRunner.Runtime) =>
+    Runner.make({
+      ...options,
+      runtime:
+        runtime === undefined
+          ? operations
+          : Context.add(
+              operations,
+              ServiceBroker.ServiceBroker,
+              Context.get(runtime.context, ServiceBroker.ServiceBroker),
+            ),
+      operations: options.operations.map((operation) => ({
+        ...operation,
+        invoke: (input: unknown) => forCall(operation.invoke(input)),
+      })),
+      dialects: { [dialect]: options.dialect },
+      toolCallId,
+      onEvaluated: evaluation.set,
+    });
   const parentThread = yield* Trace.CurrentThread;
   const handle = yield* Context.get(options.runtime, Process.ManagerService)
     .spawn(script, {
       name: EVAL_TOOL_NAME,
+      // The code's database's space, which a space's services resolve under when no parent process passes one down.
+      environment: { space: Context.get(options.runtime, Database.Service).db.spaceId },
       traceMeta: {
         ...(toolCallId !== undefined ? { toolCallId } : {}),
         ...(parentThread !== undefined ? { parentThread } : {}),
@@ -207,7 +212,7 @@ const runAsProcess = Effect.fnUntraced(function* (
     })
     .pipe(
       // The process's backend for this one spawn: the turn's sandbox and operations, which no runtime-wide backend holds.
-      ScriptRunner.withRunner({ run: (request) => runner.run(request) }),
+      ScriptRunner.withRunner({ run: (request, runtime) => runner(runtime).run(request) }),
     );
   const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
     work: handle.submitInput(undefined),

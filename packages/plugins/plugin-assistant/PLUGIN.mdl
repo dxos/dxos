@@ -369,6 +369,15 @@ feat F-10: Read-only Host
     then: nothing sends an AI request to EDGE, runs or resumes an agent turn, or provisions a companion chat
 ```
 
+```mdl
+feat F-11: Prompt and Tool Call Aspects
+  uses: [Chat, ChatPanel]
+
+  req F-11.1: The prompt renders a `PromptAspect` surface slot above its editor, with the chat as its subject, so another plugin can show an aspect of the conversation (its budget) there.
+  req F-11.2: Each tool call row in the thread, and the header of a run holding a single call, renders a `ToolCallAspect` surface slot after its label, keyed by the call's `toolCallId`, so another plugin can show an aspect of the call (its cost) there.
+  req F-11.3: A slot with no contribution renders nothing and takes no space.
+```
+
 ## Acceptance
 
 ```mdl
@@ -1153,6 +1162,39 @@ decision D-45: The chip's icon is the one `Obj.getIcon` answers for the object, 
 ```
 
 ---
+
+```mdl
+decision D-46: Each tool call row in the thread shows what the call spent on paid services.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.2]
+```
+
+```mdl
+decision D-47: A budget strip by the prompt shows what the conversation has spent against its budget.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.1]
+```
+
+```mdl
+decision D-48: Cost and budget are injected into the assistant as surfaces, the way the status bar takes its items: the assistant exposes slots and knows nothing of budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-49: The slots are the generic `AppSurface.PromptAspect` and `AppSurface.ToolCallAspect` roles. The prompt's sits above the editor; the call's sits after the row's label, passed to the package's `ToolWidget` as `renderCallAspect` by a `toolkit` entry the plugin layers over the registry, as it does for `surface` and `lane`. Fills in [D-48].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1, F-11.2, F-11.3]
+  why: react-ui-assistant cannot depend on app-framework, so the Surface is rendered by plugin-assistant and handed down as a render function; roles in app-toolkit let a plugin fill them without depending on plugin-assistant.
+  rejected:
+    - A cost field on `ContentBlock.ToolResult`: the cost comes from the broker's trace, keyed by `toolCallId`, so the transcript needs no new field.
+    - Roles defined in plugin-assistant: the budget plugin would depend on the assistant to fill them.
+```
 
 ## Appendix: Extension Definitions
 
