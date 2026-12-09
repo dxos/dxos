@@ -96,6 +96,34 @@ describe('wrapFunctionHandler', () => {
 
     expect(result).toEqual({ resolved: true });
   });
+
+  test('interrupts the handler when the call is cancelled', async ({ expect }) => {
+    let cleanedUp = false;
+    const Waits = Operation.make({
+      meta: { key: DXN.make('com.example.operation.waits'), name: 'Waits' },
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+    }).pipe(
+      Operation.withHandler(() =>
+        Effect.never.pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              cleanedUp = true;
+            }),
+          ),
+        ),
+      ),
+    );
+    const controller = new AbortController();
+    const result = wrapFunctionHandler(Waits, { signal: controller.signal }).handler({
+      data: {},
+      context: { services: {} },
+    });
+    controller.abort();
+
+    await expect(result).rejects.toThrow();
+    expect(cleanedUp).toBe(true);
+  });
 });
 
 describe('ECHO flush on exit', () => {

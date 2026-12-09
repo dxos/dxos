@@ -4,8 +4,15 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Scope from 'effect/Scope';
+import * as Tracer from 'effect/Tracer';
+
+import { EdgeServices } from '@dxos/compute-runtime';
 import type * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { messageOf } from '@dxos/errors';
@@ -21,13 +28,34 @@ const SINK_DRAIN_TIMEOUT = 10_000;
 
 type Handler = Operation.WithHandler<Operation.Definition.Any>;
 
-type HandlerEffect = ReturnType<Handler['handler']>;
+/**
+ * Runs a handler as any host runs an operation: in a fresh context of only the services it declares, resolved from the
+ * invocation's stack and released when it returns. It keeps the caller's span, so its trace stays under the caller's.
+ */
+export const runFresh = (
+  handler: Handler,
+  input: unknown,
+  broker: ServiceBroker.ServiceBroker,
+): Effect.Effect<unknown, unknown> =>
+  Effect.scoped(
+    Effect.flatMap(EdgeServices.resolveContext(handler.services), (declared) =>
+      handler.handler(input).pipe(Effect.updateContext((outer: Context.Context<never>) => fresh(outer, declared))),
+    ),
+  ).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker));
 
-/** Runs `transform` over the handler's Effect. */
-export const mapHandler = (handler: Handler, transform: (effect: HandlerEffect) => HandlerEffect): Handler => ({
-  ...handler,
-  handler: (input: unknown) => transform(handler.handler(input)),
-});
+/** What a run keeps of its caller's context: the scope the run's services are released with, and the caller's span. */
+const CARRIED = [Scope.Scope.key, Tracer.ParentSpan.key];
+
+/** `declared`, with the {@link CARRIED} entries of `outer`. */
+const fresh = (outer: Context.Context<never>, declared: Context.Context<never>): Context.Context<unknown> => {
+  const entries = new Map(declared.mapUnsafe);
+  for (const key of CARRIED) {
+    if (outer.mapUnsafe.has(key)) {
+      entries.set(key, outer.mapUnsafe.get(key));
+    }
+  }
+  return Context.makeUnsafe<unknown>(entries);
+};
 
 /**
  * Forwards an invocation's trace messages to the caller's sink, and tracks the RPC calls so they are drained before the

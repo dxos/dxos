@@ -55,6 +55,7 @@ import {
   InspectEvent,
   MakeSession,
   Nest,
+  NestProbe,
   OtherSkill,
   RecordThenDelegate,
   ResolveRegistry,
@@ -196,13 +197,14 @@ describe('PluginHost', () => {
       expect(messages[0].meta).toMatchObject({ pid: 'minted' });
     });
 
-    test("aborts the handler's cancellation signal when the caller cancels", async ({ expect }) => {
+    // The handler waits for its signal; the fiber is interrupted first, so the call ends without its output.
+    test('interrupts the handler when the caller cancels', async ({ expect }) => {
       const result = await makeHost().invoke(
         { operationKey: String(Inspect.meta.key), input: { waitForCancel: true } },
         {},
         { cancellation: { waitForCancel: () => new Promise((resolve) => setTimeout(resolve, 10)) } },
       );
-      expect(result).toMatchObject({ ok: true, output: { cancelled: true } });
+      expect(result).toMatchObject({ ok: false, error: { code: 'failed', message: 'Fiber was interrupted' } });
     });
 
     test('pins the ids the handler mints to the seed', async ({ expect }) => {
@@ -216,6 +218,16 @@ describe('PluginHost', () => {
       const [first, second] = [await invoke(), await invoke()];
       expect(first).toMatchObject({ ok: true });
       expect(first).toEqual(second);
+    });
+
+    // The invoked handler gets every service of the invocation; an operation it runs in process gets only what it
+    // declares, as any host runs it.
+    test('an in-process nested operation gets a fresh context of what it declares', async ({ expect }) => {
+      const result = await makeHost().invoke({ operationKey: String(NestProbe.meta.key), input: {} }, {}, {});
+      expect(result).toMatchObject({
+        ok: true,
+        output: { outer: { capabilities: true, trace: true }, inner: { capabilities: false, trace: false } },
+      });
     });
 
     // operation-service derives a nested invocation's seed from the parent's stream, and the parent continues on it.

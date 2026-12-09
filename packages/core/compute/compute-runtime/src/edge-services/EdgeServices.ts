@@ -7,6 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import type * as Scope from 'effect/Scope';
 
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import * as Credential from '@dxos/compute/Credential';
@@ -61,44 +62,74 @@ export const tags = [
 export type Services = Context.Service.Identifier<(typeof tags)[number]>;
 
 /**
- * A host's own providers, built beside {@link providers} over the same roots. A provider whose requirement the host
- * lacks is pruned, and its tag is then not provided at all, since a host-specific service has no `notAvailable` form.
+ * A host's own providers, built beside {@link providers} over the same roots. One whose tag a shared provider also
+ * provides replaces it, as a bundle's `Operation.Service` runs the bundle's own operations in process. A provider whose
+ * requirement the host lacks is pruned, and its tag is then not provided at all, since a host-specific service has no
+ * `notAvailable` form.
  */
 export type Extension = {
   readonly providers: readonly Service.AnyProvider[];
   readonly roots: Context.Context<never>;
 };
 
-/** Builds {@link providers}, and the host's `extension`, over `roots`; the stack is destroyed when the layer's scope closes. */
+const none: Context.Context<never> = Context.empty();
+
+/**
+ * The services `tags` name, resolved through the broker; one it cannot provide is left out, so a handler run in this
+ * context fails at the service it lacks rather than before it starts.
+ */
+export const resolveContext = (
+  tags: readonly Service.AnyTag[],
+): Effect.Effect<Context.Context<never>, never, Scope.Scope | ServiceBroker.ServiceBroker> =>
+  Effect.reduce(
+    tags,
+    () => none,
+    (context, tag) =>
+      ServiceBroker.resolve(tag, {}).pipe(
+        Effect.map((service): Context.Context<never> => Context.add(context, tag, service)),
+        Effect.catchTag('ServiceNotAvailable', () => Effect.succeed(context)),
+      ),
+  );
+
+/**
+ * Builds {@link providers}, and the host's `extension`, over `roots`; the stack is destroyed when the layer's scope
+ * closes. A provider that requires `ServiceBroker` is handed the stack's own broker, so it can build a fresh context
+ * from the stack for each handler it runs.
+ */
 export const layer = (roots: Context.Context<never>, extension?: Extension): Layer.Layer<Services> => {
-  const extraTags = extension?.providers.map((provider) => provider.tag) ?? [];
-  const none: Context.Context<never> = Context.empty();
+  const extensionProviders = extension?.providers ?? [];
+  const replaced = new Set(extensionProviders.map((provider) => provider.tag.key));
+  const sharedKeys = new Set<string>(tags.map((tag) => tag.key));
+  const extraTags = extensionProviders.map((provider) => provider.tag).filter((tag) => !sharedKeys.has(tag.key));
   const broker = Layer.effect(
     ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
+      // Bound once the stack exists; a provider resolves through it only while the stack is built, which is after.
+      let stackBroker: ServiceBroker.ServiceBroker | undefined;
+      const self = ServiceBroker.make((tag, context) =>
+        Effect.suspend(() =>
+          stackBroker === undefined
+            ? Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key))
+            : stackBroker.resolve(tag, context),
+        ),
+      );
       const stack = new LayerStack.LayerStack({
-        layers: [...providers, ...(extension?.providers ?? [])],
-        services: extension === undefined ? roots : Context.merge(roots, extension.roots),
+        layers: [...providers.filter((provider) => !replaced.has(provider.tag.key)), ...extensionProviders],
+        services: Context.add(
+          extension === undefined ? roots : Context.merge(roots, extension.roots),
+          ServiceBroker.ServiceBroker,
+          self,
+        ),
         hostId: 'edge',
       });
+      stackBroker = stack.getServiceBroker();
       yield* Effect.addFinalizer(() => stack.destroy());
-      return stack.getServiceBroker();
+      return stackBroker;
     }),
   );
-  const extras = Layer.effectContext(
-    Effect.reduce(
-      extraTags,
-      () => none,
-      (context, tag) =>
-        ServiceBroker.resolve(tag, {}).pipe(
-          Effect.map((service): Context.Context<never> => Context.add(context, tag, service)),
-          Effect.catchTag('ServiceNotAvailable', () => Effect.succeed(context)),
-        ),
-    ),
-  );
-  return Layer.mergeAll(ServiceBroker.provide({}, ...tags), extras).pipe(
+  return Layer.mergeAll(ServiceBroker.provide({}, ...tags), Layer.effectContext(resolveContext(extraTags))).pipe(
     Layer.provide(broker),
-    // Unreachable: every provider in {@link providers} is always active, so each of its tags resolves.
+    // Unreachable: every shared tag has a provider that is always active, the host's replacement or the shared one.
     Layer.orDie,
   );
 };

@@ -79,6 +79,12 @@ export interface FunctionWrappingOptions {
    * the `Agent.Service` a plugin bundle's host serves from the call's agent session.
    */
   services?: EdgeServices.Extension;
+
+  /**
+   * Aborted when the caller cancels the call: the handler's fiber is interrupted, so its finalizers and
+   * `Effect.onInterrupt` cleanup run and every `Effect.promise` it awaits is handed an aborted signal.
+   */
+  signal?: AbortSignal;
 }
 
 /** A blob backend a host registers under `name`; `default` makes it the storage `Blob.fromBytes` picks when none is named. */
@@ -170,6 +176,7 @@ export const wrapFunctionHandler = (
                 Effect.orDie,
                 Effect.provide(funcContext.createLayer()),
               ),
+              { signal: opts.signal },
             )
           : Exit.succeed(returned);
 

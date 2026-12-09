@@ -7,6 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 
@@ -19,6 +20,7 @@ import { EdgeServices } from '@dxos/compute-runtime';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { type Entity, Obj } from '@dxos/echo';
@@ -155,7 +157,6 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
     try {
       // Set once the invocation's context exists; a nested call can only return after that.
       let serviceContainer: ServiceContainer | undefined;
-      // Innermost first: the nested-operation service captures the context every wrapper outside it provides.
       const contracts: PluginService.Options = {
         local: activation.serviceHandlers,
         host: scope.contracts,
@@ -164,24 +165,35 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         pid,
         idSeed: scope.idSeed,
       };
-      const withOperations = HostServices.withOperations(PluginService.withContracts(handler, contracts), {
-        refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
-        handlers: activation.operationHandlers,
-        host: scope.operations,
-        spaceId,
-        conversation: scope.conversation,
-        pid,
-        idSeed: scope.idSeed,
-      });
-      const contextual = withCapabilities(
-        HostServices.withHostServices(withOperations, scope.services, [
-          ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
-          ...HostServices.builtinAdapters,
-        ]),
-        activation.capabilities,
-      );
+      const hostServices = HostServices.providers(scope.services, [
+        ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
+        ...HostServices.builtinAdapters,
+      ]);
+      // Every service the invocation serves is a provider in one stack, so the handler, and each of the bundle's own
+      // operations and contracts it calls, gets a fresh context of what it declares.
+      const providers: Service.AnyProvider[] = [
+        ...HostProviders.providers,
+        HostServices.operations({
+          refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
+          handlers: activation.operationHandlers,
+          host: scope.operations,
+          spaceId,
+          conversation: scope.conversation,
+          pid,
+          idSeed: scope.idSeed,
+        }),
+        ...PluginService.providers(
+          [...activation.operationHandlers, ...activation.serviceHandlers.values()],
+          contracts,
+        ),
+        ...hostServices,
+        ...capabilityProviders(
+          activation.capabilities,
+          hostServices.map((provider) => provider.tag.key),
+        ),
+      ];
       // Inside the try: it serializes the operation's schema, and a throw must still dispose the cancel listener.
-      const func = wrapFunctionHandler(contextual, {
+      const func = wrapFunctionHandler(handler, {
         // Registering types needs a database, which exists only for a space-scoped invocation.
         types: spaceId === undefined ? undefined : [...activation.registeredTypes],
         registry,
@@ -191,8 +203,9 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
         resolveObjectReferences: true,
+        signal: cancellation.signal,
         services: {
-          providers: HostProviders.providers,
+          providers,
           roots: callRoots({
             spaceId,
             signal: cancellation.signal,
@@ -421,23 +434,26 @@ const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any
 };
 
 /**
- * Gives the handler the plugins' capability manager, which operations that read contributed capabilities require, and
- * the machines the plugins contribute (EDGE has no host of its own). Provided outermost, so a `MachineService` EDGE
- * serves to the invocation wins.
+ * The plugins' capability manager, which operations that read contributed capabilities require, and the machines the
+ * plugins contribute (EDGE has no host of its own), unless EDGE serves the invocation a `MachineService` of its own.
  */
-const withCapabilities = (
-  handler: Operation.WithHandler<Operation.Definition.Any>,
+const capabilityProviders = (
   capabilities: CapabilityManager.CapabilityManager,
-): Operation.WithHandler<Operation.Definition.Any> => ({
-  ...handler,
-  handler: (input: unknown) =>
-    handler
-      .handler(input)
-      .pipe(
-        Effect.provide(MachineService.layer(capabilities.getAll(Capabilities.MachineProvider))),
-        Effect.provideService(Capability.Service, capabilities),
-      ),
-});
+  served: readonly string[],
+): Service.AnyProvider[] => [
+  Service.provide(Capability.Service, {
+    lifecycle: 'application',
+    make: () => Layer.succeed(Capability.Service, capabilities),
+  }),
+  ...(served.includes(MachineService.MachineService.key)
+    ? []
+    : [
+        Service.provide(MachineService.MachineService, {
+          lifecycle: 'application',
+          make: () => MachineService.layer(capabilities.getAll(Capabilities.MachineProvider)),
+        }),
+      ]),
+];
 
 const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {
