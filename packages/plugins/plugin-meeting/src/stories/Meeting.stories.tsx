@@ -6,7 +6,7 @@
  * A live meeting against the preview EDGE, with the meeting plugin and everything it builds on loaded, and the
  * client's EDGE features set as Composer sets them.
  *
- * The meeting is on the left and its call (the meeting's own room) on the right; Start transcription is in the call's
+ * The meeting as Composer shows it: its Call tab joins the meeting's own room, and Start transcription is in the call's
  * menu once joined. Each tab boots its own identity, and its call appears once the identity is bound to a
  * `test+*@dxos.org` account, since calls-service serves account holders only. A fresh load makes a new space; its
  * invite link opens the story as a guest that joins that space, so every tab shows the same meeting, its call and
@@ -89,12 +89,10 @@ const MeetingView = ({ invitation }: StoryArgs) => {
   const account = useTestAccount(HUB_URL);
   const space = useMeetingSpace(invitation);
   const [meeting] = useQuery(space?.db, Filter.type(Meeting.Meeting));
-  // A call is identified by its anchor's URI, so the meeting's own room is shared by everyone in its space.
-  const roomId = meeting && Obj.getURI(meeting);
-  // Each column is its own attention target, as a plank is in the app, so its toolbar enables when focused.
-  const meetingAttention = useAttentionAttributes(roomId);
-  const callAttention = useAttentionAttributes(roomId && `${roomId}#call`);
-  if (account !== 'bound' || !space || !meeting || !roomId) {
+  const attendableId = meeting && Obj.getURI(meeting);
+  // The article is an attention target, as a plank is in the app, so its toolbars enable when focused.
+  const attention = useAttentionAttributes(attendableId);
+  if (account !== 'bound' || !space || !meeting || !attendableId) {
     return <Loading data={{ account: describeAccount(account), space: !!space, meeting: !!meeting }} />;
   }
 
@@ -103,18 +101,9 @@ const MeetingView = ({ invitation }: StoryArgs) => {
       <Toolbar.Root>
         <InviteActions space={space} />
       </Toolbar.Root>
-      <Layout.Grid cols={2} gap='sm' grow>
-        <Layout.Flex column grow {...meetingAttention}>
-          <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId: roomId }} limit={1} />
-        </Layout.Flex>
-        <Layout.Flex column grow {...callAttention}>
-          <Surface.Surface
-            type={AppSurface.Article}
-            data={{ subject: { roomId }, attendableId: `${roomId}#call` }}
-            limit={1}
-          />
-        </Layout.Flex>
-      </Layout.Grid>
+      <Layout.Flex column grow {...attention}>
+        <Surface.Surface type={AppSurface.Article} data={{ subject: meeting, attendableId }} limit={1} />
+      </Layout.Flex>
     </Layout.Flex>
   );
 };

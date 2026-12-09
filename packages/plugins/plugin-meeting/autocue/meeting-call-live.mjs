@@ -4,7 +4,7 @@
 
 /**
  * A live call fills a meeting's transcript: the Meeting story joins its meeting's own RealtimeKit room on the preview
- * EDGE, turns transcription on from the call's menu, and each segment RealtimeKit transcribes from the speaker's
+ * EDGE from its Call tab, turns transcription on from the call's menu, and each segment RealtimeKit transcribes from the speaker's
  * microphone lands in the meeting's Transcript tab.
  *
  * @title Transcribe a live call into its meeting
@@ -37,6 +37,8 @@ const LEAD_IN = 3;
 const SPEAKER = 'Alice';
 /** The call's own toolbar, revealed while the pointer is over the call; Join and Leave carry their label as text. */
 const JOIN_CALL = 'button:text-is("Join")';
+/** The meeting's view tabs are icon-only, so they are found by their label. */
+const CALL_TAB = 'button[aria-label="Call"]';
 const LEAVE_CALL = 'button:text-is("Leave")';
 const UNMUTE = 'button[aria-label="Unmute"]';
 /** The call menu's toggle is icon-only, so it is found by its label. */
@@ -61,7 +63,8 @@ export const steps = [
       // Init scripts apply from the next navigation, so install the microphone before loading the story.
       await installFakeMedia(page.context(), { file: TRACK, name: 'speaker', leadIn: LEAD_IN });
       await demo.goto({});
-      await page.locator(JOIN_CALL).waitFor({ timeout: 120_000 });
+      await page.locator(CALL_TAB).click({ timeout: 120_000 });
+      await page.locator(JOIN_CALL).waitFor({ timeout: 60_000 });
       await page.evaluate((displayName) => globalThis.__DXOS__.client.halo.updateProfile({ displayName }), SPEAKER);
       await page.waitForTimeout(500);
       await demo.cut();
