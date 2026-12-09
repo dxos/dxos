@@ -297,7 +297,10 @@ export const useCredentials = ({
   space?: SpaceId;
   sources: readonly string[];
 }): Readonly<Record<string, CredentialState>> => {
-  const [found, setFound] = useState<Readonly<Record<string, boolean>>>({});
+  // Keyed by the space it was read for, so another space's answer never shows while this one's is read.
+  const [found, setFound] = useState<{ readonly space?: SpaceId; readonly held: Readonly<Record<string, boolean>> }>({
+    held: {},
+  });
   const key = sources.join('\n');
 
   const lookup = useMemo(
@@ -313,27 +316,44 @@ export const useCredentials = ({
                     // A space whose credentials cannot be read holds none a call could use.
                     Effect.orElseSucceed(() => false),
                     Effect.tap((present) =>
-                      Effect.sync(() => setFound((current) => ({ ...current, [source]: present }))),
+                      Effect.sync(() =>
+                        setFound((current) => ({
+                          space,
+                          held: { ...(current.space === space ? current.held : {}), [source]: present },
+                        })),
+                      ),
                     ),
                   ),
                 { concurrency: 'unbounded', discard: true },
               ),
             ),
-            Effect.ignore,
+            // A space whose credential service does not resolve holds no credential either.
+            Effect.catch(() =>
+              Effect.sync(() =>
+                setFound({
+                  space,
+                  held: Object.fromEntries(
+                    key
+                      .split('\n')
+                      .filter(Boolean)
+                      .map((source) => [source, false]),
+                  ),
+                }),
+              ),
+            ),
           )
         : undefined,
     [broker, space, key],
   );
   useFork(lookup);
 
-  return useMemo(
-    () =>
-      Object.fromEntries(
-        sources.map((source): [string, CredentialState] => [
-          source,
-          found[source] === undefined ? 'checking' : found[source] ? 'present' : 'missing',
-        ]),
-      ),
-    [sources, found],
-  );
+  return useMemo(() => {
+    const held = found.space === space ? found.held : {};
+    return Object.fromEntries(
+      sources.map((source): [string, CredentialState] => [
+        source,
+        held[source] === undefined ? 'checking' : held[source] ? 'present' : 'missing',
+      ]),
+    );
+  }, [sources, found, space]);
 };

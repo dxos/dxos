@@ -80,7 +80,11 @@ const RegistryItem = ({ registry, credential }: { registry: RegistryRow; credent
           </Card.Title>
           {registry.count !== undefined && (
             <Tag.Tag hue='neutral' data-testid='services.registry.count'>
-              {t('services.registry.count.label', { size: formatCount(registry.count, registry.exact) })}
+              {t('services.registry.count.label', {
+                // A lower bound reads as plural whatever its number.
+                count: registry.exact === false ? 2 : registry.count,
+                size: formatCount(registry.count, registry.exact),
+              })}
             </Tag.Tag>
           )}
           {showCredential && (

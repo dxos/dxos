@@ -101,6 +101,9 @@ export const ServiceCard = ({ service, registry, selected, onSelect }: ServiceCa
             {service.title}
           </Card.Title>
         </Card.Header>
+        <Typography.Text mono tone='muted' truncate>
+          {service.key}
+        </Typography.Text>
         {service.description && (
           <Typography.Text tone='muted' lines={3}>
             {service.description}

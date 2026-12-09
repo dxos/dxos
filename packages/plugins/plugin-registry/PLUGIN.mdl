@@ -73,7 +73,7 @@ component ServiceRegistries
 
 ```mdl
 component ServiceCard
-  desc: One listing on a fixed-width card like a plugin's in the catalog: its title, key, a short description, its methods as a script calls them, and tags for whether it is recommended, the registry that listed it, its price and its authentication. Selecting it opens its detail.
+  desc: One listing on a card like a plugin's in the catalog: its title, key, a short description, its cost as a labelled row, tags for whether it is recommended, the registry that listed it, whether it is free or paid and its authentication, and a button for its method or a count of its methods. Selecting it opens its detail.
   props:
     service: ServiceView
     registry?: RegistryRow
@@ -127,14 +127,14 @@ feat F-1: The Services page of a space's settings
     the registry whose id is its host, and every other listing to the Composer Plugin Registry.
 
   req F-1.7: Each result is a large card, like a plugin's in the catalog, showing the listing's title, its key, a short
-    description, its methods as listed, a tag for the registry that listed it, its price where it states one, and its
-    authentication where it needs a credential.
+    description, its cost where it states one, tags for the registry that listed it, whether it is free or paid, and its
+    authentication where it needs a credential, and a button naming its method or how many it has.
 
   req F-1.8: A source that could not answer is shown above the results as an error banner naming the source and its
     message, while the other sources' results still show.
 
-  req F-1.9: Selecting a result opens its detail in a fixed-width pane beside the results, which reflow into the columns
-    that still fit with no card changing width: its description, each method with its parameters
+  req F-1.9: Selecting a result opens its detail in a fixed-width pane beside the results, which reflow into the room
+    left, the cards growing or shrinking with it: its description, each method with its parameters
     (an optional one marked `?`) and summary where the listing describes them, every pricing field it states, how it
     authenticates, a link to its listing, and its categories. On a phone the detail replaces the results.
 
@@ -377,7 +377,9 @@ decision D-19: The page has no tabs: the recommended services show while the sea
   date: 2026-12-09
   by: user:dmaretskyi
   affects: [F-1.5, F-1.6, F-1.11, F-1.12, ServicesPanel]
+```
 
+```mdl
 decision D-20: The services and the registries use the plugin registry's card grid and cards, which fill the row, in place of a masonry of fixed-width cards; a registry's size reads "N services", a registry that states no size shows no chip, and a held token reads "BYOK". A service card's tile takes a hue from its key rather than its registry, its cost is a labelled row with a Free or Paid chip, and its first method is a button at the bottom right; the companion's label sits in a toolbar and each registry's chips sit beside its title. Replaces the masonry of [D-18].
   date: 2026-12-09
   by: user:dmaretskyi
