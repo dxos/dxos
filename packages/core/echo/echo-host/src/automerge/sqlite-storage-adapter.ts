@@ -10,7 +10,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { SQL_MAX_BOUND_VARIABLES } from '@dxos/index-core';
-import { arraysEqual, countWork } from '@dxos/util';
+import { countWork } from '@dxos/util';
 
 import { MIGRATIONS, MIGRATIONS_TABLE } from '../migrations/chunks/index.ts';
 
@@ -186,17 +186,10 @@ export class SqliteStorageAdapter implements SubductionStorageAdapterInterface {
       return;
     }
     const startMs = Date.now();
-    let written: readonly (readonly [string, Uint8Array])[] = [];
-    // Compared inside the group commit, so a queued write to the same key cannot land between the read and the write.
-    await this.enqueue(
-      Effect.gen(function* () {
-        written = yield* entriesToWrite(entries);
-        yield* upsertChunks(written);
-      }),
-    );
+    await this.enqueue(upsertChunks(entries));
     let bytesStored = 0;
     const treeIds = new Set<string>();
-    for (const [key, data] of written) {
+    for (const [key, data] of entries) {
       bytesStored += data.byteLength;
       countSave(key, data.byteLength);
       const treeId = sedimentreeIdOfKey(key);
@@ -310,31 +303,6 @@ type PendingWrite = {
   resolve: () => void;
   reject: (error: unknown) => void;
 };
-
-/**
- * The entries whose stored bytes are missing or differ. A peer re-sends records this host already holds, once per
- * concurrent sync round, and rewriting one would announce the tree as changed and re-index it for nothing.
- */
-const entriesToWrite = (
-  entries: readonly (readonly [string, Uint8Array])[],
-): Effect.Effect<readonly (readonly [string, Uint8Array])[], SqlError.SqlError, SqlClient.SqlClient> =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const keys = Array.from(new Set(entries.map(([key]) => key)));
-    const stored = new Map<string, Uint8Array>();
-    for (let index = 0; index < keys.length; index += LOAD_MANY_CHUNK) {
-      const rows = yield* sql<{ key: string; data: Uint8Array }>`
-        SELECT key, data FROM automerge_chunks WHERE key IN ${sql.in(keys.slice(index, index + LOAD_MANY_CHUNK))}
-      `;
-      for (const row of rows) {
-        stored.set(row.key, toUint8Array(row.data));
-      }
-    }
-    return entries.filter(([key, data]) => {
-      const current = stored.get(key);
-      return current === undefined || !arraysEqual(current, data);
-    });
-  });
 
 const upsertChunks = (
   entries: readonly (readonly [string, Uint8Array])[],
