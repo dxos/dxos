@@ -7,6 +7,12 @@
 export interface RealtimeKitSelf {
   /** This connection's peer id; transcripts name the peer that spoke. */
   readonly id: string;
+  /** The participant name, which calls-service sets to the verified identity DID. */
+  readonly name?: string;
+  readonly isHost?: boolean;
+  readonly audioEnabled?: boolean;
+  readonly videoEnabled?: boolean;
+  readonly screenShareEnabled?: boolean;
   /** Publish the local mic. RealtimeKit accepts an already-captured track (no double capture). */
   enableAudio(customTrack?: MediaStreamTrack): Promise<void>;
   disableAudio(): Promise<void> | void;
@@ -21,6 +27,14 @@ export interface RealtimeKitSelf {
 export interface RealtimeKitRemoteParticipant {
   /** The label the participant chose when it joined (its device key in a call); not verified, so never trust it. */
   customParticipantId?: string;
+  /** The participant name, which calls-service sets to the verified identity DID. */
+  name?: string;
+  isHost?: boolean;
+  audioEnabled?: boolean;
+  videoEnabled?: boolean;
+  screenShareEnabled?: boolean;
+  /** A hidden participant, such as an agent, is never shown in the roster. */
+  flags?: { hiddenParticipant?: boolean };
   audioTrack?: MediaStreamTrack;
   videoTrack?: MediaStreamTrack;
   /** Screenshare is a distinct track pair in RealtimeKit, not the camera `videoTrack`. */
