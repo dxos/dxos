@@ -495,7 +495,10 @@ runs Chromium headed on an Xvfb screen, finds the page's rectangle below the win
 still sets the rate: `--capture x11 --scale 1 --fps 60` measured 50–60 distinct frames a second through a Composer take
 at 1920x1080, where 2x managed about 3. Trim it with the same `--fps 60`, since `trim-static.mjs` resamples to its own
 `--fps` (15 by default), and check the result with
-`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`.
+`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`. That reports the encoded rate,
+repeated frames included; count distinct frames (`ffmpeg -i <video> -vf mpdecimate -f null -`) to judge smoothness.
+It needs Xvfb (`apt-get install -y xvfb`) and an ffmpeg with `x11grab`, `libx264` and `libvpx-vp9`; the driver
+refuses `--capture x11` without them.
 
 **`deviceScaleFactor` alone does not make the video 2x.** The page renders at 2x (`devicePixelRatio`
 reads 2, screenshots are sharp), but Chromium's screencast still captures at CSS size, so the frames
