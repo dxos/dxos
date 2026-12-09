@@ -1120,3 +1120,19 @@ decision D-60: The transcription agent is a visible participant: the `dxos_call_
   by: user:mykola-vrmchk
   affects: [F-2.6, F-5.1, D-58]
 ```
+
+```mdl
+decision D-61: The agent's lifecycle follows the call menu's transcription item: Start transcription starts the Meeting Participant Process and its agent joins; Stop transcription stops the process and the agent leaves at once. A local process uses the local `CallsService`, which reads the device's SDK session, so no agent joins; on EDGE the `CallsService` listens through the agent WebSocket. The agent also leaves when the last human leaves or the session ends.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [F-2.7, F-3.1, F-3.4]
+```
+
+```mdl
+decision D-62: Start transcription spawns the process on EDGE through the app's process manager (`Capabilities.ProcessManager`), detached, and starts it in this tab when EDGE cannot host it; Stop transcription sends it `stop`. Browsers no longer write a live call's transcript. `listen` and each window's end arm the next alarm 1 s ahead, `stop` only signals the alarm's listener, and the app reuses only the process it started, not one the manager lists. Fills in [D-57], [D-59], [D-61].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1, F-3.4, F-3.5, F-3.6]
+  why: An operation runs as a process whose own manager spawns only local children. compute-service runs an alarm due within 500 ms inside the request that set it, which it holds for at most 10 s, so a zero-delay alarm dropped the agent socket; `stop` awaiting the alarm's fiber held its request open and stalled the client's command queue; and the manager's listing of a process on EDGE lags, so a restart reused the stopped one. Two devices can still each start a process for one room; an EDGE spawn idempotency key per room would stop that.
+```
