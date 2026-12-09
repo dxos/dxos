@@ -60,6 +60,7 @@ import {
   initializeObservability,
   isFalse,
   isTrue,
+  parseScriptedModel,
   prespawnWorker,
   readBootAssetFailure,
   registerPreloadErrorHandler,
@@ -680,8 +681,9 @@ const main = async () => {
     isStrict: !isFalse(getEnvString(config, 'DX_STRICT')),
     // Loopback only: a shared link must not swap a reader's assistant for the perf script.
     scriptedModel:
-      url.searchParams.get(PARAM_MODEL) === 'scripted' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'),
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? parseScriptedModel(url.searchParams.get(PARAM_MODEL))
+        : undefined,
   };
 
   // `getPlugins` is synchronous: each plugin's main entry exposes only
