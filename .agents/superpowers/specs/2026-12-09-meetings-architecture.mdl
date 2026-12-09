@@ -321,8 +321,9 @@ feat F-2: CallsService
           human is in the call it closes the socket at once and completes, because a connected agent keeps
           a session open and billed; otherwise it yields the socket's final segments
   req F-2.7:
-    when: the process closes its stream, the last human leaves, RealtimeKit reports `session.ended`, or any step
-          fails or is cancelled after the agent WebSocket connects, including the roster read
+    when: the process closes its stream, the last human leaves, RealtimeKit reports `session.ended`, the stream is
+          cancelled, or a step fails that a reconnect cannot repair, including the initial roster read; a drop of
+          the agent WebSocket is not such a failure, and F-2.8 recovers it
     then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
           its billed minutes stop, and the stream completes
   req F-2.8:
@@ -330,7 +331,8 @@ feat F-2: CallsService
     then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
           `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s; when the
           grace period has passed, it connects afresh while a human remains in the call and yields a
-          `TranscriptGap` in arrival order, so readers see where speech may be missing, and otherwise completes
+          `TranscriptGap` in arrival order, so readers see where speech may be missing, and otherwise completes;
+          a reconnect attempt that fails closes its own socket with code 1000 before the next attempt
   req F-2.9:
     when: the EDGE implementation's `joinRoom` is called
     then: it fails with `NotSupported`, because a process on EDGE listens to a call and never joins one
@@ -988,5 +990,16 @@ decision D-49: The EDGE `transcript` subscribes the agent WebSocket before it re
   supersedes: D-38
   affects: [F-2.6]
   why: [D-40] moved the roster read after the subscription, so a leave between them is reported; D-38's connect-only-when-occupied rule cannot hold with that order.
+  source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-50: The EDGE `transcript` completes only on cancellation or a failure a reconnect cannot repair, such as the initial roster read, and closes the agent WebSocket with code 1000 when it does; a dropped socket is recovered under F-2.8, and a failed reconnect attempt closes that attempt's socket. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-47
+  affects: [F-2.7, F-2.8]
+  why: D-47 made every failure after connecting terminal, which also covered a transport drop that F-2.8 must reconnect, and a terminal stream ends the process under F-3.4.
   source: https://github.com/dxos/dxos/pull/14811
 ```
