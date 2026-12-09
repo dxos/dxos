@@ -15,7 +15,12 @@ import { Database, Filter, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import * as RemoteTriggerManager from './RemoteTriggerManager.ts';
-import { TriggerDispatcher, type TriggerRuntimeStatus, resetFeedCursor } from './triggers/trigger-dispatcher.ts';
+import {
+  TriggerDispatcher,
+  type TriggerRuntimeStatus,
+  isRunAgainRequest,
+  resetFeedCursor,
+} from './triggers/trigger-dispatcher.ts';
 
 /**
  * Aggregate {@link Trigger.ManagerService} that merges the local
@@ -134,8 +139,13 @@ export const layer: Layer.Layer<
           : dispatcher
               .invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [options.trigger.id], manual: true })
               .pipe(
-                // A failed batch fails the run, as it would have failed the person's own invocation.
-                Effect.flatMap(Effect.forEach(({ result }) => result, { discard: true })),
+                // A failed batch fails the run, as it would have failed the person's own invocation; a
+                // run-again request is not a failure, since the dispatcher continues it.
+                Effect.flatMap(
+                  Effect.forEach(({ result }) => (isRunAgainRequest(result) ? Effect.void : result), {
+                    discard: true,
+                  }),
+                ),
               ),
     };
 

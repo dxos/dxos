@@ -248,6 +248,13 @@ const MAX_TRACKED_ERRORS = 10;
 /** Whether this dispatcher holds the trigger: EDGE runs a remote one only while it is enabled. */
 const isLocal = (trigger: Trigger.Trigger): boolean => !trigger.remote || !trigger.enabled;
 
+/**
+ * Distinguish a {@link Process.RunAgainError} re-invocation request from a genuine failure. The process
+ * failure cause propagates intact, surfacing the error as a defect (`Exit.die(RunAgainError)`).
+ */
+export const isRunAgainRequest = (result: Exit.Exit<unknown>): boolean =>
+  Exit.isFailure(result) && Process.RunAgainError.is(Cause.squash(result.cause));
+
 export class TriggerDispatcher extends Context.Service<
   TriggerDispatcher,
   {
@@ -745,7 +752,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         // A successful run clears both the cooldown and any pending retry.
         runtimeState.cooldownUntil = undefined;
         runtimeState.retry = undefined;
-      } else if (this._isRunAgainRequest(result)) {
+      } else if (isRunAgainRequest(result)) {
         // `RunAgainError` is a request to re-invoke the trigger, not a genuine failure: skip the
         // cooldown and enqueue a pending retry at the tail of the queue.
         runtimeState.cooldownUntil = undefined;
@@ -786,13 +793,6 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       }),
       Effect.provide(this._services),
     );
-
-  /**
-   * Distinguish a {@link RunAgainError} re-invocation request from a genuine failure. The process
-   * failure cause propagates intact, surfacing the error as a defect (`Exit.die(RunAgainError)`).
-   */
-  private _isRunAgainRequest = (result: Exit.Exit<unknown>): boolean =>
-    Exit.isFailure(result) && Process.RunAgainError.is(Cause.squash(result.cause));
 
   invokeScheduledTriggers = ({
     kinds = ['timer', 'feed', 'subscription'],

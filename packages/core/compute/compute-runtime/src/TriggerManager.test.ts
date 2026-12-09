@@ -12,6 +12,7 @@ import * as Option from 'effect/Option';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
@@ -21,7 +22,7 @@ import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
-import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, DXN, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { invariant } from '@dxos/invariant';
 import { Person } from '@dxos/types';
@@ -70,10 +71,32 @@ const TestLayer = (
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(ExampleHandlers)),
+    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.merge(ExampleHandlers, TestHandlers))),
     Layer.provideMerge(Registry.layer),
     Layer.provideMerge(Trace.layerNoop),
   );
+
+/** Asks to run again on its first call of a test, then succeeds. */
+const RunTwice = Operation.make({
+  meta: { key: DXN.make('com.example.operation.triggerManager.runTwice'), name: 'Run twice' },
+  input: Schema.Any,
+  output: Schema.Void,
+});
+
+const runTwiceCalls = { count: 0 };
+
+const TestHandlers = OperationHandlerSet.make(
+  RunTwice.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        runTwiceCalls.count++;
+        if (runTwiceCalls.count === 1) {
+          return yield* Operation.runAgain();
+        }
+      }),
+    ),
+  ),
+);
 
 /**
  * Stands in for `EdgeTriggerManager` (in `@dxos/edge-compute`, which cannot be imported here without a
@@ -381,6 +404,25 @@ describe('TriggerManager', () => {
       );
     }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
   });
+
+  it.effect('runPending succeeds when a batch asks to run again and the continuation completes', ({ expect }) =>
+    Effect.gen(function* () {
+      runTwiceCalls.count = 0;
+      const functionObj = yield* registerOperation(RunTwice);
+      const feed = yield* Database.add(Feed.make({ name: 'source' }));
+      const trigger = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: false,
+        remote: true,
+        spec: Trigger.specFeed(feed),
+      });
+      yield* Database.add(trigger);
+      yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+      yield* withMonitor((monitor) => monitor.runPending({ trigger }));
+      expect(runTwiceCalls.count).toBe(2);
+    }).pipe(Effect.provide(TestLayer())),
+  );
 
   it.effect(
     'runPending runs a switched-off remote feed trigger here, and leaves an enabled one to EDGE',
