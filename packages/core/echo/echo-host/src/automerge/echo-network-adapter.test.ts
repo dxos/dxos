@@ -208,23 +208,29 @@ describe('EchoNetworkAdapter', () => {
     expect(adapter['_onConnectionTransportReset'](entry.connection)).toBe(false);
   });
 
-  test('sends are queued, one at a time', async () => {
+  test('sends are issued in order, without waiting for earlier ones to complete', async () => {
+    const totalMessages = 5;
+    const issued: number[] = [];
     let sentTotal = 0;
-    let sendInProgress = false;
-    const controller = createReplicatorController(async () => {
-      invariant(!sendInProgress);
-      sendInProgress = true;
-      await sleep(5);
-      sendInProgress = false;
+    let issuedWhenFirstCompleted = 0;
+    const controller = createReplicatorController(async ({ payload }) => {
+      const [index] = cbor.decode<{ data: Uint8Array }>(payload).data;
+      issued.push(index);
+      // Earlier frames complete last, so issuing in order cannot depend on completions.
+      await sleep(5 * (totalMessages - index));
+      if (index === 0) {
+        issuedWhenFirstCompleted = issued.length;
+      }
       sentTotal++;
     });
     const adapter = await createConnectedAdapter(controller.replicator);
     await controller.connectPeer(ANOTHER_PEER_ID);
-    const totalMessages = 5;
     for (let index = 0; index < totalMessages; index++) {
-      adapter.sendSubductionFrame(ANOTHER_PEER_ID, PAYLOAD);
+      adapter.sendSubductionFrame(ANOTHER_PEER_ID, new Uint8Array([index]));
     }
     await waitForCondition({ condition: () => sentTotal === totalMessages });
+    expect(issued).toEqual([0, 1, 2, 3, 4]);
+    expect(issuedWhenFirstCompleted).toBe(totalMessages);
   });
 
   test('an auth scope change goes to the handler without re-announcing the peer', async () => {
