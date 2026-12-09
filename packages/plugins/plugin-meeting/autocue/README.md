@@ -126,3 +126,20 @@ ffmpeg -i demo.voiced.webm -vf "scale=1280:-2,fps=25" -c:v libx264 -preset slow 
 
 To check the result, `silencedetect` on the mp4 should put the first speech onset within about 0.2 s of the
 first line's caption.
+
+# Calendar to call
+
+The QA-6 recording, `calendar-to-call.mjs`: Astrid finds the Team sync in the Alien Labs calendar, creates and
+opens its meeting, and joins its call. The colleagues are voiced with macOS `say`, so this one costs nothing to
+remake. [`say-tracks.mjs`](say-tracks.mjs) reads [`team-sync.conversation.json`](team-sync.conversation.json) and
+writes one track per colleague (their portrait over a waveform of their voice), `conversation.wav` and
+`timeline.json`:
+
+```bash
+node packages/plugins/plugin-meeting/autocue/say-tracks.mjs packages/plugins/plugin-meeting/autocue/team-sync.conversation.json temp/meeting/team-sync
+MEETING_TRACKS=$PWD/temp/meeting/team-sync node .agents/skills/autocue/scripts/driver.mjs --scale 1 --theme light --out temp/meeting/take --url http://localhost:4173 --chromium-args --autoplay-policy=no-user-gesture-required
+```
+
+Run the flow after a `goto`, stop the driver, trim, and lay the sound as in §8. The flow captions each line on
+the tracks' own clock, so the caption rule there holds. A track that ends while the call is joined plays again from
+the top, so the script's `tail` keeps the tracks running past the end of the take.

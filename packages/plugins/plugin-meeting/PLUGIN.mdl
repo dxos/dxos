@@ -280,6 +280,25 @@ feat F-6: Entity Extraction
     then: it is left unlinked and kept on the message as a candidate
 ```
 
+```mdl
+feat F-7: Meetings from Events
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-7.1:
+    when: an Event has no Meeting
+    then: its toolbar's menu offers Create meeting, which invokes op:Create with the event, making a Meeting named
+      after the event and linked to it, without opening it
+
+  req F-7.2:
+    when: an Event has a Meeting
+    then: its toolbar's menu offers Open meeting in place of Create meeting, which opens that meeting
+
+  req F-7.3:
+    when: the user is joined to a Meeting's own call, whose room is the meeting's URI
+    then: the meeting is offered as a companion, so the primary plank can hold the call while the meeting, and its
+      Transcript tab, show beside it
+```
+
 ## Acceptance
 
 ```mdl
@@ -533,6 +552,66 @@ test QA-5: Two tabs share one meeting through an invitation
       expect: both tabs' call toolbars turn to Stop transcription
 ```
 
+```mdl
+test QA-6: From a calendar event to its meeting's call
+  desc: |
+    The way into a meeting in Composer: find an event in the calendar, create the event's meeting from its toolbar,
+    open the meeting and join its call. While joined, the call holds the primary plank and the meeting sits beside it
+    as the companion, where its transcript fills in as the colleagues speak. The colleagues are plugin-calls' simulated
+    participants, voiced from a script, so the test needs no camera, microphone or EDGE call.
+  actors: agent
+  covers: [F-1.1, F-1.2, F-1.3, F-3.7, F-7.1, F-7.2, F-7.3]
+  status: unverified
+  given:
+    - an identity exists, with display name "Astrid Holm"
+    - space: the Alien Labs sample space (plugin-debug template) is open; its calendar holds the team's events
+    - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
+    - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured, not reachable)
+    - no Meeting exists for the latest "Team sync" event — ABORT rather than deleting one this test did not create
+    - tracks: one equal-length WebM per colleague (Lucía Ferreira, June Okonkwo, Omar Haddad), made by
+      `autocue/say-tracks.mjs` from `autocue/team-sync.conversation.json`; its `timeline.json` gives each line's
+      speaker, start and text
+  steps:
+    - name: Open the calendar
+      do: In the navtree, open the Alien Labs calendar.
+      expect: the calendar lists the team's events
+    - name: Find the event
+      do: Click the latest "Team sync" event.
+      expect: the event opens in the companion with its time, attendees and agenda, and its toolbar's menu offers
+        Create meeting
+    - name: Create the event's meeting
+      do: Choose Create meeting from the event's toolbar menu.
+      invoke: [op:Create] { name: "Team sync", event: $given.event }
+      expect: a Meeting named "Team sync" is linked to the event, and the menu offers Open meeting instead
+    - name: Open the meeting
+      do: Choose Open meeting from the event's toolbar menu.
+      expect: the meeting opens in the primary plank with its Notes, Transcript, Summary and Call tabs
+    - name: Fill the call
+      do: (no UI — test seam) Put the three colleagues in the meeting's call, with the script's timed lines.
+      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: $given.tracks, transcript: $given.lines }
+      expect: nothing visible yet — the colleagues appear on join
+    - name: Join the call
+      do: Open the meeting's Call tab and click Join.
+      expect: the grid shows the colleagues' tiles beside the local one, and the call keeps the primary plank
+      note: a track that ends while joined plays again from the top rather than holding its last frame, so the
+        tracks carry 30 s of silence after the last line to outlast the rest of the test
+    - name: Open the meeting beside the call
+      do: Open the companion side-by-side, choose the meeting companion, then its Transcript tab.
+      expect: the meeting shows in the companion while the call stays in the plank, and each line appears in the
+        transcript under its speaker's name as it is spoken
+    - name: Write the action items
+      do: Open the companion's Notes tab and type the action items June took on.
+      expect: the notes hold "June: move the second billing cohort to the metered line" and "June: send the dry run
+        invoices to finance"
+    - name: Leave
+      do: Click Leave.
+      expect: the call returns to the lobby, and the meeting companion is no longer offered
+  after:
+    - name: Remove the simulated colleagues and the meeting
+      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [] }
+      expect: the call manager has no simulated participants; delete the "Team sync" meeting
+```
+
 ---
 
 ## Changelog
@@ -755,6 +834,41 @@ decision D-25: op:SetTranscription requests for a room are ordered: a later requ
   affects: [op:SetTranscription]
   why: A Stop issued while an earlier Start was still resolving its meeting could be overwritten by that Start, leaving transcription on; and a Start with no meeting showed transcription on while every segment was dropped.
   source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-26: QA-6 records the way into a meeting in Composer: in a calendar, find an event, create a meeting for it, open the meeting, and join its call; while joined, the call is the primary and the meeting is in the companion, whose own Transcript tab is the transcript.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-6]
+```
+
+```mdl
+decision D-27: The other participants in QA-6's call are simulated colleagues.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-6]
+```
+
+```mdl
+decision D-28: F-7 states the behavior QA-6 walks, as plugin-meeting already contributes it to the app graph: Create meeting on an Event with no Meeting, Open meeting on one that has one, and the meeting as a companion only while joined to its own room. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.1, F-7.2, F-7.3, QA-6]
+  why: QA-6's steps exercise these behaviors, and no requirement described them, so the test had nothing to cover.
+```
+
+```mdl
+decision D-29: QA-6 opens the latest "Team sync" in the Alien Labs calendar, whose attendees include Lucía Ferreira, June Okonkwo and Omar Haddad, and whose agenda (the billing migration) is what they discuss. They join as simulated participants played from tracks that `autocue/say-tracks.mjs` voices with macOS `say`, each showing the person's sample-space portrait over a waveform of their voice, and the script's lines stand in for live transcription. The local user ends by writing the action items into the meeting's notes in the companion. Fills in [D-27].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-6]
+  why: A real event, its real attendees and its own agenda keep the test in step with the sample space; Team sync is the latest event Astrid attends. Simulated participants have no avatar renderer when invoked as an operation, so a track needs a picture; `say` needs no account or credits, unlike QA-2's HeyGen voices.
+  rejected:
+    - Joining alone on the EDGE: one tile and an empty transcript, and it needs the identity to have an EDGE account.
+    - HeyGen-voiced avatars as in QA-2: a longer setup and credits, for a test about navigation.
 ```
 
 ## Appendix: Extension Definitions
