@@ -44,22 +44,28 @@ Numbers on today's versions, before any dependency changes, so the migration is 
 ### Tasks
 
 - [x] **Link dxos into edge** (`pnpm link-packages`).
-- [ ] **Full dxos suite** — compare failures with `main`'s Check run. First sweep: 7 port failures; fixed in
-      7c26d5e1 (root placement by caller), 55b17b23 (index cursor = heads read), b792295c (branch waits for
-      member docs). Re-sweep pending.
+- [x] **Full dxos suite** — on 87552e4f: 1005 tasks, 5 failed. Fixed on the way: 7c26d5e1 (root placement),
+      55b17b23 (index cursor), b792295c (branch waits for docs), 17d3b93e (bound variables), 87552e4f (revert of the
+      idempotent saveBatch, which left replicated docs unindexed). Remaining: large-space (below); repo-proxy and
+      invitations time out only under full-suite load (3/3 alone, healthy in Trunk); `echo-native:build-wasm` needs
+      the wasm32-wasip1 target the sandbox lacks.
 - [x] **Edge suites.** `b55f0a0` drops `useSubduction`; remaining compute-e2e failures likely plugin-bundle skew.
 - [x] **Bladerunner ×3 on the linked stack** — synced median 4.4–4.7 s vs 6.8–18.7 s baseline; 15/15 joiners.
 - [x] **Patch `@cloudflare/vite-plugin` rc.5** in edge `patchedDependencies` (`ac241ce`).
 - [ ] **Report** the `@cloudflare/vite-plugin` WebSocket subprotocol bug upstream.
-- [ ] **`large-space-edit-replication`** (v3 regression): edit after join waits behind ~470 duplicate frames
-      (2.8 copies per record) on the sender's outbound queue. Dedups cut 4.7 s → 2.3 s; single-flight rounds
-      per (document, peer) and anti-churn in progress.
-- [ ] **`contact-book` flake** — 1 in 4 alone; not yet attributed.
+- [ ] **`large-space-edit-replication`** (v3 regression, still red): first edit after a join 4.0–4.7 s → ~1.85 s
+      (b9d64d58 dedups, 778fe44d cached ids, dddc0152 pipelined mesh sends, 3b904a2e lazy TimeoutError). The rest is
+      ~470 engine re-sends; upstream issue drafted. Treatment of the test awaits the user.
+- [x] **`contact-book` flake** — 8/8 alone on 87552e4f; did not reproduce.
+- [ ] **plugin-review add-message teardown timeout** — 1/15 alone; the joiner's space-properties load ran over 5 s,
+      then `client.destroy()` hung. Not attributed to pipelining (0/10 without it).
+- [ ] **PRs** dxos/dxos#14814 and dxos/edge#1630: merge main, render the Architecture diagrams, bump edge's dxos pins
+      to a pkg.pr.new build of #14814.
 
 ## Follow-ups
 
 - [ ] **Incremental index pass**: `AutomergeDataSource` re-reads and decodes every cursor row
       (index-tracker.ts:91) per pass; a dirty set from `documentsSaved` makes a pass O(changed docs).
 - [ ] **Remove `reIndexHeads` end to end** (deprecated no-op).
-- [ ] **Upstream**: Subduction 0.29 stores one copy of a record per concurrent sync round, if single-flight in
-      our layer proves insufficient.
+- [ ] **Upstream** (drafted, not filed): Subduction 0.29 sends a record once per concurrent sync round, and gives no
+      signal when a stored record is applied, which leaves the settle step a timing heuristic.
