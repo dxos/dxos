@@ -9,9 +9,10 @@ import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { type AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
-import { type ClientServicesRpc, makeHandlersFromRpc } from '@dxos/client-protocol';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
+import * as ApifyPlugin from '@dxos/plugin-apify/ApifyPlugin';
+import * as ApisGuruPlugin from '@dxos/plugin-apis-guru/ApisGuruPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
 import * as BitcoinPlugin from '@dxos/plugin-bitcoin/BitcoinPlugin';
@@ -20,12 +21,14 @@ import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
 import * as BookmarksPlugin from '@dxos/plugin-bookmarks/BookmarksPlugin';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as BudgetPlugin from '@dxos/plugin-budget/BudgetPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ChessComPlugin from '@dxos/plugin-chess-com/ChessComPlugin';
 import * as ChessPlugin from '@dxos/plugin-chess/ChessPlugin';
 import * as ClaudePlugin from '@dxos/plugin-claude/ClaudePlugin';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as CloudflareAiPlugin from '@dxos/plugin-cloudflare-ai/CloudflareAiPlugin';
 import * as CloudflareOsPlugin from '@dxos/plugin-cloudflare-os/CloudflareOsPlugin';
 import * as CloudflarePlugin from '@dxos/plugin-cloudflare/CloudflarePlugin';
 import * as CodeGraphPlugin from '@dxos/plugin-code-graph/CodeGraphPlugin';
@@ -73,6 +76,7 @@ import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRecorderPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
+import * as ModelContextProtocolPlugin from '@dxos/plugin-modelcontextprotocol/ModelContextProtocolPlugin';
 import * as OsrmPlugin from '@dxos/plugin-osrm/OsrmPlugin';
 import * as PaymentsPlugin from '@dxos/plugin-payments/PaymentsPlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
@@ -232,7 +236,7 @@ const codeModeTurnProducer =
           }
           const sandbox = WorkerSandbox.make({
             // Read per evaluation: the client's rpc surface is replaced on reconnect.
-            echo: () => echoServices(client.services.rpc),
+            echo: () => WorkerSandbox.echoServices(client.services.rpc),
             spawn: WorkerSandboxBrowser.spawn(
               () => new Worker(new URL('./workers/code-mode-worker.ts', import.meta.url), { type: 'module' }),
             ),
@@ -256,18 +260,6 @@ const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Ser
 });
 
 /**
- * The services the sandbox worker's ECHO client connects to, served from this tab's client. The feed service is what
- * stores the code's writes to feed items, so it is passed whenever the client serves it.
- */
-const echoServices = (rpc: ClientServicesRpc) => {
-  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
-  if (DataService === undefined || QueryService === undefined) {
-    throw new Error('The client does not serve the data and query services.');
-  }
-  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
-};
-
-/**
  * Full Composer plugin registry (preview and dev): shared core infrastructure plus every content
  * plugin. `plugin-defs.production.tsx` is the curated set `composer.space` ships.
  *
@@ -281,15 +273,19 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
       // Code mode offers the model only its `eval` tool, which the script does not call.
       config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
     ),
+    ApifyPlugin.make(),
+    ApisGuruPlugin.make(),
     AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
+    BudgetPlugin.make(),
     CallsPlugin.make(),
     CanvasPlugin.make(),
     ChessPlugin.make(),
     ChessComPlugin.make(),
     ClaudePlugin.make(),
     CloudflarePlugin.make(),
+    CloudflareAiPlugin.make(),
     CloudflareOsPlugin.make(),
     CodePlugin.make(),
     // Reads code-index through a `vite dev` route (see its vite plugin below in vite.config.ts); inert in a build.
@@ -322,6 +318,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),
     MermaidPlugin.make(),
+    ModelContextProtocolPlugin.make(),
     // Desktop-only, and not core: the native file picker is a full-catalog capability, unlike
     // plugin-native's host integration.
     isTauri && !isMobile && !isPopover && FileSystemPlugin.make(),

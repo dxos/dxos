@@ -42,6 +42,15 @@ export const CurrentThread: Context.Reference<string | undefined> = Context.Refe
 );
 
 /**
+ * The tool call the current fiber runs code for, stamped as {@link Meta.toolCallId} on the processes it spawns: an
+ * operation that code invokes runs as a process of the turn, and is attributed to the call only through this.
+ */
+export const CurrentToolCall: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentToolCall',
+  { defaultValue: () => undefined },
+);
+
+/**
  * Service that writes events to the trace.
  * Exposed to processes and operations to record events to the trace.
  */
@@ -828,6 +837,28 @@ export const ModelCall = EventType('ai.modelCall', {
     outputTokens: Schema.Number,
     cacheReadTokens: Schema.Number,
     cacheWriteTokens: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * One call a script or agent made to a paid service through the broker, priced at the listing's rate. Durable so a
+ * run's spend can be read back from its trace, as {@link ModelCall} is for tokens.
+ */
+export const ServiceCall = EventType('service.call', {
+  schema: Schema.Struct({
+    /** The listing key the broker resolved (e.g. `cloudflare-ai/video`). */
+    service: Schema.String,
+    method: Schema.String,
+    /** The tool call whose code made the call, so the cost lands on that row. */
+    toolCallId: Schema.optional(Schema.String),
+    /** URI of the session the call's run works for, so the cost counts against that session's budget. */
+    subject: Schema.optional(Schema.String),
+    /** USD the call reported, else at the listing's price; zero for a free call. */
+    costUsd: Schema.Number,
     /** Epoch milliseconds. */
     start: Schema.Number,
     end: Schema.Number,

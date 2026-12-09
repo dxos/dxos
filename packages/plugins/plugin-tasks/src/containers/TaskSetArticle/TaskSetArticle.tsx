@@ -49,6 +49,7 @@ import {
   useDescriptionComponents,
   useMarkdownExtensions,
   useTaskActions,
+  useTaskAspect,
   useTaskErrorToast,
   useTaskMembers,
   useTaskUpdate,
@@ -317,6 +318,7 @@ export const TaskSetArticle = ({
 
   const descriptionExtensions = useMarkdownExtensions(taskSet);
   const descriptionComponents = useDescriptionComponents();
+  const renderAspect = useTaskAspect();
 
   const filterRow = (
     <TaskFilter
@@ -351,6 +353,7 @@ export const TaskSetArticle = ({
       members={members}
       db={db}
       descriptionComponents={descriptionComponents}
+      renderAspect={renderAspect}
       checked={checked}
       collapsed={collapsed}
       selected={currentId}
