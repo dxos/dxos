@@ -226,7 +226,11 @@ describe('PluginHost', () => {
       const result = await makeHost().invoke({ operationKey: String(NestProbe.meta.key), input: {} }, {}, {});
       expect(result).toMatchObject({
         ok: true,
-        output: { outer: { capabilities: true, trace: true }, inner: { capabilities: false, trace: false } },
+        output: {
+          outer: { capabilities: true, trace: true, operations: true, cancellation: true, registry: true },
+          // What a handler reaches without declaring it stays: `Operation.Service` and compute's optional reads.
+          inner: { capabilities: false, trace: false, operations: true, cancellation: true, registry: true },
+        },
       });
     });
 

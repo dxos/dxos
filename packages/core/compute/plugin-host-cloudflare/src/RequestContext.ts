@@ -10,11 +10,12 @@ import * as Scope from 'effect/Scope';
 import * as Tracer from 'effect/Tracer';
 
 import { EdgeServices } from '@dxos/compute-runtime';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Cancellation from '@dxos/compute/Cancellation';
+import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Obj } from '@dxos/echo';
+import { Obj, Registry } from '@dxos/echo';
 import { messageOf } from '@dxos/errors';
 import { log } from '@dxos/log';
 import type { PluginProtocol, TraceProtocol } from '@dxos/protocols';
@@ -29,6 +30,12 @@ const SINK_DRAIN_TIMEOUT = 10_000;
 type Handler = Operation.WithHandler<Operation.Definition.Any>;
 
 /**
+ * What a handler gets without declaring: `Operation.Service`, which `Operation.withHandler` admits for every handler,
+ * and the services `@dxos/compute` reads optionally (`Cancellation.signal`, a skill's registry lookup).
+ */
+const AMBIENT = [Operation.Service, Cancellation.Service, Registry.Service];
+
+/**
  * Runs a handler as any host runs an operation: in a fresh context of only the services it declares, resolved from the
  * invocation's stack and released when it returns. It keeps the caller's span, so its trace stays under the caller's.
  */
@@ -38,7 +45,7 @@ export const runFresh = (
   broker: ServiceBroker.ServiceBroker,
 ): Effect.Effect<unknown, unknown> =>
   Effect.scoped(
-    Effect.flatMap(EdgeServices.resolveContext(handler.services), (declared) =>
+    Effect.flatMap(EdgeServices.resolveContext([...AMBIENT, ...handler.services]), (declared) =>
       handler.handler(input).pipe(Effect.updateContext((outer: Context.Context<never>) => fresh(outer, declared))),
     ),
   ).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker));

@@ -222,13 +222,22 @@ const NestHandler = Nest.pipe(
 export const Probe = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.probe'), name: 'Probe' },
   input: Schema.Struct({}),
-  output: Schema.Struct({ capabilities: Schema.Boolean, trace: Schema.Boolean }),
+  output: Schema.Struct({
+    capabilities: Schema.Boolean,
+    trace: Schema.Boolean,
+    operations: Schema.Boolean,
+    cancellation: Schema.Boolean,
+    registry: Schema.Boolean,
+  }),
 });
 
 const probe = Effect.gen(function* () {
   return {
     capabilities: Option.isSome(yield* Effect.serviceOption(Capability.Service)),
     trace: Option.isSome(yield* Effect.serviceOption(Trace.TraceService)),
+    operations: Option.isSome(yield* Effect.serviceOption(Operation.Service)),
+    cancellation: Option.isSome(yield* Effect.serviceOption(Cancellation.Service)),
+    registry: Option.isSome(yield* Effect.serviceOption(Registry.Service)),
   };
 });
 
