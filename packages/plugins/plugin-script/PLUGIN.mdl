@@ -1908,6 +1908,16 @@ decision D-85: A pipeline script takes its position as the `cursor` input, decla
   rejected: Leaving the examples on the name alone, which the agent copies, so every new pipeline would keep its position in the feed's annotation.
 ```
 
+```mdl
+decision D-86: A script run in the app accepts an input that holds live references, as a trigger's stored input does, when the input does not decode as encoded data. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: A trigger hands the script its `cursor` input as the reference it stores, and the encoded side of a reference schema admits only the `{"/": uri}` form.
+  rejected: Encoding the trigger's input to JSON before the run, which leaves the reference with nothing to load it through.
+```
+
 ---
 
 ## Appendix: Extension Definitions
