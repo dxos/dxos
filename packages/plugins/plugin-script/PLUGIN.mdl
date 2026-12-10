@@ -546,8 +546,8 @@ feat F-10: Pipelines
               the operation definitions and the schemas, plus how to make a task list.
   req F-10.10: A pipeline's per-item work reads only the feed's items past the routine's Cursor
                (`Filter.feedCursor`), and its sink advances the Cursor per page (`Stream.grouped`, then
-               `Cursor.advance` of `@dxos/link`), so a run that fails keeps the pages it finished; a whole-feed read is only for an aggregate each run rewrites or
-               for context read without a model call. The Pipeline skill's instructions and reference,
+               `Cursor.advance` of `@dxos/link`), so a run that fails keeps the pages it finished; a whole-feed read is only for an aggregate each run rewrites (which
+               advances the Cursor to the last item read, after its write) or for context read without a model call. The Pipeline skill's instructions and reference,
                writeScript's and createPipeline's descriptions and the script format state this, and
                every per-item example script follows it.
   req F-10.11: The Pipeline skill points a mail pipeline at `@dxos/pipeline-email`'s `InboxStage`
@@ -2143,6 +2143,14 @@ decision D-106: `Source.feed` stays in `@dxos/pipeline`, deprecated, and leaves 
   affects: [writeScript, F-10.10]
   why: Scripts users already wrote call it, and Reset still uses `Source.reset`; removing it is a later cleanup.
   rejected: [removing `Source.feed` now — a script in a space that uses it would stop running]
+
+decision D-107: An aggregate that recounts the whole feed still takes the routine's `cursor` and advances it to the last item it read, once its table is written; the count examples do. Fills in [D-103].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.10]
+  why: The routine shows Processed from its Cursor (F-7.9), so an aggregate that never advanced it read 2 of 2 messages and still showed 0/2.
+  rejected: [having the routine fall back to the trigger's cursor for Processed — two positions for one pipeline, which F-7.9 removed]
 ```
 
 

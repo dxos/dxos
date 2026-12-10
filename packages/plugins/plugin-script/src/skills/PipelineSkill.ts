@@ -156,8 +156,8 @@ export const make = (): Skill.Skill =>
            passes to every run. Load it, and query the feed with
            \`Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })\` when it holds a position, so each item is
            worked on once however often the pipeline runs, while the trigger only decides when it runs. Read the
-           whole feed only to recount an aggregate each run rewrites, or for context a stage looks up without a
-           model call. Process the items with a @dxos/pipeline pipeline: one named stage per step (Stage.filter,
+           whole feed only to recount an aggregate each run rewrites (which still advances the Cursor to the last item it
+           read, once the recount is written), or for context a stage looks up without a model call. Process the items with a @dxos/pipeline pipeline: one named stage per step (Stage.filter,
            Stage.map, Stage.batch), then \`Stream.grouped(PAGE)\`, drained by Pipeline.run with a sink that takes a
            page: it writes what the page asks for, if the stages did not, then calls
            \`Cursor.advance(position, Feed.getCursor(lastItemOfPage))\`, so a run that fails keeps the pages it

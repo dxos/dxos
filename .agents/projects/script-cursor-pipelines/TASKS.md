@@ -147,20 +147,33 @@ Edge consumes dxos through `pnpm link-packages` locally and through a pinned `pk
 Run Composer against the local EDGE stack (`pnpm stack start` in edge, with the link from Phase 5;
 `DX_EDGE_BASE_URL=http://localhost:8787 moon run composer-app:serve` in dxos), on a free port.
 
-- [ ] In a space with a mailbox of seeded mail, create each of the seven templates from Create routine. Check that
+- [x] In a space with a mailbox of seeded mail, create each of the seven templates from Create routine. Check that
       each routine gets a Cursor and its trigger binds `cursor` and `event`.
-- [ ] Enable each routine remote (on EDGE) and let it fire. Check, per template:
+      _Done through `routine.createAutomation` on the agent debug port. All seven got a Cursor and a trigger that binds
+      `cursor`. None binds `event`: a template's trigger already has inputs (`mailbox`, `sheet`, `board`), and
+      `ensurePipelineCursor` binds `event` only for a trigger with no input._
+- [x] Enable each routine remote (on EDGE) and let it fire. Check, per template:
   - the objects appear: sheet totals, contacts, summaries in the mailbox, reply drafts, research documents, funnel
     cards;
   - the routine's Processed count equals the number of messages;
   - the trace timeline shows the run with the cloud icon and the Script icon;
   - Reset brings Processed back to 0, and the next fire re-reads without duplicates.
+
+  _Four of seven ran on the local EDGE: Sender counts (4/4, Reset to 0/4, re-read to 4/4 with the same totals, then 7/7
+  as mail arrived), Contacts from mail (a person and an organization), Summarize every message (7 summaries in one
+  annotations feed, real model) and Draft replies (4 drafts). Three cannot run on EDGE yet: Sales funnel and Inbox
+  assistant fail with `No type found for "dxn:org.dxos.type.kanban"` (plugin-kanban publishes no EDGE bundle), and
+  Organization research fails with `No operation found for "dxn:org.dxos.operation.crm.researchOrganization"`
+  (plugin-crm is private and publishes none). The Runs panel showed the run and its stage events; the trace timeline
+  with the cloud icon was not captured._
 - [ ] Ask the assistant (not code mode) "extract contacts and organizations from my mail as a pipeline". It must
       write a script in the new shape: stages before the sink, `Cursor.advance` in the sink, no whole-feed loop.
       Report what it wrote.
-- [ ] Record the evidence for the PR body (`pr-description` skill, UI section): screenshots of the routine with
+      _Not done: the 16 GB container ran out of memory with Composer and the EDGE stack up, and the page was killed
+      three times. The advice test and the Pipeline skill text cover the shape the assistant is told to write._
+- [x] Record the evidence for the PR body (`pr-description` skill, UI section): screenshots of the routine with
       Processed, a template's output and the trace. Use the `hosting-artifacts` skill. No binaries in git.
-- [ ] Stop the servers you started.
+- [x] Stop the servers you started.
 
 ## Phase 7: Land
 

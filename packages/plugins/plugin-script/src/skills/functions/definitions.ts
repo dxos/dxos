@@ -151,7 +151,7 @@ export const SCRIPT_FORMAT = [
      A run by hand has no cursor: it reads the whole feed and advances nothing.
      Per-item work (a contact, a task, a summary, any model call) MUST read past the Cursor this way. Read the whole
      feed with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a
-     sheet), or for context a stage looks up without a model call (who the user corresponds with, a thread's earlier
+     sheet; it still advances the Cursor to the last item it read, after the write), or for context a stage looks up without a model call (who the user corresponds with, a thread's earlier
      messages).
   2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
      then \`Stream.grouped(PAGE)\`, drained by \`Pipeline.run({ name, sink })\`, rather than a hand-written loop. The sink
