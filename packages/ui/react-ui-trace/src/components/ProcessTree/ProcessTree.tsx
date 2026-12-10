@@ -8,6 +8,7 @@ import * as Option from 'effect/Option';
 import React, { useCallback, useContext, useMemo, useRef } from 'react';
 
 import * as Process from '@dxos/compute/Process';
+import { useNow } from '@dxos/react-hooks';
 import { Tree, type TreeNode, type TreeSelectEvent, createStaticTreeModel } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -174,9 +175,7 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
       <Tree.ItemText />
       <span>{traced && <OriginMarker traced={traced} />}</span>
       <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
-        {process &&
-          [Process.State.FAILED, Process.State.SUCCEEDED].includes(process.state) &&
-          Unit.Duration(process.metrics.wallTime).toString()}
+        {process && <ProcessDuration process={process} lost={traced?.lost ?? false} />}
       </span>
       <span>
         {/* A traced process has no live handle here to terminate. */}
@@ -196,6 +195,24 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
       </span>
     </Tree.Item>
   );
+};
+
+/**
+ * How long the process has run: counting up each second while RUNNING, its wall time once it has ended, and
+ * for a lost one how long it ran before it went silent.
+ */
+const ProcessDuration = ({ process, lost }: { process: Process.Process; lost: boolean }) => {
+  const running = process.state === Process.State.RUNNING;
+  const now = useNow(running);
+  if (running) {
+    // Whole seconds: a value that ticks once a second would show a fraction it never updates.
+    const elapsed = Math.max(0, now - process.startedAt);
+    return <>{elapsed < 60_000 ? `${Math.floor(elapsed / 1_000)}s` : Unit.Duration(elapsed).toString()}</>;
+  }
+  if (lost || process.state === Process.State.FAILED || process.state === Process.State.SUCCEEDED) {
+    return <>{Unit.Duration(process.metrics.wallTime).toString()}</>;
+  }
+  return null;
 };
 
 /** Marks a process this client knows only from the trace: an EDGE runtime's, or one with no live handle here. */

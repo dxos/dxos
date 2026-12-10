@@ -328,6 +328,8 @@ feat F-7: Execution Trace
   req F-7.4: A process known only from the trace is marked: a cloud when its messages name an EDGE runtime, a
              history glyph otherwise. It offers no terminate, and one that never recorded an end and has been
              silent past the span timeout shows as terminated and lost.
+  req F-7.5: A running process's row shows how long it has run, counting up each second; an ended one shows its
+             wall time.
 ```
 
 ```mdl
@@ -1228,6 +1230,22 @@ decision D-52: A traced process carries its runtime name and liveness in an anno
   for: user:dmaretskyi
   affects: [F-7.4, TracePanel]
   why: Local trace messages carry no runtime name either, so a process from an earlier session would otherwise read as remote; there is no live handle to terminate; the span timeout is the graph's existing rule for an operation whose end never came; and the trace window holds every earlier invocation, which would bury the live rows.
+```
+
+```mdl
+decision D-53: The process tree's duration counts up live for a running process, from a timer that runs only while something is running and is cleaned up on unmount.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.5]
+```
+
+```mdl
+decision D-54: Each running row holds its own one-second timer, counted from the process's start, in whole seconds; a lost traced process shows how long it ran before it went silent. Fills in [D-53].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.5, TracePanel]
+  why: A timer in the row re-renders only that row rather than rebuilding the memoized tree each second. Only RUNNING ticks, since an idle or hibernating agent's age since spawn is not how long it has been working.
 ```
 
 ## Appendix: Extension Definitions

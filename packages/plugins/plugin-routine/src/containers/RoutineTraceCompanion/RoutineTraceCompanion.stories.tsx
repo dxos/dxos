@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import React, { type ComponentProps, useEffect, useState } from 'react';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as Progress from '@dxos/app-toolkit/Progress';
@@ -315,4 +316,20 @@ export const RunAgainChain: Story = {
  */
 export const RunningAndLost: Story = {
   decorators: [withCompanion({ live: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const statusOf = async () =>
+      (await canvas.findAllByTestId('routine.run.status', {}, { timeout: 20_000 })).map(
+        (element) => element.textContent ?? '',
+      );
+    await waitFor(async () => expect(await statusOf()).toHaveLength(3), { timeout: 20_000 });
+    const [running, finished, lost] = await statusOf();
+    await expect(running).toMatch(/^Running · \d+s$/);
+    await expect(finished).toMatch(/^Success · /);
+    await expect(lost).toMatch(/^Lost · /);
+
+    // The running row's duration counts up rather than holding at its first value.
+    const before = running;
+    await waitFor(async () => expect((await statusOf())[0]).not.toBe(before), { timeout: 3_000 });
+  },
 };
