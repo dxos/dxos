@@ -14,7 +14,6 @@ import { type UserState } from './types.ts';
 const participant = (device: string, overrides: Partial<CallsService.Participant> = {}): CallsService.Participant => ({
   identity: `did:halo:${device}`,
   device,
-  host: false,
   hidden: false,
   audio: true,
   video: false,

@@ -11,8 +11,8 @@ import { log } from '@dxos/log';
 
 import { CallsService } from '#types';
 
-import { type LocalMediaState } from './media-service.ts';
-import { type CallState, type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
+import { type GlobalState } from './call-manager.ts';
+import { type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
@@ -76,10 +76,10 @@ const CLOCK_INTERVAL = 100;
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
  * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
- * the manager merges them into its call and media state as if their tracks had been pulled.
+ * the manager merges them into its call state and tracks as if their tracks had been pulled.
  */
 export class CallSimulation extends Resource {
-  /** Fires when a participant starts or stops speaking. */
+  /** Fires when the local user joins or leaves, and when a participant starts or stops speaking or sharing. */
   public readonly changed = new Event<void>();
   /** Fires as each scripted line starts playing, standing in for live transcription. */
   public readonly spoke = new Event<SimulatedUtterance>();
@@ -148,6 +148,7 @@ export class CallSimulation extends Resource {
       }),
     );
     this.#startClock();
+    this.changed.emit();
   }
 
   leave(): void {
@@ -158,6 +159,7 @@ export class CallSimulation extends Resource {
         this.#share(screenshare, false);
       }
     }
+    this.changed.emit();
   }
 
   /** Starts or stops a participant's screenshare; the grid shows its tile while `screenshareEnabled` is set. */
@@ -222,16 +224,11 @@ export class CallSimulation extends Resource {
   }
 
   /** Adds the participants to the call (only once the local user has joined) and their media to the pulled tracks. */
-  merge(
-    { call, media }: { call: CallState; media: LocalMediaState },
-    self: UserState | undefined,
-  ): {
-    call: CallState;
-    media: LocalMediaState;
-  } {
+  merge(state: GlobalState, self: UserState | undefined): GlobalState {
+    const { call, tracks } = state;
     const users = this.#participants.map(({ user, monitor }) => ({ ...user, speaking: monitor.isSpeaking }));
-    const pulledVideoStreams = { ...media.pulledVideoStreams };
-    const pulledAudioTracks = { ...media.pulledAudioTracks };
+    const pulledVideoStreams = { ...tracks.pulledVideoStreams };
+    const pulledAudioTracks = { ...tracks.pulledAudioTracks };
     for (const { videoTrackName, audioTrackName, stream, audioTrack, screenshare } of this.#participants) {
       pulledVideoStreams[videoTrackName] = stream;
       pulledAudioTracks[audioTrackName] = audioTrack;
@@ -241,8 +238,9 @@ export class CallSimulation extends Resource {
     }
 
     return {
+      ...state,
       call: this.#joined && self ? { ...call, joined: true, self, users: [...users, self] } : { ...call, users: [] },
-      media: { ...media, pulledVideoStreams, pulledAudioTracks },
+      tracks: { ...tracks, pulledVideoStreams, pulledAudioTracks },
     };
   }
 

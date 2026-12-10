@@ -11,4 +11,3 @@ export {
   type SimulatedUtterance,
 } from './calls/call-simulation.ts';
 export { type CallState } from './calls/types.ts';
-export { type LocalMediaState } from './calls/media-service.ts';

@@ -84,9 +84,9 @@ describe('MediaService', () => {
   });
 
   test('caches remote tracks by device on media changes and clears them when the peer leaves', async ({ expect }) => {
-    const { media, meeting } = await setup();
+    const { media, meeting, registry } = await setup();
     const videoTrack = makeVideoTrack();
-    const pulledStream = () => media._getState().pulledVideoStreams[remoteTrackKey('peer-1', 'video')];
+    const pulledStream = () => registry.get(media.tracks).pulledVideoStreams[remoteTrackKey('peer-1', 'video')];
 
     expect(pulledStream()).toBeUndefined();
 
@@ -253,7 +253,7 @@ describe('MediaService', () => {
   });
 
   test('skips ended tracks and participants without a device', async ({ expect }) => {
-    const { media, meeting } = await setup();
+    const { media, meeting, registry } = await setup();
     const ended = makeVideoTrack();
     ended.stop();
 
@@ -262,7 +262,7 @@ describe('MediaService', () => {
       { videoTrack: makeVideoTrack() },
     ]);
 
-    expect(media._getState().pulledVideoStreams).toEqual({});
+    expect(registry.get(media.tracks).pulledVideoStreams).toEqual({});
 
     await media.close();
   });
@@ -270,17 +270,17 @@ describe('MediaService', () => {
   test('screen share goes through the SDK screen-share API, never the camera path', async ({ expect }) => {
     const meeting = new FakeMeeting('meeting-1');
     meeting.screenShareLocalTrack = makeVideoTrack();
-    const { media } = await setup(meeting);
+    const { media, registry } = await setup(meeting);
 
     await media.setScreenShare(true);
-    expect(media._getState().screenshareEnabled).toBe(true);
-    expect(media._getState().screenshareTrack).toBe(meeting.screenShareLocalTrack);
+    expect(registry.get(media.state).screenshare).toBe(true);
+    expect(registry.get(media.tracks).screenshareTrack).toBe(meeting.screenShareLocalTrack);
     expect(meeting.events.some((event) => event.op === 'enable' && event.kind === 'screenshare')).toBe(true);
     expect(meeting.events.some((event) => event.kind === 'video')).toBe(false);
 
     await media.setScreenShare(false);
-    expect(media._getState().screenshareEnabled).toBe(false);
-    expect(media._getState().screenshareTrack).toBeUndefined();
+    expect(registry.get(media.state).screenshare).toBe(false);
+    expect(registry.get(media.tracks).screenshareTrack).toBeUndefined();
 
     await media.close();
   });
@@ -288,14 +288,14 @@ describe('MediaService', () => {
   test('a share ends with the session, so a rejoin does not show it as on', async ({ expect }) => {
     const meeting = new FakeMeeting('meeting-1');
     meeting.screenShareLocalTrack = makeVideoTrack();
-    const { media } = await setup(meeting);
+    const { media, registry } = await setup(meeting);
     await media.setScreenShare(true);
 
     await media.leave();
     await media.join(ticket('meeting-1'));
 
-    expect(media._getState().screenshareEnabled).toBe(false);
-    expect(media._getState().screenshareVideoStream).toBeUndefined();
+    expect(registry.get(media.state).screenshare).toBe(false);
+    expect(registry.get(media.tracks).screenshareVideoStream).toBeUndefined();
 
     await media.close();
   });

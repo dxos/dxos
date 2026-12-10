@@ -28,7 +28,6 @@ import {
 const ALICE: CallsService.Participant = {
   identity: 'did:halo:alice',
   device: 'alice-device',
-  host: false,
   hidden: false,
   audio: true,
   video: false,

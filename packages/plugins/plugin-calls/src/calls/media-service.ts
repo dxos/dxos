@@ -26,32 +26,6 @@ import {
 } from './types.ts';
 import { getUserMediaTrack } from './util/index.ts';
 
-/** The device's media as `CallManager`'s state and its atoms read it. */
-export type LocalMediaState = {
-  audioEnabled?: boolean;
-  audioTrack?: MediaStreamTrack;
-  videoEnabled?: boolean;
-  videoTrack?: MediaStreamTrack;
-  videoStream?: MediaStream;
-  screenshareEnabled?: boolean;
-  screenshareTrack?: MediaStreamTrack;
-  screenshareVideoStream?: MediaStream;
-  /** True while the SDK session is in a meeting. */
-  connected?: boolean;
-  /** Remote microphones, by {@link remoteTrackKey}. */
-  pulledAudioTracks: Record<RemoteTrackKey, MediaStreamTrack>;
-  /** Remote cameras and screenshares, by {@link remoteTrackKey}. */
-  pulledVideoStreams: Record<RemoteTrackKey, MediaStream>;
-  /** Everyone else in the meeting, hidden participants left out, in RealtimeKit's roster order. */
-  remoteParticipants: CallsService.Participant[];
-  /** Every participant's shared presence, self included, by device. */
-  presence: Record<string, MediaService.Presence>;
-  /** Call-wide values by key. */
-  activities: Record<string, ActivityPayload>;
-  /** The device of the remote participant RealtimeKit hears loudest. */
-  activeSpeaker?: string;
-};
-
 /** Waits 1, 2 and 4 s between tries at opening the session store before giving up on it for this meeting. */
 const STORE_OPEN_RETRY = Schedule.exponential('1 second').pipe(Schedule.upTo({ times: 3 }));
 
@@ -93,16 +67,18 @@ const INITIAL_STATE: MediaService.MediaState = {
   speaking: false,
 };
 
+/** A change to the device's state and tracks; what it leaves out keeps its value. */
+type Change = { state?: Partial<MediaService.MediaState>; tracks?: Partial<MediaService.MediaTracks> };
+
 /**
  * The device's half of a call: captures the microphone and camera, publishes them over the device's SDK session, and
  * keeps the remote tracks RealtimeKit delivers, keyed by each participant's device.
  */
 export class MediaServiceImpl extends Resource implements MediaService.Service {
-  /** Fires after every change; `CallManager` folds it into its own state. */
-  public readonly stateUpdated = new Event<LocalMediaState>();
   public readonly closed = new Event<CloseReason>();
 
-  // Kept alive: the service's own state, which a registry would otherwise drop when nothing subscribes.
+  // The service's only state, which it reads back itself; kept alive, since a registry drops a writable atom nothing
+  // subscribes to.
   readonly state = Atom.make<MediaService.MediaState>(INITIAL_STATE).pipe(Atom.keepAlive);
   readonly tracks = Atom.make<MediaService.MediaTracks>({ pulledAudioTracks: {}, pulledVideoStreams: {} }).pipe(
     Atom.keepAlive,
@@ -112,21 +88,10 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   readonly activities = Atom.make<Readonly<Record<string, ActivityPayload>>>({}).pipe(Atom.keepAlive);
   readonly activeSpeaker = Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive);
 
-  private readonly _state: LocalMediaState = {
-    pulledVideoStreams: {},
-    pulledAudioTracks: {},
-    remoteParticipants: [],
-    presence: {},
-    activities: {},
-  };
-
   private _speakingMonitor?: SpeakingMonitor = undefined;
   private _publishTask?: DeferredTask = undefined;
 
   #meeting?: RealtimeKitMeeting;
-  #ticket?: CallsService.RoomTicket;
-  #connection: MediaService.Connection = 'idle';
-  #leftReason?: CloseReason;
   #unsubscribe: (() => void)[] = [];
   /** The joined meeting's session store, once it opens. */
   #store?: RealtimeKitStore;
@@ -143,17 +108,6 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     super();
   }
 
-  get isSpeaking() {
-    return this._speakingMonitor?.isSpeaking;
-  }
-
-  /**
-   * @internal
-   */
-  _getState(): LocalMediaState {
-    return this._state;
-  }
-
   protected override async _open(): Promise<void> {
     // Camera and mic start unpublished; off maps to the SDK's native disable, so no placeholder tracks exist.
     this._publishTask = new DeferredTask(this._ctx, async () => {
@@ -163,10 +117,11 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
 
   protected override async _close(): Promise<void> {
     void this._speakingMonitor?.close();
-    this._state.videoTrack && this._state.videoStream?.removeTrack(this._state.videoTrack);
-    this._state.audioTrack?.stop();
-    this._state.videoTrack?.stop();
-    this._state.screenshareTrack?.stop();
+    const { audioTrack, videoTrack, videoStream, screenshareTrack } = this.#get(this.tracks);
+    videoTrack && videoStream?.removeTrack(videoTrack);
+    audioTrack?.stop();
+    videoTrack?.stop();
+    screenshareTrack?.stop();
     this._publishTask = undefined;
   }
 
@@ -176,18 +131,12 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this.#unsubscribe = [];
     // The session leaves the current meeting as it joins the next, so nothing of the old meeting carries over.
     this.#meeting = undefined;
-    this.#clearMeetingState();
-    this.#ticket = ticket;
-    this.#connection = 'joining';
-    this.#leftReason = undefined;
-    this.#emit();
+    this.#clearMeetingState({ roomId: ticket.roomId, connection: 'joining' });
     let meeting: RealtimeKitMeeting;
     try {
       meeting = await this._options.session.join(ticket.authToken);
     } catch (error) {
-      this.#ticket = undefined;
-      this.#connection = 'idle';
-      this.#emit();
+      this.#update({ state: { roomId: undefined, connection: 'idle' } });
       throw error;
     }
     this.#meeting = meeting;
@@ -197,11 +146,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       meeting.onRoomLeft((state) => this.#onRoomLeft(state)),
       meeting.onActiveSpeaker((peerId) => this.#onActiveSpeaker(meeting, peerId)),
     ];
-    this._state.connected = true;
-    this.#connection = 'joined';
+    this.#update({ state: { meetingId: CallsService.toMeetingId(meeting.meetingId), connection: 'joined' } });
     // No event fires for participants already present when we joined.
     this._syncRemoteTracks();
-    this.#emit();
     this.#schedulePublish();
     void this.#openStore(meeting).catch((err) => log.warn('session store unavailable', { err }));
   }
@@ -212,33 +159,38 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this.#unsubscribe = [];
     const meeting = this.#meeting;
     this.#meeting = undefined;
-    this.#ticket = undefined;
     // The session may already be in a newer meeting; only this one is left.
     if (meeting && this._options.session.meeting === meeting) {
       await this._options.session.leave();
     }
-    this.#clearMeetingState();
-    this.#connection = 'idle';
-    this.#leftReason = undefined;
-    this.#emit();
+    this.#clearMeetingState({ roomId: undefined, connection: 'idle' });
   }
 
-  /** Drops what belongs to the meeting the device was in; the captured mic and camera stay for the next one. */
-  #clearMeetingState(): void {
+  /**
+   * Drops what belongs to the meeting the device was in, with `state` the device moves to; the captured mic and camera
+   * stay for the next one.
+   */
+  #clearMeetingState(state: Pick<MediaService.MediaState, 'roomId' | 'connection'>): void {
     this.#publishedAudio = undefined;
     this.#publishedVideo = undefined;
-    this._state.connected = false;
-    this._state.pulledAudioTracks = {};
-    this._state.pulledVideoStreams = {};
-    this._state.remoteParticipants = [];
-    this._state.presence = {};
-    this._state.activities = {};
-    this._state.activeSpeaker = undefined;
     this.#store = undefined;
-    // The display capture belonged to the session that ended, so the share ends with it rather than showing as on.
-    this._state.screenshareEnabled = false;
-    this._state.screenshareTrack = undefined;
-    this._state.screenshareVideoStream = undefined;
+    const { registry } = this._options;
+    Atom.batch(() => {
+      registry.set(this.remoteParticipants, []);
+      registry.set(this.presence, {});
+      registry.set(this.activities, {});
+      registry.set(this.activeSpeaker, undefined);
+      // The display capture belonged to the session that ended, so the share ends with it rather than showing as on.
+      this.#update({
+        state: { ...state, meetingId: undefined, leftReason: undefined, screenshare: false },
+        tracks: {
+          pulledAudioTracks: {},
+          pulledVideoStreams: {},
+          screenshareTrack: undefined,
+          screenshareVideoStream: undefined,
+        },
+      });
+    });
   }
 
   async setAudio(on: boolean): Promise<void> {
@@ -323,9 +275,11 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
         activities[key.slice(ACTIVITY_PREFIX.length)] = value;
       }
     }
-    this._state.presence = presence;
-    this._state.activities = activities;
-    this.#emit();
+    const { registry } = this._options;
+    Atom.batch(() => {
+      registry.set(this.presence, presence);
+      registry.set(this.activities, activities);
+    });
   }
 
   /** The active speaker is a remote device; when this device or a peer outside the roster speaks, no tile rings. */
@@ -336,11 +290,10 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     const device = meeting
       .getRemoteParticipants()
       .find((participant) => participant.id === peerId)?.customParticipantId;
-    if (device === this._state.activeSpeaker) {
+    if (device === this.#get(this.activeSpeaker)) {
       return;
     }
-    this._state.activeSpeaker = device;
-    this.#emit();
+    this._options.registry.set(this.activeSpeaker, device);
   }
 
   async getStats(): Promise<MediaStats> {
@@ -350,50 +303,45 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   private async _turnVideoOn(): Promise<void> {
     // Acquired before any state changes, so a busy or denied camera leaves the previous self-view and state intact.
     const nextTrack = await getUserMediaTrack('videoinput', { width: VIDEO_WIDTH, height: VIDEO_HEIGHT });
-    this._state.videoTrack?.stop();
-    this._state.videoTrack = nextTrack;
+    this.#get(this.tracks).videoTrack?.stop();
     // A new `MediaStream` reference makes the self-view rebind to the new track.
-    this._state.videoStream = new MediaStream([nextTrack]);
-    this._state.videoEnabled = true;
-    this.#emit();
+    this.#update({
+      state: { video: true },
+      tracks: { videoTrack: nextTrack, videoStream: new MediaStream([nextTrack]) },
+    });
     this.#schedulePublish();
   }
 
   private async _turnVideoOff(): Promise<void> {
-    this._state.videoTrack?.stop();
-    this._state.videoTrack = undefined;
+    this.#get(this.tracks).videoTrack?.stop();
     // Dropping the stream blanks the tile rather than freezing it on the last frame.
-    this._state.videoStream = undefined;
-    this._state.videoEnabled = false;
-    this.#emit();
+    this.#update({ state: { video: false }, tracks: { videoTrack: undefined, videoStream: undefined } });
     this.#schedulePublish();
   }
 
   private async _turnAudioOn(): Promise<void> {
     void this._speakingMonitor?.close();
-    // Acquired before `audioEnabled` flips, so a denied capture never leaves the state enabled without a track.
+    // Acquired before `audio` flips, so a denied capture never leaves the state enabled without a track.
     const audioTrack = await getUserMediaTrack('audioinput', {
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
       sampleRate: 16_000,
     });
-    this._state.audioTrack = audioTrack;
-    this._state.audioEnabled = true;
-    this.#emit();
+    this.#update({ state: { audio: true, speaking: false }, tracks: { audioTrack } });
     this.#schedulePublish();
     this._speakingMonitor = new SpeakingMonitor(audioTrack);
-    this._speakingMonitor.speakingChanged.on(this._ctx, () => this.#emit());
+    this._speakingMonitor.speakingChanged.on(this._ctx, () =>
+      this.#update({ state: { speaking: this._speakingMonitor?.isSpeaking ?? false } }),
+    );
     void this._speakingMonitor.open();
   }
 
   private async _turnAudioOff(): Promise<void> {
     void this._speakingMonitor?.close();
     this._speakingMonitor = undefined;
-    this._state.audioEnabled = false;
-    this._state.audioTrack?.stop();
-    this._state.audioTrack = undefined;
-    this.#emit();
+    this.#get(this.tracks).audioTrack?.stop();
+    this.#update({ state: { audio: false, speaking: false }, tracks: { audioTrack: undefined } });
     this.#schedulePublish();
   }
 
@@ -405,18 +353,21 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     // The SDK captures the display itself; its local track is the sharer's own self-view.
     await self.enableScreenShare();
     const localTrack = self.screenShareTracks?.video;
-    this._state.screenshareTrack = localTrack;
-    this._state.screenshareVideoStream = localTrack ? new MediaStream([localTrack]) : undefined;
-    this._state.screenshareEnabled = true;
-    this.#emit();
+    this.#update({
+      state: { screenshare: true },
+      tracks: {
+        screenshareTrack: localTrack,
+        screenshareVideoStream: localTrack ? new MediaStream([localTrack]) : undefined,
+      },
+    });
   }
 
   private async _turnScreenshareOff(): Promise<void> {
     await this.#meeting?.self.disableScreenShare();
-    this._state.screenshareTrack = undefined;
-    this._state.screenshareVideoStream = undefined;
-    this._state.screenshareEnabled = false;
-    this.#emit();
+    this.#update({
+      state: { screenshare: false },
+      tracks: { screenshareTrack: undefined, screenshareVideoStream: undefined },
+    });
   }
 
   /** Nothing publishes outside a session; the next join publishes whatever the state holds then. */
@@ -434,38 +385,26 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     if (!reason) {
       return;
     }
-    this.#connection = 'left';
-    this.#leftReason = reason;
-    this.#emit();
+    this.#update({ state: { connection: 'left', leftReason: reason } });
     this.closed.emit(reason);
   }
 
-  #emit(): void {
-    const state = this._state;
-    this._options.registry.set(this.state, {
-      roomId: this.#ticket?.roomId,
-      meetingId: CallsService.toMeetingId(this.#meeting?.meetingId),
-      connection: this.#connection,
-      leftReason: this.#leftReason,
-      audio: state.audioEnabled ?? false,
-      video: state.videoEnabled ?? false,
-      screenshare: state.screenshareEnabled ?? false,
-      speaking: this.isSpeaking ?? false,
+  /** The current value of one of the service's atoms. */
+  #get<A>(atom: Atom.Atom<A>): A {
+    return this._options.registry.get(atom);
+  }
+
+  /** Applies a change as one notification, so no reader sees the state and tracks disagree. */
+  #update({ state, tracks }: Change): void {
+    const { registry } = this._options;
+    Atom.batch(() => {
+      if (state) {
+        registry.update(this.state, (current) => ({ ...current, ...state }));
+      }
+      if (tracks) {
+        registry.update(this.tracks, (current) => ({ ...current, ...tracks }));
+      }
     });
-    this._options.registry.set(this.tracks, {
-      audioTrack: state.audioTrack,
-      videoTrack: state.videoTrack,
-      videoStream: state.videoStream,
-      screenshareTrack: state.screenshareTrack,
-      screenshareVideoStream: state.screenshareVideoStream,
-      pulledAudioTracks: state.pulledAudioTracks,
-      pulledVideoStreams: state.pulledVideoStreams,
-    });
-    this._options.registry.set(this.remoteParticipants, state.remoteParticipants);
-    this._options.registry.set(this.presence, state.presence);
-    this._options.registry.set(this.activities, state.activities);
-    this._options.registry.set(this.activeSpeaker, state.activeSpeaker);
-    this.stateUpdated.emit(state);
   }
 
   /**
@@ -478,6 +417,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       return;
     }
 
+    const current = this.#get(this.tracks);
     // An unchanged video track keeps its `MediaStream` wrapper: the UI binds `srcObject` to it, and a new one flickers.
     const pulledVideoStreams: Record<RemoteTrackKey, MediaStream> = {};
     const pulledAudioTracks: Record<RemoteTrackKey, MediaStreamTrack> = {};
@@ -489,9 +429,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       const key = remoteTrackKey(deviceKey, kind);
       if (kind === 'audio') {
         pulledAudioTracks[key] = track;
-        changed ||= this._state.pulledAudioTracks[key] !== track;
+        changed ||= current.pulledAudioTracks[key] !== track;
       } else {
-        const existing = this._state.pulledVideoStreams[key];
+        const existing = current.pulledVideoStreams[key];
         if (existing?.getVideoTracks()[0] === track) {
           pulledVideoStreams[key] = existing;
         } else {
@@ -516,27 +456,26 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       add(deviceKey, 'screenshare', participant.screenShareTracks?.video);
     }
     changed ||=
-      Object.keys(pulledVideoStreams).length !== Object.keys(this._state.pulledVideoStreams).length ||
-      Object.keys(pulledAudioTracks).length !== Object.keys(this._state.pulledAudioTracks).length;
+      Object.keys(pulledVideoStreams).length !== Object.keys(current.pulledVideoStreams).length ||
+      Object.keys(pulledAudioTracks).length !== Object.keys(current.pulledAudioTracks).length;
     // An unchanged roster keeps its array, so the grid does not re-render on every track event.
-    if (!sameParticipants(remoteParticipants, this._state.remoteParticipants)) {
-      this._state.remoteParticipants = remoteParticipants;
-      changed = true;
-    }
-    if (
-      this._state.activeSpeaker !== undefined &&
-      !remoteParticipants.some(({ device }) => device === this._state.activeSpeaker)
-    ) {
-      this._state.activeSpeaker = undefined;
-      changed = true;
-    }
+    const rosterChanged = !sameParticipants(remoteParticipants, this.#get(this.remoteParticipants));
+    const activeSpeaker = this.#get(this.activeSpeaker);
+    const speakerLeft =
+      activeSpeaker !== undefined && !remoteParticipants.some(({ device }) => device === activeSpeaker);
 
-    this._state.pulledVideoStreams = pulledVideoStreams;
-    this._state.pulledAudioTracks = pulledAudioTracks;
-
-    if (changed) {
-      this.#emit();
-    }
+    const { registry } = this._options;
+    Atom.batch(() => {
+      if (changed) {
+        this.#update({ tracks: { pulledVideoStreams, pulledAudioTracks } });
+      }
+      if (rosterChanged) {
+        registry.set(this.remoteParticipants, remoteParticipants);
+      }
+      if (speakerLeft) {
+        registry.set(this.activeSpeaker, undefined);
+      }
+    });
   }
 
   /**
@@ -549,8 +488,10 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       return;
     }
 
-    const audio = this._state.audioEnabled ? this._state.audioTrack : undefined;
-    const video = this._state.videoEnabled ? this._state.videoTrack : undefined;
+    const { audioTrack, videoTrack } = this.#get(this.tracks);
+    const { audio: audioOn, video: videoOn } = this.#get(this.state);
+    const audio = audioOn ? audioTrack : undefined;
+    const video = videoOn ? videoTrack : undefined;
     const setAudio = async (track: MediaStreamTrack | undefined) => {
       await (track ? meeting.self.enableAudio(track) : meeting.self.disableAudio());
     };
@@ -593,7 +534,6 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
 const PARTICIPANT_FIELDS = [
   'identity',
   'device',
-  'host',
   'hidden',
   'audio',
   'video',
