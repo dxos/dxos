@@ -9,12 +9,22 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import type * as Schema from 'effect/Schema';
 import type * as WorkerThreads from 'node:worker_threads';
 
-import { type ClientServicesHandlers, Rpc, makeClientServicesHandlers } from '@dxos/client-protocol';
+import {
+  type ClientServicesHandlers,
+  type ClientServicesRpc,
+  Rpc,
+  makeClientServicesHandlers,
+  makeHandlersFromRpc,
+} from '@dxos/client-protocol';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, JsonSchema, Type } from '@dxos/echo';
+import { Database, Filter, JsonSchema, type QueryAST, Type } from '@dxos/echo';
 import type { EchoClient } from '@dxos/echo-client';
 import { DXN, PublicKey, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -53,6 +63,18 @@ export type WorkerHandle = {
  */
 export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'> &
   Partial<Pick<ClientServicesHandlers, 'FeedService'>>;
+
+/**
+ * The {@link EchoAccess} a client's own rpc surface serves, for a host that is itself an ECHO client (a tab, the CLI).
+ * The feed service is what stores the code's writes to feed items, so it is passed whenever the client serves it.
+ */
+export const echoServices = (rpc: ClientServicesRpc): EchoAccess => {
+  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
+  if (DataService === undefined || QueryService === undefined) {
+    throw new Error('The client does not serve the data and query services.');
+  }
+  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
+};
 
 /** A working set a database opens from and reports to, as `EchoClient.constructDatabase` takes it. */
 export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>[0]['workingSet']>;
@@ -123,7 +145,9 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           key: String(operation.definition?.meta.key ?? operation.name),
           name: operation.name,
           description: operation.description,
-          parameters: operation.parameters,
+          // Copied as JSON, which a JSON schema is: a host may hand one read off a live ECHO record, which a port
+          // cannot clone.
+          parameters: operation.parameters === undefined ? undefined : JSON.parse(JSON.stringify(operation.parameters)),
           backed: operation.definition !== undefined,
         })),
       };
@@ -157,6 +181,9 @@ export const make = (options: Options): Sandbox.Sandbox => ({
               workingSet === undefined ? Effect.void : Effect.promise(() => workingSet.put(report)),
             'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
             'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
+            'Sandbox.services': () => listServices(context),
+            'Sandbox.search': (request) => searchServices(context, request),
+            'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
             'Sandbox.complete': ({ value, failure, heads }) =>
               Effect.sync(() => {
                 written = heads;
@@ -315,6 +342,62 @@ const invokeDefinition = (
     ),
   );
 };
+
+/** The broker of the script's process, which the runner merges into the runtime; absent where nothing bound one. */
+const brokerOf = (context: BindingsContext) => Context.getOption(context.runtime, ServiceBroker.ServiceBroker);
+
+/** The answer to the worker's `Sandbox.services`. */
+const listServices = (context: BindingsContext) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed([]),
+    onSome: (broker) => broker.services.get,
+  });
+
+/** The answer to the worker's `Sandbox.search`, with the filter rebuilt from the AST it crossed as. */
+const searchServices = (
+  context: BindingsContext,
+  { filter, ...request }: { text?: string; key?: string; limit?: number; filter?: QueryAST.Filter },
+) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ services: [], errors: [] }),
+    onSome: (broker) =>
+      broker.search({ ...request, ...(filter !== undefined ? { filter: Filter.fromAst(filter) } : {}) }, {}),
+  });
+
+/**
+ * The answer to the worker's `Sandbox.serviceCall`: the service resolved through the process's broker by the contract
+ * its listing rebuilds, so its provider decodes the payload by its own schemas in whichever host it runs. A registry's
+ * listing is found by a search for its key, since a broker never lists a registry's services.
+ */
+const callService = (context: BindingsContext, key: string, method: string, payload: Schema.Json) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ _tag: 'Error' as const, message: 'No services are reachable from this sandbox.' }),
+    onSome: (broker) =>
+      Effect.gen(function* () {
+        const isListing = (candidate: ServiceBroker.ServiceInfo) =>
+          candidate.key === key && candidate.kind === 'contract';
+        const info =
+          (yield* broker.services.get).find(isListing) ?? (yield* broker.search({ key }, {})).services.find(isListing);
+        if (info === undefined) {
+          return { _tag: 'Error' as const, message: `No service is listed under ${key}.` };
+        }
+        if (!info.methods.includes(method)) {
+          return {
+            _tag: 'Error' as const,
+            message: `${key} has no method ${method}; it has ${info.methods.join(', ')}.`,
+          };
+        }
+        const client = yield* broker.resolve(
+          Service.dynamic({ key: info.key, version: info.version, methods: info.methods }),
+          {},
+        );
+        const value = yield* client[method](payload);
+        return { _tag: 'Ok' as const, value };
+      }).pipe(
+        Effect.scoped,
+        Effect.catch((error) => Effect.succeed({ _tag: 'Error' as const, message: describe(error) })),
+      ),
+  });
 
 /** The answer to the worker's `Sandbox.lookupOperation`: what its stand-in definition carries. */
 const lookupOperation = (context: BindingsContext, key: string) =>

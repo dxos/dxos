@@ -41,6 +41,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/echo-client',
   '@dxos/echo-doc',
   '@dxos/echo-memory',
+  '@dxos/extractor-lib',
   '@dxos/functions-runtime-cloudflare',
   '@dxos/keys',
   '@dxos/log',

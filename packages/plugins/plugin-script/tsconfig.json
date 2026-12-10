@@ -59,6 +59,9 @@
       "path": "../../core/compute/edge-compute"
     },
     {
+      "path": "../../core/compute/extractor-lib"
+    },
+    {
       "path": "../../core/compute/link"
     },
     {
@@ -185,10 +188,16 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-crm"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-game"
+    },
+    {
+      "path": "../plugin-inbox"
     },
     {
       "path": "../plugin-markdown"

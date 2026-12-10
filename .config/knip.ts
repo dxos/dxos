@@ -609,7 +609,16 @@ const config: KnipConfig = {
   // A project's `parked/` holds spike files kept for reference outside any package — they import
   // paths that exist only where they came from. Only those: `.agents/` also holds a real workspace
   // (`skills/composer-forensics/scripts`), which stays covered.
-  ignore: ['.agents/projects/*/parked/**'],
+  // Knip 6 always follows workspace imports into their built `dist/types`, which only re-exports what
+  // the checked-in sources already declare.
+  // `typings` holds ambient `declare module` files for untyped packages; the modules they name are the
+  // declarations' subjects, not imports. The eslint-rule fixtures are inputs, not workspace code.
+  ignore: [
+    '.agents/projects/*/parked/**',
+    '**/dist/**',
+    'packages/common/typings/src/**',
+    'packages/common/eslint-plugin-rules/src/__fixtures__/**',
+  ],
   // The issue types this repo gates on. Unused exports and types are deliberately excluded: barrel
   // files re-export far more than any one consumer uses, so they are noise here.
   include: ['files', 'dependencies', 'devDependencies', 'unlisted', 'binaries', 'unresolved'],
@@ -649,6 +658,20 @@ const config: KnipConfig = {
     'dx-plugin',
     // moon's built-in no-op command (`.moon/tasks/source-hash.yml`), not a binary.
     'noop',
+    // Host tools that dev and diagnostic scripts spawn directly; none is an npm package.
+    'age',
+    'age-keygen',
+    'ffmpeg',
+    'footprint',
+    'java',
+    'lsappinfo',
+    'notifyutil',
+    'openssl',
+    'rg',
+    'sample',
+    'sqlite3',
+    'vmmap',
+    'xsel',
   ],
   ignoreDependencies: [
     //
@@ -681,6 +704,8 @@ const config: KnipConfig = {
     /\?[a-z]+$/,
     // The model's program in a `WorkerdSandbox` isolate, which the sandbox writes beside `workerd/main.mjs` at runtime.
     /^\.\/program\.mjs$/,
+    // Run by `bun` with `cwd` set to plugin-sandbox, so the path is relative to that package.
+    /^\.\/scripts\/build-sidecar\.ts$/,
   ],
   // These plugins execute the config files they discover, and those import workspace packages
   // through `exports` conditions that only resolve after a build. The config files are covered

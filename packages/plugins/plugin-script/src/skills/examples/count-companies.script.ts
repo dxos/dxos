@@ -3,6 +3,7 @@
 //
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
+import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
@@ -12,7 +13,6 @@ import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
-import { URI } from '@dxos/keys';
 import { Pipeline, Stage } from '@dxos/pipeline';
 import { Message } from '@dxos/types';
 
@@ -39,10 +39,6 @@ export default CountCompanies.pipe(
         return yield* Effect.die(new Error('This space needs a mailbox and an "Email counts" sheet.'));
       }
       const feed = yield* Database.load(mailbox.feed);
-      const SetRange = yield* Database.resolve(URI.make('dxn:org.dxos.operation.sheet.setRange'));
-      if (!Operation.isOperationDefinition(SetRange)) {
-        return yield* Effect.die(new Error('No operation org.dxos.operation.sheet.setRange.'));
-      }
 
       // 1. Read the feed.
       const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;

@@ -166,7 +166,7 @@ const runEvalResult = Effect.fnUntraced(function* (code: string, dialect: Dialec
     _tag: 'toolCall',
     toolCallId: 'test',
     name: EVAL_TOOL_NAME,
-    input: JSON.stringify({ code }),
+    input: JSON.stringify({ title: 'Run the program', code }),
     providerExecuted: false,
   });
   if (result.error !== undefined) {
@@ -226,7 +226,7 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
     'evaluate answers with the text the eval tool returns',
     Effect.fnUntraced(
       function* (_) {
-        const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+        const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
         const run = (code: string) =>
           evaluate({ code, dialect: PlainDialect, sandbox: Sandbox.inProcess, runtime, operations: [ScoreOperation] });
 
@@ -691,7 +691,7 @@ describe('code mode records the operations an eval ran', () => {
             _tag: 'toolCall',
             toolCallId,
             name: EVAL_TOOL_NAME,
-            input: JSON.stringify({ code }),
+            input: JSON.stringify({ title: 'Run the program', code }),
             providerExecuted: false,
           });
         });
@@ -863,7 +863,7 @@ describe('code mode output', () => {
               _tag: 'toolCall',
               toolCallId: 'trailer',
               name: EVAL_TOOL_NAME,
-              input: JSON.stringify({ code }),
+              input: JSON.stringify({ title: 'Run the program', code }),
               providerExecuted: false,
             });
           });

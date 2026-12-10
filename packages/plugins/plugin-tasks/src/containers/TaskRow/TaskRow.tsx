@@ -9,7 +9,7 @@ import { Obj } from '@dxos/echo';
 import { TaskList } from '@dxos/react-ui-task';
 import { type Task } from '@dxos/types';
 
-import { useDelegateActions, useTaskActions, useTaskMembers, useTaskUpdate } from '../../hooks/index.ts';
+import { useDelegateActions, useTaskActions, useTaskAspect, useTaskMembers, useTaskUpdate } from '../../hooks/index.ts';
 
 export type TaskRowProps = {
   subject: Task.Task;
@@ -26,6 +26,7 @@ export const TaskRow = ({ subject: task }: TaskRowProps) => {
   const getDelegateActions = useDelegateActions();
   const handleUpdate = useTaskUpdate(spaceId);
   const members = useTaskMembers(spaceId);
+  const renderAspect = useTaskAspect();
   const tasks = useMemo(() => [task], [task]);
 
   // Ungrouped: one row needs no status heading, and its own status control already says it.
@@ -35,6 +36,7 @@ export const TaskRow = ({ subject: task }: TaskRowProps) => {
       flush
       groupByStatus={false}
       members={members}
+      renderAspect={renderAspect}
       getTaskActions={readonly ? undefined : getTaskActions}
       getDelegateActions={readonly ? undefined : getDelegateActions}
       onTaskUpdate={readonly ? undefined : handleUpdate}

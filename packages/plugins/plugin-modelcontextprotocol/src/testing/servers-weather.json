@@ -1,0 +1,164 @@
+{
+  "servers": [
+    {
+      "server": {
+        "name": "ai.precip/weather",
+        "description": "Weather history, nowcasts, forecasts, and soil data for saved locations or any US or Canada point.",
+        "title": "Precip",
+        "version": "1.0.0",
+        "websiteUrl": "https://api-docs.precip.ai/mcp",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://api.precip.ai/mcp"
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "active",
+          "statusChangedAt": "2026-10-19T18:43:45.589503Z",
+          "publishedAt": "2026-10-19T18:43:45.589503Z",
+          "updatedAt": "2026-10-19T18:43:45.589503Z",
+          "isLatest": true
+        }
+      }
+    },
+    {
+      "server": {
+        "name": "ai.sidetrip.connect/weather",
+        "description": "Live forecasts and air quality for any place on earth. Demo by Sidetrip Connect. No API key.",
+        "title": "Sidetrip Weather",
+        "version": "1.0.0",
+        "websiteUrl": "https://connect.sidetrip.ai/demos?utm_source=mcp-registry",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://demo-weather.sidetrip.ai/mcp"
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "active",
+          "statusChangedAt": "2026-11-26T02:50:10.116Z",
+          "publishedAt": "2026-11-26T02:50:10.116Z",
+          "updatedAt": "2026-11-26T02:50:10.116Z",
+          "isLatest": true
+        }
+      }
+    },
+    {
+      "server": {
+        "name": "ai.smithery/smithery-ai-national-weather-service",
+        "description": "Provide real-time and forecast weather information for locations in the United States using natura\u2026",
+        "repository": {
+          "url": "https://github.com/smithery-ai/mcp-servers",
+          "source": "github",
+          "subfolder": "weather"
+        },
+        "version": "1.0.0",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://server.smithery.ai/@smithery-ai/national-weather-service/mcp",
+            "headers": [
+              {
+                "description": "Bearer token for Smithery authentication",
+                "isRequired": true,
+                "value": "Bearer {smithery_api_key}",
+                "isSecret": true,
+                "name": "Authorization"
+              }
+            ]
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "active",
+          "statusChangedAt": "2025-09-11T02:29:56.928105Z",
+          "publishedAt": "2025-09-11T02:29:56.928105Z",
+          "updatedAt": "2025-09-11T02:29:56.928105Z",
+          "isLatest": true
+        }
+      }
+    },
+    {
+      "server": {
+        "name": "ai.sidetrip.connect/weather",
+        "description": "Live forecasts and air quality for any place on earth. Demo by Sidetrip Connect. No API key.",
+        "title": "Sidetrip Weather",
+        "version": "0.9.0",
+        "websiteUrl": "https://connect.sidetrip.ai/demos?utm_source=mcp-registry",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://demo-weather.sidetrip.ai/mcp"
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "active",
+          "statusChangedAt": "2026-11-26T02:50:10.116Z",
+          "publishedAt": "2026-11-26T02:50:10.116Z",
+          "updatedAt": "2026-11-26T02:50:10.116Z",
+          "isLatest": false
+        }
+      }
+    },
+    {
+      "server": {
+        "name": "com.example/templated",
+        "description": "Live forecasts and air quality for any place on earth. Demo by Sidetrip Connect. No API key.",
+        "title": "Sidetrip Weather",
+        "version": "1.0.0",
+        "websiteUrl": "https://connect.sidetrip.ai/demos?utm_source=mcp-registry",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://example.com/{token}/mcp"
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "active",
+          "statusChangedAt": "2026-11-26T02:50:10.116Z",
+          "publishedAt": "2026-11-26T02:50:10.116Z",
+          "updatedAt": "2026-11-26T02:50:10.116Z",
+          "isLatest": true
+        }
+      }
+    },
+    {
+      "server": {
+        "name": "com.example/deleted",
+        "description": "Live forecasts and air quality for any place on earth. Demo by Sidetrip Connect. No API key.",
+        "title": "Sidetrip Weather",
+        "version": "1.0.0",
+        "websiteUrl": "https://connect.sidetrip.ai/demos?utm_source=mcp-registry",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://demo-weather.sidetrip.ai/mcp"
+          }
+        ]
+      },
+      "_meta": {
+        "io.modelcontextprotocol.registry/official": {
+          "status": "deleted",
+          "statusChangedAt": "2026-11-26T02:50:10.116Z",
+          "publishedAt": "2026-11-26T02:50:10.116Z",
+          "updatedAt": "2026-11-26T02:50:10.116Z",
+          "isLatest": true
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "nextCursor": "ai.smithery/smithery-ai-national-weather-service:1.0.0",
+    "count": 6
+  }
+}

@@ -3,7 +3,7 @@
 //
 
 import { Trigger } from '@dxos/async';
-import { type RealtimeKitMeeting, type RealtimeKitTranscript, connectRealtimeKit, transcriptStarted } from '@dxos/av';
+import { type RealtimeKitMeeting, type RealtimeKitTranscript, connectRealtimeKit } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 import { type CreateTranscriber, type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-transcription';
@@ -160,7 +160,7 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
     }
     const segment: ContentBlock.Transcript = {
       _tag: 'transcript',
-      started: transcriptStarted(data),
+      started: data.date.toISOString(),
       text,
     };
     this.#delivery = this.#delivery.then(() => this._callbacks.onSegments([segment])).catch((err) => log.catch(err));

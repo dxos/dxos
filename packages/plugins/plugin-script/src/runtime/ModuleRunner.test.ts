@@ -87,6 +87,13 @@ const sheetOperations = (cells: Record<string, string | number>) =>
     }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
   );
 
+/** The app keeps its operations' records in the registry, which is where a script's `dxn:` import finds them. */
+const registerOperations = (handlers: OperationHandlerSet.OperationHandlerSet) =>
+  Effect.gen(function* () {
+    const { db } = yield* Database.Service;
+    db.registry.add(handlers.definitions().map((definition) => Operation.serialize(definition)));
+  });
+
 const message = (email: string, text = 'Hi') =>
   Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text }] });
 
@@ -509,6 +516,37 @@ export default Operation.make({
   );
 
   it.effect(
+    'provides the services a script declares, as an operation declares them',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+const Greeter = Context.Service('com.example/Greeter');
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.greetDeclared') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+  services: [Greeter],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const greeter = yield* Greeter;
+      return greeter.greet('declared');
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('hello declared');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
     'fails the script, naming the service, when the broker serves no such service',
     Effect.fnUntraced(function* () {
       const result = yield* run(`
@@ -651,13 +689,7 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
-        // The app keeps its operations' records in the registry, where the example's `dxn:` import finds setRange.
-        const { db } = yield* Database.Service;
-        db.registry.add(
-          sheetOperations(cells)
-            .definitions()
-            .map((definition) => Operation.serialize(definition)),
-        );
+        yield* registerOperations(sheetOperations(cells));
         yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
         yield* Database.flush({ indexes: true });
 
@@ -683,6 +715,7 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(companyCells));
         yield* Feed.append(feed, [
           message('ada@lumen.example'),
           message('eli@gmail.com'),
@@ -868,6 +901,7 @@ export default Operation.make({
         const feed = yield* Database.add(Feed.make());
         const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(pipelineCells));
         yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
         yield* Database.flush({ indexes: true });
 
@@ -908,10 +942,43 @@ export default Operation.make({
         expect(trigger.enabled).toBe(true);
         yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine), enabled: false }, { on: 'local' });
         expect(trigger.enabled).toBe(false);
+
+        // On EDGE too deploying publishes nothing: a trigger an earlier deploy left on a published function runs the
+        // Script again, which EDGE reads on every run.
+        const published = yield* Database.add(
+          Operation.serialize(
+            Operation.make({
+              meta: { key: DXN.make('com.example.operation.emailCounts'), name: 'Email counts' },
+              input: Schema.Void,
+              output: Schema.Void,
+            }),
+          ),
+        );
+        Obj.update(published, (published) => {
+          published.source = Ref.make(script);
+        });
+        Obj.update(trigger, (trigger) => {
+          trigger.remote = true;
+          trigger.runnable = Ref.make(published);
+        });
+        yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(trigger.enabled).toBe(true);
+        expect(trigger.remote).toBe(true);
+        expect(trigger.runnable?.uri).toBe(Ref.make(script).uri);
       },
       Effect.provide(
         testLayer(
-          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          [
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Sheet,
+            Routine.Routine,
+            Script.Script,
+            Trigger.Trigger,
+            Text.Text,
+            Operation.PersistentOperation,
+          ],
           OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
         ),
       ),
@@ -926,6 +993,7 @@ export default Operation.make({
         const feed = yield* Database.add(Feed.make());
         const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* registerOperations(sheetOperations(convertedCells));
         yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
         yield* Database.flush({ indexes: true });
 

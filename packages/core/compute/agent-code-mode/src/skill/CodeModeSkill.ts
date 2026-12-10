@@ -31,7 +31,11 @@ export const RESOURCES = [
     covers: 'Filters, comparisons, ordering, limits, following refs, relations, children.',
     text: queries,
   },
-  { name: 'operations.md', covers: 'Resolving an operation by DXN and invoking it.', text: operations },
+  {
+    name: 'operations.md',
+    covers: 'Resolving an operation by DXN and invoking it; finding a service with `ServiceBroker` and calling it.',
+    text: operations,
+  },
   {
     name: 'printing.md',
     covers: 'How objects print: fields, refs, relations, children, referrers, and the code that fetches them.',
@@ -62,6 +66,8 @@ export const API = trim`
 
   - \`Database\`, \`Filter\`, \`Query\`, \`Order\`, \`Obj\`, \`Relation\`, \`Ref\`, \`Type\`, \`DXN\`,
     \`Operation\`, \`Feed\`, \`Effect\` — the DXOS modules.
+  - \`ServiceBroker\` — services no operation wraps: \`yield* ServiceBroker.list\` lists them, and
+    \`yield* ServiceBroker.query(key, Filter.props(...))\` finds the providers of a key to call by method name.
   - \`yield* print(...values)\` — strings verbatim, an object as a card (its fields, refs, and the code
     that fetches its relations, children and referrers), anything else as JSON. Print the object
     itself, not \`JSON.stringify\` of it. A file or image printed (what \`file.read\` returns) is shown to
@@ -115,7 +121,8 @@ export const make = (): Skill.Skill =>
         workspace: \`yield*\` each Effect (\`await\` does not compile), and write no wrapper, \`import\` or
         \`require\`. Only what you \`print\` comes back. Each call is a fresh program, so do the whole job —
         resolve, query, change, print — in as few calls as you can. Print the values you need, not whole lists,
-        and stay on the objects the request names.
+        and stay on the objects the request names. Give each call a short \`title\` that says what it does in the
+        user's terms (e.g. "Count mail per company"); the user sees it in place of the code.
 
         ${API}
       `,

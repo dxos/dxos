@@ -31,7 +31,8 @@ const FUNCTION_FORMAT = trim`
   import * as Effect from 'effect/Effect';
   import * as Schema from 'effect/Schema';
 
-  import { Operation } from '@dxos/compute';
+  import * as Operation from '@dxos/compute/Operation';
+  import { DXN } from '@dxos/echo';
 
   const MyFunction = Operation.make({
     meta: {
@@ -72,17 +73,17 @@ const AVAILABLE_PACKAGES = trim`
 
   DXOS SDK:
   - \`@dxos/echo\` — Reactive local-first database: query, filter, and mutate ECHO objects in spaces.
-  - \`@dxos/functions\` — Edge function framework: triggers, queues, and function definitions.
+  - \`@dxos/compute\` — Define and handle typed operations with input/output schemas (\`@dxos/compute/Operation\`).
   - \`@dxos/ai\` — AI/LLM integration via AiService (access models like Claude, GPT).
+  - \`@dxos/pipeline\` — Stream items through named stages.
   - \`@dxos/schema\` — Schema utilities and built-in DXOS types.
   - \`@dxos/types\` — DXOS type definitions.
-  - \`@dxos/operation\` — Define and handle typed operations with input/output schemas.
   - \`@dxos/util\` — General utility functions.
   - \`@dxos/log\` — Structured logging.
 
   Effect-TS (functional programming toolkit):
-  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Either, Match, etc.
-  - \`@effect/platform\` — HTTP client (\`HttpClient\`), platform abstractions for making typed API requests.
+  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Result, Match, etc.
+  - \`effect/http\` — HTTP client (\`effect/http/HttpClient\`, \`effect/http/FetchHttpClient\`) for making typed API requests.
 
   Data format parsing & querying:
   - \`jsonata\` — Powerful query and transformation expressions for JSON data (filter, sort, group, aggregate, reshape).
@@ -172,11 +173,15 @@ export const SCRIPT_FORMAT = [
   - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
     reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
+  - To ask the language model (to summarize an email, draft a reply), declare \`AiService.AiService\` in \`services\`
+    beside \`Database.Service\`, as an operation does, and provide a model to \`LanguageModel.generateText\`
+    (\`import { AiService } from '@dxos/ai'\`, \`import * as LanguageModel from 'effect/ai/LanguageModel'\`):
+    \`const { text } = yield* LanguageModel.generateText({ prompt }).pipe(Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)));\`
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
-    effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
+    effect/Console, effect/Layer, effect/ai/LanguageModel), @dxos/ai, @dxos/compute/Operation, @dxos/echo,
+    @dxos/extractor-lib, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email, @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`
@@ -353,7 +358,8 @@ export const DeployPipeline = Operation.make({
     key: DXN.make('org.dxos.operation.script.deployPipeline'),
     name: 'Deploy pipeline',
     description:
-      'Deploys a pipeline, so its script runs by itself on every new item in its feed; or pauses a deployed one. ' +
+      'Switches a pipeline on, so its script runs by itself on every new item in its feed (on EDGE when its trigger is remote); or pauses one. ' +
+      'Nothing is published: each run reads the script as it is then, so an edit takes effect from the next run. ' +
       'Deploy only a pipeline whose last test passed, and only when the user asks.',
     icon: 'ph--rocket-launch--regular',
   },

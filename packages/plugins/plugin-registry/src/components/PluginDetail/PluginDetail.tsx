@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { type PropsWithChildren, type ReactNode, useMemo } from 'react';
+import React, { type ReactNode, useMemo } from 'react';
 
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import type * as PluginManager from '@dxos/app-framework/PluginManager';
@@ -12,17 +12,13 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Carousel from '@dxos/react-ui/Carousel';
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
-import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Select from '@dxos/react-ui/Select';
-import * as Tag from '@dxos/react-ui/Tag';
-import * as Typography from '@dxos/react-ui/Typography';
 import * as Util from '@dxos/react-ui/Util';
-import { getStyles, mx } from '@dxos/ui-theme';
 
 import { RegistryNamespace } from '../../namespace.ts';
+import { Detail } from '../Detail/index.ts';
 import { PluginFailureBadge } from '../PluginFailureBadge/index.ts';
 
 export type PluginDetailProps = {
@@ -135,13 +131,11 @@ export const PluginDetail = Util.composable<HTMLDivElement, PluginDetailProps>(
     const { t } = Hooks.useTranslation(RegistryNamespace.key);
     const themeMode = Hooks.useThemeMode();
     const layout = ToolkitHooks.useLayout();
-    // The gutters exist to hold the icon (col 1) and carousel nav (col 3); on a phone the fixed
-    // 4rem floor on both left it with less width for the center content than the gutters themselves.
+    // On a phone the 4rem gutters would leave the content narrower than the gutters themselves.
     const isMobile = layout.mode === 'mobile';
     const { key: slug, name, author, description, homePage, source, screenshots, icon: rawIcon } = plugin.meta.profile;
     const iconKey = rawIcon?.key ?? 'ph--circle--regular';
     const iconHue = rawIcon?.hue ?? 'neutral';
-    const styles = getStyles(iconHue);
 
     const versionItems = useMemo(
       () =>
@@ -157,229 +151,145 @@ export const PluginDetail = Util.composable<HTMLDivElement, PluginDetailProps>(
       .filter((url): url is string => typeof url === 'string' && url.length > 0);
 
     return (
-      <ScrollArea.Root {...Util.composableProps(props)} orientation='vertical' ref={forwardedRef}>
-        <ScrollArea.Viewport>
-          {/*
-           * 3-column grid: [icon/prev | content/viewport | next].
-           * Most sections occupy `col-start-2 col-span-2` so they stretch from
-           * the centre column out to the trailing edge. The carousel uses
-           * `display: contents` to flatten its children into this grid so
-           * `Carousel.Previous` lands in col 1, `Carousel.Viewport` aligns
-           * with the rest of the content in col 2, and `Carousel.Next` sits
-           * in col 3.
-           */}
-          <Layout.Grid
-            cols={isMobile ? ['2.5rem', 'minmax(0, 1fr)', '2.5rem'] : ['4rem', 'minmax(0, 1fr)', '4rem']}
-            align='start'
-            classNames='dx-document gap-x-4 p-4'
-          >
-            <Icon.Icon
-              classNames={mx('row-start-1 p-1 rounded-md', isMobile ? 'size-8' : 'size-14', styles.bg, styles.fg)}
-              icon={iconKey}
-            />
-
-            <Layout.Grid cols={['fill', 'min']} classNames='row-start-1 col-start-2 col-span-2 gap-x-3 w-full pt-1'>
-              <Layout.Flex align='center' gap='sm'>
-                <h2 className='text-xl'>{name}</h2>
-                {failure && <PluginFailureBadge failure={failure} size='lg' />}
-              </Layout.Flex>
-              {onInstall ? (
-                <Button.Root size='md' variant='primary' disabled={installing} onClick={onInstall}>
-                  {installing ? t('installing.label') : t('install.label')}
-                </Button.Root>
-              ) : (
-                <Field.Root>
-                  <Input.Switch
-                    classNames='self-center'
-                    checked={enabled}
-                    onCheckedChange={({ checked }) => onEnabledChange?.(checked)}
-                  />
-                </Field.Root>
+      <Detail.Root {...Util.composableProps(props)} compact={isMobile} ref={forwardedRef}>
+        <Detail.Header
+          icon={iconKey}
+          hue={iconHue}
+          compact={isMobile}
+          title={name}
+          badge={failure && <PluginFailureBadge failure={failure} size='lg' />}
+          action={
+            onInstall ? (
+              <Button.Root size='md' variant='primary' disabled={installing} onClick={onInstall}>
+                {installing ? t('installing.label') : t('install.label')}
+              </Button.Root>
+            ) : (
+              <Field.Root>
+                <Input.Switch
+                  classNames='self-center'
+                  checked={enabled}
+                  onCheckedChange={({ checked }) => onEnabledChange?.(checked)}
+                />
+              </Field.Root>
+            )
+          }
+          subtitle={
+            <>
+              {slug}
+              {author && (
+                <span className='dx-tag dx-tag-inline' data-hue='info'>
+                  {author}
+                </span>
               )}
-              <Layout.Flex align='center' gap='xs' classNames='pt-0.5 text-sm text-fg-muted'>
-                {slug}
-                {author && (
-                  <span className='dx-tag dx-tag-inline' data-hue='info'>
-                    {author}
-                  </span>
-                )}
-              </Layout.Flex>
-            </Layout.Grid>
+            </>
+          }
+        />
 
-            {scope && (
-              <Section.Root>
-                <Section.Heading title={t('plugin-scope.section.title')} />
-                <Section.Body>{scope}</Section.Body>
-              </Section.Root>
-            )}
+        {scope && <Detail.Section title={t('plugin-scope.section.title')}>{scope}</Detail.Section>}
 
-            {description && (
-              <Section.Root>
-                <Section.Heading title={t('description.label')} />
-                <Section.Body>
-                  <MarkdownView classNames='text-fg-muted' content={description} />
-                </Section.Body>
-              </Section.Root>
-            )}
+        {description && (
+          <Detail.Section title={t('description.label')}>
+            <MarkdownView classNames='text-fg-muted' content={description} />
+          </Detail.Section>
+        )}
 
-            {resolvedScreenshots.length > 0 && (
-              <Section.Root>
-                <Section.Heading title={t('preview.label')} />
-                <Section.Body>
-                  <Carousel.Root count={resolvedScreenshots.length}>
-                    <Carousel.ItemGroup>
-                      {resolvedScreenshots.map((src, index) => (
-                        <Carousel.Item key={src} index={index} src={src} alt={name} />
-                      ))}
-                    </Carousel.ItemGroup>
-                    <Carousel.IndicatorGroup />
-                  </Carousel.Root>
-                </Section.Body>
-              </Section.Root>
-            )}
+        {resolvedScreenshots.length > 0 && (
+          <Detail.Section title={t('preview.label')}>
+            <Carousel.Root count={resolvedScreenshots.length}>
+              <Carousel.ItemGroup>
+                {resolvedScreenshots.map((src, index) => (
+                  <Carousel.Item key={src} index={index} src={src} alt={name} />
+                ))}
+              </Carousel.ItemGroup>
+              <Carousel.IndicatorGroup />
+            </Carousel.Root>
+          </Detail.Section>
+        )}
 
-            <Section.Root>
-              <Section.Heading title={t('resources.label')} />
-              <Section.Body>
-                <Layout.Flex gap='md' align='center'>
-                  {homePage && (
-                    <Typography.Link href={homePage} classNames='text-sm text-fg-muted'>
-                      {t('home-page.label')}
-                      <Icon.Icon
-                        icon='ph--arrow-square-out--regular'
-                        size='xs'
-                        classNames='ml-1 inline-block align-[-0.125em]'
-                      />
-                    </Typography.Link>
-                  )}
+        <Detail.Section title={t('resources.label')}>
+          <Layout.Flex gap='md' align='center'>
+            {homePage && <Detail.Link href={homePage}>{t('home-page.label')}</Detail.Link>}
+            {onOpenSpec && <Detail.Chip id={slug} name={t('open-spec.label')} onClick={onOpenSpec} />}
+            {source && <Detail.Link href={source}>{t('source.label')}</Detail.Link>}
+          </Layout.Flex>
+        </Detail.Section>
 
-                  {onOpenSpec && <Chip id={slug} name={t('open-spec.label')} onClick={onOpenSpec} />}
+        {dependencies && dependencies.length > 0 && (
+          <Detail.Section title={t('dependencies.label')}>
+            <Layout.Flex wrap gap='xs'>
+              {dependencies.map((depId) => (
+                <Detail.Chip
+                  key={depId}
+                  id={depId}
+                  name={onResolvePluginName?.(depId) ?? depId}
+                  onClick={onNavigateToPlugin}
+                />
+              ))}
+            </Layout.Flex>
+          </Detail.Section>
+        )}
 
-                  {source && (
-                    <Typography.Link href={source} classNames='text-sm text-fg-muted'>
-                      {t('source.label')}
-                      <Icon.Icon
-                        icon='ph--arrow-square-out--regular'
-                        size='xs'
-                        classNames='ml-1 inline-block align-[-0.125em]'
-                      />
-                    </Typography.Link>
-                  )}
-                </Layout.Flex>
-              </Section.Body>
-            </Section.Root>
+        {dependents && dependents.length > 0 && (
+          <Detail.Section title={t('dependents.label')}>
+            <Layout.Flex wrap gap='xs'>
+              {dependents.map((dependentId) => (
+                <Detail.Chip
+                  key={dependentId}
+                  id={dependentId}
+                  name={onResolvePluginName?.(dependentId) ?? dependentId}
+                  onClick={onNavigateToPlugin}
+                />
+              ))}
+            </Layout.Flex>
+          </Detail.Section>
+        )}
 
-            {dependencies && dependencies.length > 0 && (
-              <Section.Root>
-                <Section.Heading title={t('dependencies.label')} />
-                <Section.Body>
-                  <Layout.Flex wrap gap='xs'>
-                    {dependencies.map((depId) => (
-                      <Chip
-                        key={depId}
-                        id={depId}
-                        name={onResolvePluginName?.(depId) ?? depId}
-                        onClick={onNavigateToPlugin}
-                      />
-                    ))}
-                  </Layout.Flex>
-                </Section.Body>
-              </Section.Root>
-            )}
+        {versions && versions.length > 0 && (
+          <Detail.Section title={t('versions.label')}>
+            <Layout.Flex gap='sm' align='center'>
+              <Select.Root
+                items={versionItems}
+                value={selectedVersionTag ? [selectedVersionTag] : []}
+                onValueChange={({ value: [value] }) => value && onVersionChange?.(value)}
+              >
+                <Select.Trigger classNames='min-w-32' />
+                <Select.Content>
+                  {versionItems.map((item) => (
+                    <Select.Item key={item.value} item={item} />
+                  ))}
+                </Select.Content>
+              </Select.Root>
+              {onInstallVersion && (
+                <Button.Root
+                  size='md'
+                  variant='primary'
+                  disabled={installing || selectedVersionTag === installedVersionTag}
+                  onClick={onInstallVersion}
+                >
+                  {installing ? t('installing.label') : t('install-version.label')}
+                </Button.Root>
+              )}
+            </Layout.Flex>
+          </Detail.Section>
+        )}
 
-            {dependents && dependents.length > 0 && (
-              <Section.Root>
-                <Section.Heading title={t('dependents.label')} />
-                <Section.Body>
-                  <Layout.Flex wrap gap='xs'>
-                    {dependents.map((dependentId) => (
-                      <Chip
-                        key={dependentId}
-                        id={dependentId}
-                        name={onResolvePluginName?.(dependentId) ?? dependentId}
-                        onClick={onNavigateToPlugin}
-                      />
-                    ))}
-                  </Layout.Flex>
-                </Section.Body>
-              </Section.Root>
-            )}
-
-            {versions && versions.length > 0 && (
-              <Section.Root>
-                <Section.Heading title={t('versions.label')} />
-                <Section.Body>
-                  <Layout.Flex gap='sm' align='center'>
-                    <Select.Root
-                      items={versionItems}
-                      value={selectedVersionTag ? [selectedVersionTag] : []}
-                      onValueChange={({ value: [value] }) => value && onVersionChange?.(value)}
-                    >
-                      <Select.Trigger classNames='min-w-32' />
-                      <Select.Content>
-                        {versionItems.map((item) => (
-                          <Select.Item key={item.value} item={item} />
-                        ))}
-                      </Select.Content>
-                    </Select.Root>
-                    {onInstallVersion && (
-                      <Button.Root
-                        size='md'
-                        variant='primary'
-                        disabled={installing || selectedVersionTag === installedVersionTag}
-                        onClick={onInstallVersion}
-                      >
-                        {installing ? t('installing.label') : t('install-version.label')}
-                      </Button.Root>
-                    )}
-                  </Layout.Flex>
-                </Section.Body>
-              </Section.Root>
-            )}
-
-            {(onUninstall || (hasUpdate && onUpdate) || updating) && (
-              <Layout.Flex gap='sm' classNames='col-start-2 col-span-2'>
-                {updating ? (
-                  <Button.Root variant='primary' disabled>
-                    {t('updating.label')}
-                  </Button.Root>
-                ) : hasUpdate && onUpdate ? (
-                  <Button.Root variant='primary' onClick={onUpdate}>
-                    {t('update.label')}
-                  </Button.Root>
-                ) : null}
-                {onUninstall && <Button.Root onClick={onUninstall}>{t('uninstall.label')}</Button.Root>}
-              </Layout.Flex>
-            )}
-          </Layout.Grid>
-        </ScrollArea.Viewport>
-      </ScrollArea.Root>
+        {(onUninstall || (hasUpdate && onUpdate) || updating) && (
+          <Layout.Flex gap='sm' classNames='col-start-2 col-span-2'>
+            {updating ? (
+              <Button.Root variant='primary' disabled>
+                {t('updating.label')}
+              </Button.Root>
+            ) : hasUpdate && onUpdate ? (
+              <Button.Root variant='primary' onClick={onUpdate}>
+                {t('update.label')}
+              </Button.Root>
+            ) : null}
+            {onUninstall && <Button.Root onClick={onUninstall}>{t('uninstall.label')}</Button.Root>}
+          </Layout.Flex>
+        )}
+      </Detail.Root>
     );
   },
 );
 
 PluginDetail.displayName = 'PluginDetail';
-
-const SectionRoot = ({ children }: PropsWithChildren<{}>) => <>{children}</>;
-
-const SectionHeading = ({ title }: { title: string }) => (
-  <h2 className='col-start-2 col-span-2 pt-6 pb-2 uppercase text-sm font-medium text-fg-subtle'>{title}</h2>
-);
-
-const SectionBody = ({ classNames, children }: Util.ThemedClassName<PropsWithChildren>) => (
-  <Layout.Flex column gap='sm' classNames={['col-start-2', classNames]}>
-    {children}
-  </Layout.Flex>
-);
-
-const Section = {
-  Root: SectionRoot,
-  Heading: SectionHeading,
-  Body: SectionBody,
-};
-
-const Chip = ({ id, name, onClick }: { id: string; name: string; onClick?: (pluginId: string) => void }) => (
-  <Tag.Tag title={id} onClick={onClick ? () => onClick(id) : undefined} classNames='dx-hover'>
-    {name}
-  </Tag.Tag>
-);

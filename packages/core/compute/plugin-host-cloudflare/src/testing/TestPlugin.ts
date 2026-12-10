@@ -218,6 +218,49 @@ const NestHandler = Nest.pipe(
   ),
 );
 
+/** Reports which services it can reach; it declares none. */
+export const Probe = Operation.make({
+  meta: { key: DXN.make('com.example.operation.hostTest.probe'), name: 'Probe' },
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    capabilities: Schema.Boolean,
+    trace: Schema.Boolean,
+    operations: Schema.Boolean,
+    cancellation: Schema.Boolean,
+    registry: Schema.Boolean,
+  }),
+});
+
+const probe = Effect.gen(function* () {
+  return {
+    capabilities: Option.isSome(yield* Effect.serviceOption(Capability.Service)),
+    trace: Option.isSome(yield* Effect.serviceOption(Trace.TraceService)),
+    operations: Option.isSome(yield* Effect.serviceOption(Operation.Service)),
+    cancellation: Option.isSome(yield* Effect.serviceOption(Cancellation.Service)),
+    registry: Option.isSome(yield* Effect.serviceOption(Registry.Service)),
+  };
+});
+
+const ProbeHandler = Probe.pipe(Operation.withHandler(() => probe));
+
+/** Runs {@link Probe} in process, and reports what it reaches itself. */
+export const NestProbe = Operation.make({
+  meta: { key: DXN.make('com.example.operation.hostTest.nestProbe'), name: 'Nest Probe' },
+  services: [Operation.Service],
+  input: Schema.Struct({}),
+  output: Schema.Struct({ outer: Schema.Any, inner: Schema.Any }),
+});
+
+const NestProbeHandler = NestProbe.pipe(
+  Operation.withHandler(
+    Effect.fnUntraced(function* () {
+      const outer = yield* probe;
+      const inner = yield* Operation.invoke(Probe, {});
+      return { outer, inner };
+    }),
+  ),
+);
+
 /** Schedules another plugin's operation as a followup, then succeeds. */
 export const Followup = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.followup'), name: 'Followup' },
@@ -440,6 +483,8 @@ export const TestPlugin = Plugin.define(Plugin.makeMeta({ key: DXN.make(TEST_PLU
             DelegateHandler,
             RecordThenDelegateHandler,
             NestHandler,
+            ProbeHandler,
+            NestProbeHandler,
             FollowupHandler,
             MakePersonHandler,
             AdoptHandler,

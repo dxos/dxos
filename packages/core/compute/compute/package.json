@@ -23,6 +23,11 @@
       "types": "./dist/types/src/AiMetering.d.ts",
       "import": "./dist/lib/AiMetering.mjs"
     },
+    "./Budget": {
+      "source": "./src/Budget.ts",
+      "types": "./dist/types/src/Budget.d.ts",
+      "import": "./dist/lib/Budget.mjs"
+    },
     "./AgentIdentity": {
       "source": "./src/AgentIdentity.ts",
       "types": "./dist/types/src/AgentIdentity.d.ts",
@@ -128,6 +133,11 @@
       "source": "./src/ServiceBroker.ts",
       "types": "./dist/types/src/ServiceBroker.d.ts",
       "import": "./dist/lib/ServiceBroker.mjs"
+    },
+    "./ServiceRegistry": {
+      "source": "./src/ServiceRegistry.ts",
+      "types": "./dist/types/src/ServiceRegistry.d.ts",
+      "import": "./dist/lib/ServiceRegistry.mjs"
     },
     "./Skill": {
       "source": "./src/types/Skill.ts",

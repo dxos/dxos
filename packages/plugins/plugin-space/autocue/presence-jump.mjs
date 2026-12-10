@@ -3,14 +3,16 @@
 //
 
 /**
- * Alice acts on Bob from his avatar: the viewers list, Go to his selection, one row per tab of his, and the
- * Members companion, whose Go to opens what he views. Recorded side by side.
+ * Alice jumps to Bob twice. First within a document: his avatar in her plank's header lists him, and Go to takes
+ * her view to his selection far down the plan. Then between objects: from the Members companion, Go to opens the
+ * agenda he moved to, at his selection. Recorded side by side.
  *
+ * @title Jump to a peer
  * @mdl packages/plugins/plugin-space/PLUGIN.mdl test QA-3
  * @app composer-app `bundle-e2e` output, served by `vite preview` on 127.0.0.1:4173 (EDGE signaling)
  *
- * Also walks QA-4 (a peer's sessions). A flow for `pair.mjs`, not `driver.mjs`: every step receives both peers.
- * Built and served from `packages/apps/composer-app`:
+ * A flow for `pair.mjs`, not `driver.mjs`: every step receives both peers. Built and served from
+ * `packages/apps/composer-app`:
  *
  *   VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:bundle-e2e
  *   pnpm exec vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort
@@ -76,7 +78,6 @@ const scrollTop = (page) =>
 const sidebar = (page) => page.locator('[data-scope="main"][data-part="complementary-sidebar"]');
 const avatar = (page) => plank(page).getByTestId('spacePlugin.presence.member').first();
 const viewerRows = (page) => page.getByTestId('spacePlugin.presence.row').filter({ visible: true });
-const sessionRows = (page) => page.getByTestId('spacePlugin.presence.session').filter({ visible: true });
 
 /** Expands a navtree row unless it is already open; a row with no children yet keeps its caret disabled. */
 const expandRow = async (row) => {
@@ -130,7 +131,16 @@ const createDocument = async (page, name, text) => {
   const title = named ? name : 'New document';
   await objectLink(page, title).waitFor({ timeout: TIMEOUT });
   await plank(page).getByText(title).first().waitFor({ timeout: TIMEOUT });
-  await textbox(page).waitFor({ timeout: TIMEOUT });
+  // The last document's editor can linger a moment; typing into it would rename it by its new first heading.
+  const empty = (box) =>
+    box.evaluate((root) =>
+      [...root.querySelectorAll('.cm-line')].every(
+        (line) => !!line.querySelector('.cm-placeholder') || !line.textContent.trim(),
+      ),
+    );
+  await waitFor(async () => await empty(textbox(page)).catch(() => false), {
+    what: 'the new document to open',
+  });
   await textbox(page).fill(text);
   // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
   await page.keyboard.press('ControlOrMeta+Home');
@@ -267,21 +277,6 @@ export const steps = [
       await textbox(page).click();
       await page.keyboard.press('ControlOrMeta+Home');
 
-      // A second tab of Bob's is a second session of his, with its caret in the pricing section.
-      const tab = await bob.context.newPage();
-      await tab.goto(bob.page.url());
-      const tabTextbox = tab
-        .getByTestId('deck.plank')
-        .first()
-        .getByTestId('composer.markdownRoot')
-        .getByRole('textbox');
-      await tabTextbox.waitFor({ timeout: TIMEOUT });
-      await clearChrome({ page: tab });
-      await (await scrollToText(tab, 'Pricing note 2')).click();
-      await bob.page.bringToFront();
-      for (const toast of await bob.page.getByTestId('toast.close').filter({ visible: true }).all()) {
-        await toast.click().catch(() => {});
-      }
       await Promise.all([clearChrome(alice), clearChrome(bob)]);
       await avatar(page).waitFor({ timeout: 45_000 });
     },
@@ -314,32 +309,6 @@ export const steps = [
       }
     },
     pace: 3_000,
-  },
-  {
-    name: 'Alice shows each session; Bob’s two tabs list under him',
-    subtitle: 'QA-4 step 3: each named by its device, with a dot for whether it moved lately',
-    run: async ({ peers: { alice } }) => {
-      await openViewers(alice);
-      await alice.click(alice.page.getByTestId('spacePlugin.presence.showSessions').filter({ visible: true }));
-      await waitFor(async () => (await sessionRows(alice.page).count()) === 2, { what: 'two session rows' });
-    },
-    pace: 3_000,
-  },
-  {
-    name: 'Each tab has its own Go to',
-    subtitle: 'QA-4 step 4',
-    run: async ({ peers: { alice }, sleep }) => {
-      const tops = [];
-      for (const index of [0, 1]) {
-        await openViewers(alice);
-        tops.push(await goTo(alice, sessionRows(alice.page).nth(index), sleep));
-        await sleep(1_000);
-      }
-      if (Math.abs(tops[0] - tops[1]) < 200) {
-        throw new Error(`the two sessions' Go tos landed in the same place (${tops.join(', ')})`);
-      }
-    },
-    pace: 2_500,
   },
   {
     name: 'Alice opens “See everyone in this space”',

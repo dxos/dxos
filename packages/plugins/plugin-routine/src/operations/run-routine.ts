@@ -27,9 +27,11 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
       // also attributed to.
       const trigger = routineObj.triggers[0] ? yield* Database.load(routineObj.triggers[0]) : undefined;
 
-      // An edge routine is registered only on the EDGE dispatcher, so running it means force-running that
-      // trigger over HTTP; invoking the runnable here would silently run it on the client instead.
-      if (trigger?.remote === true) {
+      // An enabled edge routine is registered only on the EDGE dispatcher, so running it means force-running that
+      // trigger over HTTP; invoking the runnable here would silently run it on the client instead. A switched-off
+      // edge pipeline is not running on EDGE, so a run by hand takes its next batch here, as a local one does.
+      const pipelineBatch = routineObj.pipeline && trigger?.spec?.kind === 'feed' && trigger.runnable;
+      if (trigger?.remote === true && (trigger.enabled || !pipelineBatch)) {
         const monitor = yield* Trigger.ManagerService;
         yield* monitor.invokeTrigger({ trigger, event: { tick: Date.now() } });
         return;
@@ -37,7 +39,7 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
 
       // A pipeline's run is its feed's next batch: the dispatcher reads it from the cursor and moves the
       // cursor past it, so a run by hand counts as processed exactly as a fire does.
-      if (routineObj.pipeline && trigger?.spec?.kind === 'feed' && trigger.runnable) {
+      if (pipelineBatch) {
         const monitor = yield* Trigger.ManagerService;
         yield* monitor.runPending({ trigger });
         return;
