@@ -922,6 +922,28 @@ decision D-14: The `contacts`, `summaries` and `tasks` resources give `@dxos/pip
   rejected: [keeping the code with a `Source.feed` note — the copies would still drift from the rules]
 ```
 
+```mdl
+decision D-15: the starting use case is to update message counts by sender in a sheet, but ideally, the pipeline does the following: extracts contact/organizations; summarizes the email; drafts responses; upserts research doc for the sending organization; update kanban with with sales funnel for organization. Based on the above create some routine templates with scripts. some must be simple and some complicated that do everything
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-16: The set of templates definitely includes two standalone templates: "Summarize every message", where every message in the mailbox gets a summary, not only threads and not a filtered subset, saved where the mailbox shows it and once per message across runs; and "Draft replies", which creates a reply draft where the inbox shows drafts for every message a person would reply to, skipping no-reply, automated, bulk and list mail and the user's own sent mail, with that rule in the template's description and one draft per message across runs. Both are also stages inside the template that does everything. Fills in [D-15].
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-17: A pipeline draft is the inbox's own draft (a Message with `parentMessage`, made by Draft email), and a pipeline summary is the mailbox's own annotation (Add summary); `@dxos/pipeline-email` keeps copies of `ReplyGeneration.INSTRUCTIONS` and the summary prompt, and a test here fails when a copy differs. Fills in [D-15], [D-16].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The mailbox shows drafts and summaries only in these forms, and `@dxos/pipeline-email` cannot depend on this plugin, so the prompts are copied and held equal by a test.
+  rejected: [a draft or summary object of the pipeline's own — the mailbox would not show it]
+```
+
+
 ## Appendix: Extension Definitions
 
 Standard-dialect terms used by this document. App-dialect terms (`node`, `deck`, `plank`,
