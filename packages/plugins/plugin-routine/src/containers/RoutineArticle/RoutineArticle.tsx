@@ -40,7 +40,7 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * action is a script gets a Script tab holding that script's own article.
  *
  * A routine marked as a pipeline gets a Pipeline tab with the stages of its last run, an Items tab with how each item
- * went through them, and a last form section with
+ * went through them (hidden while that view is broken, see `ITEMS_TAB`), and a last form section with
  * its state and totals whose Details switches to that tab; its toolbar's Run reads Run now and gains Enable and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was

@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -131,13 +132,9 @@ type Step =
   | { kind: 'call'; id: string; title?: string; code: string }
   | { kind: 'result'; id: string; error?: string; result?: unknown };
 
-const parseInput = (input: string): unknown => {
-  try {
-    return JSON.parse(input);
-  } catch {
-    return input;
-  }
-};
+/** A tool call's input as JSON, or the raw string when it is not JSON. */
+const parseInput = (input: string): unknown =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(input), () => input);
 
 /** The session's blocks as steps, so a reader can sort every call by what it was for. */
 const trajectory = completedBlocks().pipe(
