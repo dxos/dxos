@@ -51,16 +51,39 @@ export const shouldExtractContact = (
   email: string | undefined,
   signals: SenderSignals,
   index: IdentityIndex,
-): boolean => {
+): boolean => contactRejection(email, signals, index) === undefined;
+
+/** Why {@link shouldExtractContact} turned a sender down. */
+export type ContactRejection = 'no-address' | 'automated' | 'not-a-correspondent';
+
+/** One sentence per {@link ContactRejection}, for a pipeline's log or a reply to the user. */
+export const CONTACT_REJECTION_REASONS: Record<ContactRejection, string> = {
+  'no-address': 'The sender has no email address.',
+  'automated': 'The sender is a machine: a no-reply or role address, or bulk or list mail.',
+  'not-a-correspondent':
+    'The user never wrote to the sender, the sender never replied to the user, and no Organization in the space has their domain. A first email from a stranger is not a contact.',
+};
+
+/**
+ * The reason {@link shouldExtractContact} rejects a sender, or `undefined` when it accepts them. A pipeline
+ * that saves no contacts can count these to say why, rather than leaving the user (or an agent) to guess.
+ */
+export const contactRejection = (
+  email: string | undefined,
+  signals: SenderSignals,
+  index: IdentityIndex,
+): ContactRejection | undefined => {
   const normalized = normalizeEmail(email);
   if (!normalized) {
-    return false;
+    return 'no-address';
   }
   if (isAutomatedSender(normalized, signals)) {
-    return false;
+    return 'automated';
   }
-
-  return signals.outbound === true || index.lookup(Organization.Organization, { email: normalized }) !== undefined;
+  if (signals.outbound === true || index.lookup(Organization.Organization, { email: normalized }) !== undefined) {
+    return undefined;
+  }
+  return 'not-a-correspondent';
 };
 
 /**

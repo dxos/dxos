@@ -16,7 +16,8 @@ import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 const SupportInbox = Operation.make({
   meta: { key: DXN.make('com.example.operation.supportInbox'), name: 'Support inbox' },
-  input: Schema.Struct({}),
+  // The routine binds its position Cursor as `cursor`; a test run has none and reads the whole feed.
+  input: Source.Input,
   output: Schema.Void,
   services: [Database.Service, MemoryService.MemoryService],
   // The stages make senders, organizations and tasks; a deployed function's database knows only the types it declares.
@@ -24,14 +25,14 @@ const SupportInbox = Operation.make({
 });
 
 export default SupportInbox.pipe(
-  Operation.withHandler(() =>
+  Operation.withHandler(({ cursor }) =>
     Effect.gen(function* () {
       const taskSet = yield* Database.query(Filter.type(TaskSet.TaskSet)).first.pipe(Effect.flatMap(Effect.fromOption));
 
       // Reads the mail past this pipeline's own position in the feed, and moves the position once the run succeeds.
       yield* Source.feed(
         Query.type(Mailbox).reference('feed'),
-        { name: 'support-inbox', filter: Filter.type(Message.Message) },
+        { name: 'support-inbox', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             SupportStage.ingest(),

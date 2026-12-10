@@ -16,10 +16,9 @@ export type Connection = 'idle' | 'joining' | 'joined' | 'reconnecting' | 'left'
 
 /** The device's call, as the UI renders it. */
 export type MediaState = {
-  /** The ECHO URI of the object the call is for. */
-  roomId?: string;
+  roomId?: CallsService.RoomId;
   /** The RealtimeKit meeting the session is in. */
-  meetingId?: string;
+  meetingId?: CallsService.MeetingId;
   connection: Connection;
   /** `ended`: RealtimeKit ended, kicked or rejected the session; `lost`: the connection failed. */
   leftReason?: CloseReason;
@@ -63,4 +62,4 @@ export interface Service {
  * The device's half of a call: capture, published and remote tracks, over the device's SDK session. Browser only, so a
  * plain tag rather than a contract: its tracks cannot cross a wire.
  */
-export const MediaService = Context.Service<Service>('@dxos/plugin-calls/MediaService');
+export class MediaService extends Context.Service<MediaService, Service>()('@dxos/plugin-calls/MediaService') {}

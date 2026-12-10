@@ -29,7 +29,7 @@ export const KEY = 'org.dxos.plugin.meeting.process.participant';
 
 /** `listen` starts listening to the RealtimeKit meeting; `stop` closes the stream and ends the process. */
 export const Input = Schema.Union([
-  Schema.TaggedStruct('listen', { meetingId: Schema.String }),
+  Schema.TaggedStruct('listen', { meetingId: CallsService.MeetingId }),
   Schema.TaggedStruct('stop', {}),
 ]);
 export type Input = Schema.Schema.Type<typeof Input>;
@@ -60,7 +60,7 @@ const STOP_POLL_MS = 200;
 /** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
 const SEEN_LIMIT = 500;
 
-const MeetingIdCell = StorageService.cell(Schema.fromJsonString(Schema.String), 'meetingId');
+const MeetingIdCell = StorageService.cell(Schema.fromJsonString(CallsService.MeetingId), 'meetingId');
 const PendingCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Accepted)), 'pending').pipe(
   StorageService.withDefault((): readonly Accepted[] => []),
 );
@@ -240,7 +240,7 @@ export const make = ({
          * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
          * it, alive until the handler returns. Ends the process when the stream ends; re-arms when the window passes.
          */
-        const listenWindow = (meetingId: string) =>
+        const listenWindow = (meetingId: CallsService.MeetingId) =>
           Effect.gen(function* () {
             yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
             const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);

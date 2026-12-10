@@ -10,7 +10,7 @@ import { type RealtimeKitMeeting, type RealtimeKitSessionApi, SpeakingMonitor } 
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
-import { type CallsService, type MediaService } from '#types';
+import { CallsService, type MediaService } from '#types';
 
 import { type CloseReason, type MediaStats, type RemoteTrackKey, type TrackKind, remoteTrackKey } from './types.ts';
 import { getUserMediaTrack } from './util/index.ts';
@@ -298,7 +298,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     const state = this._state;
     this._options.registry.set(this.state, {
       roomId: this.#ticket?.roomId,
-      meetingId: this.#meeting?.meetingId,
+      meetingId: CallsService.toMeetingId(this.#meeting?.meetingId),
       connection: this.#connection,
       leftReason: this.#leftReason,
       audio: state.audioEnabled ?? false,

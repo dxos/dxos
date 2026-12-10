@@ -2,7 +2,6 @@
 // Copyright 2025 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
@@ -27,9 +26,11 @@ import {
   TracePanel as NaturalTracePanel,
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
+  getTracedProcessInfo,
   parseProcessEnvironments,
   traceMessagesQuery,
   useExecutionGraph,
+  useTracedProcessTree,
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -66,7 +67,8 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       () => monitor?.processTreeAtom.pipe(Atom.debounce(Duration.millis(500))) ?? atomEmpty,
       [monitor],
     );
-    const processes = useAtomValue(processesAtom);
+    // What ran on EDGE never passes through this client's process manager; the trace feed reports it.
+    const processes = useTracedProcessTree(space, processesAtom);
     // A script's operation is defined by the script, not by any plugin here, so its run is known by its trigger.
     const scripts = useQuery(space.db, Filter.type(Script.Script));
     const triggers = useQuery(space.db, Filter.type(Trigger.Trigger));
@@ -114,6 +116,10 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     // keep their own operation names.
     const resolveLabel = useCallback(
       (process: Process.Process) => {
+        if (getTracedProcessInfo(process)) {
+          // A traced process keeps no trace meta beyond its pid, and the name resolves by key alone.
+          return resolveOperation(process.key, { pid: process.pid })?.name;
+        }
         if (!Process.isHarnessHost(process)) {
           return undefined;
         }
@@ -122,7 +128,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         );
         return target === undefined ? undefined : chatNamesByFeed.get(entityKey(target.toString()));
       },
-      [chatNamesByFeed],
+      [chatNamesByFeed, resolveOperation],
     );
 
     const handleOpenLink = useCallback(

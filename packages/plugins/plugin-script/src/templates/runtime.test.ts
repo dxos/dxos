@@ -12,7 +12,15 @@ import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
 import { Text } from '@dxos/schema';
 
 import { SCRIPT_MODULES } from '../runtime/modules.ts';
-import { COUNT_COMPANIES, COUNT_EMAILS, FILE_FOLLOW_UPS, SUPPORT_INBOX } from '../skills/examples/index.ts';
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS,
+  FILE_FOLLOW_UPS,
+  INBOX_DIGEST,
+  PER_ITEM_EXAMPLES,
+  SUPPORT_INBOX,
+  TEMPLATE_SCRIPTS,
+} from '../skills/examples/index.ts';
 import { Create, Update, WriteScript } from '../skills/functions/index.ts';
 import * as PipelineSkill from '../skills/PipelineSkill.ts';
 import * as ScriptSkill from '../skills/ScriptSkill.ts';
@@ -88,7 +96,9 @@ const PIPELINE_SOURCES = [
   { name: 'count-companies example', text: COUNT_COMPANIES },
   { name: 'count-emails example', text: COUNT_EMAILS },
   { name: 'file-follow-ups example', text: FILE_FOLLOW_UPS },
+  { name: 'inbox-digest example', text: INBOX_DIGEST },
   { name: 'support-inbox example', text: SUPPORT_INBOX },
+  ...Object.entries(TEMPLATE_SCRIPTS).map(([name, text]) => ({ name: `${name} template script`, text })),
   { name: 'WriteScript description', text: WriteScript.meta.description ?? '' },
   ...skillTexts('Pipeline skill', PipelineSkill.make()),
   ...skillTexts('Script skill', ScriptSkill.make()),
@@ -142,4 +152,16 @@ import * as LanguageModel from 'effect/ai/LanguageModel';
 import { buildContactGraph } from '@dxos/extractor-lib';`),
     ).toEqual(['effect/ai/LanguageModel', '@dxos/extractor-lib']);
   });
+
+  // A per-item example that read the whole feed taught the agent a pipeline that re-read the mailbox and called the
+  // model on every message, every run.
+  test.each(Object.entries(PER_ITEM_EXAMPLES).map(([name, source]) => ({ name, source })))(
+    "the $name example reads its items through Source.feed past its routine's Cursor, never the whole feed",
+    ({ source }) => {
+      expect(source).toMatch(/Source\.feed\(/);
+      expect(source).toMatch(/input: Source\.Input/);
+      expect(source).toMatch(/\{ name: '[^']+', cursor,/);
+      expect(source).not.toMatch(/Feed\.query\(/);
+    },
+  );
 });

@@ -141,12 +141,29 @@ export const SCRIPT_FORMAT = [
 
   A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
   each new item. Unless the user asks for something else, write it in this shape:
-  1. Read the feed with \`Feed.query(feed, filter).run\`.
-  2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
-     drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
+  1. Read the new items with \`Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))\` from
+     @dxos/pipeline. Declare the operation's input as \`input: Source.Input\` and pass the handler's \`cursor\` input:
+     it is this pipeline's own position, which the routine passes to every run. Source.feed reads only the items past
+     it and moves it when the run succeeds, so each item is processed once however often the script runs. The routine's
+     trigger only decides when the script runs; it does not limit what the script reads.
+     Per-item work (a contact, a task, a summary, any model call) MUST read through \`Source.feed\`. Read the whole feed
+     with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a sheet), or
+     for context a stage looks up without a model call (who the user corresponds with, a thread's earlier messages).
+  2. Process the items with a pipeline: the stream \`Source.feed\` hands you through \`Stage.filter\` / \`Stage.map\`
+     stages, drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
   3. Make a second run give the same result: replace what the last run wrote, or skip what it already did (a task
      already filed). Replace a sheet's table with one \`setRange\` call that also writes \`''\` over the rows the last run
      wrote and this one does not; clearing in a separate call first shows the sheet empty in between.
+  A good pipeline:
+  - has one named stage per step, and writes only in the sink or in a stage that ends with \`Stage.created()\`;
+  - skips what an earlier run did before any model call, never after it;
+  - calls the model at most once per new item, or once per batch (\`Stage.batch\`) where the prompt can take several;
+  - uses the ready-made stages before writing its own. For mail, \`InboxStage\` from @dxos/pipeline-email saves
+    contacts and organizations (\`InboxStage.contacts\`), summarizes conversations (\`InboxStage.summaries\`) and files
+    tasks (\`InboxStage.tasks\`), each skipping its own earlier work before calling the model;
+    \`InboxStage.correspondents\`, \`InboxStage.threads\` and \`InboxStage.summarizedMessages\` read the context they
+    need. Do not hand-write contact rules, \`buildContactGraph\` loops or task and summary prompts where these exist;
+  - is checked with TestPipeline, which shows each stage's counts.
   This script files a task for each message that asks a question:
   `,
   `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
@@ -173,7 +190,7 @@ export const SCRIPT_FORMAT = [
   - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
     reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
-  - To ask the language model (to summarize an email, draft a reply), declare \`AiService.AiService\` in \`services\`
+  - To ask the language model where no ready-made stage does (to draft a reply), declare \`AiService.AiService\` in \`services\`
     beside \`Database.Service\`, as an operation does, and provide a model to \`LanguageModel.generateText\`
     (\`import { AiService } from '@dxos/ai'\`, \`import * as LanguageModel from 'effect/ai/LanguageModel'\`):
     \`const { text } = yield* LanguageModel.generateText({ prompt }).pipe(Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)));\`
@@ -193,7 +210,7 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. To change part of an existing script, pass \`edits\` instead of \`source\`: each replaces one exact passage, which must occur once. A script that works per item of a feed reads the items through \`Source.feed\`, never the whole feed. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
@@ -201,7 +218,19 @@ export const WriteScript = Operation.make({
       description:
         'The Script object to write into (the one open beside the chat, or one found by query). Omit it to create a new Script.',
     }),
-    source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
+    source: Schema.optional(Schema.String).annotate({
+      description: 'The complete TypeScript module. Give either this or `edits`.',
+    }),
+    edits: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          oldText: Schema.String.annotate({ description: 'The exact passage to replace; it must occur once.' }),
+          newText: Schema.String.annotate({ description: 'The text to put in its place; empty deletes it.' }),
+        }),
+      ),
+    ).annotate({
+      description: "Changes to the existing script's source, applied in order, instead of a whole new `source`.",
+    }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
   }),
   output: Schema.Struct({
@@ -269,6 +298,7 @@ export const CreatePipeline = Operation.make({
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
       'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask. ' +
+      "The script reads the feed's new items through `Source.feed`; the trigger only decides when it runs. " +
       'For a routine that already runs a script, call ConvertToPipeline instead, which keeps the routine and its script.',
     icon: 'ph--flow-arrow--regular',
   },
@@ -333,7 +363,7 @@ export const TestPipeline = Operation.make({
     key: DXN.make('org.dxos.operation.script.runPipelineTest'),
     name: 'Test pipeline',
     description:
-      "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
+      "Runs a pipeline's script once and records the run in the pipeline's history. A script that reads through `Source.feed` reads the items past its own position: everything on the first test, and only what arrived since on the next. " +
       "Returns what the script printed and each stage's counts, in pipeline order, which the user also reads on the pipeline's page. " +
       'Judge the run by the stages: items that reached the sink with nothing created is what a second run of a pipeline that skips its own earlier work looks like, ' +
       'while no stages at all means the script ran no pipeline. When it fails, fix the source with WriteScript and test again.',
@@ -342,6 +372,11 @@ export const TestPipeline = Operation.make({
   input: Schema.Struct({
     routine: Ref.Ref(Routine.Routine).annotate({
       description: 'The pipeline: the Routine object CreatePipeline returned.',
+    }),
+    fromStart: Schema.optional(Schema.Boolean).annotate({
+      description:
+        'Move the pipeline back to the start of its feed first, so the test reads every item again: use it to check a fix. ' +
+        'Stages that skip their own earlier work repeat only what saved nothing.',
     }),
   }),
   output: Schema.Struct({

@@ -4,16 +4,17 @@
 
 // @import-as-namespace
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
-import { Annotation, Database, Feed, Filter, Query } from '@dxos/echo';
+import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 
 /**
- * Each pipeline's position in a feed, by the pipeline's name. Kept on the feed rather than on a trigger, so a run by
- * hand and a fired run read from the same place and two pipelines over one feed keep two positions.
+ * Each pipeline's position in a feed, by the pipeline's name: where positions were kept before a pipeline kept its own
+ * Cursor. {@link feed} moves a name's entry into the pipeline's Cursor the first time it runs with one.
  */
 export const CursorsAnnotation = Annotation.make({
   id: 'org.dxos.annotation.pipeline-cursors',
@@ -21,12 +22,38 @@ export const CursorsAnnotation = Annotation.make({
   keyed: true,
 });
 
+/**
+ * The input a pipeline script declares to receive its position: the `org.dxos.type.cursor` Cursor its routine owns, and
+ * the event of the trigger that ran it.
+ * Typed as any object, since `@dxos/link`, which defines the Cursor, depends on this package.
+ */
+export const Input = Schema.Struct({
+  cursor: Ref.Ref(Obj.Unknown).pipe(
+    Schema.annotate({
+      description: "The pipeline's position in its source; the routine that runs the script binds it.",
+    }),
+    Schema.optional,
+  ),
+  event: Schema.Any.pipe(
+    Schema.annotate({
+      description: 'The trigger event that started the run, such as the feed item for a feed trigger.',
+    }),
+    Schema.optional,
+  ),
+});
+export type Input = Schema.Schema.Type<typeof Input>;
+
 /** Items read from the feed per query. */
 export const DEFAULT_PAGE_SIZE = 100;
 
 export type FeedOptions<F extends Filter.Any> = {
-  /** Names this pipeline's position in the feed. */
+  /** Names this pipeline in errors, and the entry of {@link CursorsAnnotation} its position moves from. */
   readonly name: string;
+  /**
+   * The Cursor that holds this pipeline's position: its `max` is where the run starts, and a run writes `max`,
+   * `lastTick` and `lastError`. Without one the run reads from the start and keeps no position.
+   */
+  readonly cursor?: Ref.Ref<Obj.Unknown>;
   /** The items the pipeline reads; the others are passed over. */
   readonly filter?: F;
   readonly pageSize?: number;
@@ -39,33 +66,73 @@ export type FeedResult = {
   readonly cursor: Feed.Cursor;
 };
 
-/** The position the named pipeline holds in the feed; {@link Feed.START} when it has read nothing. */
-export const cursor = (feed: Feed.Feed, name: string): Feed.Cursor =>
-  Annotation.get(feed, CursorsAnnotation).pipe(
-    Option.flatMap((cursors) => Option.fromNullishOr(cursors[name])),
-    Option.getOrElse(() => Feed.START),
-  );
+/** The fields of a Cursor a pipeline reads and writes. */
+type CursorFields = { max?: string; lastTick?: string; lastError?: string };
+
+/** A string field of a Cursor, read by name since the Cursor's type is not known here. */
+const readField = (cursor: Obj.Unknown, field: keyof CursorFields): string | undefined => {
+  const value = Obj.getValue(cursor, [field]);
+  return typeof value === 'string' ? value : undefined;
+};
 
 /**
- * Moves the named pipeline back to the start of the feed, so its next run reads every item again; with no name, every
- * pipeline that holds a position in the feed.
+ * Writes a Cursor's fields by name rather than through its schema, which a deployed script's database may not have
+ * registered.
  */
-export const reset = (feed: Feed.Feed, name?: string): Effect.Effect<void, never, Database.Service> =>
+const writeFields = (cursor: Obj.Unknown, fields: CursorFields): void => {
+  Obj.update(cursor, (cursor) => {
+    Object.assign(cursor, fields);
+  });
+};
+
+/** The position a Cursor holds in its feed: its `max`, or {@link Feed.START} when it has read nothing. */
+export const cursor = (cursor: Obj.Unknown): Feed.Cursor => {
+  const max = readField(cursor, 'max');
+  return max === undefined ? Feed.START : Feed.Cursor.make(max);
+};
+
+/**
+ * Moves a Cursor back to the start of its feed, so the pipeline's next run reads every item again. Sets `max` rather
+ * than clearing it, so a position left in {@link CursorsAnnotation} is never moved over the reset.
+ */
+export const reset = (cursor: Obj.Unknown): Effect.Effect<void, never, Database.Service> =>
   Effect.andThen(
-    Effect.sync(() =>
-      Annotation.update(feed, CursorsAnnotation, (cursors) => {
-        for (const key of name === undefined ? Object.keys(cursors) : [name]) {
-          cursors[key] = Feed.START;
-        }
-      }),
-    ),
+    Effect.sync(() => writeFields(cursor, { max: Feed.START })),
     Database.flush(),
   );
 
+const legacyCursor = (feed: Feed.Feed, name: string): Option.Option<Feed.Cursor> =>
+  Annotation.get(feed, CursorsAnnotation).pipe(Option.flatMap((cursors) => Option.fromNullishOr(cursors[name])));
+
+/** Moves the name's position out of {@link CursorsAnnotation} into a Cursor that has never held one, once. */
+const adoptLegacyCursor = (feed: Feed.Feed, name: string, target: Obj.Unknown): void => {
+  if (readField(target, 'max') !== undefined) {
+    return;
+  }
+  const legacy = legacyCursor(feed, name);
+  if (Option.isNone(legacy)) {
+    return;
+  }
+  writeFields(target, { max: legacy.value });
+  Annotation.update(feed, CursorsAnnotation, (cursors) => {
+    delete cursors[name];
+  });
+};
+
+const errorMessage = (cause: Cause.Cause<unknown>): string => {
+  const error = Cause.squash(cause);
+  return error instanceof Error ? error.message : String(error);
+};
+
 /**
- * Runs `pipeline` over the items of `feed` past the named pipeline's position, then moves the position past the last
- * item read. A run that fails leaves the position where it was, so the next run reads the same items again; a run
- * that finds nothing new runs the pipeline over an empty stream, so its stages still report.
+ * Runs `pipeline` over the items of `feed` past the position its Cursor holds, then moves the position past the last
+ * item read and stamps `lastTick`. A run that fails records `lastError` and leaves the position where it was, so the
+ * next run reads the same items again; a run that finds nothing new runs the pipeline over an empty stream, so its
+ * stages still report.
+ *
+ * A run with no Cursor (a dry run, or a script run outside a routine) reads from the start and keeps no position, unless
+ * its name still has a position in {@link CursorsAnnotation}: a script written before it took a Cursor keeps advancing
+ * that one, so it does not reread its feed on every run.
  *
  * `source` is the feed, or a query for it (e.g. `Query.type(Mailbox).reference('feed')`), resolved to its first match.
  *
@@ -73,7 +140,7 @@ export const reset = (feed: Feed.Feed, name?: string): Effect.Effect<void, never
  */
 export const feed = <F extends Filter.Any, E, R>(
   source: Feed.Feed | Query.Query<Feed.Feed>,
-  { name, filter, pageSize = DEFAULT_PAGE_SIZE }: FeedOptions<F>,
+  { name, cursor: cursorRef, filter, pageSize = DEFAULT_PAGE_SIZE }: FeedOptions<F>,
   pipeline: (items: Stream.Stream<Filter.Type<F>>) => Effect.Effect<void, E, R>,
 ): Effect.Effect<FeedResult, E, R | Database.Service> =>
   Effect.gen(function* () {
@@ -87,7 +154,14 @@ export const feed = <F extends Filter.Any, E, R>(
           ),
         )
       : source;
-    const start = cursor(feed, name);
+    const target = cursorRef ? yield* Database.load(cursorRef).pipe(Effect.orDie) : undefined;
+    if (target) {
+      adoptLegacyCursor(feed, name, target);
+    }
+    const legacy = target === undefined && Option.isSome(legacyCursor(feed, name));
+    const current = (): Feed.Cursor =>
+      target ? cursor(target) : legacy ? Option.getOrElse(legacyCursor(feed, name), () => Feed.START) : Feed.START;
+    const start = current();
     const items: Filter.Type<F>[] = [];
     let last = start;
     for (;;) {
@@ -113,14 +187,31 @@ export const feed = <F extends Filter.Any, E, R>(
       }
     }
 
-    yield* pipeline(Stream.fromIterable(items));
+    yield* pipeline(Stream.fromIterable(items)).pipe(
+      Effect.onError((cause) =>
+        target
+          ? Effect.andThen(
+              Effect.sync(() => writeFields(target, { lastError: errorMessage(cause) })),
+              Database.flush(),
+            )
+          : Effect.void,
+      ),
+    );
 
     // A reset that landed while the run read is kept: advancing past it would skip the replay.
-    if (last !== start && cursor(feed, name) === start) {
+    const advance = last !== start && current() === start;
+    if (target) {
+      writeFields(target, {
+        ...(advance ? { max: last } : {}),
+        lastTick: new Date().toISOString(),
+        lastError: undefined,
+      });
+      yield* Database.flush();
+    } else if (legacy && advance) {
       Annotation.update(feed, CursorsAnnotation, (cursors) => {
         cursors[name] = last;
       });
       yield* Database.flush();
     }
-    return { read: items.length, cursor: cursor(feed, name) };
+    return { read: items.length, cursor: current() };
   });

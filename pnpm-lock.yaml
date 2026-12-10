@@ -5652,6 +5652,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../common/keys
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../../common/log
@@ -18776,6 +18779,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
@@ -19241,18 +19247,30 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-crm':
+        specifier: workspace:*
+        version: link:../plugin-crm
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../plugin-explorer
       '@dxos/plugin-game':
         specifier: workspace:*
         version: link:../plugin-game
+      '@dxos/plugin-inbox':
+        specifier: workspace:*
+        version: link:../plugin-inbox
+      '@dxos/plugin-kanban':
+        specifier: workspace:*
+        version: link:../plugin-kanban
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../plugin-markdown
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../plugin-routine
+      '@dxos/plugin-sheet':
+        specifier: workspace:*
+        version: link:../plugin-sheet
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -19356,12 +19374,6 @@ importers:
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant
-      '@dxos/plugin-crm':
-        specifier: workspace:*
-        version: link:../plugin-crm
-      '@dxos/plugin-inbox':
-        specifier: workspace:*
-        version: link:../plugin-inbox
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing

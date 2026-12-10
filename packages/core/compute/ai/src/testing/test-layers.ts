@@ -54,12 +54,16 @@ export const DirectAiServiceLayer: AiServiceLayer = TestRouter.pipe(
 );
 
 /**
- * Uses local EDGE AI-service instance (running on `localhost:8788`).
+ * Uses a local EDGE AI-service instance: `localhost:8788`, or the base URL in `DX_EDGE_AI_URL` (e.g.
+ * `http://localhost:8787/ai` when the AI service runs inside the local EDGE worker).
  */
 export const LocalEdgeAiServiceLayer: AiServiceLayer = TestRouter.pipe(
   Layer.provide(
     AnthropicClient.layerConfig({
-      apiUrl: Config.succeed('http://localhost:8788/provider/anthropic'),
+      apiUrl: Config.String('DX_EDGE_AI_URL').pipe(
+        Config.withDefault('http://localhost:8788'),
+        Config.map((url) => `${url.replace(/\/$/, '')}/provider/anthropic`),
+      ),
     }),
   ),
   Layer.provide(FetchHttpClient.layer),
