@@ -23,7 +23,11 @@ import {
   interpretAsDocumentId,
   isValidDocumentId,
 } from '@automerge/automerge-repo';
-import { type NativeSigner, SubductionBackend, type SubductionExtensions } from '@automerge/automerge-repo-subduction';
+import {
+  type NativeSigner,
+  type SubductionBackend,
+  type SubductionExtensions,
+} from '@automerge/automerge-repo-subduction';
 import { sedimentreeId } from '@automerge/automerge-repo/sedimentree';
 import { type Subduction } from '@automerge/subduction';
 import * as Effect from 'effect/Effect';
@@ -42,6 +46,7 @@ import { trace } from '@dxos/tracing';
 import { ComplexSet, concatUint8Arrays, countWork } from '@dxos/util';
 
 import { SLOW_WORK_MS } from '../util.ts';
+import { BatchingSubductionBackend } from './batching-subduction-backend.ts';
 import { type EncodedChange, splitChanges } from './change-chunks.ts';
 import {
   type CollectionState,
@@ -405,7 +410,7 @@ export class AutomergeHost extends Resource {
       },
       onPeerUnbound: (binding) => this._syncPolicy.unbind(binding),
     });
-    this._backend = new SubductionBackend({
+    this._backend = new BatchingSubductionBackend({
       signer: this.#signer,
       storage: this._storage,
       network: [network],
