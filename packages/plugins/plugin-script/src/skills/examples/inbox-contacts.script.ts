@@ -15,8 +15,12 @@ import { Message, Organization, Person } from '@dxos/types';
 
 const InboxContacts = Operation.make({
   meta: { key: DXN.make('com.example.operation.inboxContacts'), name: 'Contacts and organizations' },
-  // The routine passes the mailbox it reads; a test run passes none and uses the space's.
-  input: Schema.Struct({ mailbox: Schema.optional(Ref.Ref(Mailbox)) }),
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
+    mailbox: Schema.optional(Ref.Ref(Mailbox)),
+  })),
   output: Schema.Struct({ read: Schema.Number, rejected: Schema.Record(Schema.String, Schema.Number) }),
   services: [Database.Service],
   // A deployed function's database knows only the types it declares, and the stage makes these.
@@ -24,7 +28,7 @@ const InboxContacts = Operation.make({
 });
 
 export default InboxContacts.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -41,7 +45,7 @@ export default InboxContacts.pipe(
       // Only the mail past this pipeline's own position; a sender already a contact is not saved again.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'inbox-contacts', filter: Filter.type(Message.Message) },
+        { name: 'inbox-contacts', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(InboxStage.contacts({ correspondents, rejected }), Pipeline.run({ name: 'Contacts' })),
       );

@@ -9,8 +9,6 @@ export default defineConfig({
     'ns/ScriptFunction': 'src/ScriptFunction.ts',
     'ns/Templates': 'src/Templates.ts',
     'PipelineSkill': 'src/skills/PipelineSkill.ts',
-    'PipelineScripts': 'src/skills/PipelineScripts.ts',
-    'PipelineTesting': 'src/testing/pipeline.ts',
     'SupportPipelineSkill': 'src/skills/SupportPipelineSkill.ts',
     'ScriptSkill': 'src/skills/ScriptSkill.ts',
     'ScriptOperationHandlerSet': 'src/operations/ScriptOperationHandlerSet.ts',

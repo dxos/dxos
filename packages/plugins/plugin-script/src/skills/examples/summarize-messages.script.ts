@@ -17,14 +17,18 @@ import { Message } from '@dxos/types';
 
 const SummarizeMessages = Operation.make({
   meta: { key: DXN.make('com.example.operation.summarizeMessages'), name: 'Summarize every message' },
-  // The routine passes the mailbox it reads; a test run passes none and uses the space's.
-  input: Schema.Struct({ mailbox: Schema.optional(Ref.Ref(Mailbox)) }),
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
+    mailbox: Schema.optional(Ref.Ref(Mailbox)),
+  })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
 });
 
 export default SummarizeMessages.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -44,7 +48,7 @@ export default SummarizeMessages.pipe(
       // own, filed where the mailbox shows it.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'summarize-messages', filter: Filter.type(Message.Message) },
+        { name: 'summarize-messages', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.messageSummaries({

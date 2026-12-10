@@ -10,7 +10,7 @@ import { Obj } from '@dxos/echo';
 import { InboxStage } from '@dxos/pipeline-email';
 import { Text } from '@dxos/schema';
 
-import { INBOX_DIGEST } from './examples/index.ts';
+import { INBOX_ASSISTANT, INBOX_DIGEST } from './examples/index.ts';
 import { SCRIPT_FORMAT, WriteScript } from './functions/index.ts';
 import * as PipelineSkill from './PipelineSkill.ts';
 
@@ -42,6 +42,7 @@ describe('PipelineSkill', () => {
     }
     expect(SCRIPT_FORMAT).toMatch(/Per-item work .* MUST read through/);
     expect(PipelineSkill.REFERENCE).toContain(INBOX_DIGEST.trimEnd());
+    expect(PipelineSkill.REFERENCE).toContain(INBOX_ASSISTANT.trimEnd());
     const named = [...PipelineSkill.REFERENCE.matchAll(/InboxStage\.([a-z]\w*)/g)].map(([, name]) => name);
     expect(named.filter((name) => !(name in InboxStage))).toEqual([]);
   });
@@ -53,6 +54,7 @@ describe('PipelineSkill', () => {
     expect(rendered).toContain('never the whole feed');
     expect(rendered).toContain('InboxStage.tasks({ taskSet })');
     expect(rendered).toContain(INBOX_DIGEST.trim());
+    expect(rendered).toContain(INBOX_ASSISTANT.trim());
   });
 
   test('offers the conversion of an existing routine beside the creation of a new pipeline', () => {

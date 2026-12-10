@@ -17,8 +17,12 @@ import { Message, Organization, Person } from '@dxos/types';
 
 const OrganizationResearch = Operation.make({
   meta: { key: DXN.make('com.example.operation.organizationResearch'), name: 'Organization research' },
-  // The routine passes the mailbox it reads; a test run passes none and uses the space's.
-  input: Schema.Struct({ mailbox: Schema.optional(Ref.Ref(Mailbox)) }),
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
+    mailbox: Schema.optional(Ref.Ref(Mailbox)),
+  })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
@@ -26,7 +30,7 @@ const OrganizationResearch = Operation.make({
 });
 
 export default OrganizationResearch.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -46,7 +50,7 @@ export default OrganizationResearch.pipe(
       // replaces its sections, so an organization keeps one document.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'organization-research', filter: Filter.type(Message.Message) },
+        { name: 'organization-research', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.contacts({ correspondents }),

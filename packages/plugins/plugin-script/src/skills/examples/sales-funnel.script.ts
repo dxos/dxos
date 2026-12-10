@@ -17,11 +17,13 @@ import { Message, Organization, Person } from '@dxos/types';
 
 const SalesFunnel = Operation.make({
   meta: { key: DXN.make('com.example.operation.salesFunnel'), name: 'Sales funnel' },
-  // The routine passes the mailbox it reads and the board it keeps; a test run passes neither and uses the space's.
-  input: Schema.Struct({
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
     board: Schema.optional(Ref.Ref(Kanban)),
-  }),
+  })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
@@ -29,7 +31,7 @@ const SalesFunnel = Operation.make({
 });
 
 export default SalesFunnel.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -50,7 +52,7 @@ export default SalesFunnel.pipe(
       // contacts stage goes first; each organization's card moves only forward, or to Lost.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'sales-funnel', filter: Filter.type(Message.Message) },
+        { name: 'sales-funnel', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.contacts({ correspondents }),

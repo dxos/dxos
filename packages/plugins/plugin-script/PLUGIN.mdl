@@ -555,6 +555,35 @@ feat F-10: Pipelines
 ```
 
 ```mdl
+feat F-11: Mailbox Pipeline Templates
+  uses: [createPipeline, Script]
+
+  req F-11.1: The plugin contributes routine templates that each scaffold a pipeline over a chosen
+              mailbox's feed: a Script holding one of the example scripts, one disabled feed trigger whose
+              input names the mailbox and the objects the script writes, and, once the create flow saves it,
+              the routine's position Cursor. The templates are Sender counts, Contacts from mail, Summarize
+              every message, Draft replies, Organization research, Sales funnel and Inbox assistant.
+  req F-11.2: Sender counts keeps the number of messages per sender in a sheet, the chosen one or a new
+              "Sender counts" sheet, and calls no model.
+  req F-11.3: Summarize every message saves one summary of every message, whoever sent it, where the
+              mailbox shows a message's summary.
+  req F-11.4: Draft replies saves one reply draft, where the inbox shows drafts, for each message a person
+              would reply to; it skips no-reply, automated, bulk and list mail, the owner's own mail, and mail
+              the owner already answered, and its description says so.
+  req F-11.5: Organization research keeps one research document per organization a contact belongs to;
+              Sales funnel keeps one card per such organization on the chosen board, or on a new "Sales
+              funnel" board with the columns Lead, Contacted, Qualified, Proposal, Won and Lost, and moves a
+              card only forward, or to Lost.
+  req F-11.6: Inbox assistant runs the contacts, per-message summary, research, funnel, draft and sender
+              count stages in one pipeline.
+  req F-11.7: Each template's pipeline does nothing new when it runs again over the same mail, and a run
+              after new mail reads only that mail; every stage skips its earlier work before it calls the
+              model.
+  req F-11.8: writeScript's advice says nothing about any template script, and the Pipeline skill's
+              reference carries the Inbox assistant script and the stages it uses.
+```
+
+```mdl
 feat F-6: Notebook
   uses: [Notebook, NotebookArticle, Script]
 
@@ -2029,6 +2058,47 @@ decision D-97: The Source.feed rule of [D-90] reads past the routine's Cursor: t
   why: A script that passes no Cursor reads the whole feed on every run (org.dxos.plugin.routine#D-28), so guidance written against the name-keyed position would teach the re-reading [D-89] set out to stop; a test with no Cursor would call the model on every message again, which [D-90] rejected.
   rejected: [a test run with no Cursor, as org.dxos.plugin.routine#D-28 describes a dry run — every test would read and model the whole mailbox]
 ```
+
+```mdl
+decision D-98: The mailbox pipeline templates live here, with their scripts among the example scripts, and not in plugin-inbox or plugin-crm. Fills in org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11]
+  why: The scripts share the example scripts' typing, advice test and runtime test here, and this plugin already depends on plugin-inbox and plugin-crm for its tests, so a template in either of them would make a dependency cycle.
+  rejected: [templates in plugin-inbox and plugin-crm importing the scripts from here — a cycle with this plugin's test dependencies]
+```
+
+```mdl
+decision D-99: The work of each stage lives in `@dxos/pipeline-email` beside `InboxStage`: `messageSummaries`, `drafts`, `research`, `funnel` and `senderCounts`, with the context helpers `ownerAddresses`, `draftedMessages` and `correspondence`. Each checks what an earlier run saved before it calls the model, and the scripts read the mail past the routine's Cursor. Fills in [D-97], org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.7]
+  why: An agent that writes its own pipeline uses the same stages, so the dedupe and the rules are written once; the Cursor alone would not stop a reset or an overlapping pipeline from repeating model calls.
+  rejected: [stage code inside each script — the agent copies it and the copies drift]
+```
+
+```mdl
+decision D-100: Draft replies drafts for every message from a person, not only for correspondents and not only the newest message of a thread; the model answers NO_REPLY for a message that needs none, and a message the owner already answered later in its thread is skipped before the call. Fills in org.dxos.plugin.inbox#D-16.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.4]
+  why: The user asked for a draft for every message a person would reply to; the sender rules come from `@dxos/extractor-lib`'s `isAutomatedSender`, which the contacts stage uses too.
+  rejected: [drafting only for correspondents — a first message from a new customer would get none]
+```
+
+```mdl
+decision D-101: Sender counts and Sales funnel make their sheet or board in the scaffold when the user picks none, and the create flow saves it with the routine; a template starts disabled, as createPipeline leaves a pipeline. Fills in org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.2, F-11.5]
+  why: The scaffold must not add objects itself, and a sheet or board referred to by the trigger's input is saved when the routine is.
+  rejected: [the script making the sheet on its first run — a deployed run on EDGE would make one the user never sees picked]
+```
+
 
 ---
 

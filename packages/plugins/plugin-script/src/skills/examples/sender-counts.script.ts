@@ -18,17 +18,19 @@ import { Message } from '@dxos/types';
 
 const SenderCounts = Operation.make({
   meta: { key: DXN.make('com.example.operation.senderCounts'), name: 'Sender counts' },
-  // The routine passes the mailbox it reads and the sheet it writes; a test run passes neither and uses the space's.
-  input: Schema.Struct({
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
     sheet: Schema.optional(Ref.Ref(Sheet)),
-  }),
+  })),
   output: Schema.Struct({ read: Schema.Number, senders: Schema.Number }),
   services: [Database.Service],
 });
 
 export default SenderCounts.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -48,7 +50,7 @@ export default SenderCounts.pipe(
       // Only the mail past this pipeline's own position, so each message is counted once however often it runs.
       const { read } = yield* Source.feed(
         yield* Database.load(mailbox.feed),
-        { name: 'sender-counts', filter: Filter.type(Message.Message) },
+        { name: 'sender-counts', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.senderCounts({

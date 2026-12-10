@@ -17,14 +17,18 @@ import { Message } from '@dxos/types';
 
 const DraftReplies = Operation.make({
   meta: { key: DXN.make('com.example.operation.draftReplies'), name: 'Draft replies' },
-  // The routine passes the mailbox it reads; a test run passes none and uses the space's.
-  input: Schema.Struct({ mailbox: Schema.optional(Ref.Ref(Mailbox)) }),
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
+    mailbox: Schema.optional(Ref.Ref(Mailbox)),
+  })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
 });
 
 export default DraftReplies.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -44,7 +48,7 @@ export default DraftReplies.pipe(
       // Only the mail past this pipeline's own position; a draft joins its thread through the inbox's Draft email.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'draft-replies', filter: Filter.type(Message.Message) },
+        { name: 'draft-replies', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.drafts({

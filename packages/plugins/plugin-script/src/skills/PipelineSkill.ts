@@ -11,7 +11,7 @@ import * as Template from '@dxos/compute/Template';
 import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, INBOX_DIGEST, SUPPORT_INBOX } from './examples/index.ts';
+import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, INBOX_ASSISTANT, INBOX_DIGEST, SUPPORT_INBOX } from './examples/index.ts';
 import {
   ConvertToPipeline,
   CreatePipeline,
@@ -81,9 +81,21 @@ export const REFERENCE = [
   "  the space lacks) when @dxos/extractor-lib's rules admit them; counts why the others were turned down in `rejected`.",
   '- `InboxStage.summaries({ prompt, threadOf, summarized, save })`: summarizes the conversation each new message ends;',
   "  `save(message, text)` stores it, e.g. with the inbox's AddSummary operation, and answers whether it did.",
+  '- `InboxStage.messageSummaries({ summarized, save })`: summarizes every message on its own, whoever sent it.',
   '- `InboxStage.tasks({ taskSet })`: files the tasks an email asks of the user, keyed by the email.',
+  '- `InboxStage.drafts({ threadOf, owner, drafted, save })`: drafts a reply to each message a person would reply to',
+  "  (not the owner's own, no-reply, automated, bulk or list mail); `save(message, reply)` stores it, e.g. with the",
+  "  inbox's DraftEmail operation, and answers whether it did.",
+  '- `InboxStage.research({ mailOf, save })`: one research note per organization a sender belongs to, rewritten when',
+  "  its members change; `save(organization, sections)` stores it, e.g. with the CRM's ResearchOrganization operation.",
+  '- `InboxStage.funnel({ board, mailOf })`: places each organization on a sales-funnel Kanban whose columns are',
+  '  `InboxStage.FUNNEL_STAGES`; a card moves only forward, or to Lost.',
+  '- `InboxStage.senderCounts({ counts, save })`: adds the new mail to per-sender totals and saves them once per run;',
+  '  `InboxStage.parseCounts(values)` reads a sheet range back and `InboxStage.countCells(counts)` writes it.',
   '- Context, read once without a model call: `yield* InboxStage.correspondents(feed, [mailbox.name])`,',
-  '  `yield* InboxStage.threads(feed)` (gives `threadOf`), `yield* InboxStage.summarizedMessages(annotationsFeed)`.',
+  '  `yield* InboxStage.ownerAddresses(feed, [mailbox.name])`, `yield* InboxStage.threads(feed)` (gives `threadOf`),',
+  '  `yield* InboxStage.summarizedMessages(annotationsFeed)`, `yield* InboxStage.draftedMessages()`,',
+  '  `yield* InboxStage.correspondence(feed)` (gives `mailOf`).',
   'Do not use `extractContactsStage` (it saves every sender, newsletters included) or `summarizeStage` (its summaries',
   'are not saved where the mailbox shows them) in a pipeline script.',
   '',
@@ -91,6 +103,13 @@ export const REFERENCE = [
   '',
   '```typescript',
   INBOX_DIGEST.trimEnd(),
+  '```',
+  '',
+  'Every mail stage in one pipeline (contacts, summaries, research, the funnel, drafts and sender counts), whose',
+  "objects arrive as the routine's input:",
+  '',
+  '```typescript',
+  INBOX_ASSISTANT.trimEnd(),
   '```',
 ].join('\n');
 

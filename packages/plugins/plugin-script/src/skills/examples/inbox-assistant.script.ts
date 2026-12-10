@@ -23,13 +23,14 @@ import { Message, Organization, Person } from '@dxos/types';
 
 const InboxAssistant = Operation.make({
   meta: { key: DXN.make('com.example.operation.inboxAssistant'), name: 'Inbox assistant' },
-  // The routine passes the mailbox it reads, the board it keeps and the sheet it counts into; a test run passes none
-  // and uses the space's.
-  input: Schema.Struct({
+  // The routine binds its position Cursor as `cursor`, and the objects it reads and writes; a run outside a
+  // routine has none, reads the whole feed and uses the space's.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
     board: Schema.optional(Ref.Ref(Kanban)),
     sheet: Schema.optional(Ref.Ref(Sheet)),
-  }),
+  })),
   output: Schema.Struct({ read: Schema.Number, rejected: Schema.Record(Schema.String, Schema.Number) }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
@@ -37,7 +38,7 @@ const InboxAssistant = Operation.make({
 });
 
 export default InboxAssistant.pipe(
-  Operation.withHandler((input) =>
+  Operation.withHandler(({ cursor, ...input }) =>
     Effect.gen(function* () {
       const mailbox = input.mailbox
         ? yield* Database.load(input.mailbox)
@@ -77,7 +78,7 @@ export default InboxAssistant.pipe(
       // last, since they are written once at the end and a run that fails before then is read again.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'inbox-assistant', filter: Filter.type(Message.Message) },
+        { name: 'inbox-assistant', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.contacts({ correspondents, rejected }),

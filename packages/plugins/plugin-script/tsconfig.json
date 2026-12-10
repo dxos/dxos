@@ -200,10 +200,16 @@
       "path": "../plugin-inbox"
     },
     {
+      "path": "../plugin-kanban"
+    },
+    {
       "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-routine"
+    },
+    {
+      "path": "../plugin-sheet"
     },
     {
       "path": "../plugin-space"
