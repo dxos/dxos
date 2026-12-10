@@ -152,7 +152,7 @@ describe('local CallsService', () => {
 
   test('participants reads the session roster while joined', async ({ expect }) => {
     const { session } = await setup('meeting-1', [
-      { customParticipantId: 'bob-device', name: 'did:halo:bob', videoEnabled: true, isHost: true },
+      { customParticipantId: 'bob-device', name: 'did:halo:bob', videoEnabled: true },
       { customParticipantId: 'agent', name: 'agent', flags: { hiddenParticipant: true } },
     ]);
     const edge = fakeEdge({});
@@ -166,7 +166,6 @@ describe('local CallsService', () => {
       {
         identity: 'did:halo:self',
         device: 'self-device',
-        host: false,
         hidden: false,
         audio: true,
         video: false,
@@ -175,13 +174,12 @@ describe('local CallsService', () => {
       {
         identity: 'did:halo:bob',
         device: 'bob-device',
-        host: true,
         hidden: false,
         audio: false,
         video: true,
         screenshare: false,
       },
-      { identity: 'agent', device: 'agent', host: false, hidden: true, audio: false, video: false, screenshare: false },
+      { identity: 'agent', device: 'agent', hidden: true, audio: false, video: false, screenshare: false },
     ]);
     expect(edge.routes).toEqual([]);
   });

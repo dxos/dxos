@@ -17,9 +17,10 @@ import { IdentityDid, PublicKey } from '@dxos/keys';
 import { type ContentBlock } from '@dxos/types';
 
 import { FakeMeeting } from '../testing/fake-meeting.ts';
-import { CallManager } from './call-manager.ts';
+import { CallManager, type GlobalState } from './call-manager.ts';
+import { type SimulatedCall, mergeSimulation } from './call-simulation.ts';
 import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
-import { type CallState } from './types.ts';
+import { type UserState } from './types.ts';
 
 const SELF_DEVICE = PublicKey.random().toHex();
 const REMOTE_DEVICE = PublicKey.random().toHex();
@@ -108,10 +109,6 @@ describe('CallManager', () => {
 
   test('shares activities through the session store and reports them in call state', async ({ expect }) => {
     const { manager, joins, registry } = await setup();
-    const states: CallState[] = [];
-    manager.callStateUpdated.on((state) => {
-      states.push(state);
-    });
     manager.setRoomId(ROOM_ID);
     await manager.join();
     const store = meetingOf(joins[0]).store(SESSION_STORE);
@@ -124,7 +121,33 @@ describe('CallManager', () => {
 
     await store.set(activityKey('meeting'), { meetingId: 'echo://space/meeting' });
     expect(registry.get(manager.activityAtom('meeting'))).toEqual({ meetingId: 'echo://space/meeting' });
-    expect(states.at(-1)?.activities?.meeting).toEqual({ meetingId: 'echo://space/meeting' });
+    expect(registry.get(manager.stateAtom).call.activities?.meeting).toEqual({ meetingId: 'echo://space/meeting' });
+
+    await manager.close();
+  });
+
+  test('a seeded state replaces the live call, and live changes do not reach it', async ({ expect }) => {
+    const { manager, media, joins, registry } = await setup();
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+    const seeded: GlobalState = {
+      call: { roomId: 'seeded-room', joined: true, users: [{ id: 'bob', name: 'Bob' }] },
+      media: { connection: 'idle', audio: true, video: false, screenshare: false, speaking: false },
+      tracks: { pulledAudioTracks: {}, pulledVideoStreams: {} },
+    };
+    manager._setState(seeded);
+    expect(registry.get(manager.stateAtom)).toBe(seeded);
+
+    // The live roster and the manager's own state change underneath the seed.
+    meetingOf(joins[0]).setRemoteParticipants([
+      { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: IdentityDid.random() },
+    ]);
+    manager.setRaisedHand(true);
+    expect(registry.get(media.remoteParticipants).map(({ device }) => device)).toEqual([REMOTE_DEVICE]);
+    expect(registry.get(manager.usersAtom).map(({ id }) => id)).toEqual(['bob']);
+    expect(registry.get(manager.roomIdAtom)).toBe('seeded-room');
+    expect(registry.get(manager.raisedHandAtom)).toBe(false);
+    expect(registry.get(manager.audioEnabledAtom)).toBe(true);
 
     await manager.close();
   });
@@ -291,6 +314,42 @@ describe('CallManager', () => {
     expect(counted).toEqual([]);
 
     await manager.close();
+  });
+});
+
+describe('mergeSimulation', () => {
+  const live: GlobalState = {
+    call: { roomId: ROOM_ID, joined: false, users: [] },
+    media: { connection: 'idle', audio: true, video: false, screenshare: false, speaking: false },
+    tracks: { pulledAudioTracks: {}, pulledVideoStreams: {} },
+  };
+  const self: UserState = { id: SELF_DEVICE, name: 'Tester' };
+  const simulated: SimulatedCall = {
+    joined: true,
+    users: [{ id: 'simulated-0', name: 'Lucía', speaking: true }],
+    pulledVideoStreams: {},
+    pulledAudioTracks: {},
+  };
+
+  test('shows the simulated participants, then self, once the local user has joined', ({ expect }) => {
+    expect(mergeSimulation(live, simulated, self).call).toMatchObject({
+      roomId: ROOM_ID,
+      joined: true,
+      self,
+      users: [simulated.users[0], self],
+    });
+  });
+
+  test('shows no tiles before the local user joins', ({ expect }) => {
+    expect(mergeSimulation(live, { ...simulated, joined: false }, self).call.users).toEqual([]);
+    expect(mergeSimulation(live, simulated, undefined).call.users).toEqual([]);
+  });
+
+  test('leaves the snapshot it merged unchanged', ({ expect }) => {
+    const merged = mergeSimulation(live, simulated, self);
+    expect(merged.call.users).not.toBe(simulated.users);
+    expect(simulated.users).toHaveLength(1);
+    expect(live.call.users).toEqual([]);
   });
 });
 

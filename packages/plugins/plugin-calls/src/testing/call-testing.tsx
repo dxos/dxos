@@ -12,15 +12,9 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { Config } from '@dxos/react-client';
 
 import * as CallsPlugin from '#meta';
-import { CallsCapabilities } from '#types';
+import { CallsCapabilities, type MediaService } from '#types';
 
-import {
-  type CallManager,
-  type GlobalState,
-  type LocalMediaState,
-  type UserState,
-  remoteTrackKey,
-} from '../calls/index.ts';
+import { type CallManager, type GlobalState, type UserState, remoteTrackKey } from '../calls/index.ts';
 
 // CallManager reads the edge service config on construction and throws without it; the URL is never
 // dialed because stories seed state directly rather than joining a meeting.
@@ -52,12 +46,13 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
     ],
   });
 
-const emptyMedia: LocalMediaState = {
-  pulledAudioTracks: {},
-  pulledVideoStreams: {},
-  remoteParticipants: [],
-  presence: {},
-  activities: {},
+/** A seeded call has no SDK session, so it is idle, whatever its tiles show. */
+const seededMedia: MediaService.MediaState = {
+  connection: 'idle',
+  audio: true,
+  video: true,
+  screenshare: false,
+  speaking: false,
 };
 
 /** Builds a mock participant. */
@@ -73,9 +68,14 @@ export const makeUser = (
 });
 
 /** Builds deterministic call/media state for stories. */
-export const makeCallState = (self: UserState, users: UserState[], media?: Partial<LocalMediaState>): GlobalState => ({
+export const makeCallState = (
+  self: UserState,
+  users: UserState[],
+  media?: Partial<MediaService.MediaState>,
+): GlobalState => ({
   call: { roomId: 'story-room', joined: true, self, users },
-  media: { ...emptyMedia, audioEnabled: true, videoEnabled: true, ...media },
+  media: { ...seededMedia, ...media },
+  tracks: { pulledAudioTracks: {}, pulledVideoStreams: {} },
 });
 
 /**
@@ -122,12 +122,12 @@ const withVideo = (state: GlobalState, stream: MediaStream | undefined): GlobalS
   );
   return {
     ...state,
-    media: {
-      ...state.media,
-      videoStream: state.media.videoEnabled ? stream : undefined,
+    tracks: {
+      ...state.tracks,
+      videoStream: state.media.video ? stream : undefined,
       pulledVideoStreams: {
         ...Object.fromEntries(remoteKeys.map((key) => [key, stream])),
-        ...state.media.pulledVideoStreams,
+        ...state.tracks.pulledVideoStreams,
       },
     },
   };

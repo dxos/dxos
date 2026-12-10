@@ -64,7 +64,6 @@ export const Participant = Schema.Struct({
   identity: Schema.String,
   /** `customParticipantId`; client-supplied, so never used to attribute speech. */
   device: Schema.String,
-  host: Schema.Boolean,
   /** A hidden participant, such as the agent; never shown in the roster. */
   hidden: Schema.Boolean,
   audio: Schema.Boolean,

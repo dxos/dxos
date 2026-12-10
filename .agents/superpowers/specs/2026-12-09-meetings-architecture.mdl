@@ -78,7 +78,7 @@ Cloudflare's RealtimeKit documentation, and which part of this design uses it.
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | Devices and a local preview before joining                 | SDK `Client.initMedia`, `self.getAudioDevices` / `getVideoDevices` / `getSpeakerDevices`, `self.setDevice` | `MediaService`                         |
 | Publish and stop audio, video and screen share             | SDK `self.enableAudio` / `disableAudio` and the video and screen-share pairs                               | `MediaService`                         |
-| Roster with track state, host and hidden flags             | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
+| Roster with track state and hidden flags                   | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
 | Active speaker (remote participants only)                  | SDK `participants` `activeSpeaker` event                                                                   | `MediaService`                         |
 | Session key-value store                                    | SDK `stores`                                                                                               | `MediaService` (raised hands)          |
 | Live transcript of every speaker, on every joined client   | SDK `ai` `transcript` event: `id`, `name`, `peerId`, `customParticipantId`, `transcript`, `isPartialTranscript`, `date` | `CallsService`, local, through the SDK session |
@@ -133,7 +133,6 @@ type Participant
   fields:
     identity: IdentityDid          # the participant's RealtimeKit `name`, which calls-service sets to the verified DID
     device: string                 # `customParticipantId`; client-supplied, so never used to attribute speech
-    host: boolean
     hidden: boolean                # a hidden participant, such as the agent; never shown in the roster
     audio: boolean
     video: boolean
@@ -1309,4 +1308,24 @@ decision D-79: A device still alone in its meeting asks calls-service for the ro
   affects: [F-1.6, F-5.2]
   why: Review of this PR: the swarm kept correcting peers toward the advertised meeting for the whole call, where one check after joining does not; and an active speaker kept after self spoke left the last remote speaker ringing while this device talked.
   source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-80: `MediaService`'s atoms are the only copy of the device's media state, the service's own reads included, and nothing else publishes it. `CallManager` derives the call, its tiles and its tracks from those atoms and its own room, joined and raised-hand state, through the `MediaService` interface rather than its implementation. A story seeds the call, and a simulation merges its participants in, at that derivation. Fills in [F-1.5] and [D-73].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaService, MediaState, F-1.5]
+  why: The service kept a mutable record and published it twice, as its atoms and as an event with a getter; `CallManager` copied the event into an atom of its own and put the shared mutable record inside it, so a reader could see a value change with no notification. A derived atom recomputes only from its sources, so the copies cannot drift.
+  rejected:
+    - Keep the event and getter and drop the atoms nothing reads: `CallManager` would stay bound to the implementation's internals, the call would still be copied, and `set-transcription` reads `state` for the meeting id.
+```
+
+```mdl
+decision D-81: `Participant` has no host flag.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [Participant]
+  why: Nothing in plugin-calls, plugin-meeting or EDGE reads it, and EDGE's roster always reports it as false, since RealtimeKit's session listing does not carry it.
 ```

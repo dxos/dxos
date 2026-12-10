@@ -11,21 +11,23 @@ import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
 import { generateName } from '@dxos/display-name';
+import * as AtomEx from '@dxos/effect/AtomEx';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 import { isNonNullable } from '@dxos/util';
 
-import { CallsService } from '#types';
+import { CallsService, type MediaService } from '#types';
 
 import {
   CallSimulation,
   type SimulatedAvatarRenderer,
+  type SimulatedCall,
   type SimulatedParticipantProps,
   type SimulatedUtterance,
+  mergeSimulation,
 } from './call-simulation.ts';
-import { type LocalMediaState, type MediaServiceImpl } from './media-service.ts';
 import { toCallUsers } from './participants.ts';
 import {
   type ActivityPayload,
@@ -40,7 +42,21 @@ import {
 
 export type GlobalState = {
   call: CallState;
-  media: LocalMediaState;
+  /** The device's call, as `MediaService` reports it. */
+  media: MediaService.MediaState;
+  /** Local and remote tracks, simulated participants' included. */
+  tracks: MediaService.MediaTracks;
+};
+
+/** What the manager itself knows of the call; the rest is `MediaService`'s. */
+type ManagerState = {
+  roomId?: string;
+  /** Set as soon as a join starts, so this device's tiles show at once. */
+  joined: boolean;
+  raisedHand: boolean;
+  /** This device, whose tile is self. */
+  deviceKey?: string;
+  displayName?: string;
 };
 
 /** Resolves a room's meeting and mints this device's participant token (`CallsServiceClient.joinCallRoom`). */
@@ -57,7 +73,7 @@ export type CallManagerOptions = {
   /** The device's one SDK session, whose own-speech transcript the manager re-emits. */
   session: RealtimeKitSessionApi;
   /** The device's media; shared, so the manager neither opens nor closes it. */
-  media: MediaServiceImpl;
+  media: MediaService.Service;
   /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
 };
@@ -71,8 +87,9 @@ const PEEK_MEETING_TTL = 60_000;
 /**
  * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
  */
-export class CallManager extends Resource {
-  public readonly callStateUpdated = new Event<CallState>();
+export class CallManager extends Resource implements AtomEx.Owner {
+  static readonly #finalizer = new FinalizationRegistry<() => void>((unmount) => unmount());
+
   public readonly roomJoined = new Event<{ roomId?: string }>();
   public readonly left = new Event<string>();
   /** Each scripted line of a simulated call as it starts playing (see `simulate`). */
@@ -80,17 +97,44 @@ export class CallManager extends Resource {
   /** This device's own speech in the live call, transcribed by RealtimeKit: final segments only, in spoken order. */
   public readonly transcript = new Event<ContentBlock.Transcript>();
 
-  /**
-   * Atom-based state. Updated via `_updateState()`.
-   * CAUTION: Do not change directly.
-   *
-   * Kept alive because it is the manager's own state, read imperatively (`joined`) as well as by the UI: a writable
-   * atom nothing subscribes to is dropped by the registry and reads back as its initial value.
-   */
-  private readonly _stateAtom = Atom.make<GlobalState>({
-    call: {},
-    media: { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [], presence: {}, activities: {} },
-  }).pipe(Atom.keepAlive);
+  readonly [AtomEx.OwnerId]: AtomEx.Owner[typeof AtomEx.OwnerId];
+
+  // The manager's own writable state, owned so it lives as long as the manager: a registry drops a writable atom
+  // nothing subscribes to, and the manager reads these imperatively as well.
+  readonly #own: Atom.Writable<ManagerState>;
+  /** A harness's deterministic state, which replaces the live call while set (see `_setState`). */
+  readonly #seed: Atom.Writable<GlobalState | undefined>;
+  /** The latest snapshot of the simulated participants (see `simulate`), which the live call merges in. */
+  readonly #simulated: Atom.Writable<SimulatedCall | undefined>;
+
+  /** The live call: the manager's own state over `MediaService`'s atoms, with any simulated participants merged in. */
+  readonly #live = Atom.make((get): GlobalState => {
+    const own = get(this.#own);
+    const media = get(this._media.state);
+    const localUser = toLocalUser(own, media);
+    const self = own.joined ? localUser : undefined;
+    const state: GlobalState = {
+      call: {
+        roomId: own.roomId,
+        joined: own.joined,
+        raisedHand: own.raisedHand,
+        self,
+        users: toCallUsers({
+          participants: get(this._media.remoteParticipants),
+          presence: get(this._media.presence),
+          activeSpeaker: get(this._media.activeSpeaker),
+          self,
+        }),
+        activities: get(this._media.activities),
+      },
+      media,
+      tracks: get(this._media.tracks),
+    };
+    const simulated = get(this.#simulated);
+    return simulated ? mergeSimulation(state, simulated, localUser) : state;
+  });
+
+  private readonly _stateAtom = Atom.make((get) => get(this.#seed) ?? get(this.#live));
 
   // Derived atoms for reactive subscriptions.
   private readonly _roomIdAtom = Atom.make((get) => get(this._stateAtom).call.roomId);
@@ -98,24 +142,24 @@ export class CallManager extends Resource {
   private readonly _joinedAtom = Atom.make((get) => get(this._stateAtom).call.joined ?? false);
   private readonly _selfAtom = Atom.make((get) => get(this._stateAtom).call.self);
   private readonly _usersAtom = Atom.make((get) => get(this._stateAtom).call.users ?? []);
-  private readonly _audioEnabledAtom = Atom.make((get) => get(this._stateAtom).media.audioEnabled ?? false);
-  private readonly _videoEnabledAtom = Atom.make((get) => get(this._stateAtom).media.videoEnabled ?? false);
-  private readonly _screensharingAtom = Atom.make((get) => get(this._stateAtom).media.screenshareTrack !== undefined);
-  private readonly _localVideoStreamAtom = Atom.make((get) => get(this._stateAtom).media.videoStream);
-  private readonly _screenshareVideoStreamAtom = Atom.make((get) => get(this._stateAtom).media.screenshareVideoStream);
+  private readonly _audioEnabledAtom = Atom.make((get) => get(this._stateAtom).media.audio);
+  private readonly _videoEnabledAtom = Atom.make((get) => get(this._stateAtom).media.video);
+  private readonly _screensharingAtom = Atom.make((get) => get(this._stateAtom).tracks.screenshareTrack !== undefined);
+  private readonly _localVideoStreamAtom = Atom.make((get) => get(this._stateAtom).tracks.videoStream);
+  private readonly _screenshareVideoStreamAtom = Atom.make((get) => get(this._stateAtom).tracks.screenshareVideoStream);
   private readonly _noStreamAtom = Atom.make<MediaStream | undefined>(() => undefined);
   private readonly _audioTracksToPlayAtom = Atom.make((get) => {
     const state = get(this._stateAtom);
     return (state.call.users ?? [])
       .map((user: UserState) =>
         user.id && user.tracks?.audioEnabled
-          ? state.media.pulledAudioTracks[remoteTrackKey(user.id, 'audio')]
+          ? state.tracks.pulledAudioTracks[remoteTrackKey(user.id, 'audio')]
           : undefined,
       )
       .filter(isNonNullable);
   });
   private readonly _videoStreamAtomFamily = Atom.family<RemoteTrackKey, Atom.Atom<MediaStream | undefined>>((key) =>
-    Atom.make((get) => get(this._stateAtom).media.pulledVideoStreams[key]),
+    Atom.make((get) => get(this._stateAtom).tracks.pulledVideoStreams[key]),
   );
   private readonly _activityAtomFamily = Atom.family<string, Atom.Atom<ActivityPayload | undefined>>((key) =>
     Atom.make((get) => get(this._stateAtom).call.activities?.[key]),
@@ -126,14 +170,11 @@ export class CallManager extends Resource {
   /** The live call's meeting and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
   #meetingId?: string;
   #callCtx?: Context;
-  #roomId?: string;
-  #joined = false;
-  #raisedHand = false;
-  #deviceKey?: string;
-  #displayName?: string;
+  /** The simulated participants (see `simulate`), and the context their listeners are bound to. */
+  #simulation?: { call: CallSimulation; ctx: Context };
 
   private readonly _session: RealtimeKitSessionApi;
-  private readonly _media: MediaServiceImpl;
+  private readonly _media: MediaService.Service;
   private readonly _joinRoom: JoinCallRoom;
   private readonly _findRoomMeeting: CallManagerOptions['findRoomMeeting'];
   private readonly _countMeetingParticipants: CallManagerOptions['countMeetingParticipants'];
@@ -222,17 +263,15 @@ export class CallManager extends Resource {
 
   setRoomId(roomId: string): void {
     // The live call keeps its room until it ends.
-    if (this.#joined) {
+    if (this._registry.get(this.#own).joined) {
       log.verbose('joined to a different room', { roomId });
       return;
     }
-    this.#roomId = roomId;
-    this._updateState();
+    this.#updateOwn({ roomId });
   }
 
   setRaisedHand(raisedHand: boolean): void {
-    this.#raisedHand = raisedHand;
-    this._updateState();
+    this.#updateOwn({ raisedHand });
     void this._media.setPresence({ raisedHand }).catch((error) => log.catch(error));
   }
 
@@ -284,6 +323,10 @@ export class CallManager extends Resource {
   }: CallManagerOptions) {
     super();
     this._registry = registry;
+    this[AtomEx.OwnerId] = { registry, finalizer: CallManager.#finalizer };
+    this.#own = AtomEx.makeOwned(this, Atom.make<ManagerState>({ joined: false, raisedHand: false }));
+    this.#seed = AtomEx.makeOwned(this, Atom.make<GlobalState | undefined>(undefined));
+    this.#simulated = AtomEx.makeOwned(this, Atom.make<SimulatedCall | undefined>(undefined));
     this._haloIdentity = identity;
     this._session = session;
     this._media = media;
@@ -295,19 +338,19 @@ export class CallManager extends Resource {
   protected override async _open(): Promise<void> {
     const unsubscribe = this._haloIdentity.subscribe((identity) => {
       if (Option.isSome(identity)) {
-        this.#displayName = identity.value.displayName ?? generateName(identity.value.identityKey ?? '');
-        void this._media.setPresence({ name: this.#displayName }).catch((error) => log.catch(error));
+        const displayName = identity.value.displayName ?? generateName(identity.value.identityKey ?? '');
+        this.#updateOwn({ displayName });
+        void this._media.setPresence({ name: displayName }).catch((error) => log.catch(error));
       }
-      this.#deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
-      this._updateState();
+      this.#updateOwn({
+        deviceKey: this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key,
+      });
     });
     this._ctx.onDispose(() => unsubscribe());
-
-    this._media.stateUpdated.on(this._ctx, () => this._updateState());
   }
 
   protected override async _close(): Promise<void> {
-    await this.#simulation?.close();
+    await this.#endSimulation();
     await this.#disconnect();
   }
 
@@ -336,24 +379,25 @@ export class CallManager extends Resource {
     transcript?: SimulatedUtterance[],
     renderAvatar?: SimulatedAvatarRenderer,
   ): Promise<void> {
-    await this.#simulation?.close();
-    this.#simulation = undefined;
+    await this.#endSimulation();
+    this._registry.set(this.#simulated, undefined);
     if (participants) {
-      const simulation = new CallSimulation(participants, transcript, renderAvatar);
-      await simulation.open();
-      simulation.changed.on(this._ctx, () => this._updateState());
-      simulation.spoke.on(this._ctx, (utterance) => this.simulatedUtterance.emit(utterance));
-      this.#simulation = simulation;
+      const call = new CallSimulation(participants, transcript, renderAvatar);
+      await call.open();
+      const ctx = new Context();
+      call.changed.on(ctx, () => this._registry.set(this.#simulated, call.snapshot()));
+      call.spoke.on(ctx, (utterance) => this.simulatedUtterance.emit(utterance));
+      this.#simulation = { call, ctx };
+      this._registry.set(this.#simulated, call.snapshot());
     }
-    this._updateState();
   }
 
   // Not `@synchronized`: presence flips to joined at once so the in-call UI shows without waiting for a prior join or
   // a queued teardown to release the lock; `_runJoin` does the serialized work.
   async join(): Promise<void> {
-    if (this.#simulation) {
-      await this.#simulation.join();
-      this._updateState();
+    const simulation = this.#simulation?.call;
+    if (simulation) {
+      await simulation.join();
       return;
     }
 
@@ -363,17 +407,17 @@ export class CallManager extends Resource {
     }
 
     // Validated before the optimistic flip so a missing room cannot leave us marked joined.
-    const roomId = this.#roomId;
+    const { roomId } = this._registry.get(this.#own);
     invariant(roomId, 'room id is required to join a call');
 
     const generation = ++this.#joinGeneration;
-    this.#setJoined(true);
+    this.#updateOwn({ joined: true });
     try {
       await this._runJoin(generation, roomId);
     } catch (error) {
       // Roll back unless a newer join or leave already owns the state.
       if (generation === this.#joinGeneration) {
-        this.#setJoined(false);
+        this.#updateOwn({ joined: false });
         try {
           await this._teardown();
         } catch (teardownError) {
@@ -452,7 +496,7 @@ export class CallManager extends Resource {
 
   @synchronized
   private async _recheckRoomMeeting(generation: number, roomId: string): Promise<void> {
-    if (generation !== this.#joinGeneration || this._media._getState().remoteParticipants.length > 0) {
+    if (generation !== this.#joinGeneration || this._registry.get(this._media.remoteParticipants).length > 0) {
       return;
     }
     await this.#convergeOnRoomMeeting(generation, roomId);
@@ -532,13 +576,11 @@ export class CallManager extends Resource {
 
   // Not `@synchronized`: presence flips at once so the lobby shows without waiting for an in-flight SFU connect.
   async leave(): Promise<void> {
-    this.#simulation?.leave();
-    this.#setJoined(false);
-    this.#raisedHand = false;
+    this.#simulation?.call.leave();
+    this.#updateOwn({ joined: false, raisedHand: false });
     void this._media.setPresence({ raisedHand: false }).catch((error) => log.catch(error));
     this.#joinGeneration++;
     await this._teardown();
-    this._updateState();
   }
 
   @synchronized
@@ -550,70 +592,40 @@ export class CallManager extends Resource {
     roomId && this.left.emit(roomId);
   }
 
-  /**
-   * Only this method is allowed to change state.
-   */
-  private _updateState(): void {
-    // Seeded state is authoritative; live media events must not clobber it.
-    if (this.#seeded) {
-      return;
-    }
-    const media = this._media._getState();
-    const localUser = this.#localUser(media);
-    const self = this.#joined ? localUser : undefined;
-    const call: CallState = {
-      roomId: this.#roomId,
-      joined: this.#joined,
-      raisedHand: this.#raisedHand,
-      self,
-      users: toCallUsers({
-        participants: media.remoteParticipants,
-        presence: media.presence,
-        activeSpeaker: media.activeSpeaker,
-        self,
-      }),
-      activities: media.activities,
-    };
-    const state = { call, media };
-    this._registry.set(this._stateAtom, this.#simulation ? this.#simulation.merge(state, localUser) : state);
-    this.callStateUpdated.emit(call);
+  /** Ends the simulation; its listeners go first, so a closing simulation reports nothing. */
+  async #endSimulation(): Promise<void> {
+    const simulation = this.#simulation;
+    this.#simulation = undefined;
+    await simulation?.ctx.dispose();
+    await simulation?.call.close();
   }
 
-  #setJoined(joined: boolean): void {
-    this.#joined = joined;
-    this._updateState();
+  #updateOwn(change: Partial<ManagerState>): void {
+    this._registry.update(this.#own, (own) => ({ ...own, ...change }));
   }
-
-  /** This device's tile, from local state, so it shows as soon as the call is joined. */
-  #localUser(media: LocalMediaState): UserState | undefined {
-    if (!this.#deviceKey) {
-      return undefined;
-    }
-    return {
-      id: this.#deviceKey,
-      name: this.#displayName,
-      raisedHand: this.#raisedHand,
-      speaking: this._media.isSpeaking ?? false,
-      tracks: {
-        audioEnabled: media.audioEnabled,
-        videoEnabled: media.videoEnabled,
-        screenshareEnabled: media.screenshareEnabled,
-      },
-    };
-  }
-
-  #simulation?: CallSimulation;
-
-  /** Set once a harness seeds state; freezes `_updateState` so deterministic story state survives. */
-  #seeded = false;
 
   /**
-   * Seeds runtime call/media state directly, bypassing the media service.
+   * Seeds runtime call/media state directly, bypassing the media service; it replaces the live call from then on.
    * The participant list and pulled tracks normally originate from live network peers, which have no
    * source in stories and tests; this seam lets a harness present a deterministic call without a meeting.
    */
   _setState(state: GlobalState): void {
-    this.#seeded = true;
-    this._registry.set(this._stateAtom, state);
+    this._registry.set(this.#seed, state);
   }
 }
+
+/** This device's tile, from local state, so it shows as soon as the call is joined. */
+const toLocalUser = (own: ManagerState, media: MediaService.MediaState): UserState | undefined =>
+  own.deviceKey
+    ? {
+        id: own.deviceKey,
+        name: own.displayName,
+        raisedHand: own.raisedHand,
+        speaking: media.speaking,
+        tracks: {
+          audioEnabled: media.audio,
+          videoEnabled: media.video,
+          screenshareEnabled: media.screenshare,
+        },
+      }
+    : undefined;

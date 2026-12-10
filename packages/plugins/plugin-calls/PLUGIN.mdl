@@ -208,8 +208,8 @@ capability CallsCapabilities.Manager
     Singleton service that owns the WebRTC session: joining a room, exposing
     self/users/track state as atoms, and toggling local media. Survives for
     the lifetime of the Client. Plugins that react to a call subscribe to its
-    events: `roomJoined`, `left`, `callStateUpdated`, and `transcript` (this
-    device's own final transcript segments, in spoken order).
+    events, `roomJoined`, `left` and `transcript` (this device's own final
+    transcript segments, in spoken order), or to its atoms for its state.
   type: CallManager
   events: [client-ready]
 ```
@@ -571,7 +571,8 @@ feat F-5: Call Events
 
   req F-5.3:
     when: CallState changes
-    then: `callStateUpdated` fires with the new state
+    then: the manager's atoms (`stateAtom`, `usersAtom`, `activityAtom(key)`, …) hold the new state;
+          no event repeats it
 
   req F-5.4:
     when: the transport transcribes this device's speech
@@ -1041,6 +1042,13 @@ decision D-16: Calls no longer use the swarm. Who is in the call and their track
   by: user:mykola-vrmchk
   supersedes: D-12
   affects: [service:MediaTransport, type:SessionId, F-4, T-7]
+```
+
+```mdl
+decision D-17: `CallManager` has no `callStateUpdated` event; a plugin that reacts to the call's state subscribes to the manager's atoms instead.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [CallsCapabilities.Manager, F-5.3]
 ```
 
 ## Appendix: Extension Definitions
