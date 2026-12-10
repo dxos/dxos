@@ -9,7 +9,7 @@ import { EdgeServices } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Service from '@dxos/compute/Service';
 
-/** The call's cancellation, aborted when the caller cancels; cooperative, so nothing is interrupted. */
+/** Exposes the call's signal, aborted when the caller cancels. */
 export const cancellation = Service.provide(Cancellation.Service, {
   lifecycle: 'application',
   requires: [EdgeServices.HostContext.Abort],

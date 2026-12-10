@@ -49,17 +49,20 @@ export const makeOperationServiceLayer = (
     op: Operation.Definition.Any,
     input: unknown,
     options?: Operation.InvokeOptions,
+    signal?: AbortSignal,
   ): Promise<{ data?: unknown; error?: Error }> => {
     invariant(op.meta.deployedId, `Operation '${op.meta.key}' has no deployedId; cannot invoke remotely.`);
     const deployedId = op.meta.deployedId;
-    const result = await handOffWorkingSet(database, undefined, () =>
-      functionsService.invoke(deployedId, input, {
+    const result = await handOffWorkingSet(database, undefined, () => {
+      // An interrupted caller's promise runs on, so a call cancelled while the working set saved must not dispatch.
+      signal?.throwIfAborted();
+      return functionsService.invoke(deployedId, input, {
         spaceId: options?.spaceId,
         // Forward the conversation DXN so the remote runtime can rebuild conversation-scoped
         // services (e.g. `HarnessService`) needed by operations like `GetContext`.
         conversation: options?.conversation,
-      }),
-    );
+      });
+    });
     if (result._kind === 'success') {
       return { data: result.data };
     }
@@ -68,7 +71,7 @@ export const makeOperationServiceLayer = (
 
   return Layer.succeed(Operation.Service, {
     invoke: ((op: Operation.Definition.Any, input: unknown, options?: Operation.InvokeOptions) =>
-      Effect.tryPromise(() => invokeRemote(op, input, options)).pipe(
+      Effect.tryPromise((signal) => invokeRemote(op, input, options, signal)).pipe(
         Effect.orDie,
         Effect.flatMap((outcome) =>
           outcome.error ? Effect.die(outcome.error) : Effect.succeed(outcome.data as never),

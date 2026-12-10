@@ -8,6 +8,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import * as Credential from '@dxos/compute/Credential';
@@ -106,12 +107,21 @@ export const layer = (roots: Context.Context<never>, extension?: Extension): Lay
     Effect.gen(function* () {
       // Bound once the stack exists; a provider resolves through it only while the stack is built, which is after.
       let stackBroker: ServiceBroker.ServiceBroker | undefined;
-      const self = ServiceBroker.make((tag, context) =>
-        Effect.suspend(() =>
-          stackBroker === undefined
-            ? Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key))
-            : stackBroker.resolve(tag, context),
-        ),
+      const self = ServiceBroker.make(
+        (tag, context) =>
+          Effect.suspend(() =>
+            stackBroker === undefined
+              ? Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key))
+              : stackBroker.resolve(tag, context),
+          ),
+        {
+          services: {
+            get: Effect.suspend(() => (stackBroker ?? ServiceBroker.empty).services.get),
+            changes: Stream.suspend(() => (stackBroker ?? ServiceBroker.empty).services.changes),
+          },
+          search: (request, context) =>
+            Effect.suspend(() => (stackBroker ?? ServiceBroker.empty).search(request, context)),
+        },
       );
       const stack = new LayerStack.LayerStack({
         layers: [...providers.filter((provider) => !replaced.has(provider.tag.key)), ...extensionProviders],
