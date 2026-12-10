@@ -328,6 +328,8 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       autoGainControl: true,
       sampleRate: 16_000,
     });
+    // A second turn-on replaces the capture, so the previous one is released rather than left live.
+    this.#get(this.tracks).audioTrack?.stop();
     this.#update({ state: { audio: true, speaking: false }, tracks: { audioTrack } });
     this.#schedulePublish();
     this._speakingMonitor = new SpeakingMonitor(audioTrack);

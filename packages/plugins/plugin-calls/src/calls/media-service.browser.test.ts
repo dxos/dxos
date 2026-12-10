@@ -300,6 +300,18 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('turning the mic on again releases the previous capture', async ({ expect }) => {
+    const { media, registry } = await setup();
+    await media.setAudio(true);
+    const first = registry.get(media.tracks).audioTrack;
+
+    await media.setAudio(true);
+    expect(first?.readyState).toBe('ended');
+    expect(registry.get(media.tracks).audioTrack?.readyState).toBe('live');
+
+    await media.close();
+  });
+
   test('state reports the joined meeting and the local media', async ({ expect }) => {
     const { media, registry } = await setup();
 

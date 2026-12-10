@@ -148,6 +148,6 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
         ]
       : []),
     ...userRows,
-    { label: 'Media', value: state.media.connection === 'joined' ? 'connected' : 'no connection' },
+    { label: 'Media', value: state.media.connection },
   ];
 };

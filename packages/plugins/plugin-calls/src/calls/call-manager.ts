@@ -170,8 +170,8 @@ export class CallManager extends Resource implements AtomEx.Owner {
   /** The live call's meeting and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
   #meetingId?: string;
   #callCtx?: Context;
-  /** The simulated participants' resource, which the manager opens and closes (see `simulate`). */
-  #simulation?: CallSimulation;
+  /** The simulated participants (see `simulate`), and the context their listeners are bound to. */
+  #simulation?: { call: CallSimulation; ctx: Context };
 
   private readonly _session: RealtimeKitSessionApi;
   private readonly _media: MediaService.Service;
@@ -350,7 +350,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
   }
 
   protected override async _close(): Promise<void> {
-    await this.#simulation?.close();
+    await this.#endSimulation();
     await this.#disconnect();
   }
 
@@ -379,27 +379,23 @@ export class CallManager extends Resource implements AtomEx.Owner {
     transcript?: SimulatedUtterance[],
     renderAvatar?: SimulatedAvatarRenderer,
   ): Promise<void> {
-    await this.#simulation?.close();
-    this.#simulation = undefined;
+    await this.#endSimulation();
     this._registry.set(this.#simulated, undefined);
     if (participants) {
-      const simulation = new CallSimulation(participants, transcript, renderAvatar);
-      await simulation.open();
-      simulation.changed.on(this._ctx, () => {
-        if (this.#simulation === simulation) {
-          this._registry.set(this.#simulated, simulation.snapshot());
-        }
-      });
-      simulation.spoke.on(this._ctx, (utterance) => this.simulatedUtterance.emit(utterance));
-      this.#simulation = simulation;
-      this._registry.set(this.#simulated, simulation.snapshot());
+      const call = new CallSimulation(participants, transcript, renderAvatar);
+      await call.open();
+      const ctx = new Context();
+      call.changed.on(ctx, () => this._registry.set(this.#simulated, call.snapshot()));
+      call.spoke.on(ctx, (utterance) => this.simulatedUtterance.emit(utterance));
+      this.#simulation = { call, ctx };
+      this._registry.set(this.#simulated, call.snapshot());
     }
   }
 
   // Not `@synchronized`: presence flips to joined at once so the in-call UI shows without waiting for a prior join or
   // a queued teardown to release the lock; `_runJoin` does the serialized work.
   async join(): Promise<void> {
-    const simulation = this.#simulation;
+    const simulation = this.#simulation?.call;
     if (simulation) {
       await simulation.join();
       return;
@@ -580,7 +576,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
 
   // Not `@synchronized`: presence flips at once so the lobby shows without waiting for an in-flight SFU connect.
   async leave(): Promise<void> {
-    this.#simulation?.leave();
+    this.#simulation?.call.leave();
     this.#updateOwn({ joined: false, raisedHand: false });
     void this._media.setPresence({ raisedHand: false }).catch((error) => log.catch(error));
     this.#joinGeneration++;
@@ -594,6 +590,14 @@ export class CallManager extends Resource implements AtomEx.Owner {
     await this.#disconnect();
     const roomId = this._registry.get(this._roomIdAtom);
     roomId && this.left.emit(roomId);
+  }
+
+  /** Ends the simulation; its listeners go first, so a closing simulation reports nothing. */
+  async #endSimulation(): Promise<void> {
+    const simulation = this.#simulation;
+    this.#simulation = undefined;
+    await simulation?.ctx.dispose();
+    await simulation?.call.close();
   }
 
   #updateOwn(change: Partial<ManagerState>): void {
