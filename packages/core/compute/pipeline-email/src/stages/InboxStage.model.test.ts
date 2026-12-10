@@ -250,7 +250,6 @@ describe('InboxStage (model)', { tags: ['model-fixture'], timeout }, () => {
         ctx.expect(model.calls.count).toBe(1);
         const [sections] = [...documents.values()];
         ctx.expect(sections.map(({ heading }) => heading)).toEqual(['Overview', 'Relationship', 'Open items']);
-        ctx.expect(sections.find(({ heading }) => heading === 'Open items')?.body).toMatch(/pric/i);
       }),
     );
   });

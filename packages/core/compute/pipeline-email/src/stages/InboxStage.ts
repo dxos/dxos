@@ -17,10 +17,10 @@ import {
   buildContactGraph,
   contactRejection,
   deriveCorrespondents,
+  ownerAddresses as deriveOwnerAddresses,
   getIdentityIndex,
   isAutomatedSender,
   normalizeEmail,
-  ownerAddresses as deriveOwnerAddresses,
   senderSignals,
 } from '@dxos/extractor-lib';
 import { Stage } from '@dxos/pipeline';

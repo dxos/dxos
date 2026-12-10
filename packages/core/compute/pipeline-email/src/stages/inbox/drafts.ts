@@ -27,9 +27,10 @@ export const REPLY_INSTRUCTIONS = concat`
 export const NO_REPLY = 'NO_REPLY';
 
 const NEEDS_REPLY_PROMPT = trim`
-  Draft a reply from the owner of this mailbox to the last email in the thread below, if it needs one: it does when it
-  asks them something or waits on their answer. A thread its sender has since settled ("Paid, thanks!") needs none,
-  and neither does a notice that expects no answer; for those, answer ${NO_REPLY} and nothing else.
+  You write email replies for the owner of a mailbox. Write the owner's reply to the last email in the thread below.
+  A question or request to the owner always gets a reply; when the thread does not hold the answer, the reply
+  acknowledges it and says the owner will confirm. Only when the email needs no reply at all, because it settles the
+  thread ("Paid, thanks!") or is a notice that expects no answer, answer ${NO_REPLY} and nothing else.
 `;
 
 /** A forward draft names its message too; its subject says it is not a reply. */
