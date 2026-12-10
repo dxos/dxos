@@ -16,7 +16,7 @@ import { EID } from '@dxos/keys';
 import { LogLevel, log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 
-import { type Commit } from '../components/Timeline/index.ts';
+import { type Commit, REMOTE_RUNTIME_TAG } from '../components/Timeline/index.ts';
 import {
   ROOT_SPAN_ID,
   type Span,
@@ -823,6 +823,9 @@ const spanTreeToCommits = (
     const commitId = formatCommitId(span, commitIndex, presentation.idSuffix);
     // A pending tool call still in flight gets Timeline shimmer styling.
     const shimmer = isPendingToolCallEvent(event, toolCallContext);
+    const remote =
+      span.meta.runtimeName !== undefined && Trace.isEdgeRuntime(Trace.RuntimeName.make(span.meta.runtimeName));
+    const tags = [...(shimmer ? [SHIMMER_EFFECT_TAG] : []), ...(remote ? [REMOTE_RUNTIME_TAG] : [])];
     const commit: Commit = {
       id: commitId,
       branch,
@@ -831,7 +834,7 @@ const spanTreeToCommits = (
       icon: presentation.icon,
       level: presentation.level,
       message: presentation.message,
-      ...(shimmer && { tags: [SHIMMER_EFFECT_TAG] }),
+      ...(tags.length > 0 && { tags }),
     };
     builder.addCommit(commit);
     details[commitId] = event;
