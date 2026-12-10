@@ -25,83 +25,83 @@ the target shape and the facts behind it._
 
 ## Phase 0: Baseline
 
-- [ ] Check out `dm/sweet-edison-aznjgq` and run `pnpm install`. Build what plugin-script needs:
+- [x] Check out `dm/sweet-edison-aznjgq` and run `pnpm install`. Build what plugin-script needs:
       `moon run plugin-script:build`.
-- [ ] Record the baseline, so a regression later is visible. Both must pass now:
+- [x] Record the baseline, so a regression later is visible. Both must pass now:
       `cd packages/plugins/plugin-script && npx vitest run src/routine-templates src/skills src/templates/runtime.test.ts`
       and the same with `DX_RUN_MODEL_FIXTURE_TESTS=1` over `src/routine-templates`. Expected: 81 passed / 7
       skipped, then 7 / 7.
 
 ## Phase 1: Serve `@dxos/link` to scripts
 
-- [ ] Add `'@dxos/link': () => import('@dxos/link')` to `plugin-script/src/runtime/modules.ts`, then add the
+- [x] Add `'@dxos/link': () => import('@dxos/link')` to `plugin-script/src/runtime/modules.ts`, then add the
       `@dxos/link` workspace dep to plugin-script if missing (`workspace:*`).
-- [ ] Add `'@dxos/link'` to `SCRIPT_RUNTIME_PACKAGES` in `edge-compute/src/script-runtime/packages.ts`, then run its
+- [x] Add `'@dxos/link'` to `SCRIPT_RUNTIME_PACKAGES` in `edge-compute/src/script-runtime/packages.ts`, then run its
       `packages.test.ts`.
-- [ ] Add a `declare module` entry if the script typecheck needs one (check how `@dxos/pipeline` is typed for the
+- [x] Add a `declare module` entry if the script typecheck needs one (check how `@dxos/pipeline` is typed for the
       editor and the script typecheck in `plugin-script`; follow that path).
-- [ ] Prove a script can import it: in `plugin-script/src/runtime/ModuleRunner.test.ts`, add a script that imports
+- [x] Prove a script can import it: in `plugin-script/src/runtime/ModuleRunner.test.ts`, add a script that imports
       `{ Cursor } from '@dxos/link'` and calls `Cursor.advance`.
 
 ## Phase 2: Rewrite the seven templates and the examples
 
 The target shape is DESIGN.md §"The shape every script takes".
 
-- [ ] Rewrite these on the per-page sink, keeping each one's stages, inputs and outputs:
-  - [ ] `skills/examples/sender-counts.script.ts`
-  - [ ] `skills/examples/inbox-contacts.script.ts`
-  - [ ] `skills/examples/summarize-messages.script.ts`
-  - [ ] `skills/examples/draft-replies.script.ts`
-  - [ ] `skills/examples/organization-research.script.ts`
-  - [ ] `skills/examples/sales-funnel.script.ts`
-  - [ ] `skills/examples/inbox-assistant.script.ts`
-  - [ ] the other examples that use `Source.feed`: `count-companies`, `count-emails`, `file-follow-ups`,
+- [x] Rewrite these on the per-page sink, keeping each one's stages, inputs and outputs:
+  - [x] `skills/examples/sender-counts.script.ts`
+  - [x] `skills/examples/inbox-contacts.script.ts`
+  - [x] `skills/examples/summarize-messages.script.ts`
+  - [x] `skills/examples/draft-replies.script.ts`
+  - [x] `skills/examples/organization-research.script.ts`
+  - [x] `skills/examples/sales-funnel.script.ts`
+  - [x] `skills/examples/inbox-assistant.script.ts`
+  - [x] the other examples that use `Source.feed`: `count-companies`, `count-emails`, `file-follow-ups`,
         `inbox-digest` and `support-inbox` (all `.script.ts` in `skills/examples/`).
-- [ ] **Sender counts with per-page advance.** The counts sheet must be written in the same sink step as the
+- [x] **Sender counts with per-page advance.** The counts sheet must be written in the same sink step as the
       advance, or before it, never once at the end. Otherwise a run that fails after advancing loses counts.
       `InboxStage.senderCounts` currently saves once at stream end (`pipeline-email/src/stages/inbox/counts.ts`).
       Change it to save per page, or move the save into the sink, and update its doc comment, which mentions
       `Source.feed`.
-- [ ] **Fix Sender counts double-counting after Reset** (known bug). Reset puts the Cursor back to the start, but
+- [x] **Fix Sender counts double-counting after Reset** (known bug). Reset puts the Cursor back to the start, but
       the sheet keeps its totals, so a re-read adds them again. Fix: on a read from the start (`max` unset), begin
       from empty counts instead of `parseCounts(values)`. Add a test to `routine-templates/templates.test.ts`:
       run → reset → run gives the same totals.
-- [ ] **No cursor** (run by hand): the script reads everything and advances nothing. Cover it in one template test.
-- [ ] **Failure keeps finished pages:** a test where a stage fails on page 2 of 3. Assert that `max` = the last item
+- [x] **No cursor** (run by hand): the script reads everything and advances nothing. Cover it in one template test.
+- [x] **Failure keeps finished pages:** a test where a stage fails on page 2 of 3. Assert that `max` = the last item
       of page 1, `lastError` is set, and the next run starts at page 2.
-- [ ] Update `routine-templates/mailbox-pipeline.ts` and `templates.test.ts` to the new shape.
-- [ ] Update plugin-inbox's skill resources that embed script text: `src/skills/resources/contacts.ts`,
+- [x] Update `routine-templates/mailbox-pipeline.ts` and `templates.test.ts` to the new shape.
+- [x] Update plugin-inbox's skill resources that embed script text: `src/skills/resources/contacts.ts`,
       `summaries.ts`, `tasks.ts` and `resources.test.ts`.
-- [ ] Update `InboxStage.ts`'s header comment (it says the stages run "through `Source.feed`") and
+- [x] Update `InboxStage.ts`'s header comment (it says the stages run "through `Source.feed`") and
       `InboxStage.model.test.ts`.
 
 ## Phase 3: Teach the new shape to the agent
 
-- [ ] `plugin-script/src/skills/PipelineSkill.ts` and `SupportPipelineSkill.ts`: replace the `Source.feed`
+- [x] `plugin-script/src/skills/PipelineSkill.ts` and `SupportPipelineSkill.ts`: replace the `Source.feed`
       instructions with the DESIGN.md shape. Keep the rule that a pipeline never loops over the whole feed.
-- [ ] `skills/functions/definitions.ts` (the WriteScript description, ~lines 140-150): the same.
-- [ ] `skills/functions/advice.ts`:
+- [x] `skills/functions/definitions.ts` (the WriteScript description, ~lines 140-150): the same.
+- [x] `skills/functions/advice.ts`:
   - the "whole-feed" and "work in the sink" advice must point at the new shape, not `Source.feed`;
   - add advice for a pipeline script that reads past a Cursor but never calls `Cursor.advance`;
   - update `advice.test.ts`.
-- [ ] `PipelineSkill.test.ts`, `templates/runtime.test.ts`: update the expectations.
-- [ ] `plugin-routine/src/util/wire.ts` comment (~line 52) mentions `Source.feed`: reword.
-- [ ] Specs: `plugin-script/PLUGIN.mdl`, `plugin-routine/PLUGIN.mdl`, `plugin-inbox/PLUGIN.mdl`. Change only the
+- [x] `PipelineSkill.test.ts`, `templates/runtime.test.ts`: update the expectations.
+- [x] `plugin-routine/src/util/wire.ts` comment (~line 52) mentions `Source.feed`: reword.
+- [x] Specs: `plugin-script/PLUGIN.mdl`, `plugin-routine/PLUGIN.mdl`, `plugin-inbox/PLUGIN.mdl`. Change only the
       requirements that name `Source.feed`; add the user decisions from the ground rules plus your own fill-ins as
       `agent:claude-code` entries. Then run `pnpm deus changelog check`.
-- [ ] `assistant-evals/src/evals/inbox-pipeline.eval.ts`: the deterministic assertions that look for
+- [x] `assistant-evals/src/evals/inbox-pipeline.eval.ts`: the deterministic assertions that look for
       `Source.feed` must look for `Cursor.advance` in the sink instead. Regenerate that eval's model fixtures if they
       exist and the prompt changed.
-- [ ] Leave `Source.feed` itself in `@dxos/pipeline` (DESIGN.md §Decisions) but mark it
+- [x] Leave `Source.feed` itself in `@dxos/pipeline` (DESIGN.md §Decisions) but mark it
       `@deprecated Use the Cursor.advance sink pattern (see the Pipeline skill).`
 
 ## Phase 4: dxos checks
 
-- [ ] `npx tsc --noEmit -p tsconfig.json` in: pipeline, pipeline-email, link, plugin-script, plugin-inbox,
+- [x] `npx tsc --noEmit -p tsconfig.json` in: pipeline, pipeline-email, link, plugin-script, plugin-inbox,
       plugin-routine, edge-compute, assistant-evals.
-- [ ] Tests: plugin-script (all, plus `DX_RUN_MODEL_FIXTURE_TESTS=1` over `src/routine-templates`),
+- [x] Tests: plugin-script (all, plus `DX_RUN_MODEL_FIXTURE_TESTS=1` over `src/routine-templates`),
       pipeline-email, plugin-inbox `src/skills`, plugin-routine, edge-compute `script-runtime`.
-- [ ] `moon run :lint -- --fix` on the touched packages; `pnpm format`; commit; push.
+- [x] `moon run :lint -- --fix` on the touched packages; `pnpm format`; commit; push.
 
 ## Phase 5: EDGE e2e
 
