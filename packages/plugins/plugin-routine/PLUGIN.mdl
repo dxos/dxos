@@ -901,6 +901,17 @@ decision D-34: Before it rewinds a remote trigger, Reset waits, for at most thir
   rejected: [rewinding the Cursor on EDGE from the trigger reset — the Cursor belongs to the routine, which EDGE does not know about]
 ```
 
+```mdl
+decision D-35: Create routine gives a pipeline routine its position Cursor (`ensurePipelineCursor`) after it adds the scaffolded routine, and `Wire.makePipelineRoutine` builds the routine Create pipeline and the pipeline templates share: a Script action, one disabled feed trigger at the largest batch size, concurrency 1. Fills in [D-26], org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: A template's scaffold must not add objects, and the Cursor targets the saved routine, so only the create flow can make it; without one a template's pipeline would read the whole mailbox on every run.
+  rejected: [an in-memory Cursor made in the scaffold — `ensurePipelineCursor` is the one path that binds `cursor` into every trigger's input]
+```
+
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
