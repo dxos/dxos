@@ -6,6 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useEffect, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { DXOS } from '@dxos/brand';
 import { log } from '@dxos/log';
 import * as Layout from '@dxos/react-ui/Layout';
 
@@ -16,13 +17,15 @@ type Mix = { context: AudioContext; destination: MediaStreamAudioDestinationNode
 
 /**
  * The meeting agent's tile: react-ui-experimental's ink avatar. The agent only listens, so the ink moves with the
- * call's remote audio rather than a voice of its own, and rests as a slow wobble while nobody speaks.
+ * call's remote audio rather than a voice of its own, and rests as a slow wobble while nobody speaks. The logo stands in
+ * until the avatar draws, and stays if it cannot load.
  */
 export const AgentAvatar = () => {
   const call = Hooks.useCapability(CallsCapabilities.Manager);
   const tracks = useAtomValue(call.audioTracksToPlayAtom);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [mix, setMix] = useState<Mix>();
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!container) {
@@ -53,6 +56,7 @@ export const AgentAvatar = () => {
           runtime.canvas.remove();
         };
         setMix({ context, destination });
+        setReady(true);
       })
       .catch((error) => log.catch(error));
 
@@ -60,6 +64,7 @@ export const AgentAvatar = () => {
       cancelled = true;
       close?.();
       setMix(undefined);
+      setReady(false);
       void context.close();
     };
   }, [container]);
@@ -76,5 +81,9 @@ export const AgentAvatar = () => {
     return () => sources.forEach((source) => source.disconnect());
   }, [mix, tracks]);
 
-  return <Layout.Flex classNames='dx-expand' ref={setContainer} />;
+  return (
+    <Layout.Flex align='center' justify='center' classNames='dx-expand' ref={setContainer}>
+      {!ready && <DXOS className='size-1/3' />}
+    </Layout.Flex>
+  );
 };

@@ -144,18 +144,22 @@ export const Toolbar = ({
               }}
             />
 
-            {items?.map(({ id, properties, onClick }) => (
-              <Button.Root
-                key={id}
-                {...defaultButtonProps}
-                disabled={properties.disabled}
-                icon={properties.icon}
-                label={Theme.toLocalizedString(properties.label, t)}
-                classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
-                data-testid={properties.testId}
-                onClick={onClick}
-              />
-            ))}
+            {items
+              ?.filter(({ properties }) => !properties.hidden)
+              .map(({ id, properties, onClick }) => (
+                <Button.Root
+                  key={id}
+                  {...defaultButtonProps}
+                  // An item without an icon shows its label, or the button would be blank.
+                  iconOnly={Boolean(properties.icon)}
+                  disabled={properties.disabled}
+                  icon={properties.icon}
+                  label={Theme.toLocalizedString(properties.label, t)}
+                  classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
+                  data-testid={properties.testId}
+                  onClick={onClick}
+                />
+              ))}
 
             {/* Companion actions. */}
             {actions
