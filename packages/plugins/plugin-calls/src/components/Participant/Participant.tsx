@@ -6,14 +6,13 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { memo, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { DXOS } from '@dxos/brand';
-import * as Layout from '@dxos/react-ui/Layout';
 
 import { CallsCapabilities, CallsService } from '#types';
 
 import { type UserState } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
+import { AgentAvatar } from './AgentAvatar.tsx';
 
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
@@ -29,7 +28,7 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
   const deviceKey = isScreenshare ? user.id.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
-  // An agent's camera tile shows the logo; a screen it shares is still video.
+  // An agent's camera tile shows its avatar; a screen it shares is still video.
   const agent = !isScreenshare && CallsService.isAgentParticipant(deviceKey);
   const pulledVideoStream = useAtomValue(
     call.videoStreamAtom(
@@ -68,9 +67,7 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       debug={debug}
     >
       {agent ? (
-        <Layout.Flex align='center' justify='center' classNames='dx-expand'>
-          <DXOS className='size-1/3' />
-        </Layout.Flex>
+        <AgentAvatar />
       ) : (
         <VideoObject
           // The local stream outlives its camera track, so only a tile whose video is on gets a stream.

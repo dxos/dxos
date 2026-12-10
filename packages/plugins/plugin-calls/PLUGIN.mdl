@@ -288,7 +288,7 @@ component ParticipantGrid
 
 ```mdl
 component ParticipantTile
-  desc: Single participant — video, name, mute/hand indicators.
+  desc: Single participant — video, name, mute/hand indicators. The meeting agent's tile shows its ink avatar instead of video, moving with the call's audio.
   props:
     participant: Participant
     debug?: boolean
@@ -1068,6 +1068,24 @@ decision D-19: Each item is an icon button after screen share, highlighted while
   why: The floating toolbar shows only while in the room, which is where every current item applies; the header had nothing else in it.
   rejected:
     - A Surface slot in the toolbar: each contributor would have to match the toolbar's button styling.
+```
+
+```mdl
+decision D-20: The meeting agent's tile shows react-ui-experimental's ink avatar instead of a logo.
+  date: 2026-12-10
+  by: user:richburdon
+  affects: [ParticipantTile]
+```
+
+```mdl
+decision D-21: The agent's ink avatar uses the navy preset and moves with the call's remote audio, mixed into one track, resting as a slow wobble while nobody speaks; plugin-calls loads the visualizations on demand and depends on `@dxos/react-ui-experimental` at runtime. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ParticipantTile]
+  why: The agent only listens and publishes no audio of its own, so the room's speech is what it hears; `@dxos/react-ui-experimental` is published, so the private-dependency limit behind [D-7] does not apply, and loading on demand keeps three.js out of calls without an agent.
+  rejected:
+    - Pulsing on each transcript line: plugin-calls knows nothing of transcripts.
 ```
 
 ## Appendix: Extension Definitions
