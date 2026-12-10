@@ -46,6 +46,8 @@ const ANSWER_POLL_MS = 1;
 const RUN_OPTIONS = { time: 1_000, warmupIterations: 3 };
 // Every burst iteration subscribes the whole set; a small fixed sample count keeps the rows bounded.
 const BURST_OPTIONS = { iterations: 10, time: 0, warmupIterations: 2, warmupTime: 0 };
+/** Every burst sample may take its full answer allowance, and the whole run sits under one test timeout. */
+const BURST_TEST = { timeout: (BURST_OPTIONS.warmupIterations + BURST_OPTIONS.iterations) * ANSWER_TIMEOUT_MS };
 
 const type = (typename: string, version: string) => Filter.type(DXN.make(typename, version));
 
@@ -146,10 +148,10 @@ describe.runIf(space)('space archive queries', () => {
     });
   }
 
-  test('burst: cheapest answer', async ({ bench }) => {
+  test('burst: cheapest answer', BURST_TEST, async ({ bench }) => {
     await bench('burst: cheapest answer', () => burst(space, all, 1)).run(BURST_OPTIONS);
   });
-  test('burst: every answer', async ({ bench }) => {
+  test('burst: every answer', BURST_TEST, async ({ bench }) => {
     await bench('burst: every answer', () => burst(space, all, all.length)).run(BURST_OPTIONS);
   });
 });
