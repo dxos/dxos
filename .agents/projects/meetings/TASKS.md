@@ -25,13 +25,15 @@ being said; a text filter now, a System One model later), hands the line to an a
 as the Discord agent receives events, with metadata of where it came from; the session has a skill to reply into the
 transcript feed. Works both locally (in the tab) and on EDGE.
 
-- [ ] Trigger filter: "Kai" as a word, case-insensitive, one event per speaker turn; Kai's own lines never trigger.
-- [ ] Event: `AgentInput`-shaped like Discord's (synthetic header, recent lines, the text; `properties.meeting`).
-- [ ] `Agent.submitPrompt` carries `properties`, locally and through the EDGE agent bridge.
-- [ ] Per-meeting agent session, found by the meeting's foreign key, reused across triggers.
-- [ ] Reply operation + meeting skill: appends Kai's line to the meeting's transcript feed.
-- [ ] Story: the audio says "Kai, …"; Kai's reply lands in the transcript; trace shows trigger → session → reply.
-- [ ] EDGE: compute-service serves `Agent.Service` to the hosted participant process; plugin-meeting bundle on dev.
+- [x] Trigger filter: "Kai" as a word, case-insensitive, one event per speaker turn; Kai's own lines never trigger.
+- [x] Event: `AgentInput`-shaped like Discord's (synthetic header, recent lines, the text; `properties.meeting`).
+- [x] `Agent.submitPrompt` carries `properties`, locally and through the EDGE agent bridge.
+- [x] Per-meeting agent session, found by the meeting's foreign key, reused across triggers.
+- [x] Reply operation + meeting skill: appends Kai's line to the meeting's transcript feed.
+- [x] Story: the audio says "Kai, …"; Kai's reply lands in the transcript; trace shows trigger → session → reply.
+- [ ] Land dxos/dxos#14828 (draft).
+- [ ] EDGE: compute-service serves `Agent.Service` to the hosted participant process; plugin-meeting bundle on dev
+      (publishing needs `DX_HUB_API_KEY`).
 
 ## Follow-ups
 
