@@ -88,17 +88,17 @@ const stageNames = (source: string): string[] =>
 
 /** The code of each `eval` call, in order. */
 const programs = Scorer.invocations.pipe(
-  Effect.map((invocations) =>
-    invocations.map((invocation) => {
-      try {
-        const parsed: unknown = JSON.parse(invocation.input);
-        return typeof parsed === 'object' && parsed !== null && 'code' in parsed && typeof parsed.code === 'string'
-          ? parsed.code
-          : invocation.input;
-      } catch {
-        return invocation.input;
-      }
-    }),
+  Effect.flatMap((invocations) =>
+    Effect.forEach(invocations, (invocation) =>
+      Effect.try((): unknown => JSON.parse(invocation.input)).pipe(
+        Effect.map((parsed) =>
+          typeof parsed === 'object' && parsed !== null && 'code' in parsed && typeof parsed.code === 'string'
+            ? parsed.code
+            : invocation.input,
+        ),
+        Effect.orElseSucceed(() => invocation.input),
+      ),
+    ),
   ),
 );
 

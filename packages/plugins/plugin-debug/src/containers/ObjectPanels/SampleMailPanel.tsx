@@ -5,6 +5,7 @@
 import React, { useCallback, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Obj, Ref } from '@dxos/echo';
 import type * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Button from '@dxos/react-ui/Button';
@@ -18,6 +19,7 @@ import { DebugNamespace } from '../../namespace.ts';
 import { DebugSection } from './DebugSection.tsx';
 
 const DATASETS = DebugOperation.SampleMailDataset.literals;
+const TOAST_DURATION = 5_000;
 
 export type SampleMailPanelProps = { object: Mailbox.Mailbox };
 
@@ -28,20 +30,30 @@ export const SampleMailPanel = ({ object }: SampleMailPanelProps) => {
   const [count, setCount] = useState(DebugOperation.DEFAULT_SAMPLE_MAIL_COUNT);
   const [dataset, setDataset] = useState<DebugOperation.SampleMailDataset>('triage');
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState<string>();
   const valid = Number.isInteger(count) && count >= 1 && count <= DebugOperation.MAX_SAMPLE_MAIL_COUNT;
 
   const handleAdd = useCallback(async () => {
     setPending(true);
-    setStatus(undefined);
-    const { data, error } = await invokePromise(
+    const { data } = await invokePromise(
       DebugOperation.AddSampleMail,
       { mailbox: Ref.make(object), dataset, count },
-      { spaceId: Obj.getDatabase(object)?.spaceId },
+      {
+        spaceId: Obj.getDatabase(object)?.spaceId,
+        notify: { error: ['sample-mail-panel.error.title', { ns: DebugNamespace.key }] },
+      },
     );
     setPending(false);
-    setStatus(error ? String(error) : t('sample-mail-panel.added.label', { count: data?.ids.length ?? 0 }));
-  }, [invokePromise, object, dataset, count, t]);
+    if (data) {
+      // The count is known only from the result, which `notify` labels cannot carry.
+      await invokePromise(LayoutOperation.AddToast, {
+        id: `${DebugNamespace.key}/sample-mail`,
+        icon: 'ph--envelope-simple--regular',
+        duration: TOAST_DURATION,
+        title: ['sample-mail-panel.toast.title', { ns: DebugNamespace.key }],
+        description: ['sample-mail-panel.toast.description', { ns: DebugNamespace.key, count: data.ids.length }],
+      });
+    }
+  }, [invokePromise, object, dataset, count]);
 
   return (
     <DebugSection title={t('sample-mail-panel.title')}>
@@ -77,7 +89,7 @@ export const SampleMailPanel = ({ object }: SampleMailPanelProps) => {
           </Select.Content>
         </Select.Root>
       </dd>
-      <dt className='text-description self-center truncate'>{status}</dt>
+      <dt />
       <dd>
         <Button.Root
           icon='ph--envelope-simple--regular'

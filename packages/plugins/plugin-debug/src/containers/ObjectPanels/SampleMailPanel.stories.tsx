@@ -23,6 +23,7 @@ import { Message } from '@dxos/types';
 import * as DebugPlugin from '#meta';
 import { translations } from '#translations';
 
+import { DebugNamespace } from '../../namespace.ts';
 import { SampleMailPanel } from './SampleMailPanel.tsx';
 
 const DefaultStory = () => {
@@ -72,12 +73,16 @@ type Story = StoryObj<typeof meta>;
 /** Pick a count and a dataset, then add the mail to the mailbox's feed. */
 export const Default: Story = {};
 
-/** Adds the default count of Inbox triage mail and waits for the panel to report it. */
+/** Adds the default count of Inbox triage mail and waits for the toast that reports it. */
 export const AddsMail: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const add = await canvas.findByTestId('debug.sampleMail.add', undefined, { timeout: 20_000 });
     await userEvent.click(add);
-    await expect(await canvas.findByText('Added 10 messages.', undefined, { timeout: 20_000 })).toBeVisible();
+    // Toasts render in a viewport outside the story canvas.
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(
+      await page.findByTestId(`${DebugNamespace.key}/sample-mail`, undefined, { timeout: 20_000 }),
+    ).toBeVisible();
   },
 };
