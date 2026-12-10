@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ComponentPropsWithoutRef } from 'react';
+import React, { type ComponentPropsWithoutRef, Fragment } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
@@ -146,20 +146,31 @@ export const Toolbar = ({
 
             {items
               ?.filter(({ properties }) => !properties.hidden)
-              .map(({ id, properties, onClick }) => (
-                <Button.Root
-                  key={id}
-                  {...defaultButtonProps}
-                  // An item without an icon shows its label, or the button would be blank.
-                  iconOnly={Boolean(properties.icon)}
-                  disabled={properties.disabled}
-                  icon={properties.icon}
-                  label={Theme.toLocalizedString(properties.label, t)}
-                  classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
-                  data-testid={properties.testId}
-                  onClick={onClick}
-                />
-              ))}
+              .map(({ id, properties, onClick }) =>
+                // The contributor owns a custom item's element, e.g. a control the action model cannot express.
+                properties.variant === 'custom' ? (
+                  <Fragment key={id}>{properties.render?.({ collapsed: false })}</Fragment>
+                ) : (
+                  <Button.Root
+                    key={id}
+                    {...defaultButtonProps}
+                    // An item without an icon shows its label, or the button would be blank.
+                    iconOnly={Boolean(properties.icon)}
+                    disabled={properties.disabled}
+                    icon={properties.icon}
+                    label={Theme.toLocalizedString(properties.label, t)}
+                    classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
+                    // An item with a checked state is a toggle, so assistive technology hears on or off.
+                    aria-pressed={
+                      properties.variant === 'toggle' || properties.checked !== undefined
+                        ? Boolean(properties.checked)
+                        : undefined
+                    }
+                    data-testid={properties.testId}
+                    onClick={onClick}
+                  />
+                ),
+              )}
 
             {/* Companion actions. */}
             {actions
