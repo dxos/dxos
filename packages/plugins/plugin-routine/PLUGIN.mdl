@@ -408,12 +408,13 @@ feat F-7: Pipeline State
   req F-7.6:
     when: the pipeline has a feed trigger
     then: a Reset action clears every trigger's cursor and the pipeline's own position in its source, so the
-          pipeline runs over the feed from the beginning
-  req F-7.7: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
+          pipeline runs over the feed from the beginning (not built yet: Reset rewinds only the routine's first
+          trigger)
+  req F-7.9: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
              cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
              pipeline may have more than one trigger.
   req F-7.8: Reset rewinds only this pipeline's position, by its name, and leaves the positions other pipelines
-             hold in the same feed.
+             hold in the same feed (not built yet: Reset clears every position kept in the feed).
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
@@ -709,7 +710,7 @@ decision D-14: The per-item cards move out from under the Pipeline tab's chain o
 decision D-15: A pipeline may have more than one trigger, and its position in its source is separate from its triggers' cursors; the two are not unified into one.
   date: 2026-12-10
   by: user:dmaretskyi
-  affects: [F-7.7]
+  affects: [F-7.9]
 ```
 
 ```mdl
