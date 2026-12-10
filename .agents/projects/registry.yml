@@ -14,8 +14,8 @@ projects:
     summary: 'Pipeline scripts and the seven mailbox routine templates read past the routine Cursor and advance it with @dxos/link Cursor.advance in the Pipeline.run sink, page by page, the pattern connector sync and the inbox passes use; proven by EDGE compute-e2e tests and in Composer, then landed in dxos and edge.'
     tasks: .agents/projects/script-cursor-pipelines/TASKS.md
     design: .agents/projects/script-cursor-pipelines/DESIGN.md
-    prs: []
-    resume: 'dxos branch dm/sweet-edison-aznjgq (no PR yet) + edge#1640 (subsumed, lands with it). Start at Phase 0 in TASKS.md; the edge tests to adapt are in edge-tests.patch beside it.'
+    prs: [14827]
+    resume: 'dxos #14827 on dm/sweet-edison-aznjgq + edge#1640 (subsumed, lands with it). Start at Phase 0 in TASKS.md; the edge tests to adapt are in edge-tests.patch beside it.'
   - name: finance
     status: active
     user: dmaretskyi

@@ -1,14 +1,14 @@
 # Script pipelines on the existing Cursor pattern — Tasks
 
-_Resume: dxos branch `dm/sweet-edison-aznjgq` (no open PR yet) and edge PR #1640 (branch `dm/sweet-edison-aznjgq`) are both owned by this project and land at the end. The dxos branch holds the combined follow-up (trace UI, eval fixes, pipeline position, seven
+_Resume: dxos branch `dm/sweet-edison-aznjgq` (draft PR #14827) and edge PR #1640 (branch `dm/sweet-edison-aznjgq`) are both owned by this project and land at the end. The dxos branch holds the combined follow-up (trace UI, eval fixes, pipeline position, seven
 routine templates), all tested on `Source.feed`. This project rewrites every pipeline script onto `@dxos/link`'s
 `Cursor.advance` sink pattern, proves it on EDGE and in Composer, then lands both repos. Read DESIGN.md first; it holds
 the target shape and the facts behind it._
 
 ## Ground rules for the agent running this
 
-- **This project subsumes the open PRs and lands them.** In dxos, work on `dm/sweet-edison-aznjgq`; it has no open PR,
-  so you open it in Phase 7. In edge, take over https://github.com/dxos/edge/pull/1640 (branch `dm/sweet-edison-aznjgq`,
+- **This project subsumes the open PRs and lands them.** In dxos, work on `dm/sweet-edison-aznjgq`, whose draft PR is
+  https://github.com/dxos/dxos/pull/14827; push to it and rewrite its body as the work lands. In edge, take over https://github.com/dxos/edge/pull/1640 (branch `dm/sweet-edison-aznjgq`,
   head `73e768b979`, serves `@dxos/extractor-lib` to scripts and adds `title` to the eval calls in edge-test-harness).
   All edge work goes on that branch, so one edge PR lands everything. Never open a second edge PR.
 - **Commit per phase** (`scope: description`, `pnpm format` first) and push each one.
@@ -166,7 +166,7 @@ Run Composer against the local EDGE stack (`pnpm stack start` in edge, with the 
 
 The order matters: edge's CI needs a dxos build that serves `@dxos/link`.
 
-- [ ] dxos PR from `dm/sweet-edison-aznjgq` (`submit-pr` skill; body from `pr-description`, with a changeset for
+- [ ] dxos PR #14827: rewrite its body for the finished work and mark it ready ( body from `pr-description`, with a changeset for
       `@dxos/pipeline`, `@dxos/pipeline-email` and `@dxos/plugin-script`). Run the agentic review with
       `bun .agents/skills/agentic-review/scripts/fast.ts`, resolve its findings, and commit the store.
 - [ ] Get the dxos PR green, then land it (`land` skill, merge queue).
