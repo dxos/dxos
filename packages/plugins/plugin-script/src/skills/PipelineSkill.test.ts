@@ -22,6 +22,16 @@ describe('PipelineSkill', () => {
     expect(skill.instructions.source.peek()?.content).toContain(`\`${PipelineSkill.SCRIPT_FORMAT_RESOURCE}\``);
   });
 
+  test('instructions carry each operation key and input, and the fields of the types a pipeline writes', () => {
+    const instructions = PipelineSkill.make().instructions.source.peek()?.content ?? '';
+    expect(instructions).toContain(PipelineSkill.REFERENCE);
+    for (const operation of [PipelineSkill.CreatePipeline, PipelineSkill.TestPipeline, WriteScript]) {
+      expect(PipelineSkill.REFERENCE).toContain(String(operation.meta.key));
+    }
+    expect(PipelineSkill.REFERENCE).toMatch(/org\.dxos\.type\.taskSet: .*milestones: /);
+    expect(PipelineSkill.REFERENCE).toContain('TaskSet.make({ name })');
+  });
+
   test('offers the conversion of an existing routine beside the creation of a new pipeline', () => {
     const skill = PipelineSkill.make();
     expect(skill.tools).toContain(Skill.toolName(PipelineSkill.ConvertToPipeline));

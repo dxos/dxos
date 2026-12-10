@@ -14,6 +14,7 @@ import { InboxOperation, Mailbox } from '#types';
 import { CONTACTS } from './resources/contacts.ts';
 import { DRAFTS } from './resources/drafts.ts';
 import { SUMMARIES } from './resources/summaries.ts';
+import { TASKS } from './resources/tasks.ts';
 
 export const key = Mailbox.SKILL_KEY;
 
@@ -87,6 +88,11 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
         resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`summaries\`). It gives the prompt to use
         and where a summary is saved so the mailbox shows it.
 
+        # Tasks from email
+        Before filing tasks from email (a pipeline stage that extracts what an email asks of the user), read this
+        skill's \`tasks\` resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`tasks\`). It says what
+        counts as a task and how to key each one by its email so a rerun files no duplicates.
+
         # Reply drafts
         Before drafting replies (a pipeline stage that writes reply drafts), read this skill's \`drafts\` resource (Read
         skill with key \`${Mailbox.SKILL_KEY}\` and resource \`drafts\`). It says which conversations get one, the prompt
@@ -95,5 +101,5 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
         Note: Sending emails is handled by the "Inbox (Send)" skill.
       `,
     }),
-    resources: { contacts: CONTACTS, drafts: DRAFTS, summaries: SUMMARIES },
+    resources: { contacts: CONTACTS, drafts: DRAFTS, summaries: SUMMARIES, tasks: TASKS },
   });

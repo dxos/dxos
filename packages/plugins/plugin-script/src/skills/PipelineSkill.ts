@@ -4,8 +4,11 @@
 
 // @import-as-namespace
 
+import { describeInput, describeTypes, renderFields } from '@dxos/assistant/Describe';
+import type * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
+import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 import { trim } from '@dxos/util';
 
 import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX } from './examples/index.ts';
@@ -30,6 +33,48 @@ export const key = SKILL_KEY;
 
 /** The resource the instructions link the script format under. */
 export const SCRIPT_FORMAT_RESOURCE = 'script-format.md';
+
+/** The operations a pipeline is built with, in the order the instructions use them. */
+const REFERENCE_OPERATIONS: readonly Operation.Definition.Any[] = [
+  CreatePipeline,
+  ConvertToPipeline,
+  WriteScript,
+  TestPipeline,
+  DeployPipeline,
+];
+
+/** The types a mail pipeline reads and writes, besides the Mailbox (its plugin is not a dependency here). */
+const REFERENCE_TYPES = [Message.Message, Person.Person, Organization.Organization, Task.Task, TaskSet.TaskSet];
+
+/** Longer field labels (a task's history, a message's blocks) are named `object`: a pipeline never writes them. */
+const MAX_LABEL = 120;
+
+/**
+ * What every pipeline build looked up before writing a line: each operation's key and input, and the fields of the
+ * types it touches. Read from the definitions and schemas, so it cannot drift from them.
+ */
+export const REFERENCE = [
+  '# Reference',
+  '',
+  'Operations (invoke by key; refs are passed as `Ref.make(object)`):',
+  ...REFERENCE_OPERATIONS.map(
+    (operation) =>
+      `- ${operation.meta.name ?? operation.meta.key}: \`${operation.meta.key}\` ${describeInput(operation.input)}`,
+  ),
+  '',
+  'Types (`?` marks an optional field):',
+  '- org.dxos.type.mailbox: name?: string, feed: Ref<Feed> (its messages), annotations?: Ref<Feed> (summaries), tags: Ref<TagIndex>',
+  ...describeTypes(REFERENCE_TYPES).map(
+    ({ typename, fields }) =>
+      `- ${typename}: ${renderFields(fields.map((field) => (field.type.length > MAX_LABEL ? { ...field, type: 'object' } : field)))}`,
+  ),
+  '',
+  'A task list is a TaskSet; `tasks` and `milestones` are required lists. In a script, `import { TaskSet } from',
+  "'@dxos/types'` and make one with `TaskSet.make({ name })`, then file a task with",
+  '`TaskSet.addTask(db, taskSet, title, { description })`. Elsewhere, `Obj.make(TaskSet, { name, tasks: [], milestones: [] })`.',
+  "Query a type with `Filter.type(Type)`; there is no `Filter.typename`. A message's text is `Message.extractText(message)`,",
+  'its subject `message.properties?.subject`.',
+].join('\n');
 
 /**
  * Builds pipelines: routines that run their own script over a feed. Separate from the Script skill, which
@@ -92,13 +137,13 @@ export const make = (): Skill.Skill =>
         right after that filter, rather than repeating its test. A stage sees its items before the sink does, so a
         stage that makes one object per key (a document per organization) keeps its own record of the keys it has
         made, filled as it makes them, rather than reading what the sink writes. When another skill has instructions
-        or a resource for the stage's work (the Inbox skill's for saving contacts, writing summaries or drafting
-        replies; the CRM skill's for research documents or a sales funnel), read them and use the prompts and
+        or a resource for the stage's work (the Inbox skill's for saving contacts, writing summaries, extracting
+        tasks or drafting replies; the CRM skill's for research documents or a sales funnel), read them and use the prompts and
         operations they give rather than writing your own rules.
 
         An enabled pipeline, in the app or on EDGE, reads its script on every run, so the change takes effect from its
         next run with nothing to deploy again. DeployPipeline only switches a pipeline on or off where its trigger
         runs: call it only when the user asks you to enable or disable one.
-      `,
+      `.concat('\n\n', REFERENCE),
     }),
   });

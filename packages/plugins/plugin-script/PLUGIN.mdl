@@ -531,6 +531,9 @@ feat F-10: Pipelines
   req F-10.8: The Pipeline skill has a `script-format.md` resource, which its instructions name where they
               say to follow the script format. Its text is the script format in writeScript's description,
               from one constant.
+  req F-10.9: The Pipeline skill's instructions end with a reference: each pipeline operation's key and
+              input, and the fields of Message, Person, Organization, Task, TaskSet and Mailbox, read from
+              the operation definitions and the schemas, plus how to make a task list.
 ```
 
 ```mdl
@@ -1893,6 +1896,22 @@ decision D-84: [script-imports-operations] applies to the repository's `*.script
   affects: [script-imports-operations]
   why: The example scripts are what the Pipeline skill teaches from, so one that resolves an operation in its body teaches the agent to do the same. A `dxn:` import fails at link time and is typed by the module declaration.
   rejected: [also flagging `Database.query` by a type DXN — not what [D-83] covers, and the examples still query types that way]
+```
+
+```mdl
+decision D-85: Implement the fixes the inbox-pipeline eval's findings rank, so a code-mode agent builds the pipeline in fewer steps.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-86: The Pipeline skill's instructions carry a reference generated from the pipeline operations' definitions and the mail and task schemas, with how to make a TaskSet. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.9]
+  why: Every eval run spent 6 to 11 calls searching for operation keys and inspecting types, and 4 of 6 failed once making a TaskSet without `milestones`.
+  rejected: [a hand-written reference — it drifts from the schemas; a separate resource — the agent then spends a call reading it]
 ```
 
 ---

@@ -4,10 +4,14 @@
 
 import { describe, test } from 'vitest';
 
+import { Filter, Obj } from '@dxos/echo';
+import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as ExtractorLib from '@dxos/extractor-lib';
+import { Milestone, Task, TaskSet } from '@dxos/types';
 
 import { CONTACTS } from './contacts.ts';
 import { SUMMARIES } from './summaries.ts';
+import { TASK_SOURCE, TASKS } from './tasks.ts';
 
 /** The names a recipe imports from `@dxos/extractor-lib`. */
 const extractorImports = (recipe: string): string[] =>
@@ -35,5 +39,32 @@ describe('Inbox recipes', () => {
   test('summaries recipe does not depend on contacts', ({ expect }) => {
     expect(SUMMARIES).not.toContain('Filter.type(Person)');
     expect(extractorImports(SUMMARIES)).toContain('isAutomatedSender');
+  });
+
+  test('tasks recipe keys each task by its email, and reads the keys back as the recipe does', async ({ expect }) => {
+    expect(TASKS).toContain(`source: '${TASK_SOURCE}', id: message.id`);
+
+    const builder = await new EchoTestBuilder().open();
+    try {
+      const { db } = await builder.createDatabase({ types: [TaskSet.TaskSet, Task.Task, Milestone.Milestone] });
+      const taskSet = db.add(TaskSet.make({ name: 'Inbox tasks' }));
+      TaskSet.addTask(db, taskSet, 'Send the signed contract', {
+        description: 'Ada asked for it by Friday.',
+        [Obj.Meta]: { keys: [{ source: TASK_SOURCE, id: 'message-1' }] },
+      });
+      await db.flush();
+
+      const [stored] = await db.query(Filter.type(TaskSet.TaskSet)).run();
+      const filed = new Set(
+        TaskSet.resolveTasks(stored).flatMap((task) =>
+          Obj.getMeta(task)
+            .keys.filter((key) => key.source === TASK_SOURCE)
+            .map((key) => key.id),
+        ),
+      );
+      expect([...filed]).toEqual(['message-1']);
+    } finally {
+      await builder.close();
+    }
   });
 });
