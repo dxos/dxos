@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { afterAll, bench, describe, vi } from 'vitest';
+import { afterAll, describe, test, vi } from 'vitest';
 
 import { asyncTimeout, sleep } from '@dxos/async';
 import { type Space } from '@dxos/client-protocol';
@@ -139,15 +139,17 @@ describe.runIf(space)('space archive queries', () => {
   });
 
   for (const { label, query } of queries) {
-    bench(
-      `run: ${label}`,
-      async () => {
+    test(`run: ${label}`, async ({ bench }) => {
+      await bench(`run: ${label}`, async () => {
         await space.db.query(query).run();
-      },
-      RUN_OPTIONS,
-    );
+      }).run(RUN_OPTIONS);
+    });
   }
 
-  bench('burst: cheapest answer', () => burst(space, all, 1), BURST_OPTIONS);
-  bench('burst: every answer', () => burst(space, all, all.length), BURST_OPTIONS);
+  test('burst: cheapest answer', async ({ bench }) => {
+    await bench('burst: cheapest answer', () => burst(space, all, 1)).run(BURST_OPTIONS);
+  });
+  test('burst: every answer', async ({ bench }) => {
+    await bench('burst: every answer', () => burst(space, all, all.length)).run(BURST_OPTIONS);
+  });
 });

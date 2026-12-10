@@ -9,7 +9,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bench, describe } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { layerFile } from '@dxos/sql-sqlite/Platform';
 
@@ -73,9 +73,8 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
     return statePromise;
   };
 
-  bench(
-    'insert',
-    async () => {
+  test('insert', async ({ bench }) => {
+    await bench('insert', async () => {
       const { runtime } = await ensureState();
       await runtime.runPromise(
         Effect.gen(function* () {
@@ -84,13 +83,11 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
           yield* sql`INSERT INTO items (id, value, label) VALUES (${`insert-${index}`}, ${10_000_000 + index}, ${`label-${index}`})`;
         }),
       );
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'select (point, by primary key)',
-    async () => {
+  test('select (point, by primary key)', async ({ bench }) => {
+    await bench('select (point, by primary key)', async () => {
       const { runtime, seededIds } = await ensureState();
       await runtime.runPromise(
         Effect.gen(function* () {
@@ -99,13 +96,11 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
           yield* sql`SELECT * FROM items WHERE id = ${id}`;
         }),
       );
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'select (filtered range scan)',
-    async () => {
+  test('select (filtered range scan)', async ({ bench }) => {
+    await bench('select (filtered range scan)', async () => {
       const { runtime } = await ensureState();
       await runtime.runPromise(
         Effect.gen(function* () {
@@ -114,13 +109,11 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
           yield* sql`SELECT * FROM items WHERE value >= ${lo} AND value < ${lo + SEED_ROWS / 10}`;
         }),
       );
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'update (point, by primary key)',
-    async () => {
+  test('update (point, by primary key)', async ({ bench }) => {
+    await bench('update (point, by primary key)', async () => {
       const { runtime, seededIds } = await ensureState();
       await runtime.runPromise(
         Effect.gen(function* () {
@@ -129,13 +122,11 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
           yield* sql`UPDATE items SET value = ${Math.floor(Math.random() * 1_000_000)} WHERE id = ${id}`;
         }),
       );
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'delete (point, by primary key)',
-    async () => {
+  test('delete (point, by primary key)', async ({ bench }) => {
+    await bench('delete (point, by primary key)', async () => {
       const { runtime } = await ensureState();
       await runtime.runPromise(
         Effect.gen(function* () {
@@ -144,7 +135,6 @@ describe('sqlite benchmarks (raw)', { tags: ['manual'], timeout: 120_000 }, () =
           yield* sql`DELETE FROM items WHERE id = ${id}`;
         }),
       );
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

@@ -60,7 +60,7 @@ catalog:
   '@changesets/parse': ^1.0.0
   '@cloudflare/ai-chat': ^0.0.6
   '@cloudflare/realtimekit': ^2.0.4
-  '@cloudflare/vitest-pool-workers': ~0.18.8
+  '@cloudflare/vitest-plugin': 1.11.2
   '@cloudflare/workers-types': ~5.20260730.1
   '@codemirror/autocomplete': ^6.20.3
   '@codemirror/commands': ^6.11.1
@@ -325,15 +325,14 @@ catalog:
   '@valtown/codemirror-ts': ^2.3.1
   '@vitejs/plugin-react': 6.3.1
   '@vitejs/plugin-react-swc': ^4.3.3
-  '@vitest/browser': 4.1.12
-  '@vitest/browser-playwright': ^4.1.12
-  '@vitest/coverage-v8': ^4.1.12
-  '@vitest/expect': ^4.1.12
-  '@vitest/runner': ^4.1.12
-  '@vitest/snapshot': ^4.1.12
-  '@vitest/spy': ^4.1.12
-  '@vitest/ui': ^4.1.12
-  '@vitest/utils': ^4.1.12
+  '@vitest/browser': 5.1.2
+  '@vitest/browser-playwright': 5.1.2
+  '@vitest/coverage-v8': ^5.1.2
+  '@vitest/expect': ^5.1.2
+  '@vitest/snapshot': ^5.1.2
+  '@vitest/spy': ^5.1.2
+  '@vitest/ui': ^5.1.2
+  '@vitest/utils': ^5.1.2
   '@vscode/vsce': ^3.7.1
   '@x402/core': ^2.17.0
   '@x402/evm': ^2.17.0
@@ -709,7 +708,7 @@ catalog:
   vite-plugin-turbosnap: ^1.0.3
   vite-plugin-wasm: ^3.6.0
   vite-tsconfig-paths: ^6.1.1
-  vitest: 4.1.12
+  vitest: 5.1.2
   vscode-languageclient: ^9.0.1
   vscode-languageserver: ^9.0.1
   vscode-languageserver-textdocument: ^1.0.12
@@ -838,7 +837,7 @@ overrides:
 patchedDependencies:
   '@automerge/automerge-repo@2.6.0-subduction.49': patches/@automerge__automerge-repo@2.6.0-subduction.49.patch
   '@automerge/automerge-subduction@0.21.0': patches/@automerge__automerge-subduction@0.21.0.patch
-  '@vitest/browser@4.1.12': patches/@vitest__browser@4.1.12.patch
+  '@vitest/browser@5.1.2': patches/@vitest__browser@5.1.2.patch
   '@zag-js/combobox@1.43.3': patches/@zag-js__combobox@1.43.3.patch
   '@zag-js/number-input@1.43.3': patches/@zag-js__number-input@1.43.3.patch
   '@zag-js/presence@1.43.3': patches/@zag-js__presence@1.43.3.patch
@@ -848,7 +847,6 @@ patchedDependencies:
   pkg-pr-new@0.0.93: patches/pkg-pr-new@0.0.93.patch
   random-access-idb@1.2.2: patches/random-access-idb@1.2.2.patch
   uuid@8.3.2: patches/uuid@8.3.2.patch
-  vitest@4.1.12: patches/vitest@4.1.12.patch
 
 peerDependencyRules:
   allowedVersions:
@@ -918,3 +916,12 @@ minimumReleaseAgeExclude:
   - '@astrojs/react-renderer@0.1.5'
   - '@astrojs/react@7.1.10'
   - '@astrojs/runtime@0.1.4'
+  - '@cloudflare/vitest-plugin@1.11.2'
+  - '@cloudflare/workerd-darwin-64@1.20261208.1'
+  - '@cloudflare/workerd-darwin-arm64@1.20261208.1'
+  - '@cloudflare/workerd-linux-64@1.20261208.1'
+  - '@cloudflare/workerd-linux-arm64@1.20261208.1'
+  - '@cloudflare/workerd-windows-64@1.20261208.1'
+  - '@cloudflare/workers-types@5.20261208.1'
+  - miniflare@5.20261208.0
+  - workerd@1.20261208.1
