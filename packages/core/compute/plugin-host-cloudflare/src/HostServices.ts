@@ -421,17 +421,20 @@ const remoteHandler = (
   const meta = { key: DXN.make(key) };
   const definition = Operation.make({ input: Schema.Unknown, output: Schema.Unknown, meta });
   return Operation.withHandler(definition, (input) =>
-    Effect.flatMap(Effect.context<never>(), (context) =>
-      makeOperations({
-        context,
-        handlers: [],
-        host,
-        spaceId,
-        conversation: undefined,
-        pid,
-        idSeed: undefined,
-        ...(refreshWorkingSet === undefined ? {} : { refreshWorkingSet }),
-      }).invoke(definition, input),
+    Effect.flatMap(
+      Effect.all([Effect.context<never>(), Effect.serviceOption(Process.EnvironmentService)]),
+      ([context, environment]) =>
+        makeOperations({
+          context,
+          handlers: [],
+          host,
+          spaceId,
+          // The calling process's conversation, so the operation runs in the session the process works for.
+          conversation: Option.getOrUndefined(environment)?.conversation,
+          pid,
+          idSeed: undefined,
+          ...(refreshWorkingSet === undefined ? {} : { refreshWorkingSet }),
+        }).invoke(definition, input),
     ),
   );
 };

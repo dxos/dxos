@@ -530,26 +530,38 @@ export type ProcessDescriptor = {
   /** A key of the catalog's {@link ProcessRecord}s. */
   readonly key: string;
   readonly name?: string;
+  /** The process that spawned this one, as EDGE reports it; the facet's runtime does not supervise it. */
+  readonly parentPid?: string;
   readonly environment?: ProcessProtocol.ProcessEnvironment;
-  /** The JSON text of the pre-encoded annotation values. */
-  readonly annotations?: string;
+  /** The pre-encoded annotation values. */
+  readonly annotations?: CloneableRecord;
 };
 
-/*
- * Values a process encodes (outputs, trace messages, annotations) cross the facet boundary as JSON text: Workers RPC
- * types an `unknown` field as unserializable, and the values are JSON-safe already.
+/**
+ * A value a process encodes (an output, a trace message, an annotation), which crosses the facet boundary by
+ * structured clone. Typed shallow because Workers RPC maps an `unknown` field to `never`.
  */
+export type Cloneable = object | string | number | boolean | null;
+
+/** Annotation values by key; see {@link Cloneable}. */
+export type CloneableRecord = { readonly [key: string]: Cloneable };
+
+/** `value` as a {@link Cloneable}; `undefined`, functions and symbols, which do not cross, become `null`. */
+export const toCloneable = (value: unknown): Cloneable =>
+  typeof value === 'object' || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? value
+    : null;
 
 /** A process as EDGE's process routes answer it: `ProcessProtocol.ProcessInfo` with the failure as its message. */
 export type HostedProcessInfo = Omit<ProcessProtocol.ProcessInfo, 'error' | 'params'> & {
-  readonly params: { readonly name: string | null; readonly annotations: string };
+  readonly params: { readonly name: string | null; readonly annotations: CloneableRecord };
   readonly error: string | null;
 };
 
 /** A `ProcessProtocol.ProcessEvent` a facet records; the process exiting shows in {@link HostedProcessInfo}. */
 export type HostedProcessEvent =
-  | { readonly _tag: 'output'; readonly seq: number; readonly data: string }
-  | { readonly _tag: 'trace'; readonly seq: number; readonly message: string };
+  | { readonly _tag: 'output'; readonly seq: number; readonly data: Cloneable }
+  | { readonly _tag: 'trace'; readonly seq: number; readonly message: Cloneable };
 
 /** A page of the process's event log; see `ProcessProtocol.ProcessEventsResponse`. */
 export type ProcessEventsPage = {

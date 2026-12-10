@@ -33,7 +33,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { ServiceContainer, createFunctionContext } from '@dxos/functions-runtime-cloudflare';
 import { SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { type PluginProtocol } from '@dxos/protocols';
+import { PluginProtocol } from '@dxos/protocols';
 
 import * as FileStorage from './FileStorage.ts';
 import * as HostServices from './HostServices.ts';
@@ -109,7 +109,7 @@ export const make = (
         json.meta.parentPid = descriptor.pid;
       }
     }
-    record({ _tag: 'trace', seq: nextSeq++, message: JSON.stringify(json) });
+    record({ _tag: 'trace', seq: nextSeq++, message: json });
   };
 
   /** Records outputs and alarms as the supervisor needs them, and captures the RPC handlers the instance closes over. */
@@ -123,7 +123,7 @@ export const make = (
             tracker.wrapContext({
               ...ctx,
               submitOutput: (output: unknown) => {
-                record({ _tag: 'output', seq: nextSeq++, data: JSON.stringify(encodeOutput(output) ?? null) });
+                record({ _tag: 'output', seq: nextSeq++, data: PluginProtocol.toCloneable(encodeOutput(output)) });
                 ctx.submitOutput(output);
               },
             }),
@@ -268,9 +268,9 @@ export const make = (
     const status = handle.status;
     return {
       pid: descriptor.pid,
-      parentPid: handle.parentPid ?? null,
+      parentPid: descriptor.parentPid ?? null,
       key: handle.key,
-      params: { name: handle.params.name, annotations: JSON.stringify(handle.params.annotations) },
+      params: { name: handle.params.name, annotations: annotationValues(handle.params.annotations) },
       environment: handle.environment,
       state: status.state,
       alarmDueAt: tracker.dueAt ?? handle.alarmDueAt ?? null,
@@ -419,6 +419,10 @@ const EnvironmentSchema = Schema.Struct({
   conversation: Schema.optional(URI.Schema),
 });
 
+/** The process's annotation values, which are already encoded, as they cross the facet. */
+const annotationValues = (annotations: Annotation.Dictionary): PluginProtocol.CloneableRecord =>
+  Object.fromEntries(Object.entries(annotations).map(([key, value]) => [key, PluginProtocol.toCloneable(value)]));
+
 /** Space ids, URIs and annotation keys are branded and arrive as JSON, so each is decoded rather than asserted. */
 const toSpawnOptions = (descriptor: PluginProtocol.ProcessDescriptor): Process.SpawnOptions => ({
   ...(descriptor.name !== undefined ? { name: descriptor.name } : {}),
@@ -428,7 +432,7 @@ const toSpawnOptions = (descriptor: PluginProtocol.ProcessDescriptor): Process.S
     space: descriptor.spaceId,
   }),
   ...(descriptor.annotations !== undefined
-    ? { annotations: Schema.decodeUnknownSync(Annotation.Dictionary)(JSON.parse(descriptor.annotations)) }
+    ? { annotations: Schema.decodeUnknownSync(Annotation.Dictionary)(descriptor.annotations) }
     : {}),
 });
 

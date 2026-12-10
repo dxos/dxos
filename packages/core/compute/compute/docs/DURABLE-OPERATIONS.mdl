@@ -10,6 +10,11 @@ state, inputs and outputs, children, and storage that survives the runtime resta
 answers one input and is gone; a durable operation keeps running between inputs and can sleep until an
 alarm or a child wakes it.
 
+A process is an **actor**: it owns its state, which nothing else reads or writes; it is reached only by
+the messages it is sent (inputs, alarms, its children's events, RPC calls) and answers only by the messages
+it sends (outputs, and the operations and children it starts); and it is addressed by its pid, wherever it
+runs. Unlike a classic actor, its mailbox is not ordered [Q-1], and its state survives a restart [F-4].
+
 This document is the contract every runtime keeps, wherever a process runs. It is written for two
 readers: the author of a durable operation, who may rely on what it says and nothing else, and the author
 of a runtime, who must provide all of it. What a particular runtime adds (where it stores state, how it
@@ -24,17 +29,10 @@ wakes a sleeping process, how a plugin's process reaches it) belongs in that run
 A client reaches both through one `Process.Manager`; a call names the location, and a process is the same
 thing in either [F-5].
 
-## Dependencies
-
-```mdl
-uses org.dxos.compute.machine-service: A process reaches machines through `MachineService`, one of the services it may declare.
-```
-
 ## Extensions
 
 | Term       | URI                         |
 | ---------- | --------------------------- |
-| `uses`     | `dxos.spec.core/uses`       |
 | `type`     | `org.dxos.mdl.type@1.0`     |
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
@@ -53,7 +51,7 @@ type DurableDefinition
     services: ServiceKey[]          # required; the spawn fails if the runtime cannot provide one
     optionalServices?: ServiceKey[] # provided when the runtime has them; read with `serviceOption`
     types?: Type[]                  # schemas registered with the process's database at spawn
-    resumable?: boolean             # false: cannot survive a restart, so it is not persisted; default true
+    resumable?: boolean             # false: not persisted, since resuming it could only fail [F-4.3]; default true
     rpcs?: RpcGroup                 # typed calls a client may make on the live process
 ```
 
@@ -164,7 +162,9 @@ feat F-4: Durability
   req F-4.3:
     when: a process is declared not resumable
     then: the runtime keeps it in memory only, and it is lost with the runtime unless a persisted parent
-          waits on it
+          waits on it; a process declares this only when a restart destroys state it cannot rebuild, so
+          revived it could only fail: a script, whose evaluation state belonged to the runtime that was
+          running it, and a non-idempotent operation run as a process, which refuses to run twice
 ```
 
 ```mdl
@@ -236,4 +236,20 @@ question Q-3: Are session behaviours (staying idle between turns, refusing a spa
   options:
     - Process code: they stay options and wrappers of the process itself, as `SessionProcess({ resident })` is.
     - Definition flags: `DurableProps` gains them, and every runtime honours them.
+```
+
+```mdl
+decision D-3: A process is described as an actor. The contract leaves `MachineService` out: it is one service a process may declare, not part of the contract. `resumable` states why a process would opt out of persistence.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-4.3]
+```
+
+```mdl
+decision D-4: A process is an actor in that it owns its state, is reached only by messages and is addressed by its pid; it differs from a classic actor in its unordered mailbox and its durable state. `resumable` is false only where a restart leaves the process nothing to resume: a script, whose evaluation state died with its runtime, and a non-idempotent operation run as a process, which fails rather than repeat its effects; persisting either would only store state no revival can use. Fills in [D-3].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3]
+  why: These are the two definitions that set it today (the script process in `ProcessManager`, and `OperationProcess`, which sets it from `Operation.isIdempotent`).
 ```
