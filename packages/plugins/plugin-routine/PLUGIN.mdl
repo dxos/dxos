@@ -426,16 +426,17 @@ feat F-8: Article Tabs
   uses: [PipelinePanel, PipelineItems]
 
   req F-8.1: The routine article's toolbar leads with its tabs, and its actions follow at the far end. Overview,
-             the routine's form, is always there; Pipeline and Items are there when the routine is a pipeline (F-7.1);
-             Script is there when the routine's action is a script.
+             the routine's form, is always there; Pipeline is there when the routine is a pipeline (F-7.1); Items is
+             hidden while its per-item view is broken (F-8.4); Script is there when the routine's action is a script.
   req F-8.2:
     when: the Script tab is selected
     then: the script's editor shows in the tab as a section, without the script's own toolbar, so the script
           can be read and edited without leaving the routine
   req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
-             Pipeline or Items after the routine stops being a pipeline, reads as Overview.
+             Pipeline or Items after the routine stops being a pipeline, or Items while that tab is hidden, reads as
+             Overview.
   req F-8.4:
-    when: the Items tab is selected
+    when: the Items tab is selected, once it shows again; it is hidden while its per-item view is broken
     then: the tab shows PipelineItems, one card per item the runs reported on, or a line saying there are none yet;
           the Pipeline tab shows only the chain of stages
 ```
@@ -726,6 +727,24 @@ decision D-17: Reset rewinds the pipeline's position by the pipeline's name, not
   affects: [F-7.8]
   why: Positions are keyed by pipeline name on the feed so that two pipelines over one mailbox keep their own; rewinding all of them would make a reset of one pipeline reprocess the other's items too.
   rejected: Clearing every position on the feed, which is what resetting with no name does.
+```
+
+```mdl
+decision D-18: The routine's Items tab is hidden, since it appears to be broken. Revises [D-14].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-8.1, F-8.4, PipelineItems]
+```
+
+```mdl
+decision D-19: The Items tab is hidden behind a flag in the article rather than removed, and a kept Items tab reads as Overview while it is hidden. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, PipelineItems]
+  why: The per-item view is meant to come back once it works, and a viewer who last left a routine on Items must still land on a tab that exists.
+  rejected:
+    - Deleting the Items tab and PipelineItems, which would drop the view the fix needs.
 ```
 
 ## Appendix: Extension Definitions

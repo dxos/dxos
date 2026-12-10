@@ -64,7 +64,7 @@ export const SampleMailPanel = ({ object }: SampleMailPanelProps) => {
           min={1}
           max={DebugOperation.MAX_SAMPLE_MAIL_COUNT}
           value={Number.isNaN(count) ? '' : count}
-          onChange={(event) => setCount(parseInt(event.target.value, 10))}
+          onChange={(event) => setCount(event.target.valueAsNumber)}
           aria-label={t('sample-mail-panel.count.label')}
           data-testid='debug.sampleMail.count'
         />

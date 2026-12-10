@@ -166,8 +166,9 @@ feat SampleMail
     feed**. It invokes `DebugOperation.AddSampleMail` (`org.dxos.operation.debug.addSampleMail`), which agents
     and tests call directly. Each call appends `count` received messages from the dataset to the mailbox's feed
     and tags them `inbox`, the way the sample spaces seed their own mail, so a pipeline or trigger watching the
-    feed sees new items. The messages are dated over the last hours or days, have fresh ids and one thread
-    each, start at a random seed, and cycle through the dataset with the pass number suffixed to repeated
+    feed sees new items. The messages are dated over the last hours or days, or, when the feed already holds
+    mail, in the minutes after its newest message, so a cursor that processed the feed still reaches them. They
+    have fresh ids and one thread each, start at a random seed, and cycle through the dataset with the pass number suffixed to repeated
     subjects. The datasets read the sample spaces' own seeds; mail the mailbox owner sent is left out.
 ```
 
@@ -671,4 +672,16 @@ decision D-13: Each call starts at a random seed and suffixes repeated subjects 
   why: Re-runs and counts past the dataset then add no exact duplicates, and a new message never joins an older thread a pipeline has already handled.
   rejected:
     - Rotating senders across repeats, which would sign one person's mail with another's name.
+```
+
+```mdl
+decision D-14: Messages are spread over half an hour each, between two hours and seven days back, only when the mailbox's feed is empty. When the feed already holds mail, they are dated in the minutes before now and after its newest message. Each call still starts at a random seed, suffixes repeated subjects with the pass number, and gives each message its own thread.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  supersedes: D-13
+  why: A feed's cursor sits at or before its newest processed message, and a classifier reads only mail created after it, so backdated samples added to a processed mailbox were silently skipped.
+  rejected:
+    - Resetting the feed's cursor, which would make every pipeline on the feed reprocess the mail it already handled.
 ```

@@ -11,8 +11,10 @@ import { join, resolve } from 'node:path';
 import { makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
+import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
+import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -46,7 +48,7 @@ const TIMEOUT = 25 * 60 * 1_000;
 const refTarget = (ref: Ref.Ref<unknown> | undefined): string | undefined =>
   ref ? String(ref.uri).split(/[:/]/).filter(Boolean).at(-1) : undefined;
 
-/** Each requested piece of work, and the words a stage doing it would be named or written with. */
+/** Each requested piece of work, and the words a stage doing it would be named with. */
 const STAGES: { name: string; pattern: RegExp }[] = [
   { name: 'organizations', pattern: /org(anization)?s?\b|compan(y|ies)/i },
   { name: 'contacts', pattern: /contacts?|person|people/i },
@@ -65,13 +67,18 @@ const pipelines = Scorer.shared(
       (routine) =>
         Effect.gen(function* () {
           const triggers = yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref));
-          const overMailbox = triggers.some(
+          const mailboxTriggers = triggers.filter(
             (trigger: Trigger.Trigger) => trigger.spec?.kind === 'feed' && refTarget(trigger.spec.feed) === feedId,
           );
           const runnable = Routine.runnableRef(routine);
           const script = runnable ? yield* Database.load(runnable) : undefined;
           const source = Obj.instanceOf(Script.Script, script) ? (yield* Database.load(script.source)).content : '';
-          return { name: routine.name, overMailbox, source };
+          return {
+            name: routine.name,
+            overMailbox: mailboxTriggers.length > 0,
+            triggerIds: mailboxTriggers.map((trigger) => trigger.id),
+            source,
+          };
         }),
     );
   }),
@@ -82,23 +89,33 @@ const mailboxPipelineSource = pipelines.pipe(
   Effect.map((found) => found.find(({ overMailbox }) => overMailbox)?.source ?? ''),
 );
 
-/** The `Stage.*(name, …)` names the source declares. */
-const stageNames = (source: string): string[] =>
-  [...source.matchAll(/Stage\.\w+\(\s*['"`]([^'"`]+)['"`]/g)].map(([, name]) => name);
+/** The source without its comments, so words in a comment never read as code. */
+const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
-/** The code of each `eval` call, in order. */
-const programs = Scorer.invocations.pipe(
-  Effect.flatMap((invocations) =>
-    Effect.forEach(invocations, (invocation) =>
-      Effect.try((): unknown => JSON.parse(invocation.input)).pipe(
-        Effect.map((parsed) =>
-          typeof parsed === 'object' && parsed !== null && 'code' in parsed && typeof parsed.code === 'string'
-            ? parsed.code
-            : invocation.input,
-        ),
-        Effect.orElseSucceed(() => invocation.input),
-      ),
-    ),
+/** The `Stage.*(name, …)` names the source declares in code. */
+const stageNames = (source: string): string[] =>
+  [...stripComments(source).matchAll(/Stage\.\w+\(\s*['"`]([^'"`]+)['"`]/g)].map(([, name]) => name);
+
+/**
+ * Whether a pipeline over the mailbox ran to a successful end: its trigger's trace history, which a
+ * TestPipeline run is attributed to, holds an operation that ended in success.
+ */
+const pipelineRanSuccessfully = pipelines.pipe(
+  Effect.flatMap((found) =>
+    Effect.gen(function* () {
+      const triggerIds = new Set(found.flatMap(({ triggerIds }) => triggerIds));
+      yield* FeedTraceSink.flush();
+      const feed = yield* FeedTraceSink.getOrCreateTraceFeed();
+      const messages = yield* Database.query(Query.select(Filter.type(Trace.Message)).from(feed)).run;
+      const runs = messages.filter((message) => {
+        const trigger = refTarget(message.meta.trigger);
+        return trigger !== undefined && triggerIds.has(trigger);
+      });
+      const succeeded = runs.some((message) =>
+        message.events.some((event) => Trace.isOfType(Trace.OperationEnd, event) && event.data.outcome === 'success'),
+      );
+      return { succeeded, tracedMessages: runs.length };
+    }),
   ),
 );
 
@@ -201,24 +218,24 @@ evalite('Inbox pipeline — orgs, contacts, tasks and summaries', {
     }),
     Scorer.make({
       name: 'pipeline-has-requested-stages',
-      description: 'The script covers each requested piece of work: organizations, contacts, tasks and summaries.',
+      description:
+        'The script declares a stage for each requested piece of work: organizations, contacts, tasks and summaries.',
       score: mailboxPipelineSource.pipe(
         Effect.map((source) => {
-          const covered = STAGES.filter(({ pattern }) => pattern.test(source)).map(({ name }) => name);
-          return {
-            score: covered.length / STAGES.length,
-            metadata: { covered, stages: stageNames(source) },
-          };
+          const stages = stageNames(source);
+          const covered = STAGES.filter(({ pattern }) => stages.some((stage) => pattern.test(stage))).map(
+            ({ name }) => name,
+          );
+          return { score: covered.length / STAGES.length, metadata: { covered, stages } };
         }),
       ),
     }),
     Scorer.make({
       name: 'pipeline-tested',
-      description: 'A program the agent ran called TestPipeline on the pipeline it built.',
-      score: programs.pipe(
-        Effect.map((codes) =>
-          codes.some((code) => code.includes(String(PipelineSkill.TestPipeline.meta.key).replace(/^dxn:/, ''))),
-        ),
+      description:
+        "The mailbox pipeline ran to a successful end, as its trigger's trace history records a TestPipeline run.",
+      score: pipelineRanSuccessfully.pipe(
+        Effect.map(({ succeeded, tracedMessages }) => ({ score: succeeded, metadata: { tracedMessages } })),
       ),
     }),
     Scorer.make({

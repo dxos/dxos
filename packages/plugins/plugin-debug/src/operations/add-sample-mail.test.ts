@@ -78,6 +78,35 @@ describe('AddSampleMail operation', () => {
   );
 
   it.effect(
+    'dates mail added to a mailbox that already holds some after its newest message, so a feed cursor reaches it',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const mailbox = yield* Database.add(Mailbox.make({ name: 'Inbox' }));
+        const dataset: DebugOperation.SampleMailDataset = 'triage';
+        const invoke = (count: number) =>
+          Operation.invoke(DebugOperation.AddSampleMail, { mailbox: Ref.make(mailbox), dataset, count });
+
+        yield* invoke(20);
+        const feed = yield* Database.load(mailbox.feed);
+        const first = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        const newest = Math.max(...first.map((message) => Date.parse(message.created)));
+
+        const { ids } = yield* invoke(5);
+        const all = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        const added = all.filter((message) => ids.includes(message.id));
+        expect(added).toHaveLength(5);
+        for (const message of added) {
+          const created = Date.parse(message.created);
+          expect(created).toBeGreaterThan(newest);
+          expect(created).toBeLessThanOrEqual(Date.now());
+        }
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'reads every dataset from its sample space',
     Effect.fnUntraced(function* ({ expect }) {
       for (const dataset of DebugOperation.SampleMailDataset.literals) {

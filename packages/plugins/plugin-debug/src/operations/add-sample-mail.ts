@@ -6,8 +6,9 @@ import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import * as Operation from '@dxos/compute/Operation';
-import { Database } from '@dxos/echo';
+import { Database, Feed, Filter } from '@dxos/echo';
 import * as SystemTags from '@dxos/plugin-inbox/SystemTags';
+import { Message } from '@dxos/types';
 
 import { DebugOperation } from '#types';
 
@@ -19,7 +20,13 @@ const handler: Operation.WithHandler<typeof DebugOperation.AddSampleMail> = Debu
       const mailbox = yield* Database.load(mailboxRef);
       const feed = yield* Database.load(mailbox.feed);
       const index = yield* Database.load(mailbox.tags);
-      const messages = generateMail({ seeds: MAIL_DATASETS[dataset](), count, now: Date.now() });
+      // A feed that already holds mail may have been processed up to its newest message, so new mail is dated after it.
+      const existing = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+      const newest = existing.reduce<number | undefined>((latest, message) => {
+        const created = Date.parse(message.created);
+        return latest === undefined || created > latest ? created : latest;
+      }, undefined);
+      const messages = generateMail({ seeds: MAIL_DATASETS[dataset](), count, now: Date.now(), after: newest });
 
       // The sample spaces' own seeding path: inbox membership in the mailbox's tag index, then one feed append, so a
       // pipeline watching the feed sees each message as a new item.

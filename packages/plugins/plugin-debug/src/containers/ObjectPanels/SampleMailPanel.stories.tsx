@@ -79,10 +79,9 @@ export const AddsMail: Story = {
     const canvas = within(canvasElement);
     const add = await canvas.findByTestId('debug.sampleMail.add', undefined, { timeout: 20_000 });
     await userEvent.click(add);
-    // Toasts render in a viewport outside the story canvas.
+    // Toasts render in a viewport outside the story canvas, and may still be animating in when found.
     const page = within(canvasElement.ownerDocument.body);
-    await expect(
-      await page.findByTestId(`${DebugNamespace.key}/sample-mail`, undefined, { timeout: 20_000 }),
-    ).toBeVisible();
+    const toast = await page.findByTestId(`${DebugNamespace.key}/sample-mail`, undefined, { timeout: 20_000 });
+    await expect(toast).toHaveAttribute('data-state', 'open');
   },
 };

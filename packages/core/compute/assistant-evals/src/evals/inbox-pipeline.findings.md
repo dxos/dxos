@@ -167,8 +167,10 @@ The agent then had to explain zeros it had no way to inspect:
 - Run 6 wrote three probe scripts (`Contacts probe`, `Lib probe`, `Gate probe`).
 - Run 1 spent its last ten calls here and timed out.
 
-In the end each run kept the documented contact rule, which still yields 0 contacts. It then changed the summary
-stage to cover every thread, departing from the recipe, so that summaries were written at all.
+In the end each run that got past this point kept the documented contact rule, which still yields 0 contacts, and
+then changed the summary stage to cover every thread, departing from the recipe, so that summaries were written at
+all. Runs 1 and 2 did not get that far: run 1 timed out in the probes, and run 2's first test wrote no summaries
+before its session ended.
 
 The probes were scripts because the `eval` sandbox cannot import `@dxos/extractor-lib`. The only way to see what
 the gate does is to write a script, run it, and print from inside it.
@@ -177,7 +179,9 @@ the gate does is to write a script, run it, and print from inside it.
   - The gate could report its reason per sender, for example "not a correspondent", and TestPipeline could show it.
   - The resource could state that a fresh, inbound-only inbox yields no contacts, and that this is expected.
   - The summary recipe should not depend on contacts when the user asks to summarize the inbox.
-  - The template's mailbox could carry the user's address. Every message is `to: sam@fieldnote.example`.
+  - The template's mailbox could carry the user's address (every message is `to: sam@fieldnote.example`), but that
+    alone does not open the gate: the nine messages are still first-contact inbound mail, with no replies and no
+    known organizations. The fixture needs outbound mail or replies, or the recipe needs a different contact rule.
 
 ### Resetting state between tests (Verify or reset, 2–5 calls)
 
@@ -275,7 +279,7 @@ Getting below that needs fix 6.
 ## Running it
 
 ```bash
-# Key from .secrets/anthropic.env, or DX_ANTHROPIC_API_KEY in the environment.
+# The eval reads DX_ANTHROPIC_API_KEY from the environment, not .secrets/anthropic.env: export it first.
 moon run assistant-evals:evals -- src/evals/inbox-pipeline.eval.ts
 ```
 

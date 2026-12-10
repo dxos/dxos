@@ -96,7 +96,8 @@ export const MAIL_DATASETS: Record<DebugOperation.SampleMailDataset, () => Reado
   'fieldstone': fieldstone,
 };
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 
 /** Half an hour per message, so a handful reads as this morning's mail and hundreds as the past week's. */
 const windowFor = (count: number): number => Math.min(Math.max(count * HOUR * 0.5, 2 * HOUR), 7 * 24 * HOUR);
@@ -113,20 +114,33 @@ export type GenerateOptions = {
   readonly count: number;
   /** The newest message is dated before this time (ms). */
   readonly now: number;
+  /**
+   * When set, every message is dated after this time (ms), in the minutes before `now`: a feed's cursor sits at or
+   * before its newest message, so mail added to a processed feed must be newer than what it already holds.
+   */
+  readonly after?: number;
   /** Uniform in [0, 1); a seeded source makes the output repeatable. */
   readonly random?: () => number;
 };
 
 /**
- * `count` new messages from `seeds`, oldest first, spread over the hours or days before `now`. Each call starts at a
+ * `count` new messages from `seeds`, oldest first, spread over the hours or days before `now`, or over the minutes
+ * between `after` and `now` when `after` is set. Each call starts at a
  * random seed and every pass after the first suffixes the subject with its pass number, so neither a re-run nor a
  * count past the dataset's length repeats a message exactly. Each message is its own thread.
  */
-export const generateMail = ({ seeds, count, now, random = Math.random }: GenerateOptions): Message.Message[] => {
+export const generateMail = ({
+  seeds,
+  count,
+  now,
+  after,
+  random = Math.random,
+}: GenerateOptions): Message.Message[] => {
   if (seeds.length === 0) {
     return [];
   }
-  const window = windowFor(count);
+  const from = after === undefined ? now - windowFor(count) : Math.max(after + 1, now - count * MINUTE);
+  const window = Math.max(now - from, count);
   const step = window / count;
   const start = Math.floor(random() * seeds.length);
   const run = Math.floor(random() * 36 ** 6)
@@ -139,7 +153,7 @@ export const generateMail = ({ seeds, count, now, random = Math.random }: Genera
     const subject = pass === 0 ? seed.subject : `${seed.subject} (${pass + 1})`;
     const threadId = `thread-${slug(subject)}-${run}-${index}`;
     // Within its own slot, so the messages stay in order and the newest still precedes `now`.
-    const created = new Date(now - window + step * (index + random() * 0.9)).toISOString();
+    const created = new Date(from + step * (index + random() * 0.9)).toISOString();
     return Message.make({
       created,
       sender: seed.sender,
