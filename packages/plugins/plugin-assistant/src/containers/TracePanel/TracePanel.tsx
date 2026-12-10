@@ -117,7 +117,8 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     const resolveLabel = useCallback(
       (process: Process.Process) => {
         if (getTracedProcessInfo(process)) {
-          return resolveOperation(process.key)?.name;
+          // A traced process keeps no trace meta beyond its pid, and the name resolves by key alone.
+          return resolveOperation(process.key, { pid: process.pid })?.name;
         }
         if (!Process.isHarnessHost(process)) {
           return undefined;
