@@ -23,26 +23,46 @@ export const CONTACTS = trim`
   So a newsletter never becomes a contact, and neither does a stranger's first email (a cold pitch). A person whose
   company has no Organization yet gets one, unless their address is free mail.
 
-  The user's own address is the mailbox's name, when that is an email address.
+  The user's own address is the mailbox's name when that is an email address. Otherwise \`deriveCorrespondents\`
+  takes the address that more than half the messages are sent to.
+
+  **Zero contacts is often the right answer.** A mailbox that holds only first emails from strangers (no replies,
+  no mail the user sent, no known Organizations) yields no contacts. That is the rule working, not a bug: do not
+  debug the library or rewrite the rule. Count the reasons with \`contactRejection\` (below), report them in the
+  pipeline's result, and tell the user why no contacts were saved. Use a different rule only if the user asks for
+  every sender to become a contact.
 
   A stage that saves contacts, for a pipeline over the mailbox's messages:
 
   \`\`\`js
-  import { buildContactGraph, deriveCorrespondents, getIdentityIndex, normalizeEmail, senderSignals } from '@dxos/extractor-lib';
+  import {
+    buildContactGraph,
+    contactRejection,
+    deriveCorrespondents,
+    getIdentityIndex,
+    normalizeEmail,
+    senderSignals,
+  } from '@dxos/extractor-lib';
 
   const { db } = yield* Database.Service;
   // Everyone the user wrote to or who replied to the user, worked out from the whole feed.
   const correspondents = new Set(deriveCorrespondents(messages, [mailbox.name]).map(({ email }) => email));
   // Finds the people and organizations the space already has, and those this run adds, so none is made twice.
   const index = yield* getIdentityIndex(db, { refresh: true });
+  // Why senders were turned down, for the pipeline's result: { 'not-a-correspondent': 9 }.
+  const rejected = {};
 
   const saveContact = Stage.map('save-contact', (message) =>
     Effect.gen(function* () {
       const sender = message.sender;
       const outbound = correspondents.has(normalizeEmail(sender?.email) ?? '');
-      const { contact, organization } = sender
-        ? yield* buildContactGraph(sender, db, { signals: { ...senderSignals(message), outbound }, index })
-        : {};
+      const signals = { ...senderSignals(message), outbound };
+      const reason = contactRejection(sender?.email, signals, index);
+      if (reason) {
+        rejected[reason] = (rejected[reason] ?? 0) + 1;
+        return message;
+      }
+      const { contact, organization } = sender ? yield* buildContactGraph(sender, db, { signals, index }) : {};
       if (organization) {
         db.add(organization);
         yield* Stage.created();
@@ -56,6 +76,6 @@ export const CONTACTS = trim`
   );
   \`\`\`
 
-  \`buildContactGraph\` returns nothing for a sender that does not qualify or is already a contact, so a second run
-  adds nothing.
+  \`buildContactGraph\` returns nothing for a sender that is already a contact, so a second run adds nothing.
+  \`CONTACT_REJECTION_REASONS[reason]\` is one sentence per reason, for the reply to the user.
 `;

@@ -23,19 +23,22 @@ export const SUMMARIES = trim`
   - It is filed under the thread's newest message with the Add summary operation, which skips a message that
     already has one. Skip those before calling the model too, so a second run costs nothing. A later reply makes a
     new newest message, so the next run summarizes the thread again.
-  - Look contacts up when a message reaches the stage, not once before the run: a contacts stage earlier in the
-    chain saves new ones as the run goes.
+  - Summarize every conversation a person wrote; skip one where every message is automated (newsletters,
+    notifications). Do not make a summary depend on contacts: a mailbox of first emails from strangers has no
+    contacts, and the user who asks for summaries still wants them. Restrict summaries to contacts' conversations
+    only when the user asks for that; then look contacts up when a message reaches the stage, since a contacts stage
+    earlier in the chain saves new ones as the run goes.
   - The model gets the prompt, then the thread's subject, its message count and a transcript, oldest message first,
     with each message's sender, date and text. Save the model's text trimmed, as it is.
 
-  A stage that summarizes the conversations a contact takes part in, for a pipeline over the mailbox's messages:
+  A stage that summarizes each conversation a person wrote, for a pipeline over the mailbox's messages:
 
   \`\`\`js
   import AddSummary from 'dxn:org.dxos.operation.inbox.addSummary' with { type: 'dx-operation' };
   import * as LanguageModel from 'effect/ai/LanguageModel';
   import * as Layer from 'effect/Layer';
   import { AiService } from '@dxos/ai';
-  import { normalizeEmail } from '@dxos/extractor-lib';
+  import { isAutomatedSender, senderSignals } from '@dxos/extractor-lib';
 
   const SUMMARY_PROMPT = ${JSON.stringify(SUMMARY_PROMPT)};
 
@@ -63,13 +66,8 @@ export const SUMMARIES = trim`
       )
       .join('\\n\\n---\\n\\n');
 
-  // The contacts' emails, read when a message reaches the stage so a contact saved earlier in this run counts.
-  const contactEmails = Database.query(Filter.type(Person)).run.pipe(
-    Effect.map(
-      (people) =>
-        new Set(people.flatMap((person) => (person.emails ?? []).map((email) => normalizeEmail(email.value)))),
-    ),
-  );
+  // A conversation only machines wrote (newsletters, notifications) is not worth a summary.
+  const automated = (thread) => thread.every((item) => isAutomatedSender(item.sender?.email, senderSignals(item)));
 
   // The messages that already have a summary, so a rerun calls the model only for threads with a new reply.
   const annotations = mailbox.annotations ? yield* Database.load(mailbox.annotations) : undefined;
@@ -80,11 +78,7 @@ export const SUMMARIES = trim`
   const summarize = Stage.map('summarize', (message) =>
     Effect.gen(function* () {
       const thread = threadOf(message);
-      if (thread.at(-1).id !== message.id || summarized.has(message.id)) {
-        return message;
-      }
-      const contacts = yield* contactEmails;
-      if (!thread.some((item) => contacts.has(normalizeEmail(item.sender?.email) ?? ''))) {
+      if (thread.at(-1).id !== message.id || summarized.has(message.id) || automated(thread)) {
         return message;
       }
       const subject = thread.map((item) => item.properties?.subject).find(Boolean) ?? '(none)';
