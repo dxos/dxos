@@ -47,6 +47,8 @@ const config: Plugin.PluginConfig = Plugin.config({
       {
         // Call manager read optionally in the body (absence-guarded atom) — see plugin-thread's note.
         requires: [MeetingCapabilities.State, Capabilities.OperationInvoker],
+        // It reads the meeting state, which only the app has (see `MeetingState`).
+        environments: ['browser', 'node', 'tauri'],
       },
     ),
     Capability.lazyModule(
@@ -80,6 +82,8 @@ const config: Plugin.PluginConfig = Plugin.config({
         requires: [Capabilities.AtomRegistry],
         provides: [MeetingCapabilities.State],
         activatesOn: MeetingEvents.Start,
+        // The app's meeting state needs the app's atom registry, which EDGE's plugin host does not provide.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
