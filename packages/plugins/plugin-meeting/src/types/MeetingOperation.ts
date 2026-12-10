@@ -57,7 +57,7 @@ export const HandlePayload = Operation.make({
   },
   services: [Capability.Service],
   input: Schema.Struct({
-    // The call activity's `MeetingPayload.meeting_id`: the meeting's URI.
+    // The call activity's `MeetingPayload.meetingId`: the meeting's URI.
     meetingId: Schema.optional(Schema.String),
   }),
   output: Schema.Void,

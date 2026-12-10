@@ -29,7 +29,6 @@ const self: UserState = {
   raisedHand: false,
   speaking: true,
   tracks: { audioEnabled: true, videoEnabled: true },
-  activities: {},
 };
 
 describe('isAgentParticipant', () => {

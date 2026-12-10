@@ -301,7 +301,7 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks, activities: {} };
+    const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }

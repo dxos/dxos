@@ -83,14 +83,8 @@ export class CallsServiceClient {
     return oldest?.id;
   }
 
-  /**
-   * How many are in the room's meeting now, the agent included; undefined when this EDGE does not proxy session reads.
-   */
-  async countCallRoomParticipants(ctx: Context, roomId: string): Promise<number | undefined> {
-    const meetingId = await this.findCallRoomMeeting(ctx, roomId);
-    if (!meetingId) {
-      return 0;
-    }
+  /** How many are in the meeting now, the agent included; undefined when this EDGE does not proxy session reads. */
+  async countMeetingParticipants(ctx: Context, meetingId: string): Promise<number | undefined> {
     let session: string;
     try {
       session = (

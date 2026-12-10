@@ -72,7 +72,6 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
         videoEnabled: participant.video,
         screenshareEnabled: participant.screenshare,
       },
-      activities: {},
     });
   }
   return self ? [...users.values(), { ...self, joined: true }] : [...users.values()];

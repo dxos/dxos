@@ -2,15 +2,28 @@
 // Copyright 2025 DXOS.org
 //
 
-import { type buf } from '@dxos/protocols/buf';
-import { type ActivitySchema, type UserStateSchema } from '@dxos/protocols/buf/dxos/edge/calls_pb';
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
-export type UserState = buf.MessageInitShape<typeof UserStateSchema>;
+/** A call-wide value, as plugins write it under their own key; JSON, since the meeting's session store carries it. */
+export type ActivityPayload = { readonly [key: string]: JsonValue };
 
-export type ActivityState = buf.MessageInitShape<typeof ActivitySchema>;
+/** A call-wide value in call state. */
+export type ActivityState = { payload?: ActivityPayload };
 
-/** A call-wide value, as plugins write it under their own key. */
-export type ActivityPayload = NonNullable<ActivityState['payload']>;
+/** One tile of the call grid. */
+export type UserState = {
+  /** The participant's device (`customParticipantId`). */
+  id?: string;
+  name?: string;
+  joined?: boolean;
+  raisedHand?: boolean;
+  speaking?: boolean;
+  tracks?: {
+    audioEnabled?: boolean;
+    videoEnabled?: boolean;
+    screenshareEnabled?: boolean;
+  };
+};
 
 /** The call as the UI renders it. */
 export type CallState = {

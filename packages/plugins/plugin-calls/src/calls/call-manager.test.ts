@@ -6,7 +6,7 @@
 
 import * as Option from 'effect/Option';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
-import { describe, test } from 'vitest';
+import { describe, test, vi } from 'vitest';
 
 import { waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
@@ -222,11 +222,33 @@ describe('CallManager', () => {
     await manager.close();
   });
 
-  test('the lobby count comes from calls-service', async ({ expect }) => {
-    const { manager, counted } = await setup({ count: 3 });
+  test("the lobby count reuses the room's meeting and resolves it again after a minute", async ({ expect }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { manager, found, counted } = await setup({ roomMeeting: 'meeting-room', count: 3 });
 
-    expect(await manager.peek(ROOM_ID)).toBe(3);
-    expect(counted).toEqual([ROOM_ID]);
+      expect(await manager.peek(ROOM_ID)).toBe(3);
+      expect(await manager.peek(ROOM_ID)).toBe(3);
+      expect(found).toEqual([ROOM_ID]);
+      expect(counted).toEqual(['meeting-room', 'meeting-room']);
+
+      vi.advanceTimersByTime(61_000);
+      await manager.peek(ROOM_ID);
+      expect(found).toEqual([ROOM_ID, ROOM_ID]);
+
+      await manager.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a room with no meeting counts nobody and is asked again on the next count', async ({ expect }) => {
+    const { manager, found, counted } = await setup({ count: 3 });
+
+    expect(await manager.peek(ROOM_ID)).toBe(0);
+    expect(await manager.peek(ROOM_ID)).toBe(0);
+    expect(found).toEqual([ROOM_ID, ROOM_ID]);
+    expect(counted).toEqual([]);
 
     await manager.close();
   });
@@ -264,6 +286,7 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
   const registry = AtomRegistry.make();
   // Each join request, and the meeting its token opened if calls-service let it join.
   const joins: Join[] = [];
+  const found: string[] = [];
   const counted: string[] = [];
   const session = new RealtimeKitSessionImpl(async (authToken) => {
     const join = joins[Number(authToken)];
@@ -288,12 +311,15 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
       }
       return { meetingId, authToken: String(joins.length - 1) };
     },
-    findRoomMeeting: async () => roomMeeting ?? joins.at(-1)?.meetingId,
-    countRoomParticipants: async (roomId) => {
-      counted.push(roomId);
+    findRoomMeeting: async (roomId) => {
+      found.push(roomId);
+      return roomMeeting ?? joins.at(-1)?.meetingId;
+    },
+    countMeetingParticipants: async (meetingId) => {
+      counted.push(meetingId);
       return count;
     },
   });
   await manager.open();
-  return { manager, media, joins, registry, counted };
+  return { manager, media, joins, registry, found, counted };
 };

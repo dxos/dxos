@@ -31,7 +31,7 @@ export default Capability.makeModule(
       media,
       joinRoom: (request) => calls().joinCallRoom(Context.default(), request),
       findRoomMeeting: (roomId) => calls().findCallRoomMeeting(Context.default(), roomId),
-      countRoomParticipants: (roomId) => calls().countCallRoomParticipants(Context.default(), roomId),
+      countMeetingParticipants: (meetingId) => calls().countMeetingParticipants(Context.default(), meetingId),
     });
     yield* Effect.tryPromise(() => callManager.open());
 

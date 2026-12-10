@@ -53,8 +53,8 @@ export type CallManagerOptions = {
   identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'>;
   /** The room's meeting, the oldest active one, without creating one (`CallsServiceClient.findCallRoomMeeting`). */
   findRoomMeeting: (roomId: string) => Promise<string | undefined>;
-  /** How many are in the room's meeting now, or undefined when calls-service cannot say. */
-  countRoomParticipants: (roomId: string) => Promise<number | undefined>;
+  /** How many are in the meeting now, or undefined when calls-service cannot say. */
+  countMeetingParticipants: (meetingId: string) => Promise<number | undefined>;
   /** The device's one SDK session, whose own-speech transcript the manager re-emits. */
   session: RealtimeKitSessionApi;
   /** The device's media; shared, so the manager neither opens nor closes it. */
@@ -62,6 +62,9 @@ export type CallManagerOptions = {
   /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
 };
+
+/** How long the lobby trusts the room's meeting it resolved; a room changes meeting only when the old one ends. */
+const PEEK_MEETING_TTL = 60_000;
 
 /**
  * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
@@ -133,7 +136,9 @@ export class CallManager extends Resource {
   private readonly _media: MediaServiceImpl;
   private readonly _joinRoom: JoinCallRoom;
   private readonly _findRoomMeeting: CallManagerOptions['findRoomMeeting'];
-  private readonly _countRoomParticipants: CallManagerOptions['countRoomParticipants'];
+  private readonly _countMeetingParticipants: CallManagerOptions['countMeetingParticipants'];
+  /** The room's meeting the lobby last counted, so each count is two calls-service requests rather than three. */
+  #peekMeeting?: { roomId: string; meetingId: string; resolved: number };
 
   //
   // Derived atoms for reactive UI subscriptions.
@@ -287,7 +292,7 @@ export class CallManager extends Resource {
     media,
     joinRoom,
     findRoomMeeting,
-    countRoomParticipants,
+    countMeetingParticipants,
   }: CallManagerOptions) {
     super();
     this._registry = registry;
@@ -296,7 +301,7 @@ export class CallManager extends Resource {
     this._media = media;
     this._joinRoom = joinRoom;
     this._findRoomMeeting = findRoomMeeting;
-    this._countRoomParticipants = countRoomParticipants;
+    this._countMeetingParticipants = countMeetingParticipants;
   }
 
   protected override async _open(): Promise<void> {
@@ -320,7 +325,15 @@ export class CallManager extends Resource {
 
   /** How many are in the room's meeting now, for the lobby; undefined when calls-service cannot say. */
   async peek(roomId: string): Promise<number | undefined> {
-    return this._countRoomParticipants(roomId);
+    const cached = this.#peekMeeting;
+    let meetingId =
+      cached?.roomId === roomId && Date.now() - cached.resolved < PEEK_MEETING_TTL ? cached.meetingId : undefined;
+    if (!meetingId) {
+      meetingId = await this._findRoomMeeting(roomId);
+      // A room with no meeting yet is not cached, so the first joiner's meeting is counted on the next poll.
+      this.#peekMeeting = meetingId ? { roomId, meetingId, resolved: Date.now() } : undefined;
+    }
+    return meetingId ? this._countMeetingParticipants(meetingId) : 0;
   }
 
   /**
@@ -575,7 +588,6 @@ export class CallManager extends Resource {
         videoEnabled: media.videoEnabled,
         screenshareEnabled: media.screenshareEnabled,
       },
-      activities: {},
     };
   }
 

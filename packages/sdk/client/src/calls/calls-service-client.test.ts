@@ -139,9 +139,8 @@ describe('CallsServiceClient', () => {
     await expect(client.joinCallRoom(ctx, { roomId: 'room', deviceKey: 'device' })).rejects.toThrow();
   });
 
-  test("counts who is in the room's meeting now", async ({ expect }) => {
-    const { client } = fakeEdge({
-      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+  test('counts who is in a meeting now', async ({ expect }) => {
+    const { client, requests } = fakeEdge({
       'GET /meetings/meeting-1/active-session': { id: 'session-1' },
       'GET /sessions/session-1/participants?page_no=1&per_page=100': {
         participants: [
@@ -152,26 +151,22 @@ describe('CallsServiceClient', () => {
       },
     });
 
-    expect(await client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(2);
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(2);
+    expect(requests).toHaveLength(2);
   });
 
-  test('a room with no meeting, or a meeting with no session, has nobody in it', async ({ expect }) => {
-    const empty = fakeEdge({ 'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [] });
-    expect(await empty.client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(0);
-
+  test('a meeting with no session has nobody in it', async ({ expect }) => {
     // calls-service answers 502 when RealtimeKit refuses the call, which it does for a meeting with no session.
-    const idle = fakeEdge({
-      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+    const { client } = fakeEdge({
       'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'refused', status: 502 }),
     });
-    expect(await idle.client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(0);
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(0);
   });
 
   test('an EDGE without the session routes cannot count', async ({ expect }) => {
     const { client } = fakeEdge({
-      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
       'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'not allowed', status: 404 }),
     });
-    expect(await client.countCallRoomParticipants(ctx, 'echo:/room')).toBeUndefined();
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBeUndefined();
   });
 });
