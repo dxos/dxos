@@ -6,6 +6,12 @@ version: 0.1.0
 
 A meeting management plugin for DXOS Composer that captures notes, transcribes audio in real time, and generates AI-powered summaries of meetings held inside a call or video session.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and activities the transcript follows, and `CallsCapabilities.CallMenu`, which carries the transcription toggle.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -58,7 +64,6 @@ component MeetingArticle
   actions:
     generateSummary() → void          # invokes op:Summarize
     regenerateSummary() → void        # same as generateSummary; label differs
-    toggleTranscription() → void      # invokes op:SetTranscription; offered while in this meeting's own call
   layout: |
     ┌─────────────────────────┐
     │  Notes section          │
@@ -76,7 +81,7 @@ component MeetingArticle
 ```
 
 ```mdl
-component MeetingsList
+component MeetingList
   desc: Companion panel shown alongside a call channel; lists all meetings in the space.
   props:
     channel: Channel                  # the call channel object providing space context
@@ -143,10 +148,11 @@ op SetTranscription
   desc: Turns transcription on or off for everyone in the call, as its own call activity (`TranscriptionPayload`), apart from the meeting activity.
   input:
     enabled: boolean
+    roomId?: string             # the call's anchor URI; when starting, activates the room's meeting (a new one for a channel)
   output: void
-  effects: [calls:activity]
+  effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: Both toggles invoke it, the channel call's and the one on MeetingArticle's toolbar.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room.
 ```
 
 ```mdl
@@ -165,13 +171,13 @@ op Summarize
 
 ```mdl
 feat F-1: Meeting Creation
-  uses: [Meeting, MeetingsList]
+  uses: [Meeting, MeetingList]
 
   req F-1.1: A new Meeting is created with an ISO timestamp and empty participants list.
   req F-1.2: The meeting is linked to a freshly created Transcript feed object.
   req F-1.3: Empty notes and summary Text objects are created and linked.
   req F-1.4:
-    when: meeting is created from the MeetingsList panel
+    when: meeting is created from the MeetingList panel
     then: meeting is immediately set as the active meeting
 ```
 
@@ -219,9 +225,10 @@ feat F-3: Real-Time Transcription
       never reorders the feed and a meeting selected mid-call still receives the segments that follow
 
   req F-3.6:
-    when: the user is in a Meeting's own call (started from its Call tab)
-    then: MeetingArticle's toolbar offers Start transcription (Stop once on), which invokes op:SetTranscription, as the
-      channel call's toggle does
+    when: the user is joined to a call (a Meeting's own room or a channel's)
+    then: the call article's menu offers Start transcription (Stop once on), contributed through
+      org.dxos.plugin.calls#CallsCapabilities.CallMenu; it invokes op:SetTranscription with the room, which makes the room's
+      meeting active first (a channel's call creates one when none is active and opens the transcript companion)
 
   req F-3.7:
     when: a transcript source other than a call writes (a simulated call)
@@ -262,11 +269,35 @@ feat F-6: Entity Extraction
 
   req F-6.1:
     when: entityExtraction setting is true and a transcript message arrives
-    then: Assistant annotates mentions of known objects (people, organisations) in the message
+    then: each mention of a person or organization in the space whose search finds one clear match is linked to it in the message
 
   req F-6.2:
     when: entityExtraction setting is false
     then: messages are stored without annotation enrichment
+
+  req F-6.3:
+    when: a mention matches several people or organizations equally, or none
+    then: it is left unlinked and kept on the message as a candidate
+```
+
+```mdl
+feat F-7: Meetings from Events
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-7.1:
+    when: an Event has no Meeting
+    then: its toolbar's menu offers Create meeting, which invokes op:Create with the event, making a Meeting named
+      after the event and linked to it, without opening it
+
+  req F-7.2:
+    when: an Event has a Meeting
+    then: the event's heading ends in a button labelled with the meeting's name, which opens it, and the toolbar's menu
+      offers Open meeting in place of Create meeting
+
+  req F-7.3:
+    when: the user is joined to a Meeting's own call, whose room is the meeting's URI
+    then: the meeting is offered as a companion, so the primary plank can hold the call while the meeting, and its
+      Transcript tab, show beside it
 ```
 
 ## Acceptance
@@ -361,13 +392,13 @@ test QA-1: Create a meeting, set it active, and generate a summary
     - no Meeting named "QA Meeting" exists — ABORT rather than deleting one this test did not create
   steps:
     - name: Create the meeting
-      do: In the call's MeetingsList panel, click "Create Meeting" and name it "QA Meeting".
+      do: In the call's MeetingList panel, click "Create Meeting" and name it "QA Meeting".
       invoke: [op:Create] { name: "QA Meeting", channel: $given.channel }
       capture: created
       expect: a Meeting named "QA Meeting" is returned, linked to an empty Transcript, notes Text, and summary Text
       assert: return !!$created.object && !!$created.object.transcript && !!$created.object.notes;
     - name: Set it active
-      do: (the MeetingsList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
+      do: (the MeetingList "Create Meeting" action does this automatically; selecting a row from the list does the same for an existing meeting)
       invoke: [op:SetActive] { object: $created.object }
       capture: active
       expect: MeetingArticle opens for "QA Meeting" and the call layer's activity payload carries its DXN
@@ -386,53 +417,65 @@ test QA-1: Create a meeting, set it active, and generate a summary
         error.
   after:
     - name: Delete the meeting
-      do: Right-click "QA Meeting" in the navtree (or its MeetingsList row) and choose Delete.
+      do: Right-click "QA Meeting" in the navtree (or its MeetingList row) and choose Delete.
       invoke: org.dxos.operation.space.removeObjects { objects: [$created.object], target: $given.space }
-      expect: the meeting leaves the MeetingsList and any open plank closes
+      expect: the meeting leaves the MeetingList and any open plank closes
 ```
 
 ```mdl
-test QA-2: A four-person meeting call, with notes taken during it
+test QA-2: From a calendar event to a four-person meeting call, with notes taken during it
   desc: |
-    The local user joins a Meeting's call after three colleagues have started, is greeted, they talk, and the local user
-    writes the action items into the meeting's notes. The colleagues are simulated participants
+    The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
+    then joins its call after three colleagues have started, is greeted, they talk, and the local user
+    writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated participants
     (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
     local camera and microphone are a fourth video, so the test needs no camera and no EDGE. The
     seam also carries the script's lines, which stand in for live transcription.
   actors: agent
-  covers: [F-1.1, F-1.2, T-1]
-  status: passing             # 2026-10-17, recorded by autocue/four-person-call.mjs with Higgsfield characters voiced by HeyGen, light mode; outline and transcript entry on each line's speaker
+  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, T-1]
+  status: passing             # 2026-12-09, recorded by autocue/four-person-call.mjs from the calendar, with face stills voiced by macOS `say` while HeyGen had no credits; outline and transcript entry on each line's speaker
   given:
     - an identity exists, with display name "Astrid Holm"
     - space: the Alien Labs sample space (plugin-debug template) is open
-    - plugin-calls and plugin-meeting are enabled — both default ON only in dev builds
+    - event: its Alien Labs calendar holds "Cairn dashboard plugin: scoping", with Astrid Holm, Lucía Ferreira, Ben
+      Achterberg and Tomás Vidal, and no meeting yet
+    - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
       `.agents/skills/autocue/scripts/conversation.mjs` from
       `autocue/fieldstone-dashboard.conversation.json`; the browser's camera and microphone play
       astrid's (`fake-media.mjs`), and the other three are served to the page, with
-      `lucia-screen.webm` (the screen Lucía shares); its `timeline.json` gives each line's speaker
+      `lucia-screen.webm` (the screen Lucía shares, recorded by `autocue/cache-hit-rate-screenshare.mjs`); its `timeline.json` gives each line's speaker
       id, start and text, and the screenshare's start
     - transcript: `timeline.json`'s `lines` as `{ speaker, start, text }`, each `speaker` id mapped to the
       participant's display name (`four-person-call.mjs` does this)
     - screen: `{ src: <lucia-screen.webm URL>, start: <timeline.json screenshares[0].start> }`
   steps:
-    - name: Create and open the meeting
-      do: Create a Meeting named "Cairn dashboard plugin: scoping" in the space and open it.
-      invoke: [op:Create] { name: "Cairn dashboard plugin: scoping", db: $given.space.db }
+    - name: Open the calendar
+      do: Open Calendars › Alien Labs in the sidebar.
+      expect: the calendar opens, its events listed newest first
+    - name: Find the event
+      do: Type "scoping" into the calendar's filter, then click the "Cairn dashboard plugin: scoping" event.
+      expect: the list narrows to that event, and the event opens in the companion
+    - name: Create the event's meeting
+      do: Choose Create meeting from the event's toolbar menu.
+      invoke: [op:Create] { event: $given.event }
       capture: created
-      expect: MeetingArticle opens with the Notes, Transcript, Summary and Call tabs
+      expect: the event's heading ends in a button labelled "Cairn dashboard plugin: scoping"
+    - name: Open the meeting
+      do: Click the meeting button at the end of the event's heading.
+      expect: MeetingArticle opens in the plank with the Notes, Transcript, Summary and Call tabs
     - name: Make the meeting active
       do: (no UI — test seam) Make the new meeting the active one, so the call's lines reach its transcript.
-      invoke: [op:SetActive] { object: $created }
+      invoke: [op:SetActive] { object: Obj($created.object.id) }
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
       invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
       expect: nothing visible yet — the participants appear on join
     - name: Join with camera and microphone on
-      do: Open the Call tab, turn the camera on, unmute, and click Join.
+      do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
       expect: |
         the grid shows four tiles named Astrid Holm, Lucía Ferreira, Ben Achterberg and Tomás Vidal,
         each playing its video; the toolbar's participant count reads 4
@@ -447,8 +490,8 @@ test QA-2: A four-person meeting call, with notes taken during it
     - name: Lucía shares her screen
       do: When Lucía's screenshare tile appears, a couple of seconds into her opening line, click its expand button.
       expect: |
-        the shared DXOS Architecture "Plugin metrics" sheet fills the call view, and its chart switches from
-        horizontal to vertical bars as Lucía edits it
+        the shared Alien Labs "Cache hit rate, last 60 days" sheet fills the call view, and Lucía opens its chart
+        and runs the pointer along it
     - name: The conversation runs
       do: Watch the call until the last line ("… Thanks, everyone.").
       expect: |
@@ -473,23 +516,23 @@ test QA-2: A four-person meeting call, with notes taken during it
 ```mdl
 test QA-4: A live call's transcript fills the meeting
   desc: |
-    The call path end to end against the preview EDGE: the Meeting story's `CallTranscription` variant joins the stories'
-    shared call room, turns transcription on, and RealtimeKit's transcript of the local speaker lands in the meeting's
+    The call path end to end against the preview EDGE: the Meeting story's Call tab joins its meeting's own call room,
+    turns transcription on from the call's menu, and RealtimeKit's transcript of the local speaker lands in the meeting's
     Transcript tab. The story binds its identity to a test account itself. Needs a network and a microphone.
   actors: human
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/Meeting` `CallTranscription` in isolation mode
+    - storybook serves `plugins/plugin-meeting/stories/Meeting` `Default` in isolation mode
   steps:
     - name: Join the call
-      do: Point at the call, and click Join in its toolbar.
+      do: Open the meeting's Call tab, point at the call, and click Join in its toolbar.
       expect: the lobby gives way to the participant grid, with the local participant's tile
     - name: Unmute
       do: Click Unmute in the call's toolbar.
       expect: the tile no longer shows the muted marker
     - name: Start transcription
-      do: Click Start transcription in the story's toolbar.
+      do: Click Start transcription in the call's toolbar.
       expect: the button turns to Stop transcription
     - name: Read the transcript
       do: Speak, and watch the meeting's Transcript tab.
@@ -518,8 +561,8 @@ test QA-5: Two tabs share one meeting through an invitation
       do: In each tab, open the Call tab and click Join.
       expect: each tab's grid shows two participants
     - name: Start transcription
-      do: In the host tab, click Start transcription in the meeting's toolbar.
-      expect: both tabs' toolbars turn to Stop transcription
+      do: In the host tab, click Start transcription in the call's toolbar.
+      expect: both tabs' call toolbars turn to Stop transcription
 ```
 
 ---
@@ -651,6 +694,142 @@ decision D-14: QA-4 covers only F-3.5: it starts transcription from the CallTran
   affects: [QA-4, QA-5]
   why: A flow's coverage claim must match what its steps exercise, and the QA dialect allows `actors: agent` only when every step names an operation.
   source: https://github.com/dxos/dxos/pull/14495
+```
+
+```mdl
+decision D-15: Entity extraction ([F-6]) finds names in each segment deterministically, with no model call.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-16: Only the space's people and organizations are linked, and a mention is linked only when one match out-ranks the rest; the others are kept as candidates ([F-6.3]). Fills in [D-15].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1, F-6.3]
+  why: F-6.1 names people and organizations, and linking a tied mention to the first hit links the wrong person as often as the right one.
+```
+
+```mdl
+decision D-17: The Transcript tab shows the transcript as a section, without its own recording toolbar; the meeting's toolbar is the only transcription control.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MeetingArticle]
+  why: The transcript's own toggle starts a separate recorder writing to the same feed as the call.
+```
+
+```mdl
+decision D-18: The Meeting stories' call variants are named `Default` (the call alone) and `Transcription` (the call beside this tab's meeting); QA-4 runs `Transcription`.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [QA-4]
+```
+
+```mdl
+decision D-19: The meetings list component is named `MeetingList`, matching the singular `<Noun>List` naming of other list components.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [MeetingList]
+```
+
+```mdl
+decision D-20: The Meeting stories are one story: the meeting on the left and its call on the right, with no CallSidebar; the call article's menu starts and stops transcription, and the duplicate toggles (MeetingArticle's toolbar item and the channel call's floating action) are removed.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [F-3.6, MeetingArticle, QA-4, QA-5]
+  supersedes: D-18
+```
+
+```mdl
+decision D-21: The story's call is the meeting's own room (its URI), so every tab joined to the space shares one call, and QA-4 runs the `Default` story. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-4]
+  why: A fixed shared room would separate the call from the meeting the transcript is written to.
+```
+
+```mdl
+decision D-22: op:SetTranscription takes the call's room: starting transcription makes the room's meeting active, or, for a channel's room with no active meeting, creates and adds one and opens the transcript companion, as the removed channel action did. Fills in [D-20].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SetTranscription, F-3.6]
+  why: The call menu's item only knows the room id, and the sink writes to the active meeting, so activation must follow from the room.
+```
+
+```mdl
+decision D-23: The Meeting story shows the meeting alone, without a second column for its call; the call is reached through the meeting's Call tab.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [QA-4, QA-5]
+  supersedes: D-20
+```
+
+```mdl
+decision D-24: The spec depends on org.dxos.plugin.calls, and refers to its call menu as org.dxos.plugin.calls#CallsCapabilities.CallMenu. op:SetTranscription checks that the caller is still joined to the room after each wait, so a lookup that outlives the call neither reactivates its meeting nor sets the activity on a later call.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: CallMenu is the calls plugin's capability; and leaving or switching rooms during the room lookup restored a meeting the call had cleared and could send another room's speech to it.
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-25: op:SetTranscription requests for a room are ordered: a later request supersedes a pending one, and a request goes stale if the call leaves or changes room while it waits, even when it rejoins the same room. A stale request writes nothing. A start that finds no meeting for the room leaves transcription off. Supersedes the joined-room check of [D-24].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetTranscription]
+  why: A Stop issued while an earlier Start was still resolving its meeting could be overwritten by that Start, leaving transcription on; and a Start with no meeting showed transcription on while every segment was dropped.
+  source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-26: QA-2 records the way into a meeting in Composer: in the calendar, find the event, create its meeting, open the meeting from the event's heading, and join its call; while joined, the call is the primary and the meeting is in the companion, whose own Transcript tab is the transcript. QA-2 starts from the calendar rather than from a meeting created off camera.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-2]
+  rejected:
+    - A separate test for the calendar half, with its own colleagues and voices: its call half repeated QA-2's.
+```
+
+```mdl
+decision D-27: F-7 states the behavior QA-2 now walks, as plugin-meeting already contributes it to the app graph: Create meeting on an Event with no Meeting, a button in the event's heading and Open meeting on one that has one, and the meeting as a companion only while joined to its own room. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.1, F-7.2, F-7.3, QA-2]
+  why: QA-2's steps exercise these behaviors, and no requirement described them, so the test had nothing to cover.
+```
+
+```mdl
+decision D-28: plugin-debug's Alien Labs calendar gains "Cairn dashboard plugin: scoping", later on the reference day, with Astrid, Lucía, Ben and Tomás, for QA-2 to start from. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: No event had QA-2's four people; one still to come carries no meeting notes, as the call has not happened yet.
+```
+
+```mdl
+decision D-29: QA-2 opens the meeting from the button at the end of the event's heading, which plugin-inbox shows once the event has a meeting, rather than from Open meeting in the toolbar's menu. F-7.2 names both.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [F-7.2, QA-2]
+```
+
+```mdl
+decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60 days" sheet and opens its chart, in place of the DXOS Architecture "Plugin metrics" sheet. Amends [D-2].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: The DXOS Architecture template no longer has a Plugin metrics sheet (#14610), and the call is about cache hit rates per customer, which this sheet charts.
 ```
 
 ## Appendix: Extension Definitions

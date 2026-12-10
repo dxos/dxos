@@ -12,7 +12,7 @@ CodeMirror extensions that highlight and complete it.
 | Tag | Attributes |
 | --- | --- |
 | `<Grid>` | `cols`, `rows`: the tracks it lays down, 1 to 12; `align` (`stretch`, `start`, `center`, `end`); `variant` (`default`, `flow`) |
-| `<Cell>` | `colSpan`, `rowSpan`: the tracks it covers |
+| `<Cell>` | `colSpan`, `rowSpan`: the tracks it covers; `align` (`start`, `center`, `end`): where its text is set; `fit` (`cover`, `contain`): how its image fills it; `role` (`body`, `header`, `footer`): what it is for, which sets the size of its text |
 | `<Card>` | `variant` (`default`, `outline`, `plain`), `tone`, `icon`, `colSpan`, `rowSpan` |
 | `<List>` | `variant` (`default`, `cards`, `steps`, `outline`, `flow`), `tone`, `active` |
 | `<Table>` | `variant` (`default`, `rows`, `cards`, `outline`), `tone` |
@@ -23,6 +23,9 @@ CodeMirror extensions that highlight and complete it.
 A `tone` (`accent`, `info`, `success`, `warning`, `error`, `neutral`) repaints the accent for the block and what it
 holds.
 
+Inside a `<Grid>` the markup may be indented, two spaces for each tag around a line; the indentation is taken out
+before the slide is read as markdown, so a cell's text indented with its tags is not code.
+
 A `<Grid>` fills the space the slide leaves it (`align="stretch"`, the default). With `align="start"`, `"center"` or
 `"end"` it takes the height of what it holds and stands at the top, the middle or the bottom of that space. Either way
 the cards of a row share one height.
@@ -30,7 +33,7 @@ the cards of a row share one height.
 `<Grid variant="flow">` draws an arrow in each gap between the children of a row, for a progression: into each child
 from the one beside it, and none into the first child of a row, whatever the children span. It is otherwise the grid,
 so its cards are one size and `align` places it. Its cards are narrower than a plain grid's, so a card's title is set
-at 48px in place of 56px, and its icon to match.
+at 48px in place of 64px, and its icon to match.
 A card in a flow grid does not clip what it holds, since its arrow stands outside it.
 
 A click tag (`<v-clicks>`, `<v-click>`, `<v-after>`) written straight inside a `<Grid>` is no box of its own: what it

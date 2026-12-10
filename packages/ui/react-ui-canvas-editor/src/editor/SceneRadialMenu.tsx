@@ -8,8 +8,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { type SceneMenuCommand, type SceneMenuItem } from '@dxos/react-ui-canvas';
 import { RadialMenu } from '@dxos/react-ui-menu';
 
-import { useSceneCommands, useSceneServices } from './aspects/index.ts';
-import { type CommandTable } from './commands.ts';
+import { useSceneCommands, useSceneDocument, useSceneServices } from './aspects/index.ts';
+import { type CommandTable, LOCKED_COMMANDS } from './commands.ts';
 import { type MenuLeadSection } from './config.ts';
 
 /** A ring entry: a command, or a submenu of commands. */
@@ -35,15 +35,20 @@ const LAYOUT_STEP = 360 / (RADIAL_LAYOUT.length + 1);
 
 /**
  * The menu's items for where it opened: every layout entry, so each keeps its direction; one the table does not offer
- * there is shown disabled rather than left out.
+ * there is shown disabled rather than left out. Locked, the commands that edit the scene are left out, as none can run:
+ * a submenu of them would be a slice that never opens.
  */
-export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenuItem[]): RadialMenu.ItemData[] => {
+export const radialMenuItems = (
+  table: CommandTable,
+  offered: readonly SceneMenuItem[],
+  readonly = false,
+): RadialMenu.ItemData[] => {
   const byId = new Map(offered.map((item) => [item.id, item]));
   const toItem = (id: SceneMenuCommand): RadialMenu.ItemData | undefined => {
     const item = byId.get(id);
     const command = table.get(id);
     const label = item?.label ?? command?.label;
-    return label === undefined
+    return label === undefined || (readonly && !LOCKED_COMMANDS.has(id))
       ? undefined
       : { id, label, icon: command?.icon, disabled: item?.disabled ?? true, testId: `radial-${id}` };
   };
@@ -91,15 +96,17 @@ const leadItem = (lead: MenuLeadSection): RadialMenu.ItemData => ({
  */
 export const SceneRadialMenu = ({ size }: Pick<RadialMenu.RootProps, 'size'>) => {
   const { atoms, commands } = useSceneCommands('SceneRadialMenu');
+  const { atoms: documentAtoms } = useSceneDocument('SceneRadialMenu');
   const { menuLead } = useSceneServices('SceneRadialMenu');
   const menu = useAtomValue(atoms.menu);
   const table = useAtomValue(atoms.table);
-  // The lead is read once as the menu opens: picking from it closes the menu.
-  const lead = useMemo(() => (menu ? menuLead?.(menu) : undefined), [menu, menuLead]);
+  const readonly = useAtomValue(documentAtoms.readonly);
+  // The lead is read once as the menu opens: picking from it closes the menu; it edits the link, so locked it is left out.
+  const lead = useMemo(() => (menu && !readonly ? menuLead?.(menu) : undefined), [menu, menuLead, readonly]);
   const items = useMemo(() => {
-    const commandItems = menu ? radialMenuItems(table, table.menuItems(menu.kind)) : [];
+    const commandItems = menu ? radialMenuItems(table, table.menuItems(menu.kind), readonly) : [];
     return lead ? [...commandItems, leadItem(lead)] : commandItems;
-  }, [menu, table, lead]);
+  }, [menu, table, lead, readonly]);
 
   // The ring opens where the right-click was; the editor's anchor is view-relative, so it is only the fallback.
   const pointerRef = useRef<RadialMenu.Point>(undefined);

@@ -41,6 +41,7 @@ import { findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
 import {
+  FloatingBar,
   InspectorPanel,
   NavigationToolbar,
   ReadonlyToggle,
@@ -289,7 +290,7 @@ const BottomBarProvider = ({ children }: PropsWithChildren) => {
   const bar = useMemo(
     () =>
       Object.values(parts).some(Boolean) && (
-        <div role='none' className='absolute inset-x-2 bottom-2'>
+        <FloatingBar classNames='inset-x-2 bottom-2'>
           <ActionToolbar
             {...menu}
             alwaysActive
@@ -297,7 +298,7 @@ const BottomBarProvider = ({ children }: PropsWithChildren) => {
             classNames={mx(menuBarClasses, 'w-full overflow-visible')}
             data-testid='scene-bar'
           />
-        </div>
+        </FloatingBar>
       ),
     [menu, parts],
   );
@@ -345,9 +346,9 @@ const useBottomBar = (part: BarPart, graph: ActionGraphProps | undefined): boole
 const OwnBar = ({ graph, classNames }: { graph: ActionGraphProps; classNames: string }) => {
   const menu = useMenuBuilder(() => graph, [graph]);
   return (
-    <div role='none' className={mx('absolute w-max', classNames)}>
+    <FloatingBar classNames={mx('w-max', classNames)}>
       <ActionToolbar {...menu} alwaysActive classNames={menuBarClasses} />
-    </div>
+    </FloatingBar>
   );
 };
 
@@ -380,9 +381,9 @@ const SceneEditorNavigation = ({ classNames = 'top-2 left-2' }: { classNames?: s
     [path, rootLayout, document, scene, open, fit],
   );
   return path.length === 0 ? null : (
-    <div className={mx('absolute w-max max-w-[50%]', classNames)}>
+    <FloatingBar classNames={mx('w-max max-w-[50%]', classNames)}>
       <NavigationToolbar actions={actions} />
-    </div>
+    </FloatingBar>
   );
 };
 
@@ -439,7 +440,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
     };
   }, [config]);
   return (
-    <div className={mx('absolute pointer-events-none', classNames)}>
+    <FloatingBar classNames={mx('pointer-events-none', classNames)}>
       <ToolRail
         groups={groups}
         dragData={dragData}
@@ -454,7 +455,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
         }}
         onToolChange={tools.commands.setTool}
       />
-    </div>
+    </FloatingBar>
   );
 };
 

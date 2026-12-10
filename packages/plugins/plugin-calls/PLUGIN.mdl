@@ -226,6 +226,16 @@ capability CallsCapabilities.CallTransportProvider
   multi: true
 ```
 
+```mdl
+capability CallsCapabilities.CallMenu
+  desc: |
+    Items another plugin adds to a call article's menu (e.g. plugin-meeting's Start/Stop transcription), so the calls
+    plugin knows nothing about them. `items(roomId)` is an atom of `CallMenuItem`s (`id`, menu action properties,
+    `run`), empty for a room an item does not apply to.
+  type: CallMenu
+  multi: true
+```
+
 ## Components
 
 ```mdl
@@ -233,6 +243,7 @@ component CallArticle
   desc: The in-call surface — participant grid plus floating toolbar.
   props:
     roomId: RoomId
+    attendableId?: string        # the plank's attention id, which enables its header toolbar
     fullscreen?: boolean
   state:
     self: Participant
@@ -240,6 +251,7 @@ component CallArticle
     audioTracksToPlay: MediaStreamTrack[]
   slots:
     toolbar?: ReactNode          # optional override; defaults to built-in Toolbar
+    menu: capability:CallsCapabilities.CallMenu   # header toolbar: every contribution's items for roomId
   actions:
     leave()
     pin(participant: Participant)
@@ -1015,6 +1027,24 @@ decision D-13: calls-service authenticates the identity only, as every service e
   affects: [service:MediaTransport, QA-1]
   why: Only identities may use the entrypoint, and the client already owns the room's state through the swarm, so calls-service needs no meeting logic of its own.
   source: https://github.com/dxos/dxos/pull/14186
+```
+
+```mdl
+decision D-14: Another plugin puts items into a call's menu through a calls capability keyed by room, and CallArticle shows them in its header toolbar.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-15: `CallMenu.items(roomId)` is an atom of items, each with menu action properties and a `run` callback, so an item can depend on call state (joined, which room) and hide itself where it does not apply. Fills in [D-14].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [capability:CallsCapabilities.CallMenu]
+  why: Contributors need the call manager's atoms to decide checked state and visibility, and an atom per room lets CallArticle subscribe once.
+  rejected:
+    - Graph actions on a call node: a meeting's call has no node of its own, only the meeting's room id.
 ```
 
 ## Appendix: Extension Definitions

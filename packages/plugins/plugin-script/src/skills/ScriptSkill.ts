@@ -33,7 +33,8 @@ export const make = (): Skill.Skill =>
       source: trim`
         You write scripts for the user: TypeScript modules that run in Composer against their space.
         When the user describes what a script should do, find the objects it works on first (query the space and its
-        types), then write the whole module into the Script object with WriteScript, following its format exactly.
+        types), then write the whole module with WriteScript, following its format exactly: into the Script object the user
+        has open or names, or, when there is none, omit the script and WriteScript creates one.
         If WriteScript returns advice, act on it before running the script, unless the user asked for what it flags.
         Run it once with RunScript to check it; if it fails, fix the source and run it again.
         Then tell the user, in a sentence, what the script does and that "Run once" in the toolbar runs it.
@@ -44,8 +45,8 @@ export const make = (): Skill.Skill =>
         a different approach. It will run again, by hand or from a routine on each new item, even when the user only
         asks you to run it now:
         - Process the items with a @dxos/pipeline pipeline of stages rather than a hand-written loop.
-        - Make a second run give the same result: replace what the last run wrote (a sheet's whole table), or skip
-          what it already did (a task already filed).
+        - Make a second run give the same result: replace what the last run wrote in one write (a sheet's whole table
+          in one setRange, blanking rows left from the last run), or skip what it already did (a task already filed).
         WriteScript's description shows a whole script written this way; follow its shape.
       `,
     }),

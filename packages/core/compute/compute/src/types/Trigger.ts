@@ -340,6 +340,13 @@ export interface Manager {
    * Fails with {@link TriggerNotResettableError} for a trigger that is not a feed trigger.
    */
   readonly resetTrigger: (options: ResetOptions) => Effect.Effect<void, TriggerNotResettableError>;
+
+  /**
+   * Run a local feed trigger now on the next batch after its cursor, moving the cursor past it as a fire
+   * does, whether or not the trigger is switched on. Does nothing when no item is waiting, and for a
+   * trigger that keeps no cursor here (another kind, or a remote one).
+   */
+  readonly runPending: (options: ResetOptions) => Effect.Effect<void>;
 }
 
 /**

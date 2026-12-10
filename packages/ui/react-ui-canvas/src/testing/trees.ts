@@ -5,11 +5,20 @@
 // Hierarchical drawings shared by the canvas's stories and tests: one square, a lattice, nested views shallow and deep,
 // a labelled frame, and objects placed across views.
 
-import { type InstanceNode, MAJOR_GRID, MAJOR_GRID_RATIO, type Node, type ViewId, formatColor } from '@dxos/scene';
+import {
+  type InstanceNode,
+  MAJOR_GRID,
+  MAJOR_GRID_RATIO,
+  type Node,
+  STYLE_HUES,
+  type ViewId,
+  type ViewNode,
+  formatColor,
+} from '@dxos/scene';
 
-import { type Box, ViewBuilder, type ViewTree } from '../builder/index.ts';
+import { type Box, type BuilderElement, ViewBuilder, type ViewTree } from '../builder/index.ts';
 import { type RenderList2D } from '../model/index.ts';
-import { DEFAULT_LATTICE, DEFAULT_SHAPE_SIZE, TONES, cellBounds } from '../utils/index.ts';
+import { DEFAULT_LATTICE, DEFAULT_LAYER, DEFAULT_SHAPE_SIZE, TONES, cellBounds } from '../utils/index.ts';
 
 /**
  * A square centred on the origin, with an unlabelled circle to its left and polygon to its right: something to
@@ -250,4 +259,165 @@ export const createObjectsTree = (): ViewTree => {
     ),
   });
   return { root: drawing.root, views: [...drawing.views, ...composites].map(toInstances) };
+};
+
+/** The four places of a two-by-two grid about the origin, in reading order. */
+const QUADRANTS = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: -1, y: 1 },
+  { x: 1, y: 1 },
+] as const;
+
+/** One hue per place in the grid, so a square's colour says which of its parent's four it is at every level. */
+const QUADRANT_HUES = ['blue', 'teal', 'amber', 'violet'] as const;
+
+/**
+ * Scene A and its views, `levels` deep, as four squares in a two-by-two grid on every level: A holds A1 to A4, and a
+ * view `id` holds `id-1` to `id-4`. A view on the last level holds A1 to A4 rather than views of its own, so the
+ * drawing closes on itself and zooming through the levels reaches the first views again.
+ */
+export const createFractalTree = (levels: number): ViewTree => {
+  const root: ViewId = 'A';
+  // A square's side and the gap between squares, whole major grid cells so the squares sit on the grid.
+  const side = 6 * MAJOR_GRID;
+  const offset = (side + MAJOR_GRID) / 2;
+  const view = (id: ViewId, scenes: readonly ViewId[]): RenderList2D => {
+    const nodes = scenes.map((scene, index): ViewNode => ({
+      kind: 'view',
+      id: scene,
+      z: `a${index}`,
+      layer: DEFAULT_LAYER.id,
+      center: { x: QUADRANTS[index].x * offset, y: QUADRANTS[index].y * offset },
+      size: { width: side, height: side },
+      scene,
+      overrides: { color: QUADRANT_HUES[index] },
+    }));
+    return {
+      id,
+      name: id,
+      nodes: Object.fromEntries(nodes.map((node) => [node.id, node])),
+      links: {},
+      layers: { [DEFAULT_LAYER.id]: DEFAULT_LAYER },
+    };
+  };
+  const top = QUADRANTS.map((_, index) => `${root}${index + 1}`);
+  const views: RenderList2D[] = [view(root, top)];
+  const visit = (id: ViewId, level: number) => {
+    if (level >= levels) {
+      views.push(view(id, top));
+      return;
+    }
+    const children = QUADRANTS.map((_, index) => `${id}-${index + 1}`);
+    views.push(view(id, children));
+    children.forEach((child) => visit(child, level + 1));
+  };
+  top.forEach((id) => visit(id, 1));
+  return { root, views };
+};
+
+/** A generator of numbers in [0, 1) that repeats for the same seed (mulberry32 over the seed's FNV-1a hash). */
+const seededRandom = (seed: string): (() => number) => {
+  let state = 2166136261;
+  for (let index = 0; index < seed.length; index++) {
+    state = Math.imul(state ^ seed.charCodeAt(index), 16777619);
+  }
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** Hues for the varied drawing's elements; neutral is left out so every box reads as coloured. */
+const VARIED_HUES = STYLE_HUES.filter((hue) => hue !== 'neutral');
+
+/** A box on the major grid, in whole cells. */
+type CellBox = { col: number; row: number; cols: number; rows: number };
+
+/**
+ * Up to `count` boxes of 3–8 by 2–6 major cells placed at random in a field of cells, two cells apart so links
+ * have gutters to run in; centred on the origin, in px.
+ */
+const scatterBoxes = (random: () => number, count: number): Box[] => {
+  const between = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  const gap = 2;
+  const field = { cols: 24, rows: 16 };
+  const placed: CellBox[] = [];
+  for (let index = 0; index < count; index++) {
+    const cols = between(3, 8);
+    const rows = between(2, 6);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const box = { col: between(0, field.cols - cols), row: between(0, field.rows - rows), cols, rows };
+      const clear = placed.every(
+        (other) =>
+          box.col + box.cols + gap <= other.col ||
+          other.col + other.cols + gap <= box.col ||
+          box.row + box.rows + gap <= other.row ||
+          other.row + other.rows + gap <= box.row,
+      );
+      if (clear) {
+        placed.push(box);
+        break;
+      }
+    }
+  }
+  const left = Math.min(...placed.map((box) => box.col));
+  const top = Math.min(...placed.map((box) => box.row));
+  const right = Math.max(...placed.map((box) => box.col + box.cols));
+  const bottom = Math.max(...placed.map((box) => box.row + box.rows));
+  // Whole cells, so the boxes stay on the major grid once centred.
+  const shift = { col: Math.round((left + right) / 2), row: Math.round((top + bottom) / 2) };
+  return placed.map((box) => ({
+    x: (box.col - shift.col) * MAJOR_GRID,
+    y: (box.row - shift.row) * MAJOR_GRID,
+    width: box.cols * MAJOR_GRID,
+    height: box.rows * MAJOR_GRID,
+  }));
+};
+
+/** A chain through `ids` in a random order, with one more link across it half the time. */
+const scatterLinks = (random: () => number, ids: readonly string[]): BuilderElement[] => {
+  // Fisher–Yates, as a sort with a random comparator depends on the engine's sort.
+  const order = [...ids];
+  for (let index = order.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    [order[index], order[other]] = [order[other], order[index]];
+  }
+  const links = order.slice(1).map((id, index) => ViewBuilder.link('smart', order[index], id));
+  if (order.length > 2 && random() < 0.5) {
+    links.push(ViewBuilder.link('smart', order[0], order[order.length - 1]));
+  }
+  return links;
+};
+
+/**
+ * Scene A and its views, `levels` deep, each laid out differently: a view `id` holds 2–4 views `id-1`, `id-2`, … of
+ * different sizes, scattered and linked at random with `id` as the seed, so a view is the same on every run. A view
+ * on the last level holds 2–4 linked shapes instead.
+ */
+export const createVariedTree = (levels: number): ViewTree => {
+  const contents = (id: ViewId, level: number): BuilderElement[] => {
+    const random = seededRandom(id);
+    const boxes = scatterBoxes(random, 2 + Math.floor(random() * 3));
+    const hue = () => VARIED_HUES[Math.floor(random() * VARIED_HUES.length)];
+    const ids = boxes.map((_, index) => `${id}-${index + 1}`);
+    const elements: BuilderElement[] =
+      level < levels
+        ? boxes.map((box, index) =>
+            ViewBuilder.view(ids[index], contents(ids[index], level + 1))
+              .name(ids[index])
+              .at(box)
+              .properties({ overrides: { color: hue() } }),
+          )
+        : boxes.map((box, index) =>
+            (random() < 0.5 ? ViewBuilder.rect(ids[index], box) : ViewBuilder.ellipse(ids[index], box)).properties({
+              label: ids[index],
+              overrides: { color: hue() },
+            }),
+          );
+    return [...elements, ...scatterLinks(random, ids)];
+  };
+  return ViewBuilder.view('A', contents('A', 0)).name('A').build();
 };

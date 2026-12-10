@@ -98,14 +98,15 @@ const addTransactions = FinanceOperation.AddTransactions.pipe(
     Effect.fnUntraced(function* (input) {
       received.push(input);
       const portfolio = input.portfolio ? yield* Database.load(input.portfolio) : undefined;
-      const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;
-      const account = input.account ? yield* Ledger.findOrCreateAccount(input.account, portfolio) : undefined;
+      const account = input.account
+        ? yield* Ledger.findOrCreateAccount(input.account, portfolio)
+        : yield* Ledger.unassignedAccount(portfolio);
       const added = yield* Ledger.appendTransactions(
-        feed,
+        account,
         input.transactions.map(({ id, ...fields }) =>
           Finance.makeTransaction({
             ...fields,
-            ...(account ? { account: Ref.make(account) } : {}),
+            account: Ref.make(account),
             ...(id ? { key: { source: 'test', id } } : {}),
           }),
         ),
@@ -176,8 +177,7 @@ describe('BANK_TRANSFERS_SCRIPT', () => {
       expect(first.transfers).toBe(9);
       expect(first.added).toBe(first.transfers);
 
-      const feed = yield* Database.load(portfolio.feed);
-      const transactions = yield* Ledger.items(feed, Finance.Transaction);
+      const transactions = yield* Ledger.items(portfolio, Finance.Transaction);
       expect(transactions).toHaveLength(first.transfers);
       expect(new Set(transactions.map(({ kind }) => kind))).toEqual(new Set(['deposit', 'transfer']));
       // What the script sent is a valid AddTransactions input, by plugin-finance's own schema.
@@ -204,7 +204,7 @@ describe('BANK_TRANSFERS_SCRIPT', () => {
       // A second run finds every transfer recorded.
       const second = yield* Operation.invoke(script, {});
       expect(second.added).toBe(0);
-      expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(first.transfers);
+      expect(yield* Ledger.items(portfolio, Finance.Transaction)).toHaveLength(first.transfers);
       expect(Obj.instanceOf(Finance.Portfolio, portfolio)).toBe(true);
     }, Effect.provide(testLayer)),
   );

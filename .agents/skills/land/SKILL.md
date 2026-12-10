@@ -101,6 +101,11 @@ Print this checklist and keep it updated throughout the session.
 
 ## Step 6 — Fix CI failures
 
+A failure blocks the land whoever caused it, so fix it here — pre-existing breakage on `main` that this PR
+merely surfaces included (CI is affected-scoped, so a PR that touches a widely-depended package runs suites
+`main` never does). Do not stop to ask whether to fix it or wait for someone else; ask only when the fix is a
+design decision or far outside the PR's area.
+
 For each failing check:
 
 1. Identify the failing job and step from CI logs.

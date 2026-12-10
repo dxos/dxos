@@ -10,9 +10,12 @@ comes back to it, or the value it returns when it prints nothing.
   (plugin-assistant `F-5.4`, `F-5.5`, decision `D-32`). The app supplies the engine: the Effect
   dialect, with the code in a Web Worker on its own ECHO client (`composer-app/src/plugin-defs.tsx`).
   Without the chunk or a client it falls back to tool calling, never to running code in the page.
-- **`dx eval`**: runs one program in either dialect. `dx eval --instructions` prints the API
+- **`dx eval`**: runs one program in either dialect, as a script process on a worker thread
+  (`evaluate`, the call the `eval` tool makes). `dx eval --instructions` prints the API
   reference with the profile's types and operations listed, which an agent looks up through the
   Skill Manager instead.
+- **`dx mcp serve --code-mode`**: `runScript` runs the Effect dialect through the same `evaluate`, on the same
+  worker-thread sandbox, with each operation behind the MCP skill gate.
 - **`assistant-evals`**: `code-mode.eval.ts` runs the same tasks with tool calling and both dialects.
 
 ## One turn
@@ -32,13 +35,14 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
    each enabled skill, and has the code read their instructions with `read` and find operations with
    `search`. No other skill, operation or type is listed.
 4. Calls the model. A text answer ends the request; an `eval` call runs in the sandbox and the loop
-   repeats, up to `maxTurns`.
+   repeats, until `maxTurns` when it is set (it is not by default). Past it, the model gets calls without
+   tools to write its answer.
 
 ## The `eval` tool
 
-- **Input** is `code`; the **result** is what the code printed, or the value it returned when it
-  printed nothing, cut at 8,000 characters (`maxOutput`). `console.log`, `info`, `warn`, `error`,
-  `debug` and `dir` print their values into the same output, in every sandbox. In the Effect dialect
+- **Input** is a short `title` (what the program does, in the user's terms) and `code`; the
+  **result** is what the code printed, or the value it returned when it printed nothing, cut at
+  8,000 characters (`maxOutput`). `console.log`, `info`, `warn`, `error`, `debug` and `dir` print their values into the same output, in every sandbox. In the Effect dialect
   they print a value as it is: only `yield* print` adds an object's relation hints. A program that
   printed and returned nothing is told it ran, so the model does not run it again to see what
   happened.
@@ -47,8 +51,9 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
 - **`print(obj)`** shows an object as a card: type, id, label and fields, references as
   `→ type id "label"`. A card can also count the object's relations, children and referrers, with
   the code that fetches each (`print` in the Effect dialect, `describe` in the plain one).
-- **In the chat**, each `eval` call is labelled after the operations its code names, and its result
-  records which operations ran (`ToolResult.invocations`: keys and failures, not outputs).
+- **In the chat**, each `eval` call is labelled with its title, or after the operations its code
+  names when it has none (a call recorded before titles), and its result records which operations
+  ran (`ToolResult.invocations`: keys and failures, not outputs).
   `ensureReplySent` reads that record to see a reply sent from code. The model never sees it.
 
 ## Dialects
@@ -106,7 +111,8 @@ Listing every skill, operation and type, each operation as a tool, is what tool 
 runs when code mode is off (the default; `Settings.codeMode` turns it on); there the Skill
 Manager lists every skill in its instructions.
 
-The lookups are `querySkills`, `queryOperations`, `queryTypes` and `enableSkills`. The Skill
+The lookups are `querySkills`, `queryOperations`, `queryTypes`, `enableSkills`, `askToEnablePlugin`, `createSkill` and
+`updateSkill`. The Skill
 Manager's MCP connection operations are not among them: a conversation gets those only by binding
 the Skill Manager, as under tool calling, so an agent cannot add or turn on an MCP server it was not
 given. A bound Skill Manager is stated in its code-mode form, since its own instructions list every
@@ -120,6 +126,9 @@ The model looks the rest up from code, a level of detail at a time:
 | `queryOperations` | `query` searches the operations of the skills it can use by what they do; `skill` lists one skill's. | `keys`: each operation's full description and input, refs as `Ref<typename>`.  |
 | `queryTypes`      | Every type's typename, DXN and kind; `query` searches type and field names.                          | `typenames`: their fields, every variant of a union spelled out.               |
 | `enableSkills`    |                                                                                                      | Enables skills an agent may enable; see below for when their operations resolve. |
+| `askToEnablePlugin` |                                                                                                    | For a plugin `search` lists as installed but not enabled: returns the `plugin-prompt` the model puts in its reply. The user's click enables the plugin; the agent never does. |
+| `createSkill` | | Creates a skill in the space from markdown instructions (e.g. the user's preferences) and enables it here. |
+| `updateSkill` | | Appends to (`append`) or replaces (`instructions`) a space skill's instructions. |
 
 A typical request uses the enabled skills directly. One that needs more: `queryOperations({ query })`
 to find an operation, `queryOperations({ keys })` for its input, `enableSkills` if its skill is not

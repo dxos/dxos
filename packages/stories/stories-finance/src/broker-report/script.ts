@@ -5,14 +5,14 @@
 import type * as Prompt from 'effect/ai/Prompt';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as FileOperation from '@dxos/plugin-file/FileOperation';
 import * as FinanceOperation from '@dxos/plugin-finance/FinanceOperation';
 
 import { ACCOUNT_NUMBER, BROKER, STATEMENT_ROWS } from './statement.ts';
 
-const READ = Operation.toolName(FileOperation.Read);
-const ADD = Operation.toolName(FinanceOperation.AddTransactions);
+const READ = Skill.toolName(FileOperation.Read);
+const ADD = Skill.toolName(FinanceOperation.AddTransactions);
 
 /** The objects the script names, as URIs; read when a turn is emitted, since the story creates them at load. */
 export type ScriptTargets = { readonly file: string; readonly portfolio: string };

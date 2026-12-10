@@ -14,7 +14,7 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { capabilities } from '@dxos/assistant-toolkit/testing';
 import * as Agent from '@dxos/compute/Agent';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { Feed, Filter, Obj } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
@@ -61,7 +61,7 @@ let slideUri: string | undefined;
  * and the harness's side calls (naming the chat) get a line. Only the model is fake; the tool runs for real.
  */
 const script: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => {
-  const tool = Operation.toolName(PresenterOperation.GenerateSlideImage);
+  const tool = Skill.toolName(PresenterOperation.GenerateSlideImage);
   if (!request.tools.includes(tool)) {
     return { parts: [ScriptedLanguageModel.text('Slide image')] };
   }
@@ -215,6 +215,11 @@ export const Default: Story = {};
 export const GenerateImage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    // The editor's mode is kept per user, so the slide is drawn only once it is picked here.
+    const slideMode = await canvas.findByTestId('presenter.slide-toolbar.mode.slide', undefined, { timeout: 10_000 });
+    if (slideMode.getAttribute('data-state') !== 'on') {
+      await userEvent.click(slideMode);
+    }
     await submitPrompt(canvasElement, PROMPT);
     await expect(await canvas.findByText(REPLY, undefined, { timeout: 30_000 })).toBeInTheDocument();
     // The slide holds the generated image (as the preview renders it) and switched to a layout that places it.

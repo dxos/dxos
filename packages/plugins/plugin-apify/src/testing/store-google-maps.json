@@ -1,0 +1,437 @@
+{
+  "data": {
+    "total": 3,
+    "count": 3,
+    "offset": 0,
+    "limit": 3,
+    "desc": false,
+    "items": [
+      {
+        "id": "WnMxbsRLNbPeYL6ge",
+        "title": "\ud83d\udce9\ud83d\udccd Google Maps Email Extractor",
+        "name": "google-maps-with-contact-details",
+        "username": "lukaskrivka",
+        "description": "Extract Google Maps contact details. Scrape websites of Google Maps places for contact details and get email addresses, website, location, address, zipcode, phone number, social media links. Export scraped data, run the scraper via API, schedule and monitor runs or integrate with other tools.",
+        "userFullName": "Luk\u00e1\u0161 K\u0159ivka",
+        "categories": [
+          "GENERATE_LEADS",
+          "EMAIL_PHONE_EXTRACTION",
+          "B2B_AND_COMPANY_DATA",
+          "MAPS_AND_LOCAL_BUSINESSES",
+          "GOOGLE",
+          "GOOGLE_MAPS",
+          "PLACES",
+          "COMPANY_DATA",
+          "CONTACT_DETAILS",
+          "PROFILES",
+          "RUN"
+        ],
+        "isVerified": true,
+        "currentPricingInfo": {
+          "pricingModel": "PAY_PER_EVENT",
+          "pricingPerEvent": {
+            "actorChargeEvents": {
+              "place-scraped": {
+                "eventTitle": "Scraped place",
+                "eventDescription": "Cost per place successfully scraped from Google Maps.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.005
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.004
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.003
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0021
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0013
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.00079
+                  }
+                },
+                "isPrimaryEvent": true
+              },
+              "filter-applied": {
+                "eventTitle": "Add-on: Filter applied",
+                "eventDescription": "Extra cost per place for each filter applied (e.g. category, title match, minimum stars, website availability, or skipping closed places). Final price = places scraped * filter price * number of filters.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.0015
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.001
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.00075
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.00053
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.00032
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.00019
+                  }
+                }
+              },
+              "place-details-scraped": {
+                "eventTitle": "Add-on: Additional place details scraped",
+                "eventDescription": "Flat cost per place to retrieve additional place details (e.g. table reservation data, web results, or max questions). The price remains the same no matter how many details you select.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.003
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.002
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0015
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.001
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.00065
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.00038
+                  }
+                }
+              },
+              "contact-details-scraped": {
+                "eventTitle": "Add-on: Company contacts enrichment",
+                "eventDescription": "Extra cost per place for finding the associated web page and extracting contact information (e.g. social media accounts or company email).",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.0025
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.002
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0015
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.001
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.00065
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.00038
+                  }
+                }
+              },
+              "lead-scraped": {
+                "eventTitle": "Add-on: Business leads enrichment",
+                "eventDescription": "Cost per successfully extracted business lead. Get key prospect details: full name, work email, phone number, job title, and LinkedIn profile. Enable the 'scrape places with website' filter to only show places that have an active website.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.1
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.0075
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0065
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0055
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0045
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0039
+                  }
+                }
+              },
+              "lead-email-verified": {
+                "eventTitle": "Add-on: Email verification",
+                "eventDescription": "Cost per decisive email verification (valid, invalid, or disposable). You are not charged for catch-all, unknown, or error results.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.1
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.004
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.003
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.002
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0015
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0012
+                  }
+                }
+              },
+              "social-profile-scraped": {
+                "eventTitle": "Add-on: Social media profile enrichment",
+                "eventDescription": "Flat cost per 1,000 social media profiles enriched with detailed data (e.g., follower counts, profile name, description). This price applies to the total number of profiles enriched, regardless of how many different platforms (Facebook, TikTok, etc.) you select.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.1
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.01
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.009
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0075
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0059
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0045
+                  }
+                }
+              },
+              "apify-actor-start": {
+                "eventTitle": "Actor Start",
+                "eventDescription": "Charged when the Actor starts running. Number of events charged depends on Actor memory (one event per GB, minimum one event).",
+                "isOneTimeEvent": true,
+                "eventPriceUsd": 5e-5
+              }
+            }
+          }
+        },
+        "stats": {
+          "totalUsers": 96188,
+          "totalRuns": 2285764,
+          "totalUsers7Days": 606,
+          "totalUsers30Days": 1826,
+          "totalUsers90Days": 5349,
+          "actorReviewRating": 4.639703553869839,
+          "actorReviewCount": 221
+        },
+        "url": "https://apify.com/lukaskrivka/google-maps-with-contact-details"
+      },
+      {
+        "id": "AabCualFIriz3X6Fs",
+        "title": "Google Maps Scraper",
+        "name": "google-maps",
+        "username": "vortex_data",
+        "description": "Stop wasting your budget on slow, resource-heavy browser-based scrapers. This is the fastest, most cost-effective, and data-rich Google Maps scraper on Apify, designed for high-scale lead generation and market research.",
+        "userFullName": "VortexData",
+        "categories": [
+          "GENERATE_LEADS",
+          "COLLECT_AND_DISTRIBUTE_CONTENT",
+          "MAP_BUSINESSES_BY_TYPE_AND_LOCATION",
+          "LOCAL_BUSINESS_PROSPECTING",
+          "MAPS_AND_LOCAL_BUSINESSES",
+          "GOOGLE",
+          "GOOGLE_MAPS",
+          "PLACES",
+          "REVIEWS",
+          "CONTACT_DETAILS",
+          "RUN"
+        ],
+        "isVerified": true,
+        "currentPricingInfo": {
+          "pricingModel": "PAY_PER_EVENT",
+          "pricingPerEvent": {
+            "actorChargeEvents": {
+              "apify-default-dataset-item": {
+                "eventTitle": "Place scraped",
+                "eventDescription": "Charged for every unique Google Maps place pushed to the dataset.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.001
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.0009
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0008
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0007
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0007
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0007
+                  }
+                },
+                "isPrimaryEvent": true
+              },
+              "place-with-contact-details": {
+                "eventTitle": "Place with contact details",
+                "eventDescription": "Charged when website enrichment finds at least one email or social media URL.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.0015
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.0014
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0013
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0012
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0012
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0012
+                  }
+                }
+              },
+              "place-with-details": {
+                "eventTitle": "Place with full details",
+                "eventDescription": "Charged once per place enriched from its own Maps page: full-week hours, star breakdown, popular times, editorial summary. Only when the details add-on is on.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.001
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.0009
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.0008
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0007
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0007
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0007
+                  }
+                }
+              },
+              "place-with-images": {
+                "eventTitle": "Place with full photo gallery",
+                "eventDescription": "Charged once per place whose complete photo gallery was fetched from its Maps page. The few photos a search result already carries stay free.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.00025
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.00024
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.00022
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0002
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0002
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0002
+                  }
+                }
+              },
+              "review-scraped": {
+                "eventTitle": "Review scraped",
+                "eventDescription": "Charged for each Google Maps review attached to a dataset row.",
+                "isOneTimeEvent": false,
+                "eventTieredPricingUsd": {
+                  "FREE": {
+                    "tieredEventPriceUsd": 0.00025
+                  },
+                  "BRONZE": {
+                    "tieredEventPriceUsd": 0.00024
+                  },
+                  "SILVER": {
+                    "tieredEventPriceUsd": 0.00022
+                  },
+                  "GOLD": {
+                    "tieredEventPriceUsd": 0.0002
+                  },
+                  "PLATINUM": {
+                    "tieredEventPriceUsd": 0.0002
+                  },
+                  "DIAMOND": {
+                    "tieredEventPriceUsd": 0.0002
+                  }
+                }
+              },
+              "apify-actor-start": {
+                "eventTitle": "Actor Start",
+                "eventDescription": "Charged when the Actor starts running. Number of events charged depends on Actor memory (one event per GB, minimum one event).",
+                "isOneTimeEvent": true,
+                "eventPriceUsd": 5e-5
+              }
+            }
+          }
+        },
+        "stats": {
+          "totalUsers": 5638,
+          "totalRuns": 218266,
+          "totalUsers7Days": 293,
+          "totalUsers30Days": 716,
+          "totalUsers90Days": 1920,
+          "actorReviewRating": 4.787969954755806,
+          "actorReviewCount": 21
+        },
+        "url": "https://apify.com/vortex_data/google-maps"
+      },
+      {
+        "id": "YcEbOuZR2CaxXznyD",
+        "title": "Google Maps Scraper",
+        "name": "google-maps-scraper",
+        "username": "epctex",
+        "description": "Effortlessly gather places data from Google Maps using our advanced scraper. Search by keyword or location, retrieve reviews, and analyze insights for informed decisions. Fast, customizable, and reliable. Get valuable location information with ease.",
+        "userFullName": "epctex",
+        "categories": [
+          "BRAND_MONITORING",
+          "COLLECT_AND_DISTRIBUTE_CONTENT",
+          "MAP_BUSINESSES_BY_TYPE_AND_LOCATION",
+          "COLLECT_REVIEWS_AND_RATINGS",
+          "MAPS_AND_LOCAL_BUSINESSES",
+          "GOOGLE_MAPS",
+          "REVIEWS",
+          "PLACES",
+          "CONTACT_DETAILS",
+          "RUN"
+        ],
+        "isVerified": true,
+        "currentPricingInfo": {
+          "pricingModel": "FREE"
+        },
+        "stats": {
+          "totalUsers": 2740,
+          "totalRuns": 22894,
+          "totalUsers7Days": 15,
+          "totalUsers30Days": 34,
+          "totalUsers90Days": 94,
+          "actorReviewRating": 4.015416199037373,
+          "actorReviewCount": 15
+        },
+        "url": "https://apify.com/epctex/google-maps-scraper"
+      }
+    ]
+  }
+}

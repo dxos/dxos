@@ -264,7 +264,8 @@ const buildPromises = platforms.map(async ({ target, platform, arch, ext }) => {
 
   // Compile binary.
   const result = await Bun.build({
-    entrypoints: ['./src/bin.ts'],
+    // The worker is a second entrypoint because a compiled binary can only start a thread from a file it embeds.
+    entrypoints: ['./src/bin.ts', './src/workers/code-mode-worker.ts'],
     target: 'bun',
     plugins: [
       solidPlugin,

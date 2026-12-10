@@ -7,6 +7,7 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { type Database, Filter, Obj, Ref } from '@dxos/echo';
 import { type DXN } from '@dxos/keys';
 import * as AgentOperation from '@dxos/plugin-agent/AgentOperation';
@@ -341,7 +342,7 @@ export const TRANSCRIPT_FACTS = [
   },
 ] as const;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 const { text, toolCall } = ScriptedLanguageModel;
 
 /** The text of a prompt message's text parts. */

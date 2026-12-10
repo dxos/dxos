@@ -6,13 +6,13 @@
 
 import * as Schema from 'effect/Schema';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
-import * as ShellService from '@dxos/compute/ShellService';
 import { DXN } from '@dxos/echo';
 
 /**
  * Makes a Claude subscription token on this computer by running `claude setup-token`, which signs the person
- * in through their browser. Runs only where a host provides `ShellService`.
+ * in through their browser. Runs only where the runtime has a host machine (`MachineService.host`).
  */
 export const CreateSetupToken = Operation.make({
   meta: {
@@ -23,5 +23,5 @@ export const CreateSetupToken = Operation.make({
   },
   input: Schema.Void,
   output: Schema.Struct({ token: Schema.String }),
-  services: [ShellService.ShellService],
+  services: [MachineService.MachineService],
 });

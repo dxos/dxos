@@ -93,7 +93,8 @@ const failingValue = (cause: Cause.Cause<unknown>): unknown =>
  *
  * A user dismissing an interactive prompt (a passkey ceremony, an aborted signal) fails the process
  * but is not a defect, so it reports at `info` — at `error` it swamps the production error stream
- * and hides real regressions (DX-1281).
+ * and hides real regressions (DX-1281). Likewise a script that ran and failed (`Operation.ScriptFailure`):
+ * the failure is the script's answer, which its caller reads.
  *
  * The failing value is passed as `error` rather than only as pretty-printed text because the log
  * pipeline walks its `cause` chain, while `Cause.pretty` flattens to the outermost reason — the same
@@ -104,6 +105,8 @@ const logFailure = (pid: Process.ID, key: string, cause: Cause.Cause<unknown>): 
   const entry = { pid, key, error, cause: Cause.pretty(cause) };
   if (isCancellation(error)) {
     log.info('lifecycle: cancelled', entry);
+  } else if (Operation.ScriptFailure.is(error)) {
+    log.info('lifecycle: script failed', entry);
   } else {
     log.error('lifecycle: failed', entry);
   }

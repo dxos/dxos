@@ -153,16 +153,19 @@ writes in also turns up on the calendar.
 - Tags: `inbox` on all but 30 archived messages (15 in settled background threads, the 15 oldest
   automated), `sent` on Astrid's, `starred` on 5, `important` on the customer threads, `promotions` on
   the 8 newsletter issues, `updates` on the other 42 automated messages.
-- 5 thread summaries in the annotations feed, one each for `northpineSso`, `meridianSecurity`,
-  `okapiIncident`, `stripeBilling`, `offsite`.
+- 2 thread summaries in the annotations feed, for `northpineSso` and `offsite`. The projects
+  partial adds the summaries of `meridianSecurity`, `okapiIncident` and `stripeBilling`, which link
+  its documents.
 - 10 message summaries in the annotations feed, one for each of the 10 most recent messages
   (`message-summaries.ts`): the gist, key points, asks and deadlines, and suggested next actions.
+- Every summary links the people and organizations it names, and the Sales pipeline board where it
+  mentions it, as `[label](echo:///<id>)`, so the inbox shows each as a chip whose card opens on hover.
 
 ### Calendar
 
 - 1 `Calendar` "Alien Labs", the only calendar in the space. `Calendar` has no owner field: every
-  `Event.owner` is Astrid. 171 `Event`s from −182d to +90d: 153 up to
-  the reference date and 18 after it, so the past is dense and the next three months are a light
+  `Event.owner` is Astrid. 172 `Event`s from −182d to +90d: 153 up to
+  the reference date and 19 after it, so the past is dense and the next three months are a light
   schedule. Attendees are `Actor`s with `contact: Ref<Person>`; no event has more than 5.
 - `Event` has no recurrence field, so each repeating series is stored as one `Event` per
   occurrence. Occurrences of a series share title, time of day, duration and attendees, except that
@@ -178,11 +181,12 @@ writes in also turns up on the calendar.
   - `oncall` On-call handoff, weekly on Friday at 15:00, Anika and the incoming engineer, 27
   - `productReview` Product review, monthly, Astrid, Lucía, Ben, Kofi, June, 6
   - `northpineSync` Northpine sync, monthly, Grace, Marcus, Astrid, June, 6
-- One-off events, 28:
+- One-off events, 29:
   - Past: Cairn 1.7 release (all-day, −75d, Astrid, Omar, Felix, Anika, Kofi), Northpine SSO kickoff (−40d), Okapi postmortem review
     (−26d), Stripe billing working session (−20d), Hana onboarding day one (−14d), Meridian security
     review (−6d), 2 interviews (−30d, −9d)
-  - Upcoming: Cairn 1.8 release (all-day, +2d, Astrid, Omar, Felix, Kofi and Sofia, whose partner
+  - Upcoming: `dashboardScoping` Cairn dashboard plugin: scoping (reference date 17:00, Astrid, Lucía, Ben,
+    Tomás; from issue #407), Cairn 1.8 release (all-day, +2d, Astrid, Omar, Felix, Kofi and Sofia, whose partner
     listing goes live with it), Brightwater intro call (+5d), 2 interviews (+7d, +9d), Cloudflare commit
     and architecture review (+6d, from both Cloudflare threads), Northpine QBR (+12d), Okapi alerting follow-up (+7d 16:00, Nadia, Sam,
     Omar, Astrid), `salesReview` Sales Review (+8d 11:00, Astrid, Kofi, Lucía, June; the agenda links
@@ -193,7 +197,7 @@ writes in also turns up on the calendar.
     Aerospace discovery (−15d), Tidewater MSA review (+1d), Halcyon Freight intro call (+6d),
     Meridian proposal review (+7d), Kestrel Energy discovery call (+9d), Corvid Analytics technical
     evaluation (+8d), Larkspur Media demo (+12d)
-- 99 events have a description: every one-off names the thread it came from; team syncs, sprint
+- 100 events have a description: every one-off names the thread or issue it came from; team syncs, sprint
   planning, retros, product reviews and Northpine syncs rotate through agenda notes, so no two
   occurrences read alike; Hana's first 1:1 carries her ramp-up plan. On-call handoffs and the
   other 1:1s have none, except as below.
@@ -232,7 +236,7 @@ These must work end to end in the app.
 - Every organization has a distinct logo; each pipeline customer shows its own WebP poster
   (`logos/`, regenerated into `logo-images.ts`), the others a generated SVG mark.
 - 188 messages in 103 threads. The oldest is at −60d and the newest at the reference date.
-- 171 events. Every week from −182d to the reference date has at least one; none is after +90d,
+- 172 events. Every week from −182d to the reference date has at least one; none is after +90d,
   and the weeks after the reference date average at most a quarter as many events as the weeks before.
 - The Sales Review falls on a weekday next week (+5d to +11d).
 - Every message from a person in the space has a sender Actor with `contact` set.

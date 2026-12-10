@@ -3,24 +3,20 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
-import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import * as TranscriptionCapabilities from '@dxos/plugin-transcription/TranscriptionCapabilities';
-import * as TranscriptOperation from '@dxos/plugin-transcription/TranscriptOperation';
 
 import { MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
 
-import { TranscriptSink, type TranscriptStage, type TranscriptTarget } from '../transcript/index.ts';
+import { TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
 
 /**
- * Connects the call to the meeting it is for: follows the call's meeting activity, and writes the call's transcript
- * into that meeting's feed while transcription is on.
+ * Connects the call to the meeting it is for: follows the call's meeting activity, and writes a simulated call's
+ * scripted lines into that meeting's feed. A live call's transcript is written by its Meeting Participant Process.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -28,8 +24,6 @@ export default Capability.makeModule(
     const capabilities = yield* Capability.Service;
     const store = yield* MeetingCapabilities.State;
     const callManager = yield* Capability.get(CallsCapabilities.Manager);
-    const registry = yield* Capability.get(Capabilities.AtomRegistry);
-    const identity = yield* Capability.get(ClientCapabilities.IdentityService);
 
     /** The active meeting's transcript feed, resolved per segment so a meeting selected mid-call is written to. */
     const resolveTarget = async (): Promise<TranscriptTarget | undefined> => {
@@ -42,41 +36,12 @@ export default Capability.makeModule(
       return { db, feed: await transcript.feed.load() };
     };
 
-    /** Links known entities in each segment, as the standalone transcription recorder does. */
-    const enrich: TranscriptStage = async (message) => {
-      const [settingsAtom] = capabilities.getAll(TranscriptionCapabilities.Settings);
-      const settings = settingsAtom && registry.get(settingsAtom);
-      const spaceId = store.state.activeMeeting && Obj.getDatabase(store.state.activeMeeting)?.spaceId;
-      // Read per segment so a settings toggle mid-call applies.
-      if (!spaceId || !(settings?.entityExtraction ?? true)) {
-        return message;
-      }
-      const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
-      const { data, error } = await invokePromise(TranscriptOperation.EnrichMessage, { message }, { spaceId });
-      if (error) {
-        log.warn('entity extraction failed; using raw transcript', { error });
-        return message;
-      }
-      return data?.message ?? message;
-    };
-
-    const callSink = new TranscriptSink({ resolveTarget, stages: [enrich] });
-    // A simulated call's scripted lines are written as spoken, as live transcription would, but are not enriched.
+    // A simulated call's scripted lines are written as spoken; a live call's are written by its participant process.
     const simulatedSink = new TranscriptSink({ resolveTarget });
 
     /** The meeting id last resolved from the call, so repeated call-state updates do not resolve it again. */
     let handledMeetingId: string | undefined;
     const unsubscribe = [
-      callManager.transcript.on((segment) => {
-        if (
-          MeetingActivity.isTranscriptionEnabled(
-            registry.get(callManager.activityAtom(MeetingActivity.TRANSCRIPTION_KEY)),
-          )
-        ) {
-          const did = Option.getOrUndefined(identity.getSnapshot())?.did;
-          void callSink.write(segment, { identityDid: did }).catch((error) => log.catch(error));
-        }
-      }),
       callManager.simulatedUtterance.on(({ speaker, text }) => {
         const started = new Date().toISOString();
         void simulatedSink

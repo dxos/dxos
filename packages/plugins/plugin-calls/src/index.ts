@@ -7,3 +7,4 @@
 export * as CallsPlugin from '#meta';
 export * from '#types';
 export * as CallManager from './CallManager.ts';
+export * as EdgeCallsService from './EdgeCallsService.ts';

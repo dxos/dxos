@@ -6,6 +6,7 @@ import * as Args from 'effect/cli/Argument';
 import * as Command from 'effect/cli/Command';
 import * as Options from 'effect/cli/Flag';
 import * as Console from 'effect/Console';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
@@ -17,21 +18,36 @@ import {
   type Dialect,
   EffectDialect,
   PlainDialect,
-  Runner,
-  Sandbox,
   describeTypes,
+  evaluate,
   projectOperations,
 } from '@dxos/agent-code-mode';
 import { OpaqueToolkit } from '@dxos/ai';
+import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Capability from '@dxos/app-framework/Capability';
+import * as AppActivationEvents from '@dxos/app-toolkit/AppActivationEvents';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { ToolExecutionServices } from '@dxos/assistant';
 import { CommandConfig, Common, withTypes } from '@dxos/cli-util';
+import { ClientService } from '@dxos/client';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Entity, Obj } from '@dxos/echo';
 
 import { CliError } from '../util/errors.ts';
-import { chatLayer, operationHandlers, skillRegistry, toolkits, types } from '../util/index.ts';
+import {
+  chatLayer,
+  operationHandlers,
+  skillRegistry,
+  spaceBrokerLayer,
+  toolkits,
+  types,
+  workerSandbox,
+} from '../util/index.ts';
+import { dedupeOperations } from './mcp/local-server.ts';
 
 /** Keyed by the name each dialect reports in traces, so the flag names the dialect the same way. */
 const DIALECTS = {
@@ -39,11 +55,28 @@ const DIALECTS = {
   plain: PlainDialect,
 } as const satisfies Record<string, Dialect>;
 
+/**
+ * The handlers the CLI curates plus those the enabled plugins contribute, as `dx mcp serve` serves them, so a plugin
+ * enabled with `dx plugin enable` is in a program's reach.
+ */
+const contributedHandlers = Effect.gen(function* () {
+  const manager = yield* Capability.get(Capabilities.PluginManager);
+  // Building the command tree only fires `Startup`; operation handlers default to `Idle` and skill definitions to
+  // `AssistantStart`.
+  yield* manager.activate(ActivationEvents.Idle);
+  yield* manager.activate(AppActivationEvents.AssistantStart);
+  const capabilities = yield* Capability.Service;
+  const merged = OperationHandlerSet.merge(operationHandlers, ...capabilities.getAll(Capabilities.OperationHandler));
+  // One handler per key, the curated one first: a tool name two operations claim resolves to neither.
+  return OperationHandlerSet.make(...dedupeOperations(yield* merged.handlers));
+});
+
 /** What `projectOperations` resolves skill tools through: the same services `dx chat` runs its tools with. */
-const toolExecutionLayer = ToolExecutionServices.pipe(
-  Layer.provideMerge(OpaqueToolkit.providerLayer(OpaqueToolkit.merge(...toolkits))),
-  Layer.provideMerge(OperationHandlerSet.provide(operationHandlers)),
-);
+const toolExecutionLayer = (handlers: OperationHandlerSet.OperationHandlerSet) =>
+  ToolExecutionServices.pipe(
+    Layer.provideMerge(OpaqueToolkit.providerLayer(OpaqueToolkit.merge(...toolkits))),
+    Layer.provideMerge(OperationHandlerSet.provide(handlers)),
+  );
 
 /**
  * Runs a program against a space in the same dialect a code-mode agent writes for its `eval` tool,
@@ -84,7 +117,7 @@ export const evaluateCommand = Command.make(
     const { json } = yield* CommandConfig;
     const dialect = DIALECTS[dialectName];
     const operations = yield* projectOperations(yield* resolveSkills(skillKeys)).pipe(
-      Effect.provide(toolExecutionLayer),
+      Effect.provide(toolExecutionLayer(yield* contributedHandlers)),
     );
 
     if (instructions) {
@@ -99,26 +132,28 @@ export const evaluateCommand = Command.make(
     }
 
     const program = yield* readProgram(code, file);
-    // Through the script API: the program is a script in a dialect, and where it runs is the runner's
-    // to decide — here, in this process, against the space this command opened.
-    const runner = Runner.make({
-      sandbox: Sandbox.inProcess,
-      runtime: yield* Effect.context<Database.Service | Operation.Service>(),
+    // The text the eval tool hands a model, put together the same way: a script process on a worker thread, against
+    // the space this command opened.
+    const { ok, output } = yield* evaluate({
+      code: program,
+      dialect,
+      sandbox: workerSandbox(yield* ClientService.client),
+      runtime: (yield* Effect.context<Database.Service | Operation.Service>()).pipe(
+        Context.add(Process.ManagerService, yield* Capability.get(Capabilities.ProcessManager)),
+      ),
       operations,
-      dialects: { [dialectName]: dialect },
-    });
-    const result = yield* runner
-      .run({
-        source: Operation.inlineScript(program, { dialect: dialectName }),
-        ...(Option.isSome(maxOutput) ? { maxOutput: maxOutput.value } : {}),
-      })
-      .pipe(Effect.mapError((error) => new CliError({ message: error.message })));
-    const ok = result.error === undefined;
+      ...(Option.isSome(maxOutput) ? { maxOutput: maxOutput.value } : {}),
+    }).pipe(
+      Effect.match({
+        onSuccess: (output) => ({ ok: true, output }),
+        onFailure: (output) => ({ ok: false, output }),
+      }),
+    );
 
     if (json) {
-      yield* Console.log(JSON.stringify({ ok, output: result.output }, null, 2));
+      yield* Console.log(JSON.stringify({ ok, output }, null, 2));
     } else {
-      yield* Console.log(result.output);
+      yield* Console.log(output);
     }
 
     // After printing, so a failed flush cannot swallow output the program already produced.
@@ -133,7 +168,13 @@ export const evaluateCommand = Command.make(
   Command.withDescription(
     'Run a program against a space in the code-mode dialect agents use for their eval tool, and print its output.',
   ),
-  Command.provide(({ spaceId }) => chatLayer({ provider: 'edge', spaceId, functions: operationHandlers })),
+  Command.provide(({ spaceId }) =>
+    Layer.unwrap(
+      Effect.map(contributedHandlers, (functions) =>
+        Layer.provideMerge(spaceBrokerLayer, chatLayer({ provider: 'edge', spaceId, functions })),
+      ),
+    ),
+  ),
   Command.provideEffectDiscard(() => withTypes(...types)),
 );
 
@@ -155,9 +196,18 @@ const readProgram = Effect.fnUntraced(function* (code: Option.Option<string>, fi
   return yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString);
 });
 
-/** The registry's skills named by key, or all of them when none is named. */
+/** The curated and plugin-contributed skills named by key, or all of them when none is named. */
 const resolveSkills = Effect.fnUntraced(function* (keys: readonly string[]) {
-  const available = skillRegistry.list().filter((entity): entity is Skill.Skill => Obj.instanceOf(Skill.Skill, entity));
+  const capabilities = yield* Capability.Service;
+  const curated = skillRegistry.list().filter((entity): entity is Skill.Skill => Obj.instanceOf(Skill.Skill, entity));
+  const curatedKeys = new Set(curated.map((skill) => Entity.getMeta(skill)?.key));
+  const available = [
+    ...curated,
+    ...capabilities
+      .getAll(AppCapabilities.SkillDefinition)
+      .filter((definition) => !curatedKeys.has(String(definition.key)))
+      .map((definition) => definition.make()),
+  ];
   if (keys.length === 0) {
     return available;
   }

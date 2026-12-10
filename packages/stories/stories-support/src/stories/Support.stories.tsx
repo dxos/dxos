@@ -34,7 +34,7 @@ const LAYOUT: ModuleContainer.Layout = [
   [StoryRole.Tasks],
 ];
 
-type StoryArgs = Pick<SupportProviderProps, 'stageDelay' | 'interval'>;
+type StoryArgs = Pick<SupportProviderProps, 'stageDelay' | 'interval' | 'stages'>;
 
 const DefaultStory = (props: StoryArgs) => (
   <SupportProvider {...props}>
@@ -85,7 +85,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * A support inbox for Cloudflare Workers. External people send messages; each one runs through six pipeline stages,
+ * A support inbox for Cloudflare Workers. External people send messages; each one runs through seven pipeline stages,
  * shown as a card of rows in the Pipeline column.
  *
  * 1. Send the next message: Ada asks about the CPU time limit. Her card runs to the end, a question fact appears, and
@@ -97,6 +97,35 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 const TIMEOUT = { timeout: 30_000 };
+
+const PICKED: SupportProviderProps['stages'] = ['entities', 'facts', 'triage'];
+
+/**
+ * Three stages picked from the catalog. With no research and no drafts, every question and request goes to a person.
+ */
+export const Picked: Story = {
+  args: { stageDelay: 0, stages: PICKED },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('support.step', {}, TIMEOUT));
+    await waitFor(() => expect(canvas.queryAllByTestId('support.run')).toHaveLength(1), TIMEOUT);
+    const [card] = canvas.getAllByTestId('support.run');
+    await waitFor(
+      () => expect(card.querySelector('[data-stage="triage"]')?.getAttribute('data-status')).toBe('success'),
+      TIMEOUT,
+    );
+    await expect(
+      within(card)
+        .getAllByTestId('support.run.stage')
+        .map((stage) => stage.getAttribute('data-stage')),
+    ).toEqual(['ingest', 'entities', 'facts', 'triage']);
+    await waitFor(
+      () => expect(within(canvas.getByTestId('support.tasks')).queryAllByTestId('support.tasks.item')).toHaveLength(1),
+      TIMEOUT,
+    );
+    await expect(within(canvas.getByTestId('support.drafts')).queryAllByTestId('support.drafts.item')).toHaveLength(0);
+  },
+};
 
 /** The story, driven: an answerable question ends in a cited draft and an unanswerable one in a task. */
 export const Flow: Story = {
@@ -120,7 +149,7 @@ export const Flow: Story = {
 
     await step('An answerable question ends in a draft that cites its document', async () => {
       await send();
-      await expect(await finished(1)).toEqual(['success', 'success', 'success', 'success', 'success', 'success']);
+      await expect(await finished(1)).toEqual(Array(7).fill('success'));
       await waitFor(() => expect(rows('support.drafts')).toHaveLength(1), TIMEOUT);
       await expect(rows('support.drafts')[0].textContent).toContain('Re: CPU time limit');
       await expect(rows('support.drafts')[0].textContent).toContain('Cites Workers platform limits: CPU time');
@@ -130,7 +159,7 @@ export const Flow: Story = {
 
     await step('An unanswerable question ends in a task, not a draft', async () => {
       await send();
-      await expect(await finished(2)).toEqual(['success', 'success', 'success', 'success', 'success', 'success']);
+      await expect(await finished(2)).toEqual(Array(7).fill('success'));
       await waitFor(() => expect(rows('support.tasks')).toHaveLength(1), TIMEOUT);
       await expect(rows('support.tasks')[0].textContent).toContain('Why did our Worker deploy fail');
       await expect(rows('support.drafts')).toHaveLength(1);

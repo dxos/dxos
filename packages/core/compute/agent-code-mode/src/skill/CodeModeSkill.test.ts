@@ -11,13 +11,16 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Database, Feed, Obj, Ref, Tag, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 
 import { EffectDialect } from '../dialect-effect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from '../eval-tool.ts';
 import * as Sandbox from '../Sandbox.ts';
+import * as Api from './api.ts';
+import * as CodeModeSkill from './CodeModeSkill.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
 const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
@@ -91,13 +94,13 @@ const handlers = OperationHandlerSet.make(
 );
 
 const TestLayer = AssistantTestLayer({
-  types: [Person, Task, Project, Assigned, Feed.Feed],
+  types: [Person, Task, Project, Assigned, Feed.Feed, Tag.Tag],
   operationHandlers: [handlers],
 });
 
 /** Runs `code` through the eval tool as a turn would, failing the test if the code failed. */
 const run = Effect.fnUntraced(function* (code: string) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
   const toolkit = makeEvalToolkit({
     dialect: EffectDialect,
     sandbox: Sandbox.inProcess,
@@ -111,7 +114,7 @@ const run = Effect.fnUntraced(function* (code: string) {
     _tag: 'toolCall',
     toolCallId: 'docs',
     name: EVAL_TOOL_NAME,
-    input: JSON.stringify({ code }),
+    input: JSON.stringify({ title: 'Run the program', code }),
     providerExecuted: false,
   });
   expect(result.error).toBeUndefined();
@@ -150,6 +153,113 @@ describe('code mode skill resources', () => {
           yield* print(owner.name, Obj.getParent(task)?.name);
         `);
         expect(output).toEqual('Ada Launch');
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'database.md: removing an object removes its children, and a re-parented child is kept',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const otherProject = yield* Database.add(Obj.make(Project, { name: 'Next', tasks: [] }));
+          const chat = other;
+          Obj.setParent(task, project);
+          Obj.setParent(chat, project);
+          const grandchild = yield* Database.add(Obj.make(Task, { [Obj.Parent]: task, title: 'Nested', status: 'open' }));
+          yield* Database.flush();
+
+          const doomed = yield* Database.query(Filter.childOf(project)).run;
+          yield* print(doomed.map((child) => child.title).sort().join(','));
+          Obj.setParent(chat, otherProject);
+          yield* Database.remove(project);
+          yield* Database.flush();
+          const left = yield* Database.query(Filter.type(Task)).run;
+          yield* print(left.map((task) => task.title).sort().join(','));
+        `);
+        expect(output.split('\n')).toEqual(['Nested,Ship,Write', 'Done,Ship']);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'database.md: a tag is found or made, attached, read from the meta and queried by',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const Tag = yield* Database.resolve('dxn:org.dxos.type.tag:0.1.0');
+          for (const pass of [1, 2]) {
+            const [existing] = yield* Database.query(Filter.type(Tag, { label: 'pipeline' })).run;
+            const tag = existing ?? (yield* Database.add(Obj.make(Tag, { label: 'pipeline' })));
+            Obj.update(task, (task) => {
+              Obj.addTag(task, tag);
+            });
+            yield* Database.flush();
+            yield* print(pass, existing !== undefined, Obj.getMeta(task).tags.map((tag) => tag.label).join(','), task.tags.join(','));
+          }
+          const [tag] = yield* Database.query(Filter.type(Tag)).run;
+          const tagged = yield* Database.query(Filter.and(Filter.type(Task), Filter.tag(Obj.getURI(tag)))).run;
+          yield* print('tagged', tagged.map((task) => task.title).join(','));
+          Obj.update(task, (task) => {
+            Obj.removeTag(task, tag);
+          });
+          yield* Database.flush();
+          yield* print('removed', Obj.getMeta(task).tags.length, (yield* Database.query(Filter.tag(Obj.getURI(tag))).run).length);
+        `);
+        expect(output.split('\n')).toEqual([
+          '1 false pipeline urgent',
+          '2 true pipeline urgent',
+          'tagged Write',
+          'removed 0 0',
+        ]);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'api.md: lists exactly the helpers the modules in scope have, and the names it says are missing are',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          const modules = { Database, Filter, Query, Order, Obj, Relation, Ref, Type, Feed };
+          const members = Object.entries(modules).flatMap(([name, module]) =>
+            Object.entries(module).map(([key, value]) => name + '.' + key + (typeof value === 'function' ? '()' : '')),
+          );
+          const proto = Object.getPrototypeOf(Query.select(Filter.everything()));
+          yield* print(JSON.stringify({
+            members: members.sort(),
+            missing: [Obj.getSchema, Filter.typename, Database.get, Database.find].map((helper) => typeof helper),
+            chained: ['orderBy', 'limit', 'children', 'referencedBy'].map((method) => typeof proto[method]),
+            schema: typeof Type.getSchema(Obj.getType(yield* Database.add(Obj.make(yield* Database.resolve('dxn:com.example.type.task:0.1.0'), { title: 'Typed', status: 'open' })))),
+          }));
+        `);
+        const { members, missing, chained, schema } = Schema.decodeUnknownSync(
+          Schema.Struct({
+            members: Schema.Array(Schema.String),
+            missing: Schema.Array(Schema.String),
+            chained: Schema.Array(Schema.String),
+            schema: Schema.String,
+          }),
+        )(JSON.parse(output));
+        const listed = Object.entries(Api.MODULES).flatMap(([name, module]) => Api.membersOf(name, module));
+        expect([...listed].sort()).toEqual(members);
+        expect(missing).toEqual(['undefined', 'undefined', 'undefined', 'undefined']);
+        expect(chained).toEqual(['function', 'function', 'function', 'function']);
+        expect(schema).not.toEqual('undefined');
+
+        const api = CodeModeSkill.RESOURCES.find((resource) => resource.name === 'api.md')?.text ?? '';
+        for (const member of [...listed, ...Api.queryMethods()]) {
+          expect(api).toContain(`\`${member}\``);
+        }
+        expect(Api.queryMethods()).toEqual(expect.arrayContaining(['.orderBy()', '.limit()', '.children()']));
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -281,6 +391,38 @@ describe('code mode skill resources', () => {
           yield* print('children', children.map((task) => task.title).join(','));
         `);
         expect(output.split('\n')).toEqual(['space 0', 'feed Logged', 'children Logged']);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'database.md: a feed item is changed with Obj.update and removed with Feed.remove',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Task, { title: 'Logged', status: 'open' }), Obj.make(Task, { title: 'Kept', status: 'open' })]);
+          yield* Database.flush();
+          const [logged] = yield* Feed.query(feed, Filter.type(Task, { title: 'Logged' })).run;
+
+          Obj.update(logged, (logged) => {
+            logged.status = 'done';
+          });
+          yield* Database.flush();
+          const updated = yield* Feed.query(feed, Filter.type(Task)).run;
+          yield* print('updated', updated.map((task) => task.title + ' ' + task.status).sort().join(','));
+
+          const removal = yield* Effect.exit(Database.remove(logged));
+          yield* print('Database.remove', removal._tag);
+          yield* Feed.remove(feed, [logged]);
+          yield* Database.flush();
+          const left = yield* Feed.query(feed, Filter.type(Task)).run;
+          yield* print('left', left.map((task) => task.title).join(','));
+        `);
+        expect(output.split('\n')).toEqual(['updated Kept open,Logged done', 'Database.remove Failure', 'left Kept']);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

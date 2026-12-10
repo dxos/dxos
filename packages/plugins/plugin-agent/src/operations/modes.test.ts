@@ -39,7 +39,7 @@ EntityId.dangerouslyDisableRandomness();
 
 const { text, toolCall } = ScriptedLanguageModel;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 const TYPES = [
   Agent.Agent,

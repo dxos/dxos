@@ -7,6 +7,8 @@ import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { Event, sleep, synchronized } from '@dxos/async';
+import { type RealtimeKitSessionApi } from '@dxos/av';
+import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
@@ -21,14 +23,24 @@ import {
   type SimulatedUtterance,
 } from './call-simulation.ts';
 import { type CallNetworkService, type CallState, CallSwarmSynchronizer } from './call-swarm-synchronizer.ts';
-import { MediaManager, type MediaState } from './media-manager.ts';
-import { type CloseReason, type CreateTransport, type MediaTransport, type TrackKind } from './media-transport.ts';
-import { type ActivityState, type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
+import { type LocalMediaState, type MediaServiceImpl } from './media-service.ts';
+import {
+  type ActivityState,
+  type CloseReason,
+  type MediaStats,
+  type RemoteTrackKey,
+  type TrackKind,
+  type UserState,
+  remoteTrackKey,
+} from './types.ts';
 
 export type GlobalState = {
   call: CallState;
-  media: MediaState;
+  media: LocalMediaState;
 };
+
+/** Resolves a room's meeting and mints this device's participant token (`CallsServiceClient.joinCallRoom`). */
+export type JoinCallRoom = (request: JoinCallRoomRequest) => Promise<JoinCallResponse>;
 
 export type CallManagerOptions = {
   registry: Registry.AtomRegistry;
@@ -36,8 +48,12 @@ export type CallManagerOptions = {
   identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'>;
   /** Carries presence and the room's shared activities (the meeting id among them) over the swarm. */
   networkService: CallNetworkService;
-  /** Builds the media transport for a room: `createRealtimeKitTransport` in the app, `FakeTransport` in tests. */
-  createTransport: CreateTransport;
+  /** The device's one SDK session, whose own-speech transcript the manager re-emits. */
+  session: RealtimeKitSessionApi;
+  /** The device's media; shared, so the manager neither opens nor closes it. */
+  media: MediaServiceImpl;
+  /** Resolves the room's meeting, the swarm's agreed one when given, and mints a token for it. */
+  joinRoom: JoinCallRoom;
 };
 
 /**
@@ -53,7 +69,7 @@ export class CallManager extends Resource {
   public readonly left = new Event<string>();
   /** Each scripted line of a simulated call as it starts playing (see `simulate`). */
   public readonly simulatedUtterance = new Event<SimulatedUtterance>();
-  /** This device's own speech in the live call, transcribed by the transport: final segments only, in spoken order. */
+  /** This device's own speech in the live call, transcribed by RealtimeKit: final segments only, in spoken order. */
   public readonly transcript = new Event<ContentBlock.Transcript>();
 
   /**
@@ -101,17 +117,18 @@ export class CallManager extends Resource {
 
   // Bumped by every `join()` and `leave()`; a join holding a stale generation was superseded and must not finalize.
   #joinGeneration = 0;
-  /** The live call's transport and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
-  #transport?: MediaTransport;
-  #transportCtx?: Context;
+  /** The live call's meeting and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
+  #meetingId?: string;
+  #callCtx?: Context;
   /** A meeting the swarm agreed on that could not be joined here; not retried on every later state update. */
   #unreachableMeetingId?: string;
   /** Set while moving to the agreed meeting, so the call-state updates a switch causes do not start another. */
   #following = false;
 
   private readonly _swarmSynchronizer: CallSwarmSynchronizer;
-  private readonly _mediaManager: MediaManager;
-  private readonly _createTransport: CreateTransport;
+  private readonly _session: RealtimeKitSessionApi;
+  private readonly _media: MediaServiceImpl;
+  private readonly _joinRoom: JoinCallRoom;
 
   //
   // Derived atoms for reactive UI subscriptions.
@@ -222,43 +239,48 @@ export class CallManager extends Resource {
   }
 
   turnAudioOn(): Promise<void> {
-    return this._mediaManager.turnAudioOn();
+    return this._media.setAudio(true);
   }
 
   turnAudioOff(): Promise<void> {
-    return this._mediaManager.turnAudioOff();
+    return this._media.setAudio(false);
   }
 
   turnVideoOn(): Promise<void> {
-    return this._mediaManager.turnVideoOn();
+    return this._media.setVideo(true);
   }
 
   turnVideoOff(): Promise<void> {
-    return this._mediaManager.turnVideoOff();
+    return this._media.setVideo(false);
   }
 
   turnScreenshareOn(): Promise<void> {
-    return this._mediaManager.turnScreenshareOn();
+    return this._media.setScreenShare(true);
   }
 
   turnScreenshareOff(): Promise<void> {
-    return this._mediaManager.turnScreenshareOff();
+    return this._media.setScreenShare(false);
+  }
+
+  /** Send-side WebRTC stats of the live call, for the debug panel. */
+  getStats(): Promise<MediaStats> {
+    return this._media.getStats();
   }
 
   private readonly _registry: Registry.AtomRegistry;
   private readonly _haloIdentity: CallManagerOptions['identity'];
 
-  constructor({ registry, identity, networkService, createTransport }: CallManagerOptions) {
+  constructor({ registry, identity, networkService, session, media, joinRoom }: CallManagerOptions) {
     super();
     this._registry = registry;
     this._haloIdentity = identity;
     this._swarmSynchronizer = new CallSwarmSynchronizer({ networkService });
-    this._mediaManager = new MediaManager();
-    this._createTransport = createTransport;
+    this._session = session;
+    this._media = media;
+    this._joinRoom = joinRoom;
   }
 
   protected override async _open(): Promise<void> {
-    await this._mediaManager.open();
     await this._swarmSynchronizer.open();
     const unsubscribe = this._haloIdentity.subscribe((identity) => {
       if (Option.isSome(identity)) {
@@ -272,14 +294,13 @@ export class CallManager extends Resource {
     this._ctx.onDispose(() => unsubscribe());
 
     this._swarmSynchronizer.stateUpdated.on(this._ctx, (state) => this._onCallStateUpdated(state));
-    this._mediaManager.stateUpdated.on(this._ctx, (state) => this._onMediaStateUpdated(state));
+    this._media.stateUpdated.on(this._ctx, (state) => this._onMediaStateUpdated(state));
   }
 
   protected override async _close(): Promise<void> {
     await this.#simulation?.close();
     await this._swarmSynchronizer.leave();
     await this._swarmSynchronizer.close();
-    await this._mediaManager.close();
   }
 
   async peek(roomId: string): Promise<number> {
@@ -378,7 +399,7 @@ export class CallManager extends Resource {
   }
 
   /**
-   * Opens a transport for the room's meeting and binds its events; replaces the current one, if any.
+   * Joins the room's meeting through calls-service and `MediaService`, and binds its events; replaces the current one.
    * Runs inside the manager's lock (`_runJoin`, `_switchMeeting`).
    */
   async #connect(
@@ -390,36 +411,43 @@ export class CallManager extends Resource {
     await this.#disconnect();
     const deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
     invariant(deviceKey, 'a call needs the current device');
-    const transport = this._createTransport({ roomId, meetingId, deviceKey });
-    this.#transport = transport;
-    await this._mediaManager.join(transport);
+    const ticket = await this._joinRoom({ roomId, meetingId, deviceKey });
+    await this._media.join({ roomId, ...ticket });
+    // Recorded only once joined, so a failed join is retried rather than taken as already in that meeting.
+    this.#meetingId = ticket.meetingId;
 
-    // A leave during the connect: the pending `_teardown` releases the transport; binding would resurrect the call.
+    // A leave during the connect: the pending `_teardown` ends the session; binding would resurrect the call.
     if (generation !== this.#joinGeneration) {
       return;
     }
 
     const ctx = new Context();
-    this.#transportCtx = ctx;
-    transport.transcript.on(ctx, (event) => {
-      // Revisions of a segment precede its final text, and a transcript keeps only what was finally said.
-      if (!event.pending && event.text.trim().length > 0) {
-        this.transcript.emit({ _tag: 'transcript', started: event.started, text: event.text.trim() });
-      }
-    });
-    transport.closed.on(ctx, (reason) => this.#onTransportClosed(generation, roomId, reason));
+    this.#callCtx = ctx;
+    const meeting = this._session.meeting;
+    if (meeting) {
+      const unsubscribe = meeting.onTranscript((event) => {
+        // Every participant receives every speaker's segments; a peer keeps only its own. Revisions precede the
+        // final text, and a transcript keeps only what was finally said.
+        const text = event.transcript.trim();
+        if (event.peerId === meeting.self.id && !event.isPartialTranscript && text.length > 0) {
+          this.transcript.emit({ _tag: 'transcript', started: event.date.toISOString(), text });
+        }
+      });
+      ctx.onDispose(unsubscribe);
+    }
+    this._media.closed.on(ctx, (reason) => this.#onTransportClosed(generation, roomId, reason));
 
     // Advertised so a late joiner, or a peer that raced us to an empty room, converges on one meeting.
-    if (advertise && transport.meetingId && transport.meetingId !== this._swarmSynchronizer.advertisedMeetingId) {
-      this._swarmSynchronizer.advertiseMeetingId(transport.meetingId);
+    if (advertise && ticket.meetingId !== this._swarmSynchronizer.advertisedMeetingId) {
+      this._swarmSynchronizer.advertiseMeetingId(ticket.meetingId);
     }
   }
 
   async #disconnect(): Promise<void> {
-    await this.#transportCtx?.dispose();
-    this.#transportCtx = undefined;
-    this.#transport = undefined;
-    await this._mediaManager.leave();
+    await this.#callCtx?.dispose();
+    this.#callCtx = undefined;
+    this.#meetingId = undefined;
+    await this._media.leave();
   }
 
   /** RealtimeKit ended the session: leave if the meeting is gone, otherwise reconnect to it. */
@@ -427,11 +455,11 @@ export class CallManager extends Resource {
     if (generation !== this.#joinGeneration) {
       return;
     }
-    log.info('call transport closed', { reason });
+    log.info('call session closed', { reason });
     if (reason === 'ended') {
       void this.leave().catch((error) => log.catch(error));
     } else {
-      void this._switchMeeting(generation, roomId, this.#transport?.meetingId, { reconnect: true }).catch((error) => {
+      void this._switchMeeting(generation, roomId, this.#meetingId, { reconnect: true }).catch((error) => {
         log.catch(error);
         void this.leave().catch((leaveError) => log.catch(leaveError));
       });
@@ -449,10 +477,10 @@ export class CallManager extends Resource {
     meetingId: string | undefined,
     { reconnect = false, advertise = true }: { reconnect?: boolean; advertise?: boolean } = {},
   ): Promise<void> {
-    if (generation !== this.#joinGeneration || (!reconnect && this.#transport?.meetingId === meetingId)) {
+    if (generation !== this.#joinGeneration || (!reconnect && this.#meetingId === meetingId)) {
       return;
     }
-    log.info('switching call meeting', { from: this.#transport?.meetingId, to: meetingId, reconnect });
+    log.info('switching call meeting', { from: this.#meetingId, to: meetingId, reconnect });
     await this.#connect(generation, roomId, meetingId, { advertise });
   }
 
@@ -477,7 +505,7 @@ export class CallManager extends Resource {
   }
 
   private _onCallStateUpdated(state: CallState): void {
-    // Remote tracks follow the transport's roster (see `MediaManager`); the swarm stays the source of presence.
+    // Remote tracks follow the SDK's roster (see `MediaService`); the swarm stays the source of presence.
     this.callStateUpdated.emit(state);
     this._updateState();
     this.#followAgreedMeeting(state);
@@ -489,7 +517,7 @@ export class CallManager extends Resource {
    */
   #followAgreedMeeting(state: CallState): void {
     const agreed = this._swarmSynchronizer.advertisedMeetingId;
-    const current = this.#transport?.meetingId;
+    const current = this.#meetingId;
     const roomId = state.roomId;
     if (
       !state.joined ||
@@ -536,14 +564,14 @@ export class CallManager extends Resource {
     }
   }
 
-  private _onMediaStateUpdated(state: MediaState): void {
+  private _onMediaStateUpdated(state: LocalMediaState): void {
     this._swarmSynchronizer.setTracks({
       videoEnabled: state.videoEnabled,
       audioEnabled: state.audioEnabled,
       screenshareEnabled: state.screenshareEnabled,
     });
 
-    this._swarmSynchronizer.setSpeaking(this._mediaManager.isSpeaking ?? false);
+    this._swarmSynchronizer.setSpeaking(this._media.isSpeaking ?? false);
     this._updateState();
   }
 
@@ -555,7 +583,7 @@ export class CallManager extends Resource {
     if (this.#seeded) {
       return;
     }
-    const state = { call: this._swarmSynchronizer._getState(), media: this._mediaManager._getState() };
+    const state = { call: this._swarmSynchronizer._getState(), media: this._media._getState() };
     this._registry.set(
       this._stateAtom,
       this.#simulation ? this.#simulation.merge(state, this._swarmSynchronizer._getLocalUser()) : state,
