@@ -36,6 +36,7 @@ import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import { Cursor } from '@dxos/link';
 import { Text } from '@dxos/schema';
 import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
@@ -852,10 +853,12 @@ console.log('unreachable');`),
         const support = yield* Database.add(TaskSet.make({ name: 'Support' }));
         const ada = message('ada@lumen.example', 'Please reset my password.');
         yield* Feed.append(feed, [ada]);
+        // The position a routine binds as the script's `cursor` input.
+        const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(support) }));
         yield* Database.flush({ indexes: true });
 
         traced.splice(0);
-        const first = yield* run(SUPPORT_INBOX);
+        const first = yield* run(SUPPORT_INBOX, { cursor: Ref.make(cursor) });
         expect(first.error).toBeUndefined();
         const statuses = takeItems().filter(([item]) => item === ada.id);
         // Each stage says it is working on the message and then that it is done.
@@ -877,14 +880,25 @@ console.log('unreachable');`),
         const ben = message('ben@lumen.example', 'Can you add a seat to our plan?');
         yield* Feed.append(feed, [ben]);
         yield* Database.flush({ indexes: true });
-        const second = yield* run(SUPPORT_INBOX);
+        const second = yield* run(SUPPORT_INBOX, { cursor: Ref.make(cursor) });
         expect(second.error).toBeUndefined();
         expect(new Set(takeItems().map(([item]) => item))).toEqual(new Set([ben.id]));
         expect(support.tasks).toHaveLength(2);
+        expect(cursor.max).toBeDefined();
+        expect(cursor.lastTick).toBeDefined();
       },
       Effect.provide(
         testLayer(
-          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          [
+            Cursor.Cursor,
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Organization.Organization,
+            Person.Person,
+            Task.Task,
+            TaskSet.TaskSet,
+          ],
           OperationHandlerSet.make(),
           { ...SCRIPT_MODULES, '@dxos/pipeline-support': () => import('@dxos/pipeline-support') },
         ),
@@ -1014,6 +1028,13 @@ export default Operation.make({
         expect(Routine.runnableRef(routine)?.uri).toBe(Ref.make(script).uri);
         expect(trigger.enabled).toBe(false);
         expect((yield* Database.load(script.source)).content).toBe('');
+        // The routine owns its position in the feed, and its trigger hands it to the script as the `cursor` input.
+        const cursor = routine.cursor ? yield* Database.load(routine.cursor) : undefined;
+        expect(cursor?.spec).toMatchObject({ kind: 'feed' });
+        expect(cursor?.spec.source.uri).toBe(Ref.make(feed).uri);
+        expect(cursor?.spec.target.uri).toBe(Ref.make(routine).uri);
+        const bound = trigger.input?.cursor;
+        expect(Ref.isRef(bound) ? bound.uri : undefined).toBe(cursor ? Ref.make(cursor).uri : undefined);
 
         yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
         takeStages();
@@ -1070,6 +1091,7 @@ export default Operation.make({
             Mailbox,
             Message.Message,
             Sheet,
+            Cursor.Cursor,
             Routine.Routine,
             Script.Script,
             Trigger.Trigger,
@@ -1161,6 +1183,7 @@ export default Operation.make({
         const converted = yield* Operation.invoke(ConvertToPipeline, { routine: Ref.make(routine) }, { on: 'local' });
         expect(converted).toEqual({ routine: Obj.getURI(routine), script: scriptUri });
         expect(routine.pipeline).toBe(true);
+        expect(routine.cursor).toBeDefined();
         expect(yield* Database.query(Filter.type(Routine.Routine)).run).toHaveLength(1);
         expect(yield* Database.query(Filter.type(Script.Script)).run).toHaveLength(1);
         expect(yield* Database.query(Filter.type(Trigger.Trigger)).run).toHaveLength(1);
@@ -1182,7 +1205,17 @@ export default Operation.make({
       },
       Effect.provide(
         testLayer(
-          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          [
+            Cursor.Cursor,
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Sheet,
+            Routine.Routine,
+            Script.Script,
+            Trigger.Trigger,
+            Text.Text,
+          ],
           OperationHandlerSet.merge(sheetOperations(convertedCells), ScriptHandlers),
         ),
       ),
@@ -1219,7 +1252,10 @@ export default Operation.make({
         expect(trigger.runnable?.uri).toBe(Ref.make(script).uri);
       },
       Effect.provide(
-        testLayer([Feed.Feed, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text], ScriptHandlers),
+        testLayer(
+          [Cursor.Cursor, Feed.Feed, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          ScriptHandlers,
+        ),
       ),
     ),
   );

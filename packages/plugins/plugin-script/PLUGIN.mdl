@@ -513,7 +513,10 @@ feat F-10: Pipelines
   req F-10.1: A pipeline is a Routine marked by its `pipeline` field; it adds no type. The pipelines this
               plugin makes have a Script as their action and one feed trigger, which keeps a cursor in the
               feed. createPipeline makes one with an empty
-              script and the trigger disabled.
+              script and the trigger disabled, and with the routine's position Cursor
+              (org.dxos.plugin.routine#F-7.7); convertToPipeline and deployPipeline give a pipeline its Cursor
+              when it has none. A pipeline script declares the `cursor` input with `Source.Input` and passes it
+              to `Source.feed`, as the Pipeline skill and the example scripts show.
   req F-10.2: While a script runs, each `@dxos/pipeline` stage it starts (`Stage.map`, `Stage.filter`,
               `Stage.batch`, `Stage.window`) and the sink of `Pipeline.run` writes a `pipeline.stage` event
               to the run's trace when it ends: its id, its kind, the items it received, the items it
@@ -1995,6 +1998,26 @@ decision D-94: A chat agent (not code mode) already gets the Source.feed rule an
   by: agent:claude-code
   for: user:dmaretskyi
   why: The user's pasted script came from the chat agent, and the code-mode prompt change did not cover that path.
+```
+
+```mdl
+decision D-95: A pipeline script takes its position as the `cursor` input, declared with `Source.Input` of `@dxos/pipeline` and passed to `Source.feed`, and the pipeline operations give the routine its Cursor (org.dxos.plugin.routine#D-27). The Pipeline skill and the example scripts declare the input.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: The routine passes its Cursor to its script as an input (org.dxos.plugin.routine#D-26), and a script that does not declare the input never receives it, since an operation's input is decoded against its schema.
+  rejected: Leaving the examples on the name alone, which the agent copies, so every new pipeline would keep its position in the feed's annotation.
+```
+
+```mdl
+decision D-96: A script run in the app accepts an input that holds live references, as a trigger's stored input does, when the input does not decode as encoded data. Fills in [D-95].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: A trigger hands the script its `cursor` input as the reference it stores, and the encoded side of a reference schema admits only the `{"/": uri}` form.
+  rejected: Encoding the trigger's input to JSON before the run, which leaves the reference with nothing to load it through.
 ```
 
 ---

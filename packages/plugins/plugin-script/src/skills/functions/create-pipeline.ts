@@ -9,6 +9,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Obj, Ref } from '@dxos/echo';
+import * as Wire from '@dxos/plugin-routine/Wire';
 
 import { CreatePipeline } from './definitions.ts';
 import { resolveFeed } from './feed.ts';
@@ -34,6 +35,7 @@ export default CreatePipeline.pipe(
           triggers: [Ref.make(trigger)],
         }),
       );
+      yield* Wire.ensurePipelineCursor(routine);
       return { routine: Obj.getURI(routine), script: Obj.getURI(script) };
     }),
   ),
