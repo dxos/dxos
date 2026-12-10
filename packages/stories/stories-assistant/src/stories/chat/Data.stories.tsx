@@ -30,7 +30,7 @@ import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Employer, HasConnection, HasSubject, Message, Organization, Person, Pipeline, ProfileOf } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   ResearchInputQueue,
   addTestData,
@@ -64,8 +64,15 @@ const DXOS_DOCUMENT = trim`
   - Open and extensible
 `;
 
+/** {@link Default}'s request. */
+const RESEARCH_NOTE_REQUESTS = ['Create a research note for the organization.'];
+
+/** {@link WithCRM}'s request. */
+const CRM_REQUESTS = ['Research contacts from my recent emails.'];
+
 /**
- * PROMPT: "Create a research note for the organization."
+ * An organization and a document about DXOS, bound to a chat with web search; pick the suggestion above the prompt
+ * for a research note.
  */
 export const Default: Story = {
   decorators: createDecorators({
@@ -97,7 +104,11 @@ export const Default: Story = {
     ],
   }),
   args: {
-    layout: [[StoryRole.Chat], [StoryRole.Graph, StoryRole.ExecutionGraph], [StoryRole.Context]],
+    layout: [
+      [{ type: StoryRole.Chat, data: { suggestions: RESEARCH_NOTE_REQUESTS } satisfies ChatModuleData }],
+      [StoryRole.Graph, StoryRole.ExecutionGraph],
+      [StoryRole.Context],
+    ],
   },
 };
 
@@ -354,7 +365,7 @@ export const WithProject: Story = {
 
 /**
  * CRM chat over a Gmail-synced mailbox seeded from `mock-inbox.dx.json`.
- * Test with prompt: Research contacts from my recent emails.
+ * Pick the suggestion above the prompt to research the contacts in the recent mail.
  */
 export const WithCRM: Story = {
   decorators: createDecorators({
@@ -396,7 +407,12 @@ export const WithCRM: Story = {
       // cells always have a subject to render.
       const [existing] = await space.db.query(Filter.type(Mailbox.Mailbox)).run();
       const mailbox = existing ?? space.db.add(Mailbox.make({ name: 'Mailbox' }));
-      return [[StoryRole.Chat], [Cell.article(mailbox)], [AppSurface.deckCompanion('trace')], [StoryRole.Database]];
+      return [
+        [{ type: StoryRole.Chat, data: { suggestions: CRM_REQUESTS } satisfies ChatModuleData }],
+        [Cell.article(mailbox)],
+        [AppSurface.deckCompanion('trace')],
+        [StoryRole.Database],
+      ];
     },
     onChatCreated: async ({ db, binder }) => {
       const mailboxes = await db.query(Filter.type(Mailbox.Mailbox)).run();

@@ -19,7 +19,7 @@ import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   GOAL_FACTS,
   PARTICIPANTS,
@@ -72,11 +72,21 @@ const TYPES = [
 const HUES = ['amber', 'emerald', 'sky'];
 
 /** One chat per person (each in its own hue), then the agent's state over its knowledge. */
-const makeLayout = (initialPrompt?: string) => [
+type Participant = (typeof PARTICIPANTS)[number];
+
+/** The requests a story's walkthrough has each person send, offered in their own chat one at a time. */
+type Requests = Partial<Record<Participant, readonly string[]>>;
+
+const makeLayout = ({ initialPrompt, requests = {} }: { initialPrompt?: string; requests?: Requests } = {}) => [
   ...PARTICIPANTS.map((participant, index) => [
     {
       type: StoryRole.Chat,
-      data: { participant, hue: HUES[index % HUES.length], initialPrompt },
+      data: {
+        participant,
+        hue: HUES[index % HUES.length],
+        initialPrompt,
+        suggestions: requests[participant],
+      } satisfies ChatModuleData,
       id: `chat-${participant}`,
     },
   ]),
@@ -84,6 +94,24 @@ const makeLayout = (initialPrompt?: string) => [
 ];
 
 const LAYOUT = makeLayout();
+
+/** {@link Default}'s requests. */
+const DEFAULT_REQUESTS: Requests = {
+  Rich: ['Tell Dima the fix landed.', 'Take notes'],
+  Josiah: ['Interview me'],
+};
+
+/** {@link PlaygroundRemote}'s requests. */
+const REMOTE_REQUESTS: Requests = {
+  Josiah: ['Keep me posted about what Dima is working on.'],
+  Dima: ["I'm working on the indexer migration."],
+};
+
+/** {@link Goals}' requests. */
+const GOALS_REQUESTS: Requests = {
+  Rich: ["Let me know when Dima's indexer PR is up."],
+  Dima: ['Still working on the indexer PR.', 'The indexer PR is up.'],
+};
 
 /**
  * Rich, Dima and Josiah each talk to the same agent (Kai) in their own chat; every prompt is
@@ -94,10 +122,11 @@ const LAYOUT = makeLayout();
  *
  * Try:
  * 1. Wait for the facts to fill: who owns the fix, the P0 priority, the "don't page Dima after 6pm" rule.
- * 2. As Rich: "Tell Dima the fix landed." — the message appears in Dima's panel.
+ * 2. As Rich, pick the suggestion above the prompt (tell Dima the fix landed) — the message appears in Dima's panel.
  * 3. As Dima, reply — Kai reports back in Rich's panel.
- * 4. As Rich: "Take notes", then dictate (mic button) — the channel's mode becomes Note-taker and notes appear.
- * 5. As Josiah: "Interview me" — his channel switches to Interviewer.
+ * 4. As Rich, pick the next suggestion (take notes), then dictate (mic button) — the channel's mode becomes
+ *    Note-taker and notes appear.
+ * 5. As Josiah, pick his suggestion (interview me) — his channel switches to Interviewer.
  */
 export const Default: Story = {
   decorators: createDecorators({
@@ -105,7 +134,7 @@ export const Default: Story = {
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, model: PLAYGROUND_MODEL, read: true }),
   }),
-  args: { layout: makeLayout('hello') },
+  args: { layout: makeLayout({ initialPrompt: 'hello', requests: DEFAULT_REQUESTS }) },
   tags: ['!test'],
 };
 
@@ -116,8 +145,8 @@ export const Default: Story = {
  * The model is EDGE's (Anthropic); live, so excluded from CI.
  *
  * Try:
- * 1. As Josiah: "Keep me posted about what Dima is working on." — a goal appears in the Goals tab with its watch.
- * 2. As Dima: "I'm working on the indexer migration." — a fact about Dima appears, and Josiah's chat gets an update.
+ * 1. As Josiah, pick the suggestion above the prompt (keep me posted) — a goal appears in the Goals tab with its watch.
+ * 2. As Dima, pick her suggestion (the indexer migration) — a fact about Dima appears, and Josiah's chat gets an update.
  */
 export const PlaygroundRemote: Story = {
   // The EDGE is read when the harness boots: local unless a story's `StoryEdge.Toolbar` picked another.
@@ -127,7 +156,7 @@ export const PlaygroundRemote: Story = {
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, read: true, remote: true }),
   })),
-  args: { layout: LAYOUT },
+  args: { layout: makeLayout({ requests: REMOTE_REQUESTS }) },
   tags: ['!test'],
 };
 
@@ -330,9 +359,10 @@ export const PlaygroundScripted: Story = {
  * the facts it reads at the end of every turn. Live AI, so excluded from CI.
  *
  * Try:
- * 1. As Rich: "Let me know when Dima's indexer PR is up." — a goal and its watch appear under Goals.
- * 2. As Dima: "Still working on the indexer PR." — nothing reaches Rich.
- * 3. As Dima: "The indexer PR is up." — Rich is told, and the goal is achieved.
+ * 1. As Rich, pick the suggestion above the prompt (let me know when the PR is up) — a goal and its watch appear
+ *    under Goals.
+ * 2. As Dima, pick her first suggestion (still working on it) — nothing reaches Rich.
+ * 3. As Dima, pick her next suggestion (the PR is up) — Rich is told, and the goal is achieved.
  */
 export const Goals: Story = {
   decorators: createDecorators({
@@ -340,7 +370,7 @@ export const Goals: Story = {
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, model: PLAYGROUND_MODEL }),
   }),
-  args: { layout: LAYOUT },
+  args: { layout: makeLayout({ requests: GOALS_REQUESTS }) },
   tags: ['!test'],
 };
 
