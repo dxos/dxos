@@ -194,7 +194,7 @@
     "yargs": "catalog:",
     "zx": "catalog:"
   },
-  "packageManager": "pnpm@12.22.0",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
     "node": "^24.0.0"
   }

@@ -16,7 +16,7 @@ import type * as Util from '@dxos/react-ui/Util';
 
 import { CallsCapabilities } from '#types';
 
-import { type GlobalState, type MediaStats, remoteTrackKey } from '../../calls/index.ts';
+import { type CallManager, type GlobalState, type MediaStats, remoteTrackKey } from '../../calls/index.ts';
 import { CallsNamespace } from '../../namespace.ts';
 
 // Stand-in so `useAtomValue` is always called with a real atom when no manager is contributed.
@@ -27,26 +27,17 @@ export type CallDebugPanelProps = Util.ThemedClassName<{
   state?: GlobalState;
 }>;
 
-/** The call's status as a card in the devtools stats stack. */
-export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) => {
-  const { t } = UiHooks.useTranslation(CallsNamespace.key);
-  // `useCapabilities` tolerates the manager being absent, as in an app without the calls plugin.
-  const [manager] = Hooks.useCapabilities(CallsCapabilities.Manager);
-  const liveState = useAtomValue(manager?.stateAtom ?? noCallState);
-  const state = stateOverride ?? liveState;
-
-  // Polls the transport's send-side stats only while the switch is on and a session is live.
-  const [showStats, setShowStats] = useState(false);
+/** Polls the session's send-side stats every second while given a manager; stats change without events. */
+const useCallStats = (manager: Pick<CallManager, 'getStats'> | undefined): MediaStats | undefined => {
   const [stats, setStats] = useState<MediaStats>();
-  const transport = state?.media.transport;
   useEffect(() => {
-    if (!showStats || !transport) {
+    if (!manager) {
       setStats(undefined);
       return;
     }
     let active = true;
     const poll = () =>
-      void transport.getStats().then(
+      void manager.getStats().then(
         (next) => active && setStats(next),
         (error) => log.catch(error),
       );
@@ -56,7 +47,20 @@ export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) =>
       active = false;
       clearInterval(interval);
     };
-  }, [showStats, transport]);
+  }, [manager]);
+  return stats;
+};
+
+/** The call's status as a card in the devtools stats stack. */
+export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) => {
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
+  // `useCapabilities` tolerates the manager being absent, as in an app without the calls plugin.
+  const [manager] = Hooks.useCapabilities(CallsCapabilities.Manager);
+  const liveState = useAtomValue(manager?.stateAtom ?? noCallState);
+  const state = stateOverride ?? liveState;
+
+  const [showStats, setShowStats] = useState(false);
+  const stats = useCallStats(showStats && (state?.media.connected ?? false) ? manager : undefined);
 
   const rows = useMemo(() => getCallStatusRows(state), [state?.call.users, state?.media.pulledAudioTracks]);
 
@@ -144,6 +148,6 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
         ]
       : []),
     ...userRows,
-    { label: 'Media', value: state.media.transport?.isOpen ? 'connected' : 'no connection' },
+    { label: 'Media', value: state.media.connected ? 'connected' : 'no connection' },
   ];
 };

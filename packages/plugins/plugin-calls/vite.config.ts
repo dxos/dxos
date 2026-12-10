@@ -7,6 +7,7 @@ import { defineConfig } from '../../../vite.base.config.ts';
 export default defineConfig({
   entry: {
     'ns/CallManager': 'src/CallManager.ts',
+    'ns/EdgeCallsService': 'src/EdgeCallsService.ts',
     'index': 'src/index.ts',
     'components': 'src/components/index.ts',
     'containers': 'src/containers/index.ts',
@@ -16,6 +17,8 @@ export default defineConfig({
     'CallOperation': 'src/types/CallOperation.ts',
     'CallsCapabilities': 'src/types/CallsCapabilities.ts',
     'CallsEvents': 'src/types/CallsEvents.ts',
+    'CallsService': 'src/types/CallsService.ts',
+    'MediaService': 'src/types/MediaService.ts',
     'types': 'src/types/index.ts',
   },
   jsx: 'react',

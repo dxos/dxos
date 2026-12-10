@@ -1,0 +1,326 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+
+import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
+import * as StorageService from '@dxos/compute/StorageService';
+import { Annotation, Database, Feed, Filter, Obj } from '@dxos/echo';
+import { EntityId, IdentityDid } from '@dxos/keys';
+import { log } from '@dxos/log';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
+import { Message, Transcript } from '@dxos/types';
+
+import { Meeting } from '#types';
+
+/** One process per room: the app spawns it against the room's `Meeting`, which is also the spawn's target. */
+export const KEY = 'org.dxos.plugin.meeting.process.participant';
+
+/** `listen` starts listening to the RealtimeKit meeting; `stop` closes the stream and ends the process. */
+export const Input = Schema.Union([
+  Schema.TaggedStruct('listen', { meetingId: Schema.String }),
+  Schema.TaggedStruct('stop', {}),
+]);
+export type Input = Schema.Schema.Type<typeof Input>;
+
+/** An event accepted from the stream, with the id of the message it becomes, kept until it is in the feed. */
+const Accepted = Schema.Struct({ id: EntityId, key: Schema.String, event: CallsService.TranscriptEvent });
+type Accepted = Schema.Schema.Type<typeof Accepted>;
+
+/**
+ * How long one alarm listens before the process re-arms and listens again. A Durable Object host holds an alarm open for
+ * at most 14 minutes and drops work that outlives the invocation that started it, so listening runs inside the alarm.
+ */
+export const LISTEN_WINDOW_MS = 10 * 60_000;
+
+/** An alarm past the window, re-armed when the window ends; it fires only if the host died while listening. */
+const WATCHDOG_MARGIN_MS = 60_000;
+
+/**
+ * How far ahead listening is scheduled: past compute-service's 500 ms settle horizon, so each window runs in an alarm
+ * invocation of its own rather than inside the request or the previous alarm that scheduled it, whose end would drop
+ * the agent socket.
+ */
+export const ALARM_DELAY_MS = 1_000;
+
+/** How often a listening alarm checks whether `stop` arrived, in another invocation. */
+const STOP_POLL_MS = 200;
+
+/** Recent dedupe keys kept in durable state; RealtimeKit replays at most a resume's queue, never older lines. */
+const SEEN_LIMIT = 500;
+
+const MeetingIdCell = StorageService.cell(Schema.fromJsonString(Schema.String), 'meetingId');
+const PendingCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Accepted)), 'pending').pipe(
+  StorageService.withDefault((): readonly Accepted[] => []),
+);
+/** How the process is to end once nothing is pending: kept while a failed append holds the end back. */
+const EndingCell = StorageService.cell(
+  Schema.fromJsonString(Schema.Struct({ failure: Schema.optional(Schema.String) })),
+  'ending',
+);
+
+/** How long an ending process waits before it retries appending what is still pending. */
+export const APPEND_RETRY_MS = 5_000;
+
+/** Set by `stop`, so an alarm after an eviction ends the process rather than listening again. */
+const StoppedCell = StorageService.cell(Schema.fromJsonString(Schema.Boolean), 'stopped').pipe(
+  StorageService.withDefault(() => false),
+);
+const SeenCell = StorageService.cell(Schema.fromJsonString(Schema.Array(Schema.String)), 'seen').pipe(
+  StorageService.withDefault((): readonly string[] => []),
+);
+
+/**
+ * A segment is the same segment when its speaker, start and text match: `started` alone is to the second, so two short
+ * lines of one speaker can share it.
+ */
+export const dedupeKey = (event: CallsService.TranscriptEvent): string =>
+  CallsService.isTranscriptGap(event)
+    ? ['gap', event.from, event.to].join('\u0000')
+    : [event.speaker, event.started, event.text].join('\u0000');
+
+/** The feed message for an event: a transcript line from its speaker, or a status marker for a gap. */
+export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Message.Message =>
+  CallsService.isTranscriptGap(event)
+    ? Obj.make(Message.Message, {
+        id,
+        created: event.to,
+        sender: { name: 'Transcription' },
+        blocks: [
+          {
+            _tag: 'status',
+            statusText: `Transcription was interrupted from ${event.from} to ${event.to}; speech in between may be missing.`,
+          },
+        ],
+      })
+    : Obj.make(Message.Message, {
+        id,
+        created: event.started,
+        // calls-service names each participant by its verified DID; anyone else keeps the name RealtimeKit has.
+        sender: IdentityDid.isValid(event.speaker) ? { identityDid: event.speaker } : { name: event.speaker },
+        blocks: [{ _tag: 'transcript', started: event.started, text: event.text }],
+      });
+
+/**
+ * The Meeting Participant Process: listens to a meeting through `CallsService.transcript` and appends each segment,
+ * and each gap as a marker, to the `Meeting`'s transcript feed once, in arrival order. It runs unchanged locally and
+ * on EDGE; the host supplies the `CallsService` implementation.
+ *
+ * Each accepted event is stored in the process's durable state with its message id before it is appended, so an
+ * eviction between the two neither loses it nor appends it twice: a restart appends what is stored unless the feed
+ * already holds that id.
+ */
+export type Options = {
+  /** How long one alarm listens; {@link LISTEN_WINDOW_MS} unless a test shortens it. */
+  listenWindowMs?: number;
+  /** How far ahead listening is scheduled; {@link ALARM_DELAY_MS} unless a test shortens it. */
+  alarmDelayMs?: number;
+  /** How long an ending process waits to retry a failed append; {@link APPEND_RETRY_MS} unless a test shortens it. */
+  appendRetryMs?: number;
+};
+
+export const make = ({
+  listenWindowMs = LISTEN_WINDOW_MS,
+  alarmDelayMs = ALARM_DELAY_MS,
+  appendRetryMs = APPEND_RETRY_MS,
+}: Options = {}) =>
+  Operation.makeDurable({
+    key: KEY,
+    name: 'Meeting participant',
+    input: Input,
+    output: Schema.Void,
+    types: [Meeting.Meeting, Transcript.Transcript, Feed.Feed, Message.Message],
+    services: [Database.Service, CallsService.Contract],
+  }).pipe(
+    Operation.withDurableHandler((ctx) =>
+      Effect.gen(function* () {
+        const target = Annotation.getDictionary(ctx.params.annotations, Process.TargetAnnotation).pipe(
+          Option.getOrUndefined,
+        );
+        if (target == null) {
+          return yield* Effect.die(new Error('The meeting participant process requires its target set to a Meeting.'));
+        }
+        const meeting = yield* Database.resolve(target, Meeting.Meeting).pipe(Effect.orDie);
+        const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
+        const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
+        const calls = yield* CallsService.Contract;
+
+        /**
+         * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably.
+         * Reports whether it landed; a failed append keeps it stored, so the next alarm, or a restart, appends it.
+         */
+        const appendOne = (accepted: Accepted) =>
+          Effect.gen(function* () {
+            const existing = yield* Feed.query(feed, Filter.id(accepted.id)).run;
+            if (existing.length === 0) {
+              yield* Feed.append(feed, [toMessage(accepted.id, accepted.event)]);
+            }
+            // An append can return before the write lands; only a flush confirms it.
+            yield* Database.flush();
+            const pending = yield* PendingCell.get;
+            yield* PendingCell.set(pending.filter((entry) => entry.id !== accepted.id));
+            return true;
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.sync(() => {
+                log.warn('transcript line kept for a retry', { id: accepted.id, cause: Cause.pretty(cause) });
+                return false;
+              }),
+            ),
+          );
+
+        /** Appends what is stored, in arrival order, stopping at the first that fails so no later line overtakes it. */
+        const appendPending = Effect.gen(function* () {
+          for (const accepted of yield* PendingCell.get) {
+            if (!(yield* appendOne(accepted))) {
+              return;
+            }
+          }
+        });
+
+        /** Accepts an event once: stores it, then appends it. */
+        const accept = (event: CallsService.TranscriptEvent) =>
+          Effect.gen(function* () {
+            const key = dedupeKey(event);
+            const seen = yield* SeenCell.get;
+            if (seen.includes(key)) {
+              return;
+            }
+            const accepted: Accepted = { id: EntityId.random(), key, event };
+            yield* PendingCell.set([...(yield* PendingCell.get), accepted]);
+            yield* SeenCell.set([...seen, key].slice(-SEEN_LIMIT));
+            yield* appendPending;
+          });
+
+        /**
+         * Set by `stop`, which arrives in an invocation of its own. A listening alarm polls it rather than awaiting a promise
+         * the other invocation resolves: a host may drop a promise settled from another request.
+         */
+        let stopped = false;
+        /** Whether an alarm is listening now, so `stop` leaves ending the process to it. */
+        let listening = false;
+
+        const awaitStop = Effect.gen(function* () {
+          while (!stopped) {
+            yield* Effect.sleep(Duration.millis(STOP_POLL_MS));
+          }
+        });
+
+        /**
+         * Writes what is still pending, then ends the process as `ending` says. Ending clears the process's storage, so
+         * while a line is still pending the process stays and retries from an alarm instead.
+         */
+        const finish = (ending: { failure?: string } = {}) =>
+          Effect.gen(function* () {
+            yield* appendPending;
+            if ((yield* PendingCell.get).length > 0) {
+              yield* EndingCell.set(ending);
+              yield* ctx.setAlarm(appendRetryMs);
+              return;
+            }
+            if (ending.failure === undefined) {
+              ctx.succeed();
+            } else {
+              ctx.fail(new Error(ending.failure));
+            }
+          });
+
+        /**
+         * Listens for one window inside the alarm that runs it: the host keeps an alarm, and the agent socket opened in
+         * it, alive until the handler returns. Ends the process when the stream ends; re-arms when the window passes.
+         */
+        const listenWindow = (meetingId: string) =>
+          Effect.gen(function* () {
+            yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
+            const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
+            const outcome = yield* Fiber.await(fiber).pipe(
+              Effect.map((exit) => ({ _tag: 'ended' as const, exit })),
+              Effect.raceFirst(awaitStop.pipe(Effect.as({ _tag: 'stopped' as const }))),
+              Effect.timeoutOption(Duration.millis(listenWindowMs)),
+            );
+            if (Option.isNone(outcome) || outcome.value._tag === 'stopped') {
+              // Interrupting the stream closes the agent's socket from the invocation that opened it.
+              yield* Fiber.interrupt(fiber);
+              if (stopped) {
+                yield* finish();
+              } else {
+                yield* ctx.setAlarm(alarmDelayMs);
+              }
+              return;
+            }
+            const { exit } = outcome.value;
+            if (stopped || Exit.isSuccess(exit)) {
+              yield* finish();
+              return;
+            }
+            log.warn('meeting transcript failed', { meetingId, cause: exit.cause });
+            yield* finish({ failure: `The meeting's transcript failed: ${String(exit.cause)}` });
+          });
+
+        // Restarted after an eviction: what was accepted but not yet appended goes first; the alarm listens again.
+        yield* appendPending.pipe(Effect.orDie);
+
+        return {
+          onAlarm: () =>
+            Effect.gen(function* () {
+              const meetingId = Option.getOrUndefined(yield* MeetingIdCell.get);
+              const ending = yield* EndingCell.get;
+              if (Option.isSome(ending)) {
+                yield* finish(ending.value);
+                return;
+              }
+              if (stopped || (yield* StoppedCell.get)) {
+                yield* finish();
+                return;
+              }
+              if (meetingId === undefined) {
+                return;
+              }
+              yield* appendPending;
+              listening = true;
+              yield* listenWindow(meetingId).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    listening = false;
+                  }),
+                ),
+              );
+            }).pipe(Effect.orDie),
+          onInput: (input: Input) =>
+            Effect.gen(function* () {
+              switch (input._tag) {
+                case 'listen':
+                  // A process that accepted `stop` is ending; listening again would outlive the Stop.
+                  if (stopped || (yield* StoppedCell.get)) {
+                    return;
+                  }
+                  yield* MeetingIdCell.set(input.meetingId);
+                  yield* ctx.setAlarm(alarmDelayMs);
+                  return;
+                case 'stop': {
+                  stopped = true;
+                  yield* StoppedCell.set(true);
+                  // A listening alarm notices within a poll, closes the socket from its own invocation and ends the
+                  // process; with none listening, the process ends here.
+                  if (!listening) {
+                    yield* finish();
+                  }
+                  return;
+                }
+              }
+            }).pipe(Effect.orDie),
+        };
+      }),
+    ),
+  );
