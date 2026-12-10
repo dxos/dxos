@@ -46,7 +46,11 @@ const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
           setAlarm: () => Effect.void,
           enqueueMessage: () => Effect.void,
         }),
-        onInput: (input) => reply(Message.extractText(makeInputMessage(input))),
+        onInput: (input) => {
+          const message = makeInputMessage(input);
+          // A prompt that carries properties is answered with them, so a test can see they reached the process.
+          return reply(message.properties ? JSON.stringify(message.properties) : Message.extractText(message));
+        },
       };
     }),
   ),
@@ -69,6 +73,23 @@ const runningKeys = Effect.gen(function* () {
 });
 
 describe('AgentService process selection', () => {
+  it.effect(
+    "copies a prompt's properties onto the input the process receives",
+    Effect.fnUntraced(
+      function* (_) {
+        const chat = yield* makeChat(ECHO_PROCESS_KEY);
+        const session = yield* AgentService.bindSession(chat);
+        yield* session.submitPrompt('hello', { properties: { meeting: { line: 'line-1' } } });
+        const reply = yield* waitForMessage(session.feed, (message) => message.sender.role === 'assistant', {
+          timeout: 5_000,
+        });
+        expect(JSON.parse(Message.extractText(reply).replace(/^echo: /, ''))).toEqual({ meeting: { line: 'line-1' } });
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
   it.effect(
     'runs a chat on the process its session names',
     Effect.fnUntraced(

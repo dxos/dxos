@@ -502,6 +502,8 @@ export type SubmitPromptOptions = {
   readonly sender?: PromptSender;
   /** The fork to send the prompt into; main when absent. */
   readonly thread?: Thread;
+  /** Where the prompt came from (e.g. `{ meeting: { … } }`), copied onto the appended message for tools to read. */
+  readonly properties?: Readonly<Record<string, unknown>>;
 };
 
 /** Options for {@link open}: how the session's process is spawned. */

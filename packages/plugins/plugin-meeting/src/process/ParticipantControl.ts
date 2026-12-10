@@ -142,12 +142,17 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
 /**
  * Starts listening to the call in `roomId`: a participant process already running for the meeting, this app's or
  * another device's, else a new one on EDGE in the meeting's space, or in this host when EDGE cannot run it.
- * `meetingId` is the RealtimeKit meeting of the joined call. Returns whether the listener is still wanted: a Stop that
- * arrived meanwhile stops what this start spawned.
+ * `meetingId` is the RealtimeKit meeting of the joined call; `here` spawns a new process in this host without trying
+ * EDGE. Returns whether the listener is still wanted: a Stop that arrived meanwhile stops what this start spawned.
  */
 export const start = Effect.fn('ParticipantControl.start')(function* (
   manager: Process.Manager,
-  { roomId, meeting, meetingId }: { roomId: string; meeting: Meeting.Meeting; meetingId: CallsService.MeetingId },
+  {
+    roomId,
+    meeting,
+    meetingId,
+    here = false,
+  }: { roomId: string; meeting: Meeting.Meeting; meetingId: CallsService.MeetingId; here?: boolean },
 ) {
   const uri = Obj.getURI(meeting);
   const space = Obj.getDatabase(meeting)?.spaceId;
@@ -173,7 +178,7 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
     }
   }
   if (!listener.process) {
-    let process = yield* spawn(manager, uri, space);
+    let process = yield* spawn(manager, uri, space, here);
     // A Stop during the spawn: the new process is stopped before it is ever told to listen.
     if (listener.cancelled) {
       stopping.add(process.pid);

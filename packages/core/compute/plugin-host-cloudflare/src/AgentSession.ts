@@ -136,6 +136,7 @@ export const make = ({
         {
           ...(options?.sender !== undefined ? { sender: options.sender } : {}),
           ...(options?.thread !== undefined ? { thread: options.thread } : {}),
+          ...(options?.properties !== undefined ? { properties: { ...options.properties } } : {}),
         },
       ]);
     }),

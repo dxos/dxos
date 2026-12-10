@@ -441,6 +441,51 @@ scenario T-3: Transcribe locally in a story
     - the scripted segments land in the meeting's feed once, in order, with their speakers
 ```
 
+```mdl
+feat F-6: Kai answers in the meeting
+  req F-6.1:
+    when: a transcript line names Kai as a word, in any case, and a person, not Kai, said it
+    then: the Meeting Participant Process starts a turn for that speaker; the speaker's next lines join it, and
+          another speaker's line, a gap, the end of a listening window or 2 s of the speaker's quiet ends it; a line
+          whose speaker is under the agent's `dxos-agent-` prefix, or is named Kai, never starts or joins a turn [D-74]
+  req F-6.2:
+    when: a turn ends
+    then: the process hands it to the meeting's agent session through `Agent.Service` as one `AgentInput`, shaped as
+          the Discord agent's: a synthetic header naming the meeting, the agent, the meeting's URI, the RealtimeKit
+          meeting, the last line and the speaker, a synthetic block with up to 5 lines said before the turn, then the
+          turn's text; the sender is the speaker's DID, else its name, and `properties.meeting` repeats where it came
+          from [D-75]
+  req F-6.3:
+    when: the first turn of a meeting is handed over
+    then: the process makes the meeting's agent session, found later by the meeting's foreign key and parented to the
+          meeting, with the Meeting skill and the meeting bound to it; every later turn of the meeting goes to that
+          session [D-76]
+  req F-6.4:
+    when: Kai's session answers
+    then: it calls `MeetingOperation.Reply`, which appends a line to the meeting's transcript feed with Kai as its
+          sender; the participant process reads only the call's transcript, never the feed, so the reply cannot
+          start a turn [D-77]
+  req F-6.5:
+    when: the process runs where the host serves no `Agent.Service`
+    then: it transcribes as before and records in its trace that the turn was only transcribed; each handoff, handed
+          over or failed, is a status line in the participant process's trace [D-78]
+  req F-6.6:
+    when: the process runs on EDGE
+    then: compute-service serves it an `Agent.Service` over its space, so Kai's session runs on EDGE and reaches
+          `MeetingOperation.Reply` in the published plugin-meeting bundle; in a tab the assistant serves it and the
+          session runs in the tab [D-73]
+```
+
+```mdl
+scenario T-4: Kai answers in a story
+  given: the Meeting story's Kai variant, whose audio file says "Kai, what are the three primary colors?"
+  when: the story joins the call and starts transcription by itself
+  then:
+    - the line lands in the meeting's transcript feed
+    - the participant process hands the turn to the meeting's agent session, which the trace panel shows
+    - Kai's reply lands in the same transcript feed
+```
+
 ## Alternatives
 
 1. **Post-meeting transcription and the `meeting.transcript` webhook.** One writer and no agent, but
@@ -1223,4 +1268,66 @@ decision D-71: `MediaService` is an exception to [D-45]: its tag is a `Context.S
   supersedes: D-45
   affects: [CallsService, MediaService, RealtimeKitSession]
   source: https://github.com/dxos/dxos/pull/14823
+```
+
+```mdl
+decision D-72: The Meeting Participant Process scans the transcript for an activation trigger, Kai being said, with a text filter or a System One model. It hands the line to an agent session through `Agent.Service`, as the Discord agent receives its events, with metadata of where the line came from, and the session has a skill to reply into the transcript feed.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-6]
+```
+
+```mdl
+decision D-73: Kai answers both locally and on EDGE.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-6.6]
+```
+
+```mdl
+decision D-74: The trigger is a whole-word, case-insensitive match on Kai's name, behind a `Classifier` function a System One model can replace; no model runs per line. A turn is one speaker's addressed line and their next lines, ended by another speaker, a gap, the window's end or 2 s of quiet. Kai's own lines are dropped before the filter and are never context. The open turn is held in memory, so an eviction drops it; its lines stay in the feed. Fills in [D-72].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.1]
+  why: A model call per line costs latency and money on every utterance, and the name match is what the Discord intake already does. Transcription splits "Kai," and the question into separate segments, so the turn waits for the speaker to finish.
+  rejected: A System One classifier now; one event per matching line, which splits a question from its address.
+```
+
+```mdl
+decision D-75: The handoff is an `AgentInput` shaped as the Discord intake's: a synthetic header, a synthetic block of recent lines, the text, a sender, and `properties.meeting`. `Agent.SubmitPromptOptions` gains `properties`, which the session copies onto the input message, and the plugin bridge to EDGE carries them. Fills in [D-72].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.2]
+  why: One event shape across Discord and calls is the pipeline the product wants; `submitPrompt` had no way to carry the source metadata Discord sends through compute-service.
+```
+
+```mdl
+decision D-76: Each meeting has one agent session, made on its first turn with a foreign key from the meeting's id and the meeting as parent, the Meeting skill bound by its registry URI and the meeting bound as context. It is not tied to an `Agent` object yet. Fills in [D-72].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.3]
+  why: The Discord intake keeps one chat per conversation found by a foreign key; a registry URI lets EDGE resolve the skill from the published bundle as the tab resolves it from its own.
+  rejected: A meeting `Channel` backend, which fits the shared pipeline but needs a channel type for calls first.
+```
+
+```mdl
+decision D-77: Kai replies with `MeetingOperation.Reply`, which appends a transcript-block message to the meeting's transcript feed with sender `{ name: Kai }`, a named participant whose byline the transcript shows, and `properties.meeting.agent`. Fills in [D-72].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.4]
+  why: Kai produces no media, so the feed is where the call reads it; the process reads only the call's transcript, which keeps a reply from triggering Kai again.
+```
+
+```mdl
+decision D-78: The participant process takes `Agent.Service` as an optional service and records each handoff as a status block in its trace (`Trace.CompleteBlock`): handed to the session, only transcribed for want of an agent, or failed. On EDGE, compute-service serves it an `Agent.Service` over the process's space, and plugin-meeting ships as an EDGE plugin bundle so the session reaches the reply operation. Fills in [D-73].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.5, F-6.6]
+  why: A host with no agent, such as prod without the assistant, must still transcribe; the trace panel renders status blocks, so the handoff shows beside the session's turn with no change to the panel.
+  rejected: A trace event type of its own, which the trace panel does not render.
 ```

@@ -1,0 +1,294 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import type * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Queue from 'effect/Queue';
+import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Stream from 'effect/Stream';
+import { expect } from 'vitest';
+
+import { TrajectoryStore } from '@dxos/assistant';
+import {
+  ProcessManager,
+  ProcessOperationInvoker,
+  RemoteProcessManager,
+  RemoteTraceMonitor,
+  UnifiedProcessManager,
+  Verifier,
+} from '@dxos/compute-runtime';
+import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
+import * as Agent from '@dxos/compute/Agent';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import type * as Process from '@dxos/compute/Process';
+import type * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as Skill from '@dxos/compute/Skill';
+import * as Trace from '@dxos/compute/Trace';
+import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { IdentityDid } from '@dxos/keys';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
+import { Text } from '@dxos/schema';
+import { type ContentBlock, Message, Transcript } from '@dxos/types';
+
+import { Meeting } from '#types';
+
+import * as Addressing from './Addressing.ts';
+import { SESSION_KEY_SOURCE } from './meeting-session.ts';
+import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
+
+const RTK_MEETING = CallsService.MeetingId.make('rtk-meeting');
+const ALICE = IdentityDid.random();
+const BOB = IdentityDid.random();
+
+type Events = Queue.Queue<CallsService.TranscriptEvent, Service.Failure | Cause.Done>;
+
+const fakeCalls = (events: Events): CallsService.Client => ({
+  joinRoom: () => Effect.die('unused'),
+  findMeeting: () => Effect.die('unused'),
+  participants: () => Effect.die('unused'),
+  transcript: () => Stream.fromQueue(events),
+});
+
+/** What the process handed to the agent: the session it opened and the prompt it submitted there. */
+type Handoff = {
+  session: Agent.Session;
+  prompt: string | ContentBlock.Any[];
+  options?: Agent.SubmitPromptOptions;
+};
+
+/** An `Agent.Service` that records each handoff and resolves `next` on each. */
+const fakeAgent = (handoffs: Handoff[], next: { current: Deferred.Deferred<void> }): Agent.ServiceApi => {
+  const unused = () => Effect.die('unused');
+  return {
+    open: () => Effect.void,
+    hydrate: unused,
+    getContext: unused,
+    addContext: unused,
+    submitPrompt: (session, prompt, options) =>
+      Effect.gen(function* () {
+        handoffs.push({ session, prompt, options });
+        yield* Deferred.succeed(next.current, undefined);
+      }),
+    running: unused,
+    waitForCompletion: unused,
+    terminate: unused,
+    subscribeEphemeral: () => Stream.die('unused'),
+    currentSession: Effect.die('unused'),
+    currentFeed: Effect.die('unused'),
+    currentAgent: Effect.die('unused'),
+    currentThread: Effect.die('unused'),
+    enqueueMessage: unused,
+    setAlarm: unused,
+    listSessions: unused,
+    listAgents: unused,
+    spawn: unused,
+    delegate: unused,
+    waitForThread: unused,
+  };
+};
+
+const TYPES = [
+  Meeting.Meeting,
+  Transcript.Transcript,
+  Feed.Feed,
+  Message.Message,
+  Text.Text,
+  Agent.Session,
+  Skill.Skill,
+  ...TrajectoryStore.types,
+];
+
+const makeLayer = (calls: CallsService.Client, agent?: Agent.ServiceApi) =>
+  ProcessOperationInvoker.layer.pipe(
+    Layer.provideMerge(UnifiedProcessManager.layer),
+    Layer.provideMerge(
+      ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+    ),
+    Layer.provideMerge(RemoteProcessManager.layerNoop),
+    Layer.provideMerge(RemoteTraceMonitor.layerNoop),
+    Layer.provide(
+      agent
+        ? ServiceBroker.layerRequirements(Database.Service, CallsService.Contract, Agent.Service).pipe(
+            Layer.provide(Layer.succeed(Agent.Service, agent)),
+          )
+        : ServiceBroker.layerRequirements(Database.Service, CallsService.Contract),
+    ),
+    Layer.provideMerge(TestDatabaseLayer({ types: TYPES })),
+    Layer.provide(Layer.succeed(CallsService.Contract, calls)),
+    Layer.provide(KeyValueStore.layerMemory),
+    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.empty)),
+    Layer.provideMerge(Registry.layer),
+    Layer.provide(Trace.layerNoop),
+  );
+
+const createMeeting = Effect.gen(function* () {
+  const feed = yield* Database.add(Feed.make());
+  const transcript = yield* Database.add(Transcript.make(Ref.make(feed)));
+  const meeting = yield* Database.add(
+    Obj.make(Meeting.Meeting, {
+      name: 'Standup',
+      participants: [],
+      transcript: Ref.make(transcript),
+      notes: Ref.make(yield* Database.add(Text.make({ content: '' }))),
+      summary: Ref.make(yield* Database.add(Text.make({ content: '' }))),
+    }),
+  );
+  yield* Database.flush();
+  return { meeting, feed };
+});
+
+const spawn = (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) =>
+  Effect.gen(function* () {
+    const manager = yield* ProcessManager.Service;
+    const handle = yield* manager.spawn(MeetingParticipantProcess.make({ alarmDelayMs: 0, ...options }), {
+      target: Obj.getURI(meeting),
+    });
+    yield* handle.submitInput({ _tag: 'listen', meetingId: RTK_MEETING });
+    return handle;
+  });
+
+/** Resolves when the process reaches a terminal state, without polling. */
+const untilEnded = (handle: Process.Process) =>
+  Effect.gen(function* () {
+    const ended = yield* Deferred.make<void>();
+    const registry = yield* Registry.AtomRegistry;
+    const check = () => handle.status.exit._tag === 'Some' && Deferred.doneUnsafe(ended, Effect.void);
+    const unsubscribe = registry.subscribe(handle.statusAtom, check, { immediate: true });
+    yield* Deferred.await(ended).pipe(Effect.timeout('5 seconds'), Effect.ensuring(Effect.sync(unsubscribe)));
+    return handle.status.exit;
+  });
+
+const line = (speaker: string, text: string, second: number): CallsService.SpeakerSegment => ({
+  speaker,
+  text,
+  started: `2026-12-10T10:00:${String(second).padStart(2, '0')}Z`,
+});
+
+const textOf = (prompt: Handoff['prompt']) =>
+  typeof prompt === 'string' ? [prompt] : prompt.map((block) => (block._tag === 'text' ? block.text : ''));
+
+describe('MeetingParticipantProcess and the agent', () => {
+  it.live("hands a line that names Kai to the meeting's agent session, with where it came from", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting, feed } = yield* createMeeting;
+        const handle = yield* spawn(meeting);
+        yield* Queue.offerAll(events, [
+          line(BOB, 'Morning all.', 0),
+          line(ALICE, 'Kai, what time is it?', 1),
+          // Another speaker ends Alice's turn, so it is handed over without waiting for her quiet.
+          line(BOB, 'Good question.', 2),
+        ]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        yield* Queue.end(events);
+        expect((yield* untilEnded(handle))._tag).toBe('Some');
+
+        expect(handoffs).toHaveLength(1);
+        const [{ session, prompt, options }] = handoffs;
+        expect(Obj.getKeys(session, SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
+        expect(Obj.getParent(session)?.id).toBe(meeting.id);
+        const texts = textOf(prompt);
+        expect(texts[0]).toMatch(/^\[meeting Standup; you are Kai; meeting echo:.*; call rtk-meeting; line \w+; from/);
+        expect(texts.slice(1)).toEqual([`Recent lines in Standup:\n[${BOB}]: Morning all.`, 'Kai, what time is it?']);
+        expect(options?.sender).toEqual({ identityDid: ALICE });
+        expect(options?.properties).toMatchObject({
+          meeting: { meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE, addressed: 'named' },
+        });
+
+        // The lines are transcribed whatever the agent does with them.
+        const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        expect(messages.map((message) => message.blocks[0])).toMatchObject([
+          { _tag: 'transcript', text: 'Morning all.' },
+          { _tag: 'transcript', text: 'Kai, what time is it?' },
+          { _tag: 'transcript', text: 'Good question.' },
+        ]);
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live("a speaker's quiet hands over the turn, with the lines that followed the name", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const handle = yield* spawn(meeting, { quietMs: 50 });
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai,', 0), line(ALICE, 'what is two plus two?', 1)]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        expect(textOf(handoffs[0].prompt).at(-1)).toBe('Kai, what is two plus two?');
+        yield* handle.submitInput({ _tag: 'stop' });
+        yield* untilEnded(handle);
+        expect(handoffs).toHaveLength(1);
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live("reuses the meeting's one session across turns", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const handle = yield* spawn(meeting);
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai, first question.', 0), line(BOB, 'Hmm.', 1)]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        next.current = yield* Deferred.make<void>();
+        yield* Queue.offerAll(events, [line(BOB, 'Kai, second question.', 2), line(ALICE, 'Right.', 3)]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        yield* Queue.end(events);
+        yield* untilEnded(handle);
+
+        expect(handoffs.map(({ session }) => session.id)).toEqual([handoffs[0].session.id, handoffs[0].session.id]);
+        const sessions = yield* Database.query(Filter.type(Agent.Session)).run;
+        expect(sessions).toHaveLength(1);
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live("the agent's own lines never reach its session", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const handle = yield* spawn(meeting);
+        yield* Queue.offerAll(events, [
+          line(`${Addressing.AGENT_PARTICIPANT_PREFIX}1`, 'Kai here: it is ten.', 0),
+          line(Addressing.AGENT_NAME, 'Kai again.', 1),
+        ]);
+        yield* Queue.end(events);
+        // The stream's end hands off any open turn before the process ends, so none was ever opened.
+        yield* untilEnded(handle);
+        expect(handoffs).toEqual([]);
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live('without an agent on the host, a line that names Kai is only transcribed', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      yield* Effect.gen(function* () {
+        const { meeting, feed } = yield* createMeeting;
+        const handle = yield* spawn(meeting);
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai, are you there?', 0)]);
+        yield* Queue.end(events);
+        const exit = yield* untilEnded(handle);
+        expect(exit._tag === 'Some' && exit.value._tag).toBe('Success');
+        expect(yield* Feed.query(feed, Filter.type(Message.Message)).run).toHaveLength(1);
+        expect(yield* Database.query(Filter.type(Agent.Session)).run).toEqual([]);
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events))));
+    }),
+  );
+});

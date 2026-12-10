@@ -12,6 +12,10 @@ A meeting management plugin for DXOS Composer that captures notes, transcribes a
 uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and activities the transcript follows, and `CallsCapabilities.CallMenu`, which carries the transcription toggle.
 ```
 
+```mdl
+uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (F-6), which `op:Reply` serves.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -165,6 +169,21 @@ op Summarize
   effects: [echo:write, ai:inference]
   requires: [AiService, AppCapabilities.TextContent]
   note: Uses claude-3-5-haiku-latest; result is a structured markdown document with key points, quotes, and actionable task checkboxes.
+```
+
+```mdl
+op Reply
+  key: org.dxos.operation.meeting.sendReply
+  desc: Appends the meeting agent's reply to the meeting's transcript feed, as a transcript line whose sender is Kai.
+  input:
+    meeting: Ref<Meeting>
+    text: string
+    replyTo?: string            # the id of the transcript line answered
+  output:
+    line: string                # the id of the line the reply became
+  effects: [echo:write]
+  requires: [Database]
+  note: The Meeting skill's one tool; the Meeting Participant Process hands lines that name Kai to the meeting's agent session, which answers with it (org.dxos.meetings.architecture#F-6).
 ```
 
 ## Features
@@ -830,6 +849,15 @@ decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60
   for: user:wittjosiah
   affects: [QA-2]
   why: The DXOS Architecture template no longer has a Plugin metrics sheet (#14610), and the call is about cache hit rates per customer, which this sheet charts.
+```
+
+```mdl
+decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool it is, so the meeting's agent session answers in the transcript feed (org.dxos.meetings.architecture#F-6). The plugin ships as an EDGE bundle so a session on EDGE reaches it.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [Reply]
+  why: Kai produces no media, so the transcript feed is where the call reads its answer.
 ```
 
 ## Appendix: Extension Definitions

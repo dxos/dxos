@@ -18,6 +18,21 @@ Design: [`2026-12-09-meetings-architecture.mdl`](../../superpowers/specs/2026-12
 - [ ] Create the `dxos_call_agent` preset in the prod RealtimeKit app, then bind `CALLS_SERVICE` in prod (D-66).
 - [ ] Find why dev EDGE answers the participant process's spawn with HTTP 500 (seen 2026-12-09 from 22:54 UTC).
 
+## Milestone 3 — Kai answers in the meeting
+
+Requirement (user, 2026-12-10): the Meeting Participant Process scans the transcript for an activation trigger (Kai
+being said; a text filter now, a System One model later), hands the line to an agent session through `Agent.Service`,
+as the Discord agent receives events, with metadata of where it came from; the session has a skill to reply into the
+transcript feed. Works both locally (in the tab) and on EDGE.
+
+- [ ] Trigger filter: "Kai" as a word, case-insensitive, one event per speaker turn; Kai's own lines never trigger.
+- [ ] Event: `AgentInput`-shaped like Discord's (synthetic header, recent lines, the text; `properties.meeting`).
+- [ ] `Agent.submitPrompt` carries `properties`, locally and through the EDGE agent bridge.
+- [ ] Per-meeting agent session, found by the meeting's foreign key, reused across triggers.
+- [ ] Reply operation + meeting skill: appends Kai's line to the meeting's transcript feed.
+- [ ] Story: the audio says "Kai, …"; Kai's reply lands in the transcript; trace shows trigger → session → reply.
+- [ ] EDGE: compute-service serves `Agent.Service` to the hosted participant process; plugin-meeting bundle on dev.
+
 ## Follow-ups
 
 - [ ] Kai's tile in the call grid: RealtimeKit participants with no swarm presence (`dxos-agent-` ids).
