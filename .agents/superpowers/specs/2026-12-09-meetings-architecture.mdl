@@ -179,8 +179,9 @@ type MediaState
 All three services have the `application` lifecycle: one instance per app, which outlives every plugin
 module that reads it. `CallsService` is a `Service.make` contract (`CallsService.Contract`), since every
 value it passes is a schema. `RealtimeKitSession` and `MediaService` hold SDK objects and
-`MediaStreamTrack`s, which cannot cross a wire, so each is a plain function-form tag
-(`Context.Service<Shape>(key)`), never a class.
+`MediaStreamTrack`s, which cannot cross a wire, so neither is a contract. `RealtimeKitSession` is a
+function-form tag (`Context.Service<Shape>(key)`); `MediaService` is a `Context.Service` class
+(`class MediaService extends Context.Service<MediaService, Service>()(key)`), so its tag also names its type.
 
 ```mdl
 service RealtimeKitSession
@@ -1195,11 +1196,22 @@ decision D-68: The transcription agent is named Kai.
 ```
 
 ```mdl
-decision D-69: `RoomId` and `MeetingId` are branded strings in `CallsService`, and `MediaState` and the participant process's `listen` input carry them; a raw string becomes one only where it enters from calls-service, the SDK or the swarm. `MediaService` is a `Context.Service` class, so its tag is also its type. The API keeps both ids: the two room operations resolve a room to its meeting, and everything else takes the meeting. Fills in [D-35], [D-36].
+decision D-69: `RoomId` and `MeetingId` are branded strings in `CallsService`, and `MediaState` and the participant process's `listen` input carry them; a raw string becomes one only where it enters from calls-service, the SDK or the swarm. The API keeps both ids: the two room operations resolve a room to its meeting, and everything else takes the meeting. Fills in [D-35], [D-36].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
-  affects: [CallsService, MediaService, MediaState]
-  why: Review of dxos/dxos#14813: the two ids were both `string`, so one could be passed for the other, and a `const` tag has no type to name. A room can map to several meetings over time, and two racing joins can each create one, so a meeting-keyed listener stays on one call where a room-keyed one would follow into the next.
+  affects: [CallsService, MediaState]
+  why: Review of dxos/dxos#14813: the two ids were both `string`, so one could be passed for the other. A room can map to several meetings over time, and two racing joins can each create one, so a meeting-keyed listener stays on one call where a room-keyed one would follow into the next.
+  source: https://github.com/dxos/dxos/pull/14813
+```
+
+```mdl
+decision D-70: `MediaService` is a `Context.Service` class, so its tag is also its type. `CallsService` stays a `Service.make` contract and `RealtimeKitSession` a function-form `Context.Service` tag, as [D-46] had them.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-46
+  affects: [CallsService, MediaService, RealtimeKitSession]
+  why: Review of dxos/dxos#14813: a function-form tag is a `const`, so a caller has no type to name the service by; the class keeps the tag and its type under one name. `RealtimeKitSession` was not part of that review.
   source: https://github.com/dxos/dxos/pull/14813
 ```
