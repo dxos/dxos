@@ -211,7 +211,7 @@ service MediaService
     setScreenShare(on: boolean) → void                       # [F-1.4]
     setHandRaised(on: boolean) → void                        # the meeting's session store [F-1.6]
     state → MediaState                                       # an atom [F-1.5]
-    participants → Participant[]                             # an atom, hidden participants left out [F-1.6]
+    remoteParticipants → Participant[]                       # an atom, hidden participants left out [F-1.6]
     remoteTracks(identity: IdentityDid) → MediaStreamTrack[] # [F-1.6]
     activeSpeaker → IdentityDid?                             # an atom [F-1.6]
   errors:
@@ -1192,4 +1192,24 @@ decision D-68: The transcription agent is named Kai.
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [F-2.6, D-66]
+```
+
+```mdl
+decision D-69: The call grid takes its participants from RealtimeKit rather than the swarm, and shows the agent as a tile named Kai with the DXOS logo as its picture and no video.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3, D-68]
+```
+
+```mdl
+decision D-70: `MediaService.remoteParticipants` is the roster's one live source: an atom of everyone else in the meeting, hidden participants left out, rebuilt from the SDK on every join, leave and track change together with the remote tracks. The grid's tiles are that roster keyed by device (`customParticipantId`), each merged by device with its swarm presence for name, raised hand, speaking and activities, then self from local state, so self shows as soon as the call is joined. A swarm peer outside the meeting gets no tile; a participant with no swarm presence is named from its identity DID, and the agent, recognized by the `dxos-agent-` prefix alone, is named Kai. The swarm stays for advertising and following the room's meeting under [D-44], for those per-user fields until the meeting's session store carries them, and for the lobby's count, which needs no meeting. Fills in [D-69].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3]
+  why: `MediaService` already owns the live meeting and rebuilds the remote tracks on the SDK's roster events, so the tiles and their tracks change in one update. `CallsService.participants` answers one request and does not update. Tracks are already keyed by device, and calls-service refuses the `dxos-agent-` prefix from clients ([D-66]), so the prefix identifies the agent without a roster round trip.
+  rejected:
+    - Read the roster from `CallsService.participants`: a one-shot request, so join and leave would need polling.
+    - Key tiles by identity DID: one identity on two devices would share one tile and one set of tracks.
+    - Name it `participants` with self included: the self entry would lag the local media state until the SDK reports the publish.
 ```

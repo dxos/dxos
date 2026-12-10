@@ -6,18 +6,15 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import {
-  type RealtimeKitMeeting,
-  type RealtimeKitRemoteParticipant,
-  type RealtimeKitSelf,
-  type RealtimeKitSessionApi,
-} from '@dxos/av';
+import { type RealtimeKitMeeting, type RealtimeKitSessionApi } from '@dxos/av';
 import { type CallsServiceClient } from '@dxos/client/calls';
 import * as Service from '@dxos/compute/Service';
 import { Context } from '@dxos/context';
 import { EdgeCallFailedError } from '@dxos/protocols';
 
 import { CallsService } from '#types';
+
+import { toParticipant } from './participants.ts';
 
 export type LocalCallsServiceOptions = {
   /** Read on each call: the client needs EDGE, which must not be required while the service is built. */
@@ -45,19 +42,6 @@ const notJoined = (meetingId: string) =>
   callFailure(
     new CallsService.NotJoinedError({ message: 'This device is not in the meeting.', context: { meetingId } }),
   );
-
-const toParticipant = (
-  participant: RealtimeKitSelf | RealtimeKitRemoteParticipant,
-  device: string,
-): CallsService.Participant => ({
-  identity: participant.name ?? '',
-  device,
-  host: 'isHost' in participant ? (participant.isHost ?? false) : false,
-  hidden: ('flags' in participant && participant.flags?.hiddenParticipant) ?? false,
-  audio: participant.audioEnabled ?? false,
-  video: participant.videoEnabled ?? false,
-  screenshare: participant.screenShareEnabled ?? false,
-});
 
 /** The session's meeting when it is the one asked for. */
 const joinedMeeting = (session: RealtimeKitSessionApi, meetingId: string): RealtimeKitMeeting | undefined =>

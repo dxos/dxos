@@ -43,6 +43,8 @@ export const SetSimulatedParticipants = Operation.make({
             }),
           ]),
         ),
+        /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
+        agent: Schema.optional(Schema.Boolean),
       }),
     ),
     /** The conversation's lines, local user's included, timed in seconds from the top of the files. */

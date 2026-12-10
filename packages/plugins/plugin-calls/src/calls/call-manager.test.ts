@@ -28,10 +28,11 @@ import { FakeMeeting } from '../testing/fake-meeting.ts';
 import { CallManager } from './call-manager.ts';
 import { type CallNetworkService, MEETING_ACTIVITY_KEY } from './call-swarm-synchronizer.ts';
 import { MediaServiceImpl } from './media-service.ts';
-import { codec } from './types.ts';
+import { type UserState, codec } from './types.ts';
 
 const SELF_DEVICE = PublicKey.random().toHex();
 const REMOTE_DEVICE = PublicKey.random().toHex();
+const OTHER_DEVICE = PublicKey.random().toHex();
 const ROOM_ID = 'echo:/room-under-test';
 
 describe('CallManager', () => {
@@ -55,6 +56,51 @@ describe('CallManager', () => {
       meetingId: 'meeting-remote',
       deviceKey: SELF_DEVICE,
     });
+
+    await manager.close();
+  });
+
+  test('takes the call grid from the RealtimeKit roster, with swarm state merged by device', async ({ expect }) => {
+    const { manager, joins, network, registry } = await setup();
+    const users = () => registry.get(manager.usersAtom);
+    const user = (id: string) => users().find((candidate) => candidate.id === id);
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+    const meeting = meetingOf(joins[0]);
+
+    // Self shows at once, from local state.
+    expect(users().map(({ id }) => id)).toEqual([SELF_DEVICE]);
+    expect(registry.get(manager.selfAtom).id).toBe(SELF_DEVICE);
+
+    meeting.setRemoteParticipants([
+      { customParticipantId: REMOTE_DEVICE, name: 'did:halo:remote', audioEnabled: true },
+    ]);
+    expect(user(REMOTE_DEVICE)).toMatchObject({ joined: true, tracks: { audioEnabled: true, videoEnabled: false } });
+
+    // Raised hand and name still travel over the swarm; a swarm peer outside the meeting gets no tile.
+    network.emitSwarmEvent(
+      swarmEvent([
+        peer(SELF_DEVICE),
+        peer(REMOTE_DEVICE, undefined, 1, { name: 'Bob', raisedHand: true }),
+        peer(OTHER_DEVICE, undefined, 1, { name: 'Carol' }),
+      ]),
+    );
+    await waitForCondition({ condition: () => user(REMOTE_DEVICE)?.raisedHand === true, timeout: 3_000 });
+    expect(user(REMOTE_DEVICE)?.name).toBe('Bob');
+    expect(user(OTHER_DEVICE)).toBeUndefined();
+
+    // The agent has no swarm presence and still gets a tile.
+    meeting.setRemoteParticipants([
+      { customParticipantId: REMOTE_DEVICE, name: 'did:halo:remote', audioEnabled: true },
+      { customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' },
+    ]);
+    expect(user('dxos-agent-meeting-1')).toMatchObject({ name: 'Kai', tracks: { audioEnabled: false } });
+
+    meeting.setRemoteParticipants([{ customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' }]);
+    expect(users().map(({ id }) => id)).toEqual(['dxos-agent-meeting-1', SELF_DEVICE]);
+
+    await manager.leave();
+    expect(users()).toEqual([]);
 
     await manager.close();
   });
@@ -260,17 +306,18 @@ const setup = async ({ unreachable, failConnect }: { unreachable?: string; failC
   });
   await manager.open();
   const advertised = (): unknown => registry.get(manager.activityAtom(MEETING_ACTIVITY_KEY))?.payload?.meetingId;
-  return { manager, joins, network, advertised };
+  return { manager, joins, network, advertised, registry };
 };
 
 const swarmEvent = (peers: SwarmResponse['peers']): SwarmResponse => buf.create(SwarmResponseSchema, { peers });
 
 /** Encodes a peer entry the way the synchronizer broadcasts it. */
-const peer = (id: string, meetingId?: string, version = 1) =>
+const peer = (id: string, meetingId?: string, version = 1, user: Pick<UserState, 'name' | 'raisedHand'> = {}) =>
   buf.create(PeerSchema, {
     peerKey: id,
     connectionState: ConnectionState.CONNECTED,
     state: codec.encode({
+      ...user,
       id,
       joined: true,
       activities: meetingId

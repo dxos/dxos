@@ -12,6 +12,7 @@ import { log } from '@dxos/log';
 
 import { type CallsService, type MediaService } from '#types';
 
+import { toParticipant } from './participants.ts';
 import { type CloseReason, type MediaStats, type RemoteTrackKey, type TrackKind, remoteTrackKey } from './types.ts';
 import { getUserMediaTrack } from './util/index.ts';
 
@@ -31,6 +32,8 @@ export type LocalMediaState = {
   pulledAudioTracks: Record<RemoteTrackKey, MediaStreamTrack>;
   /** Remote cameras and screenshares, by {@link remoteTrackKey}. */
   pulledVideoStreams: Record<RemoteTrackKey, MediaStream>;
+  /** Everyone else in the meeting, hidden participants left out, in RealtimeKit's roster order. */
+  remoteParticipants: CallsService.Participant[];
 };
 
 export type MediaServiceOptions = {
@@ -71,10 +74,12 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   readonly tracks = Atom.make<MediaService.MediaTracks>({ pulledAudioTracks: {}, pulledVideoStreams: {} }).pipe(
     Atom.keepAlive,
   );
+  readonly remoteParticipants = Atom.make<readonly CallsService.Participant[]>([]).pipe(Atom.keepAlive);
 
   private readonly _state: LocalMediaState = {
     pulledVideoStreams: {},
     pulledAudioTracks: {},
+    remoteParticipants: [],
   };
 
   private _speakingMonitor?: SpeakingMonitor = undefined;
@@ -142,7 +147,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       throw error;
     }
     this.#meeting = meeting;
-    // Remote tracks follow the SDK's roster events; the UI finds them by device and kind.
+    // The roster and remote tracks follow the SDK's roster events; the UI finds tracks by device and kind.
     this.#unsubscribe = [
       meeting.onMediaChanged(() => this._syncRemoteTracks()),
       meeting.onRoomLeft((state) => this.#onRoomLeft(state)),
@@ -179,6 +184,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this._state.connected = false;
     this._state.pulledAudioTracks = {};
     this._state.pulledVideoStreams = {};
+    this._state.remoteParticipants = [];
     // The display capture belonged to the session that ended, so the share ends with it rather than showing as on.
     this._state.screenshareEnabled = false;
     this._state.screenshareTrack = undefined;
@@ -315,12 +321,13 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       pulledAudioTracks: state.pulledAudioTracks,
       pulledVideoStreams: state.pulledVideoStreams,
     });
+    this._options.registry.set(this.remoteParticipants, state.remoteParticipants);
     this.stateUpdated.emit(state);
   }
 
   /**
-   * Rebuilds the remote-track cache from the SDK's roster, keyed by publishing device and kind. Synchronous, so it
-   * runs atomically against `leave`.
+   * Rebuilds the remote roster and the remote-track cache, keyed by publishing device and kind, from the SDK's roster.
+   * Synchronous, so it runs atomically against `leave`.
    */
   private _syncRemoteTracks(): void {
     const meeting = this.#meeting;
@@ -350,11 +357,16 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
         }
       }
     };
+    const remoteParticipants: CallsService.Participant[] = [];
     for (const participant of meeting.getRemoteParticipants()) {
-      // Tracks are keyed by device, which swarm presence still names the tiles by.
+      // Tracks are keyed by device, which the tiles are named by.
       const deviceKey = participant.customParticipantId;
       if (!deviceKey) {
         continue;
+      }
+      const entry = toParticipant(participant, deviceKey);
+      if (!entry.hidden) {
+        remoteParticipants.push(entry);
       }
       add(deviceKey, 'video', participant.videoTrack);
       add(deviceKey, 'audio', participant.audioTrack);
@@ -363,6 +375,11 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     changed ||=
       Object.keys(pulledVideoStreams).length !== Object.keys(this._state.pulledVideoStreams).length ||
       Object.keys(pulledAudioTracks).length !== Object.keys(this._state.pulledAudioTracks).length;
+    // An unchanged roster keeps its array, so the grid does not re-render on every track event.
+    if (!sameParticipants(remoteParticipants, this._state.remoteParticipants)) {
+      this._state.remoteParticipants = remoteParticipants;
+      changed = true;
+    }
 
     this._state.pulledVideoStreams = pulledVideoStreams;
     this._state.pulledAudioTracks = pulledAudioTracks;
@@ -422,3 +439,20 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     }
   }
 }
+
+const PARTICIPANT_FIELDS = [
+  'identity',
+  'device',
+  'host',
+  'hidden',
+  'audio',
+  'video',
+  'screenshare',
+] as const satisfies readonly (keyof CallsService.Participant)[];
+
+const sameParticipants = (
+  next: readonly CallsService.Participant[],
+  current: readonly CallsService.Participant[],
+): boolean =>
+  next.length === current.length &&
+  next.every((participant, index) => PARTICIPANT_FIELDS.every((field) => participant[field] === current[index][field]));

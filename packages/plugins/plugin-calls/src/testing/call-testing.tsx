@@ -52,7 +52,7 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
     ],
   });
 
-const emptyMedia: LocalMediaState = { pulledAudioTracks: {}, pulledVideoStreams: {} };
+const emptyMedia: LocalMediaState = { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [] };
 
 /** Builds a mock participant. */
 export const makeUser = (

@@ -6,10 +6,12 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { memo, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { DXOS } from '@dxos/brand';
+import * as Layout from '@dxos/react-ui/Layout';
 
 import { CallsCapabilities } from '#types';
 
-import { type UserState } from '../../calls/index.ts';
+import { type UserState, isAgentParticipant } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 
@@ -24,9 +26,10 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const isSelf: boolean = self.id !== undefined && user.id !== undefined && user.id.startsWith(self.id);
   const isScreenshare = user.id?.endsWith(SCREENSHARE_SUFFIX);
 
-  // A remote tile shows its device's camera, or for the screenshare tile its screen, once the swarm says it is on.
+  // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
   const deviceKey = isScreenshare ? user.id?.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
+  const agent = isAgentParticipant(deviceKey);
   const pulledVideoStream = useAtomValue(
     call.videoStreamAtom(
       !isSelf && remoteVideoEnabled ? deviceKey : undefined,
@@ -41,7 +44,7 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
     return pulledVideoStream;
   }, [isSelf, isScreenshare, localVideoStream, screenshareVideoStream, pulledVideoStream]);
 
-  // For self tiles use local media state; for remote tiles use the participant's swarm-reported state.
+  // For self tiles use local media state; for remote tiles use the participant's RealtimeKit state.
   // Self screenshare tiles gate on screenshareVideoStream, not camera state.
   const participantVideo = isSelf
     ? isScreenshare
@@ -57,18 +60,25 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       self={isSelf}
       screenshare={isScreenshare && participantVideo}
       video={participantVideo}
-      mute={user ? !user.tracks?.audioEnabled : false}
+      // The agent only listens, so a mute badge on it says nothing.
+      mute={!agent && !user.tracks?.audioEnabled}
       wave={user.raisedHand}
       speaking={user.speaking}
       debug={debug}
     >
-      <VideoObject
-        // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
-        videoStream={participantVideo ? videoStream : undefined}
-        flip={isSelf && !isScreenshare}
-        contain={!!isScreenshare}
-        classNames='rounded-md'
-      />
+      {agent ? (
+        <Layout.Flex align='center' justify='center' classNames='dx-expand'>
+          <DXOS className='size-1/3' />
+        </Layout.Flex>
+      ) : (
+        <VideoObject
+          // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
+          videoStream={participantVideo ? videoStream : undefined}
+          flip={isSelf && !isScreenshare}
+          contain={!!isScreenshare}
+          classNames='rounded-md'
+        />
+      )}
     </ResponsiveGridItem>
   );
 });

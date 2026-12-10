@@ -24,6 +24,7 @@ import {
 } from './call-simulation.ts';
 import { type CallNetworkService, type CallState, CallSwarmSynchronizer } from './call-swarm-synchronizer.ts';
 import { type LocalMediaState, type MediaServiceImpl } from './media-service.ts';
+import { toCallUsers } from './participants.ts';
 import {
   type ActivityState,
   type CloseReason,
@@ -81,7 +82,7 @@ export class CallManager extends Resource {
    */
   private readonly _stateAtom = Atom.make<GlobalState>({
     call: {},
-    media: { pulledAudioTracks: {}, pulledVideoStreams: {} },
+    media: { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [] },
   }).pipe(Atom.keepAlive);
 
   // Derived atoms for reactive subscriptions.
@@ -169,7 +170,7 @@ export class CallManager extends Resource {
     return this._tracksAtom;
   }
 
-  /** Derived atom for users. */
+  /** The call's tiles: RealtimeKit's roster merged with swarm presence by device, then self (see `toCallUsers`). */
   get usersAtom(): Atom.Atom<UserState[]> {
     return this._usersAtom;
   }
@@ -505,7 +506,7 @@ export class CallManager extends Resource {
   }
 
   private _onCallStateUpdated(state: CallState): void {
-    // Remote tracks follow the SDK's roster (see `MediaService`); the swarm stays the source of presence.
+    // Who is in the call follows the SDK's roster (see `MediaService`); the swarm adds names, hands and activities.
     this.callStateUpdated.emit(state);
     this._updateState();
     this.#followAgreedMeeting(state);
@@ -583,10 +584,36 @@ export class CallManager extends Resource {
     if (this.#seeded) {
       return;
     }
-    const state = { call: this._swarmSynchronizer._getState(), media: this._media._getState() };
+    const swarm = this._swarmSynchronizer._getState();
+    const media = this._media._getState();
+    const self = swarm.joined ? this.#localUser() : undefined;
+    const state = {
+      call: {
+        ...swarm,
+        self,
+        users: toCallUsers({ participants: media.remoteParticipants, swarmUsers: swarm.users ?? [], self }),
+      },
+      media,
+    };
     this._registry.set(
       this._stateAtom,
       this.#simulation ? this.#simulation.merge(state, this._swarmSynchronizer._getLocalUser()) : state,
+    );
+  }
+
+  /** This device's tile, from local state, so it shows as soon as the call is joined rather than on the swarm's echo. */
+  #localUser(): UserState | undefined {
+    const local = this._swarmSynchronizer._getLocalUser();
+    return (
+      local && {
+        id: local.id,
+        name: local.name,
+        joined: true,
+        raisedHand: local.raisedHand,
+        speaking: local.speaking,
+        tracks: local.tracks,
+        activities: local.activities,
+      }
     );
   }
 

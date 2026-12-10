@@ -98,6 +98,48 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('the remote roster follows RealtimeKit as participants join, change and leave', async ({ expect }) => {
+    const { media, meeting, registry } = await setup();
+    const devices = () => registry.get(media.remoteParticipants).map(({ device }) => device);
+
+    expect(registry.get(media.remoteParticipants)).toEqual([]);
+
+    meeting.setRemoteParticipants([
+      { customParticipantId: 'peer-1', name: 'did:halo:peer-1', audioEnabled: true },
+      { customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' },
+      { customParticipantId: 'ghost', flags: { hiddenParticipant: true } },
+    ]);
+    expect(registry.get(media.remoteParticipants)).toEqual([
+      expect.objectContaining({ device: 'peer-1', identity: 'did:halo:peer-1', audio: true, video: false }),
+      expect.objectContaining({ device: 'dxos-agent-meeting-1', audio: false }),
+    ]);
+
+    meeting.setRemoteParticipants([
+      { customParticipantId: 'peer-1', name: 'did:halo:peer-1', audioEnabled: false, videoEnabled: true },
+    ]);
+    expect(registry.get(media.remoteParticipants)).toEqual([
+      expect.objectContaining({ device: 'peer-1', audio: false, video: true }),
+    ]);
+
+    meeting.setRemoteParticipants([]);
+    expect(devices()).toEqual([]);
+
+    await media.close();
+  });
+
+  test('the remote roster includes participants already in the meeting and empties on leave', async ({ expect }) => {
+    const meeting = new FakeMeeting('meeting-1');
+    meeting.setRemoteParticipants([{ customParticipantId: 'peer-1', name: 'did:halo:peer-1' }]);
+    const { media, registry } = await setup(meeting);
+
+    expect(registry.get(media.remoteParticipants).map(({ device }) => device)).toEqual(['peer-1']);
+
+    await media.leave();
+    expect(registry.get(media.remoteParticipants)).toEqual([]);
+
+    await media.close();
+  });
+
   test('skips ended tracks and participants without a device', async ({ expect }) => {
     const { media, meeting } = await setup();
     const ended = makeVideoTrack();

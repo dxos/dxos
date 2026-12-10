@@ -9,6 +9,7 @@ import { log } from '@dxos/log';
 
 import { type CallState } from './call-swarm-synchronizer.ts';
 import { type LocalMediaState } from './media-service.ts';
+import { AGENT_ID_PREFIX } from './participants.ts';
 import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
@@ -23,6 +24,8 @@ export type SimulatedParticipantProps = {
    * agent's synthesized voice): `true` for the default look, or a visualization id and config overrides.
    */
   avatar?: boolean | SimulatedAvatar;
+  /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
+  agent?: boolean;
 };
 
 /** An agent visualization (by id, from react-ui-experimental's `Avatar`) and overrides of its defaults. */
@@ -246,7 +249,7 @@ export class CallSimulation extends Resource {
 
   async #load(
     index: number,
-    { name, src, screenshare: share, avatar: avatarOptions }: SimulatedParticipantProps,
+    { name, src, screenshare: share, avatar: avatarOptions, agent }: SimulatedParticipantProps,
   ): Promise<SimulatedParticipant> {
     const { video, videoTrack, audioTrack } = await loadMediaFile(this.#audioContext, src);
     holdLastFrame(video);
@@ -267,13 +270,13 @@ export class CallSimulation extends Resource {
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `simulated-${index}`;
+    const id = `${agent ? AGENT_ID_PREFIX : ''}simulated-${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
     const screenshareTrackName = remoteTrackKey(id, 'screenshare');
     const tracks: NonNullable<UserState['tracks']> = {
-      videoEnabled: true,
+      videoEnabled: !agent,
       audioEnabled: true,
       ...(share ? { screenshareEnabled: false } : {}),
     };

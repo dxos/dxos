@@ -10782,6 +10782,9 @@ importers:
       '@dxos/av':
         specifier: workspace:*
         version: link:../../common/av
+      '@dxos/brand':
+        specifier: workspace:*
+        version: link:../../ui/brand
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client

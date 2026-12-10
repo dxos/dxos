@@ -98,6 +98,9 @@
       "path": "../../sdk/types"
     },
     {
+      "path": "../../ui/brand"
+    },
+    {
       "path": "../../ui/react-ui"
     },
     {

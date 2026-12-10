@@ -46,6 +46,8 @@ export type MediaTracks = {
 export interface Service {
   readonly state: Atom.Atom<MediaState>;
   readonly tracks: Atom.Atom<MediaTracks>;
+  /** Everyone else in the joined meeting, hidden participants left out; empty outside a meeting. */
+  readonly remoteParticipants: Atom.Atom<readonly CallsService.Participant[]>;
   /** Fires when RealtimeKit ends the session on its own; never for {@link leave}. */
   readonly closed: Event<CloseReason>;
   /** Joins the ticket's meeting with the device's SDK session. */
