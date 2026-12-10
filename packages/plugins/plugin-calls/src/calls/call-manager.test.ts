@@ -8,36 +8,26 @@ import * as Option from 'effect/Option';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test } from 'vitest';
 
-import { Stream, waitForCondition } from '@dxos/async';
+import { waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 import { type JoinCallRoomRequest } from '@dxos/client/calls';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { IdentityDid, PublicKey } from '@dxos/keys';
-import { buf } from '@dxos/protocols/buf';
-import { ActivitySchema } from '@dxos/protocols/buf/dxos/edge/calls_pb';
-import {
-  ConnectionState,
-  PeerSchema,
-  type SwarmResponse,
-  SwarmResponseSchema,
-} from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import { type ContentBlock } from '@dxos/types';
 
 import { FakeMeeting } from '../testing/fake-meeting.ts';
 import { CallManager } from './call-manager.ts';
-import { type CallNetworkService, MEETING_ACTIVITY_KEY } from './call-swarm-synchronizer.ts';
-import { MediaServiceImpl } from './media-service.ts';
-import { type UserState, codec } from './types.ts';
+import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
+import { type CallState } from './types.ts';
 
 const SELF_DEVICE = PublicKey.random().toHex();
 const REMOTE_DEVICE = PublicKey.random().toHex();
-const OTHER_DEVICE = PublicKey.random().toHex();
 const ROOM_ID = 'echo:/room-under-test';
 
 describe('CallManager', () => {
-  test('joins through calls-service and advertises the meeting it got', async ({ expect }) => {
-    const { manager, joins, network, advertised } = await setup();
+  test("joins the room's meeting through calls-service, and again after leaving", async ({ expect }) => {
+    const { manager, joins } = await setup();
     manager.setRoomId(ROOM_ID);
     await manager.join();
 
@@ -45,23 +35,18 @@ describe('CallManager', () => {
       { roomId: ROOM_ID, meetingId: undefined, deviceKey: SELF_DEVICE },
     ]);
     expect(manager.joined).toBe(true);
-    expect(advertised()).toBe('meeting-1');
 
-    // A peer already in the room is asked for its meeting.
-    network.setQueryPeers([peer(REMOTE_DEVICE, 'meeting-remote')]);
     await manager.leave();
+    expect(isOpen(joins[0])).toBe(false);
     await manager.join();
-    expect(joins.at(-1)?.options).toEqual({
-      roomId: ROOM_ID,
-      meetingId: 'meeting-remote',
-      deviceKey: SELF_DEVICE,
-    });
+    expect(joins).toHaveLength(2);
+    expect(isOpen(joins[1])).toBe(true);
 
     await manager.close();
   });
 
-  test('takes the call grid from the RealtimeKit roster, with swarm state merged by device', async ({ expect }) => {
-    const { manager, joins, network, registry } = await setup();
+  test('renders the grid from RealtimeKit: roster, shared presence and the active speaker', async ({ expect }) => {
+    const { manager, joins, registry } = await setup();
     const users = () => registry.get(manager.usersAtom);
     const user = (id: string) => users().find((candidate) => candidate.id === id);
     manager.setRoomId(ROOM_ID);
@@ -70,37 +55,111 @@ describe('CallManager', () => {
 
     // Self shows at once, from local state.
     expect(users().map(({ id }) => id)).toEqual([SELF_DEVICE]);
-    expect(registry.get(manager.selfAtom).id).toBe(SELF_DEVICE);
+    expect(registry.get(manager.selfAtom)).toMatchObject({ id: SELF_DEVICE, name: 'Tester' });
 
     meeting.setRemoteParticipants([
-      { customParticipantId: REMOTE_DEVICE, name: 'did:halo:remote', audioEnabled: true },
+      { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: IdentityDid.random(), audioEnabled: true },
     ]);
-    expect(user(REMOTE_DEVICE)).toMatchObject({ joined: true, tracks: { audioEnabled: true, videoEnabled: false } });
+    expect(user(REMOTE_DEVICE)).toMatchObject({ joined: true, raisedHand: false, tracks: { audioEnabled: true } });
 
-    // Raised hand and name still travel over the swarm; a swarm peer outside the meeting gets no tile.
-    network.emitSwarmEvent(
-      swarmEvent([
-        peer(SELF_DEVICE),
-        peer(REMOTE_DEVICE, undefined, 1, { name: 'Bob', raisedHand: true }),
-        peer(OTHER_DEVICE, undefined, 1, { name: 'Carol' }),
-      ]),
-    );
-    await waitForCondition({ condition: () => user(REMOTE_DEVICE)?.raisedHand === true, timeout: 3_000 });
-    expect(user(REMOTE_DEVICE)?.name).toBe('Bob');
-    expect(user(OTHER_DEVICE)).toBeUndefined();
+    // Name and raised hand are what the participant shares through the session store; presence of a device outside
+    // the meeting gets no tile.
+    const store = meeting.store(SESSION_STORE);
+    await store.set(presenceKey(REMOTE_DEVICE), { name: 'Bob', raisedHand: true });
+    await store.set(presenceKey('elsewhere'), { name: 'Carol' });
+    expect(user(REMOTE_DEVICE)).toMatchObject({ name: 'Bob', raisedHand: true });
+    expect(user('elsewhere')).toBeUndefined();
 
-    // The agent has no swarm presence and still gets a tile.
+    meeting.emitActiveSpeaker('remote-peer');
+    expect(user(REMOTE_DEVICE)?.speaking).toBe(true);
+
+    // The agent shares no presence and still gets a tile.
     meeting.setRemoteParticipants([
-      { customParticipantId: REMOTE_DEVICE, name: 'did:halo:remote', audioEnabled: true },
-      { customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' },
+      { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: 'did:halo:remote', audioEnabled: true },
+      { id: 'agent-peer', customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' },
     ]);
     expect(user('dxos-agent-meeting-1')).toMatchObject({ name: 'Kai', tracks: { audioEnabled: false } });
 
-    meeting.setRemoteParticipants([{ customParticipantId: 'dxos-agent-meeting-1', name: 'did:halo:agent' }]);
+    meeting.setRemoteParticipants([{ id: 'agent-peer', customParticipantId: 'dxos-agent-meeting-1' }]);
     expect(users().map(({ id }) => id)).toEqual(['dxos-agent-meeting-1', SELF_DEVICE]);
 
     await manager.leave();
     expect(users()).toEqual([]);
+
+    await manager.close();
+  });
+
+  test('shares its name and raised hand through the session store', async ({ expect }) => {
+    const { manager, media, registry } = await setup();
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+    // `MediaService` reads presence back from the session store.
+    const shared = () => registry.get(media.presence)[SELF_DEVICE];
+
+    await waitForCondition({ condition: () => shared() !== undefined, timeout: 3_000 });
+    expect(shared()).toEqual({ name: 'Tester' });
+
+    manager.setRaisedHand(true);
+    expect(registry.get(manager.raisedHandAtom)).toBe(true);
+    await waitForCondition({ condition: () => shared()?.raisedHand === true, timeout: 3_000 });
+
+    await manager.close();
+  });
+
+  test('shares activities through the session store and reports them in call state', async ({ expect }) => {
+    const { manager, joins, registry } = await setup();
+    const states: CallState[] = [];
+    manager.callStateUpdated.on((state) => {
+      states.push(state);
+    });
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+    const store = meetingOf(joins[0]).store(SESSION_STORE);
+
+    manager.setActivity('transcription', { enabled: true });
+    await waitForCondition({
+      condition: () => store.getAll()[activityKey('transcription')] !== undefined,
+      timeout: 3_000,
+    });
+
+    await store.set(activityKey('meeting'), { meetingId: 'echo://space/meeting' });
+    expect(registry.get(manager.activityAtom('meeting'))?.payload).toEqual({ meetingId: 'echo://space/meeting' });
+    expect(states.at(-1)?.activities?.meeting?.payload).toEqual({ meetingId: 'echo://space/meeting' });
+
+    await manager.close();
+  });
+
+  test("moves to the room's oldest meeting when two devices raced into an empty room", async ({ expect }) => {
+    const { manager, joins } = await setup({ roomMeeting: 'meeting-oldest' });
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+
+    expect(joins.map(({ options }) => options.meetingId)).toEqual([undefined, 'meeting-oldest']);
+    expect(isOpen(joins[0])).toBe(false);
+    expect(isOpen(joins[1])).toBe(true);
+
+    await manager.close();
+  });
+
+  test("stays in its meeting when the room's oldest cannot be joined", async ({ expect }) => {
+    const { manager, joins } = await setup({ roomMeeting: 'meeting-gone', unreachable: 'meeting-gone' });
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+
+    expect(joins.map(({ options }) => options.meetingId)).toEqual([undefined, 'meeting-gone', 'meeting-1']);
+    expect(isOpen(joins[2])).toBe(true);
+    expect(manager.joined).toBe(true);
+
+    await manager.close();
+  });
+
+  test("stays in its meeting when the SDK cannot connect to the room's oldest", async ({ expect }) => {
+    const { manager, joins } = await setup({ roomMeeting: 'meeting-gone', failConnect: 'meeting-gone' });
+    manager.setRoomId(ROOM_ID);
+    await manager.join();
+
+    expect(joins.map(({ options }) => options.meetingId)).toEqual([undefined, 'meeting-gone', 'meeting-1']);
+    expect(isOpen(joins[2])).toBe(true);
 
     await manager.close();
   });
@@ -146,72 +205,6 @@ describe('CallManager', () => {
     await manager.close();
   });
 
-  test('moves to the meeting the swarm agreed on when two peers raced into an empty room', async ({ expect }) => {
-    const { manager, joins, network } = await setup();
-    manager.setRoomId(ROOM_ID);
-    await manager.join();
-    expect(joins[0].meeting?.meetingId).toBe('meeting-1');
-
-    // The remote peer's advertisement wins last-write-wins (a later version).
-    network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-remote', 5)]));
-    await waitForCondition({ condition: () => joins.length === 2, timeout: 3_000 });
-
-    expect(joins[1].options).toEqual({ roomId: ROOM_ID, meetingId: 'meeting-remote', deviceKey: SELF_DEVICE });
-    expect(isOpen(joins[0])).toBe(false);
-    expect(isOpen(joins[1])).toBe(true);
-
-    await manager.close();
-  });
-
-  test('returns to its meeting when the one the swarm agreed on cannot be joined', async ({ expect }) => {
-    const { manager, joins, network, advertised } = await setup({ unreachable: 'meeting-gone' });
-    manager.setRoomId(ROOM_ID);
-    await manager.join();
-
-    network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 5)]));
-    await waitForCondition({ condition: () => joins.length === 4, timeout: 5_000 });
-
-    // One retry of the agreed meeting, then back to our own.
-    expect(joins.map(({ options }) => options.meetingId)).toEqual([
-      undefined,
-      'meeting-gone',
-      'meeting-gone',
-      'meeting-1',
-    ]);
-    expect(isOpen(joins[3])).toBe(true);
-    expect(manager.joined).toBe(true);
-    // Returning does not re-advertise our meeting, which would pull every other peer out of the agreed one.
-    expect(advertised()).toBe('meeting-gone');
-
-    // Further state updates do not retry the meeting that failed.
-    network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 6)]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(joins).toHaveLength(4);
-
-    await manager.close();
-  });
-
-  test('returns to its meeting when the agreed one is resolved but the SDK cannot connect to it', async ({
-    expect,
-  }) => {
-    const { manager, joins, network } = await setup({ failConnect: 'meeting-gone' });
-    manager.setRoomId(ROOM_ID);
-    await manager.join();
-
-    network.emitSwarmEvent(swarmEvent([peer(SELF_DEVICE), peer(REMOTE_DEVICE, 'meeting-gone', 5)]));
-    await waitForCondition({ condition: () => joins.length === 4, timeout: 5_000 });
-
-    expect(joins.map(({ options }) => options.meetingId)).toEqual([
-      undefined,
-      'meeting-gone',
-      'meeting-gone',
-      'meeting-1',
-    ]);
-    expect(isOpen(joins[3])).toBe(true);
-
-    await manager.close();
-  });
-
   test('leaves when the meeting ends and rejoins it when the connection is lost', async ({ expect }) => {
     const { manager, joins } = await setup();
     manager.setRoomId(ROOM_ID);
@@ -228,33 +221,16 @@ describe('CallManager', () => {
 
     await manager.close();
   });
+
+  test('the lobby count comes from calls-service', async ({ expect }) => {
+    const { manager, counted } = await setup({ count: 3 });
+
+    expect(await manager.peek(ROOM_ID)).toBe(3);
+    expect(counted).toEqual([ROOM_ID]);
+
+    await manager.close();
+  });
 });
-
-type MockNetwork = {
-  service: CallNetworkService;
-  emitSwarmEvent: (event: SwarmResponse) => void;
-  setQueryPeers: (peers: SwarmResponse['peers']) => void;
-};
-
-const createMockNetwork = (): MockNetwork => {
-  let onSwarmEvent: ((event: SwarmResponse) => void) | undefined;
-  let queryPeers: SwarmResponse['peers'] = [];
-  return {
-    service: {
-      subscribeSwarmState: () =>
-        new Stream<SwarmResponse>(({ next }) => {
-          onSwarmEvent = next;
-        }),
-      joinSwarm: async () => {},
-      leaveSwarm: async () => {},
-      querySwarm: async () => swarmEvent(queryPeers),
-    },
-    emitSwarmEvent: (event) => onSwarmEvent?.(event),
-    setQueryPeers: (peers) => {
-      queryPeers = peers;
-    },
-  };
-};
 
 const identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'> = {
   subscribe: (callback) => {
@@ -274,17 +250,27 @@ const meetingOf = (join: Join): FakeMeeting => {
   return join.meeting;
 };
 
-const setup = async ({ unreachable, failConnect }: { unreachable?: string; failConnect?: string } = {}) => {
-  const network = createMockNetwork();
+type SetupOptions = {
+  /** What calls-service names as the room's meeting once the device has joined. */
+  roomMeeting?: string;
+  /** A meeting calls-service refuses to join. */
+  unreachable?: string;
+  /** A meeting calls-service grants but the SDK cannot connect to. */
+  failConnect?: string;
+  count?: number;
+};
+
+const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOptions = {}) => {
   const registry = AtomRegistry.make();
   // Each join request, and the meeting its token opened if calls-service let it join.
   const joins: Join[] = [];
+  const counted: string[] = [];
   const session = new RealtimeKitSessionImpl(async (authToken) => {
     const join = joins[Number(authToken)];
     if (join.meetingId === failConnect) {
       throw new Error('the SDK could not connect');
     }
-    join.meeting = new FakeMeeting(join.meetingId);
+    join.meeting = new FakeMeeting(join.meetingId, 'self-peer', join.options.deviceKey);
     return join.meeting;
   });
   const media = new MediaServiceImpl({ session, registry });
@@ -292,7 +278,6 @@ const setup = async ({ unreachable, failConnect }: { unreachable?: string; failC
   const manager = new CallManager({
     registry,
     identity,
-    networkService: network.service,
     session,
     media,
     joinRoom: async (options) => {
@@ -303,30 +288,12 @@ const setup = async ({ unreachable, failConnect }: { unreachable?: string; failC
       }
       return { meetingId, authToken: String(joins.length - 1) };
     },
+    findRoomMeeting: async () => roomMeeting ?? joins.at(-1)?.meetingId,
+    countRoomParticipants: async (roomId) => {
+      counted.push(roomId);
+      return count;
+    },
   });
   await manager.open();
-  const advertised = (): unknown => registry.get(manager.activityAtom(MEETING_ACTIVITY_KEY))?.payload?.meetingId;
-  return { manager, joins, network, advertised, registry };
+  return { manager, media, joins, registry, counted };
 };
-
-const swarmEvent = (peers: SwarmResponse['peers']): SwarmResponse => buf.create(SwarmResponseSchema, { peers });
-
-/** Encodes a peer entry the way the synchronizer broadcasts it. */
-const peer = (id: string, meetingId?: string, version = 1, user: Pick<UserState, 'name' | 'raisedHand'> = {}) =>
-  buf.create(PeerSchema, {
-    peerKey: id,
-    connectionState: ConnectionState.CONNECTED,
-    state: codec.encode({
-      ...user,
-      id,
-      joined: true,
-      activities: meetingId
-        ? {
-            [MEETING_ACTIVITY_KEY]: buf.create(ActivitySchema, {
-              lamportTimestamp: { id, version },
-              payload: { meetingId },
-            }),
-          }
-        : {},
-    }),
-  });

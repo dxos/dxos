@@ -3,7 +3,6 @@
 //
 
 export * from './call-manager.ts';
-export * from './call-swarm-synchronizer.ts';
 export * from './media-service.ts';
 export * from './participants.ts';
 export * from './types.ts';

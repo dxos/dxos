@@ -12,7 +12,7 @@ import { DXN } from '@dxos/keys';
 
 /**
  * Test seam for stories, tests and demo recordings: fills the call with participants played from video files,
- * with no swarm or SFU behind them. Invoke before joining; an empty list removes them.
+ * with no RealtimeKit meeting behind them. Invoke before joining; an empty list removes them.
  */
 export const SetSimulatedParticipants = Operation.make({
   meta: {

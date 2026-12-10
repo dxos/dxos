@@ -23,7 +23,7 @@ import {
 } from '../calls/index.ts';
 
 // CallManager reads the edge service config on construction and throws without it; the URL is never
-// dialed because stories seed state directly rather than joining a swarm.
+// dialed because stories seed state directly rather than joining a meeting.
 const storyConfig = new Config({
   runtime: {
     services: {
@@ -35,7 +35,7 @@ const storyConfig = new Config({
 
 /**
  * Story decorator providing a live (but unconnected) `CallManager` via the real `CallsPlugin`.
- * Pair with `useSeedCallManager` to present deterministic participants without a swarm.
+ * Pair with `useSeedCallManager` to present deterministic participants without a meeting.
  */
 export const withCallManager = ({ displayName }: { displayName?: string } = {}) =>
   withPluginManager({
@@ -52,7 +52,13 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
     ],
   });
 
-const emptyMedia: LocalMediaState = { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [] };
+const emptyMedia: LocalMediaState = {
+  pulledAudioTracks: {},
+  pulledVideoStreams: {},
+  remoteParticipants: [],
+  presence: {},
+  activities: {},
+};
 
 /** Builds a mock participant. */
 export const makeUser = (

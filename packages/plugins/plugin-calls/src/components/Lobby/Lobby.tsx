@@ -6,6 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type PropsWithChildren, useEffect, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { log } from '@dxos/log';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import type * as Util from '@dxos/react-ui/Util';
@@ -20,7 +21,8 @@ import { ResponsivePanel } from '../ResponsiveGrid/index.ts';
 
 // TODO(wittjosiah): Repurpose lobby for preview.
 
-const SWARM_PEEK_INTERVAL = 1_000;
+/** Each count is three calls-service requests, so the lobby refreshes it slowly. */
+const PEEK_INTERVAL = 5_000;
 
 //
 // Root
@@ -101,19 +103,21 @@ type LobbyToolbarProps = Util.ThemedClassName<
 
 const LobbyToolbar = ({ roomId, participants, ...props }: LobbyToolbarProps) => {
   const call = Hooks.useCapability(CallsCapabilities.Manager);
-  const [count, setCount] = useState<number>(0);
+  const [count, setCount] = useState<number>();
 
-  // TODO(wittjosiah): Leaving the room doesn't remove you from the swarm.
   useEffect(() => {
-    // A known count (a simulated call has no swarm to ask) needs no polling.
+    // A known count (a simulated call has no meeting to ask) needs no polling.
     if (participants !== undefined) {
       return;
     }
 
-    void call.peek(roomId).then((count) => setCount(count));
-    const interval = setInterval(() => {
-      void call.peek(roomId).then((count) => setCount(count));
-    }, SWARM_PEEK_INTERVAL);
+    const peek = () =>
+      void call
+        .peek(roomId)
+        .then(setCount)
+        .catch((error) => log.catch(error));
+    peek();
+    const interval = setInterval(peek, PEEK_INTERVAL);
 
     return () => clearInterval(interval);
   }, [call, roomId, participants]);

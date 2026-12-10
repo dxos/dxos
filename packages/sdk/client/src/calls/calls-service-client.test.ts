@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { Context } from '@dxos/context';
 import { type EdgeRequestArgs } from '@dxos/edge-client/http';
+import { EdgeCallFailedError } from '@dxos/protocols';
 
 import { CallsServiceClient } from './calls-service-client.ts';
 
@@ -21,7 +22,11 @@ const fakeEdge = (answers: Record<string, unknown>) => {
       if (!(route in answers)) {
         throw new Error(`unrouted ${route}`);
       }
-      return answers[route];
+      const answer = answers[route];
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return answer;
     },
   });
   return { client, requests };
@@ -132,5 +137,41 @@ describe('CallsServiceClient', () => {
   test('an answer of the wrong shape fails the join', async ({ expect }) => {
     const { client } = fakeEdge({ 'GET /meetings?search=room&status=ACTIVE&per_page=50': { not: 'a list' } });
     await expect(client.joinCallRoom(ctx, { roomId: 'room', deviceKey: 'device' })).rejects.toThrow();
+  });
+
+  test("counts who is in the room's meeting now", async ({ expect }) => {
+    const { client } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+      'GET /meetings/meeting-1/active-session': { id: 'session-1' },
+      'GET /sessions/session-1/participants?page_no=1&per_page=100': {
+        participants: [
+          { custom_participant_id: 'a', left_at: null },
+          { custom_participant_id: 'b', left_at: '2026-12-10T10:00:00Z' },
+          { custom_participant_id: 'dxos-agent-transcription' },
+        ],
+      },
+    });
+
+    expect(await client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(2);
+  });
+
+  test('a room with no meeting, or a meeting with no session, has nobody in it', async ({ expect }) => {
+    const empty = fakeEdge({ 'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [] });
+    expect(await empty.client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(0);
+
+    // calls-service answers 502 when RealtimeKit refuses the call, which it does for a meeting with no session.
+    const idle = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+      'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'refused', status: 502 }),
+    });
+    expect(await idle.client.countCallRoomParticipants(ctx, 'echo:/room')).toBe(0);
+  });
+
+  test('an EDGE without the session routes cannot count', async ({ expect }) => {
+    const { client } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+      'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'not allowed', status: 404 }),
+    });
+    expect(await client.countCallRoomParticipants(ctx, 'echo:/room')).toBeUndefined();
   });
 });

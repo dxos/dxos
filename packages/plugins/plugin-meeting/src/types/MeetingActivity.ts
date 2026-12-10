@@ -11,10 +11,10 @@ import { type MeetingPayloadSchema, type TranscriptionPayloadSchema } from '@dxo
 
 import * as Meeting from './Meeting.ts';
 
-/** The meeting a call is for, shared over the call's swarm under {@link meetingKey}. */
+/** The meeting a call is for, shared through the call's session store under {@link meetingKey}. */
 export type MeetingPayload = buf.MessageInitShape<typeof MeetingPayloadSchema>;
 
-/** Whether the call's transcript is being kept, shared over the call's swarm under {@link TRANSCRIPTION_KEY}. */
+/** Whether the call's transcript is being kept, shared through the call's session store under {@link TRANSCRIPTION_KEY}. */
 export type TranscriptionPayload = buf.MessageInitShape<typeof TranscriptionPayloadSchema>;
 
 /**

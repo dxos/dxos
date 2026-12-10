@@ -6,10 +6,11 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
-import { Event, sleep, synchronized } from '@dxos/async';
+import { Event, synchronized } from '@dxos/async';
 import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
+import { generateName } from '@dxos/display-name';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
@@ -22,11 +23,12 @@ import {
   type SimulatedParticipantProps,
   type SimulatedUtterance,
 } from './call-simulation.ts';
-import { type CallNetworkService, type CallState, CallSwarmSynchronizer } from './call-swarm-synchronizer.ts';
 import { type LocalMediaState, type MediaServiceImpl } from './media-service.ts';
 import { toCallUsers } from './participants.ts';
 import {
+  type ActivityPayload,
   type ActivityState,
+  type CallState,
   type CloseReason,
   type MediaStats,
   type RemoteTrackKey,
@@ -47,23 +49,21 @@ export type CallManagerOptions = {
   registry: Registry.AtomRegistry;
   /** The local HALO identity and its devices; the current device is this participant. */
   identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'>;
-  /** Carries presence and the room's shared activities (the meeting id among them) over the swarm. */
-  networkService: CallNetworkService;
+  /** The room's meeting, the oldest active one, without creating one (`CallsServiceClient.findCallRoomMeeting`). */
+  findRoomMeeting: (roomId: string) => Promise<string | undefined>;
+  /** How many are in the room's meeting now, or undefined when calls-service cannot say. */
+  countRoomParticipants: (roomId: string) => Promise<number | undefined>;
   /** The device's one SDK session, whose own-speech transcript the manager re-emits. */
   session: RealtimeKitSessionApi;
   /** The device's media; shared, so the manager neither opens nor closes it. */
   media: MediaServiceImpl;
-  /** Resolves the room's meeting, the swarm's agreed one when given, and mints a token for it. */
+  /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
 };
 
 /**
- * Top level manager for call state.
+ * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
  */
-/** Joins of the swarm's agreed meeting tried before it counts as unreachable, so one transient failure does not isolate a peer. */
-const AGREED_MEETING_ATTEMPTS = 2;
-const AGREED_MEETING_RETRY_MS = 1_000;
-
 export class CallManager extends Resource {
   public readonly callStateUpdated = new Event<CallState>();
   public readonly roomJoined = new Event<{ roomId?: string }>();
@@ -82,7 +82,7 @@ export class CallManager extends Resource {
    */
   private readonly _stateAtom = Atom.make<GlobalState>({
     call: {},
-    media: { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [] },
+    media: { pulledAudioTracks: {}, pulledVideoStreams: {}, remoteParticipants: [], presence: {}, activities: {} },
   }).pipe(Atom.keepAlive);
 
   // Derived atoms for reactive subscriptions.
@@ -121,15 +121,17 @@ export class CallManager extends Resource {
   /** The live call's meeting and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
   #meetingId?: string;
   #callCtx?: Context;
-  /** A meeting the swarm agreed on that could not be joined here; not retried on every later state update. */
-  #unreachableMeetingId?: string;
-  /** Set while moving to the agreed meeting, so the call-state updates a switch causes do not start another. */
-  #following = false;
+  #roomId?: string;
+  #joined = false;
+  #raisedHand = false;
+  #deviceKey?: string;
+  #displayName?: string;
 
-  private readonly _swarmSynchronizer: CallSwarmSynchronizer;
   private readonly _session: RealtimeKitSessionApi;
   private readonly _media: MediaServiceImpl;
   private readonly _joinRoom: JoinCallRoom;
+  private readonly _findRoomMeeting: CallManagerOptions['findRoomMeeting'];
+  private readonly _countRoomParticipants: CallManagerOptions['countRoomParticipants'];
 
   //
   // Derived atoms for reactive UI subscriptions.
@@ -170,7 +172,7 @@ export class CallManager extends Resource {
     return this._tracksAtom;
   }
 
-  /** The call's tiles: RealtimeKit's roster merged with swarm presence by device, then self (see `toCallUsers`). */
+  /** The call's tiles: RealtimeKit's roster with each participant's shared presence, then self (see `toCallUsers`). */
   get usersAtom(): Atom.Atom<UserState[]> {
     return this._usersAtom;
   }
@@ -224,19 +226,24 @@ export class CallManager extends Resource {
   }
 
   setRoomId(roomId: string): void {
-    this._swarmSynchronizer._setRoomId(roomId);
-  }
-
-  setSpeaking(speaking: boolean): void {
-    this._swarmSynchronizer.setSpeaking(speaking);
+    // The live call keeps its room until it ends.
+    if (this.#joined) {
+      log.verbose('joined to a different room', { roomId });
+      return;
+    }
+    this.#roomId = roomId;
+    this._updateState();
   }
 
   setRaisedHand(raisedHand: boolean): void {
-    this._swarmSynchronizer.setRaisedHand(raisedHand);
+    this.#raisedHand = raisedHand;
+    this._updateState();
+    void this._media.setPresence({ raisedHand }).catch((error) => log.catch(error));
   }
 
-  setActivity(key: string, payload: ActivityState['payload']): void {
-    this._swarmSynchronizer.setActivity(key, payload);
+  /** Sets a call-wide value in the meeting's session store; last write wins. */
+  setActivity(key: string, payload: ActivityPayload): void {
+    void this._media.setActivity(key, payload).catch((error) => log.catch(error));
   }
 
   turnAudioOn(): Promise<void> {
@@ -271,47 +278,52 @@ export class CallManager extends Resource {
   private readonly _registry: Registry.AtomRegistry;
   private readonly _haloIdentity: CallManagerOptions['identity'];
 
-  constructor({ registry, identity, networkService, session, media, joinRoom }: CallManagerOptions) {
+  constructor({
+    registry,
+    identity,
+    session,
+    media,
+    joinRoom,
+    findRoomMeeting,
+    countRoomParticipants,
+  }: CallManagerOptions) {
     super();
     this._registry = registry;
     this._haloIdentity = identity;
-    this._swarmSynchronizer = new CallSwarmSynchronizer({ networkService });
     this._session = session;
     this._media = media;
     this._joinRoom = joinRoom;
+    this._findRoomMeeting = findRoomMeeting;
+    this._countRoomParticipants = countRoomParticipants;
   }
 
   protected override async _open(): Promise<void> {
-    await this._swarmSynchronizer.open();
     const unsubscribe = this._haloIdentity.subscribe((identity) => {
       if (Option.isSome(identity)) {
-        this._swarmSynchronizer._setIdentity(identity.value);
+        this.#displayName = identity.value.displayName ?? generateName(identity.value.identityKey ?? '');
+        void this._media.setPresence({ name: this.#displayName }).catch((error) => log.catch(error));
       }
-      const currentDevice = this._haloIdentity.getDevicesSnapshot().find((device) => device.current);
-      if (currentDevice) {
-        this._swarmSynchronizer._setDevice(currentDevice);
-      }
+      this.#deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
+      this._updateState();
     });
     this._ctx.onDispose(() => unsubscribe());
 
-    this._swarmSynchronizer.stateUpdated.on(this._ctx, (state) => this._onCallStateUpdated(state));
-    this._media.stateUpdated.on(this._ctx, (state) => this._onMediaStateUpdated(state));
+    this._media.stateUpdated.on(this._ctx, () => this._updateState());
   }
 
   protected override async _close(): Promise<void> {
     await this.#simulation?.close();
-    await this._swarmSynchronizer.leave();
-    await this._swarmSynchronizer.close();
+    await this.#disconnect();
   }
 
-  async peek(roomId: string): Promise<number> {
-    const peers = await this._swarmSynchronizer.querySwarm(roomId);
-    return peers.length;
+  /** How many are in the room's meeting now, for the lobby; undefined when calls-service cannot say. */
+  async peek(roomId: string): Promise<number | undefined> {
+    return this._countRoomParticipants(roomId);
   }
 
   /**
    * Test seam: replaces the network with participants played from video files (see `CallSimulation`).
-   * While set, `join` stays local — no swarm, no SFU session — so a call renders with no EDGE reachable.
+   * While set, `join` stays local — no SFU session — so a call renders with no EDGE reachable.
    * Pass `undefined` to remove them. `transcript` lines are emitted on `simulatedUtterance` as they play.
    * `renderAvatar` draws participants with an `avatar`; without it they show their file's picture.
    */
@@ -342,23 +354,23 @@ export class CallManager extends Resource {
       return;
     }
 
-    // A second join would double-join the swarm and its failure rollback would tear down the live call.
+    // A second join would open a second session, and its failure rollback would tear down the live call.
     if (this.joined) {
       return;
     }
 
     // Validated before the optimistic flip so a missing room cannot leave us marked joined.
-    const roomId = this._swarmSynchronizer._getState().roomId;
+    const roomId = this.#roomId;
     invariant(roomId, 'room id is required to join a call');
 
     const generation = ++this.#joinGeneration;
-    this._swarmSynchronizer.setJoined(true);
+    this.#setJoined(true);
     try {
       await this._runJoin(generation, roomId);
     } catch (error) {
       // Roll back unless a newer join or leave already owns the state.
       if (generation === this.#joinGeneration) {
-        this._swarmSynchronizer.setJoined(false);
+        this.#setJoined(false);
         try {
           await this._teardown();
         } catch (teardownError) {
@@ -370,28 +382,20 @@ export class CallManager extends Resource {
     }
   }
 
-  // TODO(mykola): Reconcile with _swarmSynchronizer.state.joined.
   @synchronized
   private async _runJoin(generation: number, roomId: string): Promise<void> {
-    if (generation !== this.#joinGeneration) {
-      return;
-    }
-
-    await this._swarmSynchronizer.join();
-
     // Bail before opening a RealtimeKit meeting if a leave raced in: back-to-back create and destroy with the same
-    // participant id leaves the SFU unable to push or pull. The pending `_teardown` undoes the swarm join.
+    // participant id leaves the SFU unable to push or pull.
     if (generation !== this.#joinGeneration) {
       return;
     }
 
-    // Reuse the meeting a peer already advertised, so all participants share one session.
-    const advertised = await this._swarmSynchronizer.queryMeetingId(roomId);
+    await this.#connect(generation, roomId, undefined);
     if (generation !== this.#joinGeneration) {
       return;
     }
 
-    await this.#connect(generation, roomId, advertised);
+    await this.#convergeOnRoomMeeting(generation, roomId);
     if (generation !== this.#joinGeneration) {
       return;
     }
@@ -400,15 +404,36 @@ export class CallManager extends Resource {
   }
 
   /**
-   * Joins the room's meeting through calls-service and `MediaService`, and binds its events; replaces the current one.
-   * Runs inside the manager's lock (`_runJoin`, `_switchMeeting`).
+   * Two devices that join an empty room together can each create a meeting. calls-service names the oldest as the
+   * room's, and each device checks once it is in its own, when both exist, so the one in the newer moves.
    */
-  async #connect(
-    generation: number,
-    roomId: string,
-    meetingId: string | undefined,
-    { advertise = true }: { advertise?: boolean } = {},
-  ): Promise<void> {
+  async #convergeOnRoomMeeting(generation: number, roomId: string): Promise<void> {
+    const current = this.#meetingId;
+    let oldest: string | undefined;
+    try {
+      oldest = await this._findRoomMeeting(roomId);
+    } catch (error) {
+      log.catch(error);
+      return;
+    }
+    if (!oldest || oldest === current || generation !== this.#joinGeneration) {
+      return;
+    }
+    log.info("moving to the room's meeting", { from: current, to: oldest });
+    try {
+      await this.#connect(generation, roomId, oldest);
+    } catch (error) {
+      // The room's meeting is unreachable from here, so the call stays in the one it had.
+      log.catch(error);
+      await this.#connect(generation, roomId, current);
+    }
+  }
+
+  /**
+   * Joins the room's meeting through calls-service and `MediaService`, and binds its events; replaces the current one.
+   * Runs inside the manager's lock (`_runJoin`, `_reconnect`).
+   */
+  async #connect(generation: number, roomId: string, meetingId: string | undefined): Promise<void> {
     await this.#disconnect();
     const deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
     invariant(deviceKey, 'a call needs the current device');
@@ -437,11 +462,6 @@ export class CallManager extends Resource {
       ctx.onDispose(unsubscribe);
     }
     this._media.closed.on(ctx, (reason) => this.#onTransportClosed(generation, roomId, reason));
-
-    // Advertised so a late joiner, or a peer that raced us to an empty room, converges on one meeting.
-    if (advertise && ticket.meetingId !== this._swarmSynchronizer.advertisedMeetingId) {
-      this._swarmSynchronizer.advertiseMeetingId(ticket.meetingId);
-    }
   }
 
   async #disconnect(): Promise<void> {
@@ -460,35 +480,29 @@ export class CallManager extends Resource {
     if (reason === 'ended') {
       void this.leave().catch((error) => log.catch(error));
     } else {
-      void this._switchMeeting(generation, roomId, this.#meetingId, { reconnect: true }).catch((error) => {
+      void this._reconnect(generation, roomId, this.#meetingId).catch((error) => {
         log.catch(error);
         void this.leave().catch((leaveError) => log.catch(leaveError));
       });
     }
   }
 
-  /**
-   * Moves the live call to `meetingId`: the one the swarm agreed on, or with `reconnect` the same one after a lost
-   * connection. Queued switches re-check on entry, so a burst of state updates moves the call once.
-   */
+  /** Rejoins `meetingId` after a lost connection. */
   @synchronized
-  private async _switchMeeting(
-    generation: number,
-    roomId: string,
-    meetingId: string | undefined,
-    { reconnect = false, advertise = true }: { reconnect?: boolean; advertise?: boolean } = {},
-  ): Promise<void> {
-    if (generation !== this.#joinGeneration || (!reconnect && this.#meetingId === meetingId)) {
+  private async _reconnect(generation: number, roomId: string, meetingId: string | undefined): Promise<void> {
+    if (generation !== this.#joinGeneration) {
       return;
     }
-    log.info('switching call meeting', { from: this.#meetingId, to: meetingId, reconnect });
-    await this.#connect(generation, roomId, meetingId, { advertise });
+    log.info('reconnecting call meeting', { meetingId });
+    await this.#connect(generation, roomId, meetingId);
   }
 
   // Not `@synchronized`: presence flips at once so the lobby shows without waiting for an in-flight SFU connect.
   async leave(): Promise<void> {
     this.#simulation?.leave();
-    this._swarmSynchronizer.setJoined(false);
+    this.#setJoined(false);
+    this.#raisedHand = false;
+    void this._media.setPresence({ raisedHand: false }).catch((error) => log.catch(error));
     this.#joinGeneration++;
     await this._teardown();
     this._updateState();
@@ -496,125 +510,67 @@ export class CallManager extends Resource {
 
   @synchronized
   private async _teardown(): Promise<void> {
-    this.#unreachableMeetingId = undefined;
     // The `joined` flag is left alone: it belongs to the optimistic `join()`/`leave()`, and a queued teardown must
     // not flip a superseding join back to the lobby.
-    await this._swarmSynchronizer.leave();
     await this.#disconnect();
     const roomId = this._registry.get(this._roomIdAtom);
     roomId && this.left.emit(roomId);
-  }
-
-  private _onCallStateUpdated(state: CallState): void {
-    // Who is in the call follows the SDK's roster (see `MediaService`); the swarm adds names, hands and activities.
-    this.callStateUpdated.emit(state);
-    this._updateState();
-    this.#followAgreedMeeting(state);
-  }
-
-  /**
-   * Two peers that join an empty room together each get a meeting before either sees the other's advertisement.
-   * Last write wins across the swarm, so every peer reads the same winner; whoever is elsewhere moves to it.
-   */
-  #followAgreedMeeting(state: CallState): void {
-    const agreed = this._swarmSynchronizer.advertisedMeetingId;
-    const current = this.#meetingId;
-    const roomId = state.roomId;
-    if (
-      !state.joined ||
-      !roomId ||
-      !agreed ||
-      !current ||
-      agreed === current ||
-      agreed === this.#unreachableMeetingId ||
-      this.#following
-    ) {
-      return;
-    }
-    this.#following = true;
-    void this.#moveToAgreed(this.#joinGeneration, roomId, agreed, current).finally(() => {
-      this.#following = false;
-    });
-  }
-
-  /**
-   * Moves to the agreed meeting, retrying a failed join once. A meeting we still cannot join (gone, or not the room's)
-   * sends us back to the one we left without advertising it, so one peer's failure never moves the rest of the room.
-   */
-  async #moveToAgreed(generation: number, roomId: string, agreed: string, current: string): Promise<void> {
-    for (let attempt = 1; attempt <= AGREED_MEETING_ATTEMPTS; attempt++) {
-      try {
-        await this._switchMeeting(generation, roomId, agreed);
-        return;
-      } catch (error) {
-        log.catch(error);
-      }
-      if (generation !== this.#joinGeneration) {
-        return;
-      }
-      if (attempt < AGREED_MEETING_ATTEMPTS) {
-        await sleep(AGREED_MEETING_RETRY_MS);
-      }
-    }
-    this.#unreachableMeetingId = agreed;
-    try {
-      await this._switchMeeting(generation, roomId, current, { reconnect: true, advertise: false });
-    } catch (error) {
-      log.catch(error);
-      await this.leave().catch((leaveError) => log.catch(leaveError));
-    }
-  }
-
-  private _onMediaStateUpdated(state: LocalMediaState): void {
-    this._swarmSynchronizer.setTracks({
-      videoEnabled: state.videoEnabled,
-      audioEnabled: state.audioEnabled,
-      screenshareEnabled: state.screenshareEnabled,
-    });
-
-    this._swarmSynchronizer.setSpeaking(this._media.isSpeaking ?? false);
-    this._updateState();
   }
 
   /**
    * Only this method is allowed to change state.
    */
   private _updateState(): void {
-    // Seeded state is authoritative; live swarm/media events must not clobber it.
+    // Seeded state is authoritative; live media events must not clobber it.
     if (this.#seeded) {
       return;
     }
-    const swarm = this._swarmSynchronizer._getState();
     const media = this._media._getState();
-    const self = swarm.joined ? this.#localUser() : undefined;
-    const state = {
-      call: {
-        ...swarm,
+    const localUser = this.#localUser(media);
+    const self = this.#joined ? localUser : undefined;
+    const call: CallState = {
+      roomId: this.#roomId,
+      joined: this.#joined,
+      raisedHand: this.#raisedHand,
+      speaking: localUser?.speaking,
+      tracks: localUser?.tracks,
+      self,
+      users: toCallUsers({
+        participants: media.remoteParticipants,
+        presence: media.presence,
+        activeSpeaker: media.activeSpeaker,
         self,
-        users: toCallUsers({ participants: media.remoteParticipants, swarmUsers: swarm.users ?? [], self }),
-      },
-      media,
+      }),
+      activities: Object.fromEntries(Object.entries(media.activities).map(([key, payload]) => [key, { payload }])),
     };
-    this._registry.set(
-      this._stateAtom,
-      this.#simulation ? this.#simulation.merge(state, this._swarmSynchronizer._getLocalUser()) : state,
-    );
+    const state = { call, media };
+    this._registry.set(this._stateAtom, this.#simulation ? this.#simulation.merge(state, localUser) : state);
+    this.callStateUpdated.emit(call);
   }
 
-  /** This device's tile, from local state, so it shows as soon as the call is joined rather than on the swarm's echo. */
-  #localUser(): UserState | undefined {
-    const local = this._swarmSynchronizer._getLocalUser();
-    return (
-      local && {
-        id: local.id,
-        name: local.name,
-        joined: true,
-        raisedHand: local.raisedHand,
-        speaking: local.speaking,
-        tracks: local.tracks,
-        activities: local.activities,
-      }
-    );
+  #setJoined(joined: boolean): void {
+    this.#joined = joined;
+    this._updateState();
+  }
+
+  /** This device's tile, from local state, so it shows as soon as the call is joined. */
+  #localUser(media: LocalMediaState): UserState | undefined {
+    if (!this.#deviceKey) {
+      return undefined;
+    }
+    return {
+      id: this.#deviceKey,
+      name: this.#displayName,
+      joined: true,
+      raisedHand: this.#raisedHand,
+      speaking: this._media.isSpeaking ?? false,
+      tracks: {
+        audioEnabled: media.audioEnabled,
+        videoEnabled: media.videoEnabled,
+        screenshareEnabled: media.screenshareEnabled,
+      },
+      activities: {},
+    };
   }
 
   #simulation?: CallSimulation;
@@ -623,9 +579,9 @@ export class CallManager extends Resource {
   #seeded = false;
 
   /**
-   * Seeds runtime call/media state directly, bypassing the swarm and media managers.
+   * Seeds runtime call/media state directly, bypassing the media service.
    * The participant list and pulled tracks normally originate from live network peers, which have no
-   * source in stories and tests; this seam lets a harness present a deterministic call without a swarm.
+   * source in stories and tests; this seam lets a harness present a deterministic call without a meeting.
    */
   _setState(state: GlobalState): void {
     this.#seeded = true;

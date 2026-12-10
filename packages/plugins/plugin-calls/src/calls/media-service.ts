@@ -6,14 +6,21 @@ import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { DeferredTask, Event, synchronized } from '@dxos/async';
-import { type RealtimeKitMeeting, type RealtimeKitSessionApi, SpeakingMonitor } from '@dxos/av';
+import { type RealtimeKitMeeting, type RealtimeKitSessionApi, type RealtimeKitStore, SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
 import { type CallsService, type MediaService } from '#types';
 
 import { toParticipant } from './participants.ts';
-import { type CloseReason, type MediaStats, type RemoteTrackKey, type TrackKind, remoteTrackKey } from './types.ts';
+import {
+  type ActivityPayload,
+  type CloseReason,
+  type MediaStats,
+  type RemoteTrackKey,
+  type TrackKind,
+  remoteTrackKey,
+} from './types.ts';
 import { getUserMediaTrack } from './util/index.ts';
 
 /** The device's media as `CallManager`'s state and its atoms read it. */
@@ -34,7 +41,25 @@ export type LocalMediaState = {
   pulledVideoStreams: Record<RemoteTrackKey, MediaStream>;
   /** Everyone else in the meeting, hidden participants left out, in RealtimeKit's roster order. */
   remoteParticipants: CallsService.Participant[];
+  /** Every participant's shared presence, self included, by device. */
+  presence: Record<string, MediaService.Presence>;
+  /** Call-wide values by key. */
+  activities: Record<string, ActivityPayload>;
+  /** The device of the remote participant RealtimeKit hears loudest. */
+  activeSpeaker?: string;
 };
+
+/** The RealtimeKit session store that carries presence and activities. */
+export const SESSION_STORE = 'dxos-call';
+
+/** The session store key of a device's presence. */
+export const presenceKey = (device: string): string => `presence:${device}`;
+
+/** The session store key of an activity. */
+export const activityKey = (key: string): string => `activity:${key}`;
+
+const PRESENCE_PREFIX = presenceKey('');
+const ACTIVITY_PREFIX = activityKey('');
 
 export type MediaServiceOptions = {
   /** The device's one SDK session, shared with the local `CallsService`. */
@@ -75,11 +100,16 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     Atom.keepAlive,
   );
   readonly remoteParticipants = Atom.make<readonly CallsService.Participant[]>([]).pipe(Atom.keepAlive);
+  readonly presence = Atom.make<Readonly<Record<string, MediaService.Presence>>>({}).pipe(Atom.keepAlive);
+  readonly activities = Atom.make<Readonly<Record<string, ActivityPayload>>>({}).pipe(Atom.keepAlive);
+  readonly activeSpeaker = Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive);
 
   private readonly _state: LocalMediaState = {
     pulledVideoStreams: {},
     pulledAudioTracks: {},
     remoteParticipants: [],
+    presence: {},
+    activities: {},
   };
 
   private _speakingMonitor?: SpeakingMonitor = undefined;
@@ -90,6 +120,12 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   #connection: MediaService.Connection = 'idle';
   #leftReason?: CloseReason;
   #unsubscribe: (() => void)[] = [];
+  /** The joined meeting's session store, once it opens. */
+  #store?: RealtimeKitStore;
+  /** This device's presence, shared on every join. */
+  #presence: MediaService.Presence = {};
+  /** Activities set outside a meeting, shared on the next join unless that meeting has its own. */
+  #pendingActivities: Record<string, ActivityPayload> = {};
 
   /** What the session currently publishes, so only changes reach it. */
   #publishedAudio?: MediaStreamTrack;
@@ -151,6 +187,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this.#unsubscribe = [
       meeting.onMediaChanged(() => this._syncRemoteTracks()),
       meeting.onRoomLeft((state) => this.#onRoomLeft(state)),
+      meeting.onActiveSpeaker((peerId) => this.#onActiveSpeaker(meeting, peerId)),
     ];
     this._state.connected = true;
     this.#connection = 'joined';
@@ -158,6 +195,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this._syncRemoteTracks();
     this.#emit();
     this.#schedulePublish();
+    void this.#openStore(meeting).catch((err) => log.warn('session store unavailable', { err }));
   }
 
   @synchronized
@@ -185,6 +223,10 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this._state.pulledAudioTracks = {};
     this._state.pulledVideoStreams = {};
     this._state.remoteParticipants = [];
+    this._state.presence = {};
+    this._state.activities = {};
+    this._state.activeSpeaker = undefined;
+    this.#store = undefined;
     // The display capture belonged to the session that ended, so the share ends with it rather than showing as on.
     this._state.screenshareEnabled = false;
     this._state.screenshareTrack = undefined;
@@ -201,6 +243,79 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
 
   async setScreenShare(on: boolean): Promise<void> {
     await (on ? this._turnScreenshareOn() : this._turnScreenshareOff());
+  }
+
+  async setPresence(presence: MediaService.Presence): Promise<void> {
+    this.#presence = { ...this.#presence, ...presence };
+    await this.#writePresence();
+  }
+
+  async setActivity(key: string, payload: ActivityPayload): Promise<void> {
+    if (this.#store) {
+      await this.#store.set(activityKey(key), payload);
+    } else {
+      this.#pendingActivities[key] = payload;
+    }
+  }
+
+  /** Opens the meeting's session store, shares this device's presence and pending activities, and follows it. */
+  async #openStore(meeting: RealtimeKitMeeting): Promise<void> {
+    const store = await meeting.openStore(SESSION_STORE);
+    // A leave or rejoin swapped the meeting while the store opened.
+    if (this.#meeting !== meeting) {
+      return;
+    }
+    this.#store = store;
+    this.#unsubscribe.push(store.onChanged(() => this.#syncStore(store)));
+    this.#syncStore(store);
+    const pending = this.#pendingActivities;
+    this.#pendingActivities = {};
+    const existing = store.getAll();
+    await Promise.all([
+      this.#writePresence(),
+      ...Object.entries(pending)
+        .filter(([key]) => !(activityKey(key) in existing))
+        .map(([key, payload]) => store.set(activityKey(key), payload)),
+    ]);
+  }
+
+  async #writePresence(): Promise<void> {
+    const device = this.#meeting?.self.customParticipantId;
+    if (this.#store && device) {
+      await this.#store.set(presenceKey(device), this.#presence);
+    }
+  }
+
+  #syncStore(store: RealtimeKitStore): void {
+    if (this.#store !== store) {
+      return;
+    }
+    const presence: Record<string, MediaService.Presence> = {};
+    const activities: Record<string, ActivityPayload> = {};
+    for (const [key, value] of Object.entries(store.getAll())) {
+      if (key.startsWith(PRESENCE_PREFIX) && isRecord(value)) {
+        presence[key.slice(PRESENCE_PREFIX.length)] = {
+          ...(typeof value.name === 'string' ? { name: value.name } : {}),
+          ...(typeof value.raisedHand === 'boolean' ? { raisedHand: value.raisedHand } : {}),
+        };
+      } else if (key.startsWith(ACTIVITY_PREFIX) && isJsonObject(value)) {
+        activities[key.slice(ACTIVITY_PREFIX.length)] = value;
+      }
+    }
+    this._state.presence = presence;
+    this._state.activities = activities;
+    this.#emit();
+  }
+
+  #onActiveSpeaker(meeting: RealtimeKitMeeting, peerId: string): void {
+    const device = meeting
+      .getRemoteParticipants()
+      .find((participant) => participant.id === peerId)?.customParticipantId;
+    if (this.#meeting !== meeting || !device || device === this._state.activeSpeaker) {
+      return;
+    }
+    this._state.activeSpeaker = device;
+    this.#emit();
   }
 
   async getStats(): Promise<MediaStats> {
@@ -322,6 +437,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       pulledVideoStreams: state.pulledVideoStreams,
     });
     this._options.registry.set(this.remoteParticipants, state.remoteParticipants);
+    this._options.registry.set(this.presence, state.presence);
+    this._options.registry.set(this.activities, state.activities);
+    this._options.registry.set(this.activeSpeaker, state.activeSpeaker);
     this.stateUpdated.emit(state);
   }
 
@@ -378,6 +496,13 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     // An unchanged roster keeps its array, so the grid does not re-render on every track event.
     if (!sameParticipants(remoteParticipants, this._state.remoteParticipants)) {
       this._state.remoteParticipants = remoteParticipants;
+      changed = true;
+    }
+    if (
+      this._state.activeSpeaker !== undefined &&
+      !remoteParticipants.some(({ device }) => device === this._state.activeSpeaker)
+    ) {
+      this._state.activeSpeaker = undefined;
       changed = true;
     }
 
@@ -456,3 +581,20 @@ const sameParticipants = (
 ): boolean =>
   next.length === current.length &&
   next.every((participant, index) => PARTICIPANT_FIELDS.every((field) => participant[field] === current[index][field]));
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+type JsonValue = ActivityPayload[string];
+
+const isJsonValue = (value: unknown): value is JsonValue =>
+  value === null ||
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  typeof value === 'boolean' ||
+  (Array.isArray(value) && value.every(isJsonValue)) ||
+  isJsonObject(value);
+
+/** The store holds whatever any participant wrote, so an activity is read only when it is a JSON object. */
+const isJsonObject = (value: unknown): value is ActivityPayload =>
+  isRecord(value) && Object.values(value).every(isJsonValue);

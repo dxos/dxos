@@ -9,7 +9,7 @@ import { Trigger, waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 
 import { FakeMeeting, fakeSession } from '../testing/fake-meeting.ts';
-import { MediaServiceImpl } from './media-service.ts';
+import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
 import { remoteTrackKey } from './types.ts';
 
 const makeVideoTrack = (): MediaStreamTrack => {
@@ -136,6 +136,84 @@ describe('MediaService', () => {
 
     await media.leave();
     expect(registry.get(media.remoteParticipants)).toEqual([]);
+
+    await media.close();
+  });
+
+  test("shares presence through the session store and reads everyone else's by device", async ({ expect }) => {
+    const meeting = new FakeMeeting('meeting-1', 'self-peer', 'self-device');
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({ session: fakeSession(() => meeting), registry });
+    await media.open();
+    // Set before joining, so it is written once the session's store opens.
+    await media.setPresence({ name: 'Alice' });
+    await media.join(ticket('meeting-1'));
+    const presence = () => registry.get(media.presence);
+
+    await waitForCondition({ condition: () => presence()['self-device']?.name === 'Alice', timeout: 3_000 });
+    await media.setPresence({ raisedHand: true });
+    expect(presence()['self-device']).toEqual({ name: 'Alice', raisedHand: true });
+
+    await meeting.store(SESSION_STORE).set(presenceKey('peer-1'), { name: 'Bob', raisedHand: true });
+    expect(presence()['peer-1']).toEqual({ name: 'Bob', raisedHand: true });
+
+    await media.leave();
+    expect(presence()).toEqual({});
+
+    await media.close();
+  });
+
+  test('shares activities through the session store, last write wins', async ({ expect }) => {
+    const { media, meeting, registry } = await setup();
+    const activities = () => registry.get(media.activities);
+
+    await media.setActivity('transcription', { enabled: true });
+    await waitForCondition({ condition: () => activities().transcription !== undefined, timeout: 3_000 });
+    expect(activities().transcription).toEqual({ enabled: true });
+
+    await meeting.store(SESSION_STORE).set(activityKey('transcription'), { enabled: false });
+    expect(activities().transcription).toEqual({ enabled: false });
+
+    await media.close();
+  });
+
+  test('an activity set outside a meeting does not overwrite the one the meeting already has', async ({ expect }) => {
+    const meeting = new FakeMeeting('meeting-1');
+    await meeting.store(SESSION_STORE).set(activityKey('meeting'), { meetingId: 'theirs' });
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({ session: fakeSession(() => meeting), registry });
+    await media.open();
+    await media.setActivity('meeting', { meetingId: 'mine' });
+    await media.setActivity('transcription', { enabled: true });
+    await media.join(ticket('meeting-1'));
+
+    await waitForCondition({
+      condition: () => registry.get(media.activities).transcription !== undefined,
+      timeout: 3_000,
+    });
+    expect(registry.get(media.activities)).toEqual({
+      meeting: { meetingId: 'theirs' },
+      transcription: { enabled: true },
+    });
+
+    await media.close();
+  });
+
+  test('names the active speaker by device and forgets one that left', async ({ expect }) => {
+    const { media, meeting, registry } = await setup();
+    meeting.setRemoteParticipants([
+      { id: 'peer-1-session', customParticipantId: 'peer-1' },
+      { id: 'peer-2-session', customParticipantId: 'peer-2' },
+    ]);
+
+    meeting.emitActiveSpeaker('peer-2-session');
+    expect(registry.get(media.activeSpeaker)).toBe('peer-2');
+
+    meeting.emitActiveSpeaker('unknown-session');
+    expect(registry.get(media.activeSpeaker)).toBe('peer-2');
+
+    meeting.setRemoteParticipants([{ id: 'peer-1-session', customParticipantId: 'peer-1' }]);
+    expect(registry.get(media.activeSpeaker)).toBeUndefined();
 
     await media.close();
   });

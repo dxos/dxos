@@ -13,7 +13,7 @@ import { Call } from './Call.tsx';
 
 const self = makeUser('self', 'Alice');
 const users = [self, makeUser('bob', 'Bob'), makeUser('carol', 'Carol', { raisedHand: true })];
-/** The meeting's agent, as RealtimeKit lists it: no camera, no microphone, no swarm presence. */
+/** The meeting's agent, as RealtimeKit lists it: no camera, no microphone, no shared presence. */
 const agent = makeUser(`${AGENT_ID_PREFIX}meeting`, AGENT_NAME, {
   tracks: { audioEnabled: false, videoEnabled: false },
 });

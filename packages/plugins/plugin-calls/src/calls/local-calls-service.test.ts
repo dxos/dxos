@@ -48,6 +48,8 @@ const fakeMeeting = (meetingId: string, remote: RealtimeKitRemoteParticipant[] =
         listener = undefined;
       };
     },
+    onActiveSpeaker: () => () => {},
+    openStore: async () => ({ getAll: () => ({}), set: async () => {}, onChanged: () => () => {} }),
     onRoomLeft: () => () => {},
     getStats: async () => ({ outbound: [] }),
     leave: async () => {},

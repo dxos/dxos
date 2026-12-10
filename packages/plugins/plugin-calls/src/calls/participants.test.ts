@@ -45,7 +45,7 @@ describe('toCallUsers', () => {
   test('takes who is in the call and their tracks from RealtimeKit', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('bob', { video: true, screenshare: true })],
-      swarmUsers: [],
+      presence: {},
     });
 
     expect(users).toHaveLength(1);
@@ -56,54 +56,41 @@ describe('toCallUsers', () => {
     });
   });
 
-  test('merges swarm state onto the participant by device', ({ expect }) => {
+  test('takes name and raised hand from presence, and speaking from the active speaker', ({ expect }) => {
     const users = toCallUsers({
-      participants: [participant('bob', { audio: false })],
-      swarmUsers: [
-        {
-          id: 'bob',
-          name: 'Bob',
-          raisedHand: true,
-          speaking: true,
-          // The swarm's track flags are stale next to RealtimeKit's.
-          tracks: { audioEnabled: true },
-          activities: { note: { payload: { text: 'hi' } } },
-        },
-      ],
+      participants: [participant('bob', { audio: false }), participant('carol')],
+      presence: { bob: { name: 'Bob', raisedHand: true }, carol: { name: 'Carol' } },
+      activeSpeaker: 'carol',
     });
 
-    expect(users[0]).toMatchObject({
-      id: 'bob',
-      name: 'Bob',
-      raisedHand: true,
-      speaking: true,
-      tracks: { audioEnabled: false },
-      activities: { note: { payload: { text: 'hi' } } },
-    });
+    expect(users).toEqual([
+      expect.objectContaining({ id: 'bob', name: 'Bob', raisedHand: true, speaking: false }),
+      expect.objectContaining({ id: 'carol', name: 'Carol', raisedHand: false, speaking: true }),
+    ]);
   });
 
-  test('drops a swarm peer that is not in the meeting', ({ expect }) => {
+  test('ignores presence of a device that is not in the meeting', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('bob')],
-      swarmUsers: [{ id: 'carol', name: 'Carol', joined: true }],
+      presence: { carol: { name: 'Carol' } },
     });
 
     expect(users.map(({ id }) => id)).toEqual(['bob']);
   });
 
-  test('names a participant with no swarm presence from its identity', ({ expect }) => {
+  test('names a participant that shares no name from its identity', ({ expect }) => {
     const identity = IdentityDid.random();
-    const [first] = toCallUsers({ participants: [participant('bob', { identity })], swarmUsers: [] });
-    const [second] = toCallUsers({ participants: [participant('bob', { identity })], swarmUsers: [] });
+    const [first] = toCallUsers({ participants: [participant('bob', { identity })], presence: {} });
+    const [second] = toCallUsers({ participants: [participant('bob', { identity })], presence: {} });
 
     expect(first.name).toMatch(/^\S+ \S+$/);
     expect(second.name).toBe(first.name);
   });
 
-  test('shows the agent as Kai, with no swarm presence', ({ expect }) => {
+  test('shows the agent as Kai, with no presence', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('dxos-agent-meeting-1', { audio: false, identity: 'did:halo:agent' })],
-      swarmUsers: [],
+      presence: {},
     });
 
     expect(users).toEqual([
@@ -118,7 +105,7 @@ describe('toCallUsers', () => {
   test('skips hidden participants, participants without a device, and duplicates', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('bob'), participant('ghost', { hidden: true }), participant(''), participant('bob')],
-      swarmUsers: [],
+      presence: {},
     });
 
     expect(users.map(({ id }) => id)).toEqual(['bob']);
@@ -127,7 +114,7 @@ describe('toCallUsers', () => {
   test('adds self last from local state, replacing its roster entry', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('self-device', { audio: false, video: false }), participant('bob')],
-      swarmUsers: [],
+      presence: {},
       self,
     });
 

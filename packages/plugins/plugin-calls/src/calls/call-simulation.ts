@@ -7,10 +7,9 @@ import { SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
-import { type CallState } from './call-swarm-synchronizer.ts';
 import { type LocalMediaState } from './media-service.ts';
 import { AGENT_ID_PREFIX } from './participants.ts';
-import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
+import { type CallState, type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
@@ -73,7 +72,7 @@ const CLOCK_INTERVAL = 100;
 
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
- * Stands in for the swarm and the SFU in stories, tests and demo recordings, where no EDGE is reachable:
+ * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
  * the manager merges them into its call and media state as if their tracks had been pulled.
  */
 export class CallSimulation extends Resource {
@@ -87,7 +86,7 @@ export class CallSimulation extends Resource {
   readonly #renderAvatar?: SimulatedAvatarRenderer;
   readonly #participants: SimulatedParticipant[] = [];
   readonly #audioContext = new AudioContext();
-  /** Kept here rather than in the swarm synchronizer, whose joined state would announce this device to EDGE. */
+  /** Kept here rather than in the manager, whose joined state would open a RealtimeKit session. */
   #joined = false;
   #clock?: ReturnType<typeof setInterval>;
 

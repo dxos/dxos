@@ -7,7 +7,7 @@ import { generateName } from '@dxos/display-name';
 import { IdentityDid } from '@dxos/keys';
 import { arrayToHex } from '@dxos/util';
 
-import { type CallsService } from '#types';
+import { type CallsService, type MediaService } from '#types';
 
 import { type UserState } from './types.ts';
 
@@ -34,44 +34,45 @@ export const toParticipant = (
   screenshare: participant.screenShareEnabled ?? false,
 });
 
-/** RealtimeKit's `name` is the identity DID, so a participant with no swarm presence gets a name generated from it. */
+/** RealtimeKit's `name` is the identity DID, so a participant that shares no name gets one generated from it. */
 const nameFromIdentity = (identity: string): string | undefined =>
   IdentityDid.isValid(identity) ? generateName(arrayToHex(IdentityDid.decode(identity).buffer)) : undefined;
 
 export type ToCallUsersProps = {
   /** RealtimeKit's roster: who is in the call and what each publishes. */
   participants: readonly CallsService.Participant[];
-  /** Swarm presence, which still carries names, raised hands, speaking and activities. */
-  swarmUsers: readonly UserState[];
+  /** What each participant shares about itself through the session store, by device. */
+  presence: Readonly<Record<string, MediaService.Presence>>;
+  /** The device RealtimeKit hears loudest. */
+  activeSpeaker?: string;
   /** This device, from local state; omitted while it is not in the call. */
   self?: UserState;
 };
 
 /**
- * The call's tiles: each RealtimeKit participant, merged by device with its swarm presence, then self. A swarm peer
- * outside the meeting gets no tile, and the agent gets one with no swarm presence at all.
+ * The call's tiles: each RealtimeKit participant with its shared presence, then self. The agent shares no presence
+ * and is named Kai.
  */
-export const toCallUsers = ({ participants, swarmUsers, self }: ToCallUsersProps): UserState[] => {
-  const presence = new Map(swarmUsers.map((user) => [user.id, user]));
+export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToCallUsersProps): UserState[] => {
   const users = new Map<string, UserState>();
   for (const participant of participants) {
     const { device } = participant;
     if (!device || participant.hidden || device === self?.id || users.has(device)) {
       continue;
     }
-    const swarmUser = presence.get(device);
+    const shared = presence[device];
     users.set(device, {
       id: device,
-      name: isAgentParticipant(device) ? AGENT_NAME : (swarmUser?.name ?? nameFromIdentity(participant.identity)),
+      name: isAgentParticipant(device) ? AGENT_NAME : (shared?.name ?? nameFromIdentity(participant.identity)),
       joined: true,
-      raisedHand: swarmUser?.raisedHand ?? false,
-      speaking: swarmUser?.speaking ?? false,
+      raisedHand: shared?.raisedHand ?? false,
+      speaking: device === activeSpeaker,
       tracks: {
         audioEnabled: participant.audio,
         videoEnabled: participant.video,
         screenshareEnabled: participant.screenshare,
       },
-      activities: swarmUser?.activities ?? {},
+      activities: {},
     });
   }
   return self ? [...users.values(), { ...self, joined: true }] : [...users.values()];

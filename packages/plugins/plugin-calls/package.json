@@ -135,7 +135,6 @@
     "@dxos/av": "workspace:*",
     "@dxos/brand": "workspace:*",
     "@dxos/client": "workspace:*",
-    "@dxos/client-protocol": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/config": "workspace:*",
     "@dxos/context": "workspace:*",
@@ -162,7 +161,6 @@
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/atom-react": "catalog:",
-    "md5-hex": "catalog:",
     "react-resize-detector": "catalog:"
   },
   "devDependencies": {

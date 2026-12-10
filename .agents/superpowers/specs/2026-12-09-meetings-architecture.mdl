@@ -209,11 +209,14 @@ service MediaService
     setAudio(on: boolean) → void                             # [F-1.4]
     setVideo(on: boolean) → void                             # [F-1.4]
     setScreenShare(on: boolean) → void                       # [F-1.4]
-    setHandRaised(on: boolean) → void                        # the meeting's session store [F-1.6]
+    setPresence(presence: Presence) → void                   # name and raised hand, the meeting's session store [F-1.6]
+    setActivity(key: string, payload: object) → void         # a call-wide value, the meeting's session store [F-1.6]
     state → MediaState                                       # an atom [F-1.5]
     remoteParticipants → Participant[]                       # an atom, hidden participants left out [F-1.6]
-    remoteTracks(identity: IdentityDid) → MediaStreamTrack[] # [F-1.6]
-    activeSpeaker → IdentityDid?                             # an atom [F-1.6]
+    presence → Record<device, Presence>                      # an atom, self included [F-1.6]
+    activities → Record<string, object>                      # an atom [F-1.6]
+    remoteTracks(device: string) → MediaStreamTrack[]        # [F-1.6]
+    activeSpeaker → string?                                  # an atom, the speaker's device [F-1.6]
   errors:
     MediaError: a device or the SDK failed
 ```
@@ -1212,4 +1215,24 @@ decision D-70: `MediaService.remoteParticipants` is the roster's one live source
     - Read the roster from `CallsService.participants`: a one-shot request, so join and leave would need polling.
     - Key tiles by identity DID: one identity on two devices would share one tile and one set of tracks.
     - Name it `participants` with self included: the self entry would lag the local media state until the SDK reports the publish.
+```
+
+```mdl
+decision D-71: Calls stop using the swarm entirely: who is in the call, names, raised hands, speaking, shared activities, the lobby's count and the room's meeting come from RealtimeKit and calls-service, and no client joins the call swarm. Old clients that still follow the swarm no longer share a room with new ones. Supersedes [D-44].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-1.6, F-5.2, F-5.3]
+```
+
+```mdl
+decision D-72: One RealtimeKit session store, `dxos-call`, carries each device's presence (name, raised hand) under `presence:<device>` and each activity under `activity:<key>`; `MediaService` writes its own presence on every join and exposes both as atoms, and an activity set outside a meeting is written on the next join only when that meeting has none. Speaking is RealtimeKit's active speaker, mapped from peer id to device. The room's meeting is calls-service's oldest active meeting titled after the room: a device checks once it is in its own and moves to the oldest if it differs, staying where it is when the oldest cannot be joined. The lobby counts the live participants of the meeting's active session through two new calls-service proxy reads, every 5 s, and shows no count where EDGE does not proxy them yet. Fills in [D-71]; revises [D-70].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.2, F-5.3]
+  why: The store is RealtimeKit's own late-joiner state, so a joiner reads every hand and activity raised before it came, as the swarm's last-write-wins state did. calls-service already resolves a room to its oldest meeting, so one check after joining replaces the swarm's agreement: whichever device created the newer meeting sees both once it is in its own. Each lobby count is three calls-service requests, so it polls five times slower than the swarm query did.
+  rejected:
+    - Broadcast messages for hands and activities: a late joiner would miss everything said before it joined.
+    - Names from the space's members: the call does not know the room's space, and a guest outside it has no member entry.
+    - Poll calls-service for the room's meeting during the call: one check after joining converges, and a poll adds load for every participant.
 ```
