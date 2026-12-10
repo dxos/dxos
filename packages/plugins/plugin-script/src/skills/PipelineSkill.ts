@@ -11,7 +11,7 @@ import * as Template from '@dxos/compute/Template';
 import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX } from './examples/index.ts';
+import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, INBOX_DIGEST, SUPPORT_INBOX } from './examples/index.ts';
 import {
   ConvertToPipeline,
   CreatePipeline,
@@ -74,6 +74,24 @@ export const REFERENCE = [
   '`TaskSet.addTask(db, taskSet, title, { description })`. Elsewhere, `Obj.make(TaskSet, { name, tasks: [], milestones: [] })`.',
   "Query a type with `Filter.type(Type)`; there is no `Filter.typename`. A message's text is `Message.extractText(message)`,",
   'its subject `message.properties?.subject`.',
+  '',
+  "Mail stages (`import { InboxStage } from '@dxos/pipeline-email'`), for the stream `Source.feed` hands you; each skips",
+  'its own earlier work before it calls the model, and calls it at most once per new message:',
+  '- `InboxStage.contacts({ correspondents, rejected })`: saves a sender as a Person (and an Organization for a company',
+  "  the space lacks) when @dxos/extractor-lib's rules admit them; counts why the others were turned down in `rejected`.",
+  '- `InboxStage.summaries({ prompt, threadOf, summarized, save })`: summarizes the conversation each new message ends;',
+  "  `save(message, text)` stores it, e.g. with the inbox's AddSummary operation, and answers whether it did.",
+  '- `InboxStage.tasks({ taskSet })`: files the tasks an email asks of the user, keyed by the email.',
+  '- Context, read once without a model call: `yield* InboxStage.correspondents(feed, [mailbox.name])`,',
+  '  `yield* InboxStage.threads(feed)` (gives `threadOf`), `yield* InboxStage.summarizedMessages(annotationsFeed)`.',
+  'Do not use `extractContactsStage` (it saves every sender, newsletters included) or `summarizeStage` (its summaries',
+  'are not saved where the mailbox shows them) in a pipeline script.',
+  '',
+  'A pipeline for "orgs, contacts, tasks and summaries from my inbox", which you adapt rather than write from scratch:',
+  '',
+  '```typescript',
+  INBOX_DIGEST.trimEnd(),
+  '```',
 ].join('\n');
 
 /**
@@ -104,8 +122,11 @@ export const make = (): Skill.Skill =>
         2. Call CreatePipeline with a short name, the feed (or the mailbox that holds it) and the user's request
            as the description. It returns the pipeline and its empty script.
         3. Write the script with WriteScript, following the script format exactly: it is this skill's
-           \`${SCRIPT_FORMAT_RESOURCE}\` resource, and WriteScript's description is the same text. Read the feed,
-           then process the items
+           \`${SCRIPT_FORMAT_RESOURCE}\` resource, and WriteScript's description is the same text. Read the feed's
+           new items through \`Source.feed(feed, { name, filter }, (items) => items.pipe(...))\`, never the whole feed
+           with \`Feed.query\`: Source.feed keeps the pipeline's own position, so each item is worked on once however
+           often the pipeline runs, while the trigger only decides when it runs. Read the whole feed only to recount an
+           aggregate each run rewrites, or for context a stage looks up without a model call. Process the items
            with a @dxos/pipeline pipeline: one named stage per step (Stage.filter, Stage.map, Stage.batch), drained
            by Pipeline.run with a sink that is the one place that writes: the user sees each stage's counts and
            counts what reached the sink as the pipeline's outputs, so the sink is called once per thing it creates.
@@ -114,8 +135,12 @@ export const make = (): Skill.Skill =>
            Stage.created(count)), which shows the user how many artifacts that stage made.
            Name each stage for what it does ('asks-a-question', not 'step1'). The script runs
            again on every new item, so a second run must give the same result: replace what the last run wrote in one
-           write (a sheet's whole table in one setRange), or skip what it already did.
-        4. Call TestPipeline. It runs the script over everything the feed holds now and returns what the script
+           write (a sheet's whole table in one setRange), or skip what it already did. Skip it before any model
+           call, never after, and call the model at most once per new item (or per batch). Use the ready-made stages
+           before writing your own: for mail, \`InboxStage\` from @dxos/pipeline-email saves contacts and
+           organizations, summarizes conversations and files tasks (see the Reference below).
+        4. Call TestPipeline. The first test reads everything the feed holds; a later one reads only what arrived
+           since, so pass \`fromStart: true\` to check a fix over every item again. It returns what the script
            printed and each stage's counts (items received, passed on, and artifacts created), in pipeline order.
            If it fails, or the counts are not what the request implies, fix the script and test again. A sink
            that received items and created none is right for a second run that skips what the first one wrote;
@@ -137,10 +162,10 @@ export const make = (): Skill.Skill =>
         the filters that narrow them; work for the items a filter keeps (a reply to an email that asks something) goes
         right after that filter, rather than repeating its test. A stage sees its items before the sink does, so a
         stage that makes one object per key (a document per organization) keeps its own record of the keys it has
-        made, filled as it makes them, rather than reading what the sink writes. When another skill has instructions
-        or a resource for the stage's work (the Inbox skill's for saving contacts, writing summaries, extracting
-        tasks or drafting replies; the CRM skill's for research documents or a sales funnel), read them and use the prompts and
-        operations they give rather than writing your own rules.
+        made, filled as it makes them, rather than reading what the sink writes. For mail, use InboxStage's stages
+        rather than writing contact rules, task or summary prompts yourself. When another skill has instructions or a
+        resource for other work (the Inbox skill's for drafting replies; the CRM skill's for research documents or a
+        sales funnel), read them and use the prompts and operations they give rather than writing your own rules.
 
         An enabled pipeline, in the app or on EDGE, reads its script on every run, so the change takes effect from its
         next run with nothing to deploy again. DeployPipeline only switches a pipeline on or off where its trigger

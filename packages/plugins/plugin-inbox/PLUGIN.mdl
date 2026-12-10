@@ -568,15 +568,15 @@ runnables, disabled by default, surfaced in the automations companion.
 - **Inbox** (`org.dxos.skill.inbox`, agent-enableable; attached to Mailbox via SkillsAnnotation) —
   mailbox management: AddSummary, ClassifyEmail, DraftEmail, ReadEmail, GoogleMailSync, ExtractMessage. Its `contacts`
   resource tells an agent which senders become contacts (the strict gate in `@dxos/extractor-lib`: a person, not a
-  machine, whom the user corresponds with or whose organization the space knows) and shows a pipeline stage that
-  saves them with `deriveCorrespondents` and `buildContactGraph`, counts the reasons `contactRejection` gives for the
-  senders it turns down, and says that an inbox of first emails from strangers yields no contacts. Its `summaries`
-  resource carries the mailbox summarizer's prompt and shows a stage that groups the mail into conversations,
-  summarizes each one a person wrote (every message automated means none), and saves the result under the thread's newest message with AddSummary. Its `drafts` resource carries the reply
-  generator's instructions and shows a stage that drafts a reply to each conversation ending in a contact's question,
-  and saves it with DraftEmail as a reply that joins the thread. Its `tasks` resource shows a stage that files what an
-  email asks of the user into a TaskSet, keyed by the email so a rerun files nothing twice. The script writes the thread grouping and transcript
-  itself.
+  machine, whom the user corresponds with or whose organization the space knows), says that an inbox of first
+  emails from strangers yields no contacts, and gives `@dxos/pipeline-email`'s `InboxStage.contacts`, which saves
+  them and counts the reasons `contactRejection` gives for the senders it turns down. Its `summaries` resource
+  carries the mailbox summarizer's prompt and gives `InboxStage.summaries`, which summarizes the conversation each new
+  message ends when a person wrote it and saves it under the thread's newest message with AddSummary. Its `drafts`
+  resource carries the reply generator's instructions and shows a stage that drafts a reply to each conversation
+  ending in a contact's question, and saves it with DraftEmail as a reply that joins the thread. Its `tasks` resource
+  gives `InboxStage.tasks`, which files what an email asks of the user into a TaskSet, keyed by the email so a rerun
+  files nothing twice. Each stage runs over the new mail that `Source.feed` reads.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -905,6 +905,21 @@ decision D-12: The Inbox skill carries a `tasks` resource: a stage that files wh
   for: user:dmaretskyi
   why: Every eval run searched for a task recipe, and a rerun of a hand-written stage filed reworded duplicates because it compared titles.
   rejected: [comparing titles — the model rewords them; storing the message id in the description — not queryable and visible to the user]
+```
+
+```mdl
+decision D-13: Make pipelines use the shipped helpers and follow good-pipeline rules; a user's pipeline re-read the mailbox and called the model on every message, every run.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-14: The `contacts`, `summaries` and `tasks` resources give `@dxos/pipeline-email`'s `InboxStage` stages over `Source.feed` instead of code to paste; the stages hold the rules, the dedupe before the model call, and the task key. Revises [D-11], [D-12]. Fills in [D-13].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Agents copied the pasted stages over a whole-feed read and moved the dedupe after the model call.
+  rejected: [keeping the code with a `Source.feed` note — the copies would still drift from the rules]
 ```
 
 ## Appendix: Extension Definitions

@@ -7,7 +7,11 @@
 
 declare module 'dxn:org.dxos.type.mailbox' {
   import type { Feed, Ref, Type } from '@dxos/echo';
-  const Mailbox: Type.Obj<{ readonly feed: Ref.Ref<Feed.Feed> }>;
+  const Mailbox: Type.Obj<{
+    readonly name?: string;
+    readonly feed: Ref.Ref<Feed.Feed>;
+    readonly annotations?: Ref.Ref<Feed.Feed>;
+  }>;
   export default Mailbox;
 }
 
@@ -28,4 +32,14 @@ declare module 'dxn:org.dxos.operation.sheet.setRange' {
   import type * as Operation from '@dxos/compute/Operation';
   const SetRange: Operation.Definition.Any;
   export default SetRange;
+}
+
+declare module 'dxn:org.dxos.operation.inbox.addSummary' {
+  import type * as Operation from '@dxos/compute/Operation';
+  import type { Obj, Ref } from '@dxos/echo';
+  const AddSummary: Operation.Definition<
+    { readonly mailbox: Ref.Ref<Obj.Unknown>; readonly message: string; readonly text: string },
+    { readonly added: boolean }
+  >;
+  export default AddSummary;
 }
