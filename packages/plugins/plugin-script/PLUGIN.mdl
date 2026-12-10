@@ -204,10 +204,13 @@ op update
 ```mdl
 op writeScript
   key: org.dxos.operation.script.write
-  desc: Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect.
+  desc: |
+    Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect;
+    or, given `edits` instead of `source`, replaces each exact passage named, which must occur once, in order.
   input:
     script: Ref<Script>
-    source: string
+    source?: string
+    edits?: { oldText: string, newText: string }[]
     name?: string
   output: { script: string }
   effects: [echo:read, echo:write]
@@ -1912,6 +1915,25 @@ decision D-86: The Pipeline skill's instructions carry a reference generated fro
   affects: [F-10.9]
   why: Every eval run spent 6 to 11 calls searching for operation keys and inspecting types, and 4 of 6 failed once making a TaskSet without `milestones`.
   rejected: [a hand-written reference — it drifts from the schemas; a separate resource — the agent then spends a call reading it]
+```
+
+```mdl
+decision D-87: writeScript takes `edits` (exact passages, each occurring once, applied in order) instead of `source` to change part of an existing script, and the Pipeline skill's instructions have the agent change a pipeline's script that way. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript]
+  why: Each fix in an eval run resent a 200-line script, 4 to 5 times per run at 40 to 70 seconds of model output each.
+  rejected: [a unified diff — models write them wrong and a misapplied hunk lands silently; line numbers — they shift after the first edit]
+```
+
+```mdl
+decision D-88: testPipeline gains no dry-run mode yet; a run still writes what the script writes. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Rolling back a run needs every write it made, including feed appends such as summaries, which ECHO cannot undo; deleting only the objects a run created would leave the annotations it appended. The `tasks` recipe's keys make a rerun write nothing twice, which removes most of the reset calls the eval counted.
+  rejected: [deleting the objects created during the run — misses feed appends and objects the script changed]
 ```
 
 ---

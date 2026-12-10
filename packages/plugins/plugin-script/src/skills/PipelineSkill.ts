@@ -128,7 +128,8 @@ export const make = (): Skill.Skill =>
         them. Then rewrite the script as in step 3, test it and report as in steps 4 and 5. Never build a new
         pipeline and delete the old routine.
 
-        When the user asks for a change to a pipeline, rewrite its script with WriteScript and call TestPipeline
+        When the user asks for a change to a pipeline, or a test shows one is needed, change its script with
+        WriteScript's \`edits\` (the passages that change) rather than resending the whole source, and call TestPipeline
         again, then say what changed in the result. When the change is another stage, add it to the pipeline's one
         chain rather than a second Pipeline.run: the user sees the chain as the pipeline. A stage that does its own
         work on the way (saves a contact, writes a summary) is a Stage.map that does it, ends with Stage.created(), and

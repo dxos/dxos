@@ -192,7 +192,7 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. To change part of an existing script, pass \`edits\` instead of \`source\`: each replaces one exact passage, which must occur once. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
@@ -200,7 +200,19 @@ export const WriteScript = Operation.make({
       description:
         'The Script object to write into (the one open beside the chat, or one found by query). Omit it to create a new Script.',
     }),
-    source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
+    source: Schema.optional(Schema.String).annotate({
+      description: 'The complete TypeScript module. Give either this or `edits`.',
+    }),
+    edits: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          oldText: Schema.String.annotate({ description: 'The exact passage to replace; it must occur once.' }),
+          newText: Schema.String.annotate({ description: 'The text to put in its place; empty deletes it.' }),
+        }),
+      ),
+    ).annotate({
+      description: "Changes to the existing script's source, applied in order, instead of a whole new `source`.",
+    }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
   }),
   output: Schema.Struct({
