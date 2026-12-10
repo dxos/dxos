@@ -203,7 +203,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
         resolveObjectReferences: true,
-        signal: cancellation.signal,
+        // No `signal`: cancellation is cooperative, so a cancelled handler returns what it did (a sync, its cursor).
         services: {
           providers,
           roots: callRoots({

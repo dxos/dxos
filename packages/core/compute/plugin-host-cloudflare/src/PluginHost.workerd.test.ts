@@ -197,14 +197,14 @@ describe('PluginHost', () => {
       expect(messages[0].meta).toMatchObject({ pid: 'minted' });
     });
 
-    // The handler waits for its signal; the fiber is interrupted first, so the call ends without its output.
-    test('interrupts the handler when the caller cancels', async ({ expect }) => {
+    // Cancellation is cooperative: the handler sees its signal abort and returns what it did.
+    test("aborts the handler's cancellation signal when the caller cancels", async ({ expect }) => {
       const result = await makeHost().invoke(
         { operationKey: String(Inspect.meta.key), input: { waitForCancel: true } },
         {},
         { cancellation: { waitForCancel: () => new Promise((resolve) => setTimeout(resolve, 10)) } },
       );
-      expect(result).toMatchObject({ ok: false, error: { code: 'failed', message: 'Fiber was interrupted' } });
+      expect(result).toMatchObject({ ok: true, output: { cancelled: true } });
     });
 
     test('pins the ids the handler mints to the seed', async ({ expect }) => {
