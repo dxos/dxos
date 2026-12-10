@@ -2,7 +2,6 @@
 // Copyright 2025 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
@@ -24,9 +23,11 @@ import {
   TracePanel as NaturalTracePanel,
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
+  getTracedProcessInfo,
   parseProcessEnvironments,
   traceMessagesQuery,
   useExecutionGraph,
+  useTracedProcessTree,
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -63,7 +64,8 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       () => monitor?.processTreeAtom.pipe(Atom.debounce(Duration.millis(500))) ?? atomEmpty,
       [monitor],
     );
-    const processes = useAtomValue(processesAtom);
+    // What ran on EDGE never passes through this client's process manager; the trace feed reports it.
+    const processes = useTracedProcessTree(space, processesAtom);
     // Operations run elsewhere (e.g. on EDGE) trace only their key; name and icon come from this client's definitions.
     const handlerSets = Hooks.useCapabilities(Capabilities.OperationHandler);
     const resolveOperation = useMemo(() => {
@@ -95,6 +97,9 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     // keep their own operation names.
     const resolveLabel = useCallback(
       (process: Process.Process) => {
+        if (getTracedProcessInfo(process)) {
+          return resolveOperation(process.key)?.name;
+        }
         if (!Process.isHarnessHost(process)) {
           return undefined;
         }
@@ -103,7 +108,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         );
         return target === undefined ? undefined : chatNamesByFeed.get(feedKey(target.toString()));
       },
-      [chatNamesByFeed],
+      [chatNamesByFeed, resolveOperation],
     );
 
     const handleOpenLink = useCallback(

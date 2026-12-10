@@ -443,6 +443,20 @@ feat F-8: Article Tabs
           the Pipeline tab shows only the chain of stages
 ```
 
+```mdl
+feat F-9: Run History
+
+  req F-9.1: The runs companion lists the routine's runs from the space's trace feed, newest first, one row per
+             run with its start, its status and its duration; a run-again chain is one run.
+  req F-9.2:
+    when: a run recorded no end, no live process belongs to it, and it has been silent for longer than three
+          times the median duration of the routine's finished runs, and never less than five minutes
+    then: the row reads Lost, with the duration up to its last event, instead of Running; the run and its
+          events stay in the list
+  req F-9.3: A Running row's duration counts up each second from the run's start; nothing ticks while no run
+             is running, and the timer stops when the companion closes.
+```
+
 ## Acceptance
 
 ```mdl
@@ -747,6 +761,49 @@ decision D-19: The Items tab is hidden behind a flag in the article rather than 
   why: The per-item view is meant to come back once it works, and a viewer who last left a routine on Items must still land on a tab that exists.
   rejected:
     - Deleting the Items tab and PipelineItems, which would drop the view the fix needs.
+```
+
+```mdl
+decision D-20: The runs companion joins the runs read from the trace with the live process state, and a run that reads Running but has no live process and is older than a tolerance, a few times the routine's typical duration with a floor, is no longer shown as running.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-9.2]
+```
+
+```mdl
+decision D-21: Such a run stays in the list and reads Lost, rather than being removed. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The trace is the only record of the run, and its events say how far it got before whatever ran it died; removing the row would make a crash look like a run that never happened. Lost is derived when the list is read, so a late event or a live process turns it back into Running.
+  rejected: [removing the run from the list — it hides the failure it is evidence of]
+```
+
+```mdl
+decision D-22: The tolerance is three times the median duration of the routine's finished runs, and at least five minutes; silence counts from the run's last event, and a run is live while any of its pids is a process that has not exited in the process tree. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The median ignores one slow outlier; counting from the last event keeps a long run that is still reporting progress from being called lost; the floor covers routines with no finished runs or very quick ones. A run on EDGE has no process in this client's tree, so for it the tolerance alone decides.
+  rejected: [counting from the run's start — a long backfill that still reports would read Lost]
+```
+
+```mdl
+decision D-23: A running run's duration counts up live, from a timer that runs only while something is running and is cleaned up on unmount.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-9.3]
+```
+
+```mdl
+decision D-24: Each Running row holds its own one-second timer and shows whole seconds; the companion re-checks runs against the stale tolerance every thirty seconds, only while a run is running. Fills in [D-23].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2, F-9.3]
+  why: A timer in the row re-renders only that row, and ends with it; a fraction of a second on a value updated once a second would never be current.
 ```
 
 ## Appendix: Extension Definitions
