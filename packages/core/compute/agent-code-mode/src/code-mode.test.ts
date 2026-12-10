@@ -501,7 +501,7 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
           EffectDialect,
         );
         expect(output).toEqual(
-          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`\n' +
+          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`, `api.md`\n' +
             '# Queries',
         );
       },
