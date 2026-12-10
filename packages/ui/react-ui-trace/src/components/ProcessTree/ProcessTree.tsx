@@ -10,10 +10,14 @@ import React, { useCallback, useContext, useMemo, useRef } from 'react';
 import * as Process from '@dxos/compute/Process';
 import { Tree, type TreeNode, type TreeSelectEvent, createStaticTreeModel } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import * as Util from '@dxos/react-ui/Util';
 import { Unit } from '@dxos/util';
+
+import { translationKey } from '../../translations.ts';
+import { type TracedProcessInfo, getTracedProcessInfo, isRemoteRuntime } from './traced-processes.ts';
 
 const DEFAULT_DEPTH = 1;
 /** Nested subprocess rows (level > 1) only surface still-active processes. */
@@ -148,29 +152,35 @@ export const ProcessTree = React.memo(
   ),
 );
 
-/** Disclosure, status glyph, label, then the elapsed time and the terminate control. */
-const COLUMNS = 'var(--dx-half-block-size) var(--dx-block-size) minmax(0, 1fr) min-content min-content';
+/** Disclosure, status glyph, label, then the origin marker, the elapsed time and the terminate control. */
+const COLUMNS = 'var(--dx-half-block-size) var(--dx-block-size) minmax(0, 1fr) min-content min-content min-content';
 
 type ProcessRowProps = {
   node: TreeNode<ProcessNode>;
   onProcessTerminate?: (process: Process.Process) => void;
 };
 
-/** One process: its status glyph (animated, coloured and tooltipped per state), elapsed time and terminate control. */
+/**
+ * One process: its status glyph (animated, coloured and tooltipped per state), where it runs when that is
+ * not this client, its elapsed time and terminate control.
+ */
 const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
   const process = node.item?.process;
+  const traced = process && getTracedProcessInfo(process);
   return (
     <Tree.Item node={node}>
       <Tree.ItemIndicator />
-      <Tree.ItemIcon>{process && <StatusIcon process={process} />}</Tree.ItemIcon>
+      <Tree.ItemIcon>{process && <StatusIcon process={process} traced={traced} />}</Tree.ItemIcon>
       <Tree.ItemText />
+      <span>{traced && <OriginMarker traced={traced} />}</span>
       <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
         {process &&
           [Process.State.FAILED, Process.State.SUCCEEDED].includes(process.state) &&
           Unit.Duration(process.metrics.wallTime).toString()}
       </span>
       <span>
-        {process && onProcessTerminate && process.state !== Process.State.TERMINATED && (
+        {/* A traced process has no live handle here to terminate. */}
+        {process && !traced && onProcessTerminate && process.state !== Process.State.TERMINATED && (
           <Button.Root
             icon='ph--x--regular'
             iconOnly
@@ -188,31 +198,52 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
   );
 };
 
-const StatusIcon = ({ process }: { process: Process.Process }) => (
-  <Tooltip.Trigger content={process.state.toString()}>
-    <Icon.Icon
-      size='md'
-      spin={process.state === Process.State.RUNNING}
-      valence={
-        process.state === Process.State.FAILED
-          ? 'error'
-          : process.state === Process.State.SUCCEEDED
-            ? 'success'
-            : undefined
-      }
-      icon={Match.value(process.state).pipe(
-        Match.when(Process.State.RUNNING, () => 'ph--spinner-gap--regular'),
-        Match.when(Process.State.SUCCEEDED, () => 'ph--check-circle--regular'),
-        Match.when(Process.State.FAILED, () => 'ph--warning--regular'),
-        Match.when(Process.State.HYBERNATING, () => 'ph--spinner--regular'),
-        Match.when(Process.State.IDLE, () => 'ph--moon-stars--regular'),
-        Match.when(Process.State.TERMINATING, () => 'ph--x-circle--regular'),
-        Match.when(Process.State.TERMINATED, () => 'ph--x-circle--regular'),
-        Match.orElse(() => 'ph--spinner-gap--regular'),
-      )}
-    />
-  </Tooltip.Trigger>
-);
+/** Marks a process this client knows only from the trace: an EDGE runtime's, or one with no live handle here. */
+const OriginMarker = ({ traced }: { traced: TracedProcessInfo }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const remote = isRemoteRuntime(traced);
+  return (
+    <Tooltip.Trigger
+      content={remote ? t('process-remote.label', { runtime: traced.runtimeName }) : t('process-traced.label')}
+    >
+      <Icon.Icon
+        size='sm'
+        classNames='text-fg-muted'
+        icon={remote ? 'ph--cloud--regular' : 'ph--clock-counter-clockwise--regular'}
+        data-testid={remote ? 'process-tree.remote' : 'process-tree.traced'}
+      />
+    </Tooltip.Trigger>
+  );
+};
+
+const StatusIcon = ({ process, traced }: { process: Process.Process; traced?: TracedProcessInfo }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  return (
+    <Tooltip.Trigger content={traced?.lost ? t('process-lost.label') : process.state.toString()}>
+      <Icon.Icon
+        size='md'
+        spin={process.state === Process.State.RUNNING}
+        valence={
+          process.state === Process.State.FAILED
+            ? 'error'
+            : process.state === Process.State.SUCCEEDED
+              ? 'success'
+              : undefined
+        }
+        icon={Match.value(process.state).pipe(
+          Match.when(Process.State.RUNNING, () => 'ph--spinner-gap--regular'),
+          Match.when(Process.State.SUCCEEDED, () => 'ph--check-circle--regular'),
+          Match.when(Process.State.FAILED, () => 'ph--warning--regular'),
+          Match.when(Process.State.HYBERNATING, () => 'ph--spinner--regular'),
+          Match.when(Process.State.IDLE, () => 'ph--moon-stars--regular'),
+          Match.when(Process.State.TERMINATING, () => 'ph--x-circle--regular'),
+          Match.when(Process.State.TERMINATED, () => 'ph--x-circle--regular'),
+          Match.orElse(() => 'ph--spinner-gap--regular'),
+        )}
+      />
+    </Tooltip.Trigger>
+  );
+};
 
 const sortProcesses = (processes: readonly Process.Process[]): Process.Process[] => {
   return [

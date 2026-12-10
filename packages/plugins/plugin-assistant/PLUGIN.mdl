@@ -322,6 +322,12 @@ feat F-7: Execution Trace
 
   req F-7.1: Every AI operation produces a structured span tree captured in the TracePanel.
   req F-7.2: User can toggle between commit-graph and raw JSON views via op:ToggleTracePanelDebug.
+  req F-7.3: The TracePanel's process tree lists every process the space's trace feed reports beside the
+             processes this client runs, including invocations that ran on EDGE; a pid this client runs keeps
+             its live state.
+  req F-7.4: A process known only from the trace is marked: a cloud when its messages name an EDGE runtime, a
+             history glyph otherwise. It offers no terminate, and one that never recorded an end and has been
+             silent past the span timeout shows as terminated and lost.
 ```
 
 ```mdl
@@ -1194,6 +1200,34 @@ decision D-49: The slots are the generic `AppSurface.PromptAspect` and `AppSurfa
   rejected:
     - A cost field on `ContentBlock.ToolResult`: the cost comes from the broker's trace, keyed by `toolCallId`, so the transcript needs no new field.
     - Roles defined in plugin-assistant: the budget plugin would depend on the assistant to fill them.
+```
+
+```mdl
+decision D-50: The TracePanel's process tree shows the processes that run on EDGE, marked as remote where that is useful.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.3, F-7.4, TracePanel]
+```
+
+```mdl
+decision D-51: The process tree joins the live process tree with processes derived from the space's trace feed, by pid, the live entry winning. Fills in [D-50].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.3, TracePanel]
+  why: A remote trigger's invocation is never spawned through this client's process manager and is not an entry in EDGE's process index, so the remote half of the process tree never holds it; its `operation.start` and `operation.end` in the replicated trace feed are the only record this client has, and they are what the routine's runs list already reads.
+  rejected:
+    - Refreshing the remote process tree from EDGE: it lists only spawned processes, not trigger invocations.
+    - Listing only messages that name an EDGE runtime: EDGE omits the runtime name for some function runtimes, so those runs would stay hidden.
+```
+
+```mdl
+decision D-52: A traced process carries its runtime name and liveness in an annotation; it is marked remote only when that runtime is an EDGE one, has no terminate, is lost after the execution graph's span timeout of silence, and only the ten newest finished traced trees are listed. Fills in [D-50].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.4, TracePanel]
+  why: Local trace messages carry no runtime name either, so a process from an earlier session would otherwise read as remote; there is no live handle to terminate; the span timeout is the graph's existing rule for an operation whose end never came; and the trace window holds every earlier invocation, which would bury the live rows.
 ```
 
 ## Appendix: Extension Definitions
