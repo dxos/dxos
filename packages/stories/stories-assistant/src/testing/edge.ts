@@ -4,7 +4,29 @@
 
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, Filter, Obj } from '@dxos/echo';
-import { type Client } from '@dxos/react-client';
+import { type Client, Config } from '@dxos/react-client';
+import * as StoryEdge from '@dxos/storybook-testing/StoryEdge';
+
+/**
+ * The client of a story that runs on EDGE: the one `StoryEdge.Toolbar` chose (local unless changed), read when called,
+ * so a story calls it at boot.
+ */
+export const edgeConfig = (): Config =>
+  new Config({
+    runtime: {
+      // Without these the client never replicates the space to EDGE.
+      client: {
+        edgeFeatures: {
+          signaling: true,
+          subductionReplicator: true,
+          feedReplicator: true,
+          // EDGE runs a space's remote triggers through the identity's agent.
+          agents: true,
+        },
+      },
+      services: StoryEdge.services(),
+    },
+  });
 
 /**
  * Registers the identity's EDGE agent and admits it to the HALO: EDGE runs a space's triggers only through that

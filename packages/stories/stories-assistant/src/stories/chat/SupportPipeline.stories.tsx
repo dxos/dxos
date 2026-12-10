@@ -17,7 +17,6 @@ import * as ScriptPlugin from '@dxos/plugin-script/ScriptPlugin';
 import * as SupportPipelineSkill from '@dxos/plugin-script/SupportPipelineSkill';
 import { translations as scriptTranslations } from '@dxos/plugin-script/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
-import { type Config } from '@dxos/react-client';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { TagIndex } from '@dxos/schema';
 import {
@@ -33,8 +32,9 @@ import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 import { StoryRole } from '../../modules/index.ts';
 import {
-  config,
+  EdgeFrame,
   createDecorators,
+  edgeConfig,
   provisionEdgeAgent,
   runTriggersOnEdge,
   storyParameters,
@@ -61,10 +61,13 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The support mailbox and its task list, with the chat bound to both; `remote` runs every trigger on EDGE. */
-const decorators = ({ config: storyConfig, remote }: { config?: Config; remote?: boolean } = {}) =>
-  createDecorators({
-    config: storyConfig,
+/**
+ * The support mailbox and its task list, with the chat bound to both; `remote` runs every trigger on the EDGE
+ * `StoryEdge.Toolbar` chose, read when the harness boots.
+ */
+const decorators = ({ remote }: { remote?: boolean } = {}) =>
+  createDecorators(() => ({
+    config: remote ? edgeConfig() : undefined,
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -107,7 +110,7 @@ const decorators = ({ config: storyConfig, remote }: { config?: Config; remote?:
       await binder.bind({ objects: objects.map((object) => Ref.make(object)) });
     },
     skills: [AssistantSkill.key, PipelineSkill.key, SupportPipelineSkill.key],
-  });
+  }));
 
 /**
  * The support mailbox and its task list, with the chat bound to both and no pipeline.
@@ -125,7 +128,7 @@ export const Default: Story = {
 };
 
 /**
- * {@link Default} against a local EDGE stack (`pnpm stack start` in dxos/edge, on :8787): the agent writes and tests the
+ * {@link Default} on the EDGE the toolbar picks (local, `pnpm stack start` in dxos/edge on :8787, unless changed): the agent writes and tests the
  * pipeline here, and every trigger in the space is remote, so once enabled the pipeline runs on EDGE. EDGE gives a
  * script no memory, so the facts stage writes nothing there. Live, so excluded from CI.
  *
@@ -134,7 +137,14 @@ export const Default: Story = {
  *    tasks follow.
  */
 export const Edge: Story = {
-  decorators: decorators({ config: config.edgeLocal, remote: true }),
+  render: (args) => (
+    <EdgeFrame>
+      <SupportProvider pipeline={false}>
+        <ModuleContainer.Root {...args} />
+      </SupportProvider>
+    </EdgeFrame>
+  ),
+  decorators: decorators({ remote: true }),
   args: Default.args,
   tags: ['!test'],
 };

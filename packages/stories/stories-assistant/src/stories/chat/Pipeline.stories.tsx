@@ -21,7 +21,6 @@ import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import { translations as sheetTranslations } from '@dxos/plugin-sheet/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
-import { type Config } from '@dxos/react-client';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { TagIndex } from '@dxos/schema';
 import { SupportProvider, SupportRole, seed, moduleSurfaces as supportSurfaces } from '@dxos/stories-support/testing';
@@ -32,8 +31,9 @@ import { Message, Organization, Person } from '@dxos/types';
 
 import { StoryRole } from '../../modules/index.ts';
 import {
-  config,
+  EdgeFrame,
   createDecorators,
+  edgeConfig,
   provisionEdgeAgent,
   runTriggersOnEdge,
   storyParameters,
@@ -106,16 +106,19 @@ const seedSpace = async (db: Database.Database, { pipeline, remote }: SeedOption
 };
 
 type DecoratorOptions = SeedOptions & {
-  readonly config?: Config;
+  /** Whether the agent's turns run in code mode. */
+  readonly codeMode?: boolean;
 };
 
+/** A `remote` story boots against the EDGE `StoryEdge.Toolbar` chose, read when the harness boots. */
 const decorators = (
-  { config: storyConfig, ...options }: DecoratorOptions,
+  { codeMode, ...options }: DecoratorOptions,
   layout: (seeded: Seeded) => ModuleContainer.Layout,
   skills?: string[],
 ) =>
-  createDecorators({
-    config: storyConfig,
+  createDecorators(() => ({
+    config: options.remote ? edgeConfig() : undefined,
+    codeMode,
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -152,7 +155,7 @@ const decorators = (
       await binder.bind({ objects: objects.map((object) => Ref.make(object)) });
     },
     skills,
-  });
+  }));
 
 const AGENT_SKILLS = [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY];
 
@@ -180,10 +183,20 @@ export const Default: Story = {
   },
 };
 
+/** Places a story under the toolbar that picks its EDGE. */
+const renderEdge: Story['render'] = (args) => (
+  <EdgeFrame>
+    <SupportProvider pipeline={false}>
+      <ModuleContainer.Root {...args} />
+    </SupportProvider>
+  </EdgeFrame>
+);
+
 /**
- * {@link Default} against a local EDGE stack (`pnpm stack start` in dxos/edge, on :8787): the agent writes and tests the
- * pipeline here, and every trigger in the space is remote, so once enabled the pipeline runs on EDGE. The model is
- * served by the stack's ai-service. Live, so excluded from CI.
+ * {@link Default} on EDGE, in code mode: the agent writes programs against the workspace, run in a worker sandbox, to
+ * build and test the pipeline here, and every trigger in the space is remote, so once enabled the pipeline runs on EDGE.
+ * The toolbar picks the EDGE (local, `pnpm stack start` in dxos/edge on :8787, unless changed), whose ai-service serves
+ * the model. Live, so excluded from CI.
  *
  * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each company into the
  *    Email counts sheet, skipping personal addresses." The agent creates the pipeline, writes its script and tests it.
@@ -191,7 +204,8 @@ export const Default: Story = {
  *    pipeline's counters follow.
  */
 export const AgentEdge: Story = {
-  decorators: decorators({ config: config.edgeLocal, remote: true }, agentLayout, AGENT_SKILLS),
+  render: renderEdge,
+  decorators: decorators({ remote: true, codeMode: true }, agentLayout, AGENT_SKILLS),
   args: Default.args,
   tags: ['!test'],
 };
@@ -265,7 +279,7 @@ export const Flow: Story = {
 };
 
 /**
- * {@link Flow} against a local EDGE stack (`pnpm stack start` in dxos/edge, on :8787): the trigger is remote, so
+ * {@link Flow} on the EDGE the toolbar picks (local, on :8787, unless changed): the trigger is remote, so
  * once enabled each run happens on EDGE, through the identity's agent, and its writes replicate back to the sheet.
  * Live, so excluded from CI.
  *
@@ -275,7 +289,8 @@ export const Flow: Story = {
  * 4. Click Reset: EDGE reads the feed again from the start.
  */
 export const Edge: Story = {
-  decorators: decorators({ config: config.edgeLocal, pipeline: true, remote: true }, ({ sheet }) => [
+  render: renderEdge,
+  decorators: decorators({ pipeline: true, remote: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
     [SupportRole.Routine],
   ]),

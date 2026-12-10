@@ -13,7 +13,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { EDGE_ENVIRONMENTS, getEdgeEnvironment, setEdgeEnvironment } from '../testing/story-settings.ts';
+import { EDGE_ENVIRONMENTS, getEdgeEnvironment, setEdgeEnvironment } from './story-edge.ts';
 
 /** Each environment by the host it reaches (`dev.dxos.network`), which names where the client connects. */
 const EDGE_ITEMS = EDGE_ENVIRONMENTS.map((value) => ({ value, label: new URL(EDGE_URLS[value]).host }));
@@ -56,7 +56,7 @@ const EdgeStatusIndicator = () => {
  * Story chrome: which EDGE the client talks to and a reset; both take effect on reload, since the client has already
  * booted with the previous choice. Whether the profile persists is the story's `persistent` arg.
  */
-export const StorySettingsToolbar = () => {
+export const EdgeToolbar = () => {
   const client = useClient();
   const persistent = client.config.values.runtime?.client?.storage?.persistent === true;
 

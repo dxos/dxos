@@ -21,3 +21,4 @@ export * from './crm.ts';
 export * from './product-catalog.ts';
 export * from './support.ts';
 export * from './edge.ts';
+export * from './edge-frame.tsx';

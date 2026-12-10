@@ -30,8 +30,8 @@ import {
   SCRIPTED_REPLIES,
   TRANSCRIPT_FACTS,
   chatMessages,
-  config,
   createDecorators,
+  edgeConfig,
   greeting,
   makePlaygroundScript,
   setupPlayground,
@@ -120,12 +120,13 @@ export const Default: Story = {
  * 2. As Dima: "I'm working on the indexer migration." — a fact about Dima appears, and Josiah's chat gets an update.
  */
 export const PlaygroundRemote: Story = {
-  decorators: createDecorators({
-    config: config.edgeLocal,
+  // The EDGE is read when the harness boots: local unless a story's `StoryEdge.Toolbar` picked another.
+  decorators: createDecorators(() => ({
+    config: edgeConfig(),
     plugins: [ThreadPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, read: true, remote: true }),
-  }),
+  })),
   args: { layout: LAYOUT },
   tags: ['!test'],
 };

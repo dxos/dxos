@@ -70,6 +70,7 @@ import { Merge, isNonNullable } from '@dxos/util';
 
 import { moduleSurfaces } from '../modules/index.ts';
 import { CalculatorHandlers, CalculatorSkill } from './calculator.ts';
+import { codeModeTurnProducer } from './code-mode.ts';
 
 /** Shared CSF parameters for the assistant story groups (fullscreen canvas + plugin translations). */
 export const storyParameters = {
@@ -97,25 +98,6 @@ export const config = {
   local: new Config({
     runtime: {
       services: SERVICES_CONFIG.LOCAL,
-    },
-  }),
-  /** A local EDGE stack (`moon run edge:dev` in dxos/edge): every worker behind :8787, ai-service under `/ai`. */
-  edgeLocal: new Config({
-    runtime: {
-      // As `configPreset({ edge: 'local' })`: without these the client never replicates the space to EDGE.
-      client: {
-        edgeFeatures: {
-          signaling: true,
-          subductionReplicator: true,
-          feedReplicator: true,
-          // EDGE runs a space's remote triggers through the identity's agent.
-          agents: true,
-        },
-      },
-      services: {
-        edge: { url: 'http://localhost:8787' },
-        ai: { server: 'http://localhost:8787/ai' },
-      },
     },
   }),
   /**
@@ -164,6 +146,11 @@ export type DecoratorsProps = Merge<
      * names none starts from the defaults, whatever an earlier story set.
      */
     assistantSettings?: StorySettings;
+    /**
+     * Run the chat's turns in code mode, as Composer's code-mode setting does: the model writes programs against the
+     * workspace, which run in a worker sandbox off the page.
+     */
+    codeMode?: boolean;
   },
   Omit<StoryHarness.Options, 'Wrapper' | 'setupEvents'>,
   Pick<StoryPluginOptions, 'onChatCreated' | 'createAgent' | 'onReady'>
@@ -224,7 +211,10 @@ const SkillBinder = ({ skills = [], children }: { skills?: string[]; children: R
 };
 
 /** The settings a story decides, each of which changes how its agent runs. */
-type StorySettings = Pick<Assistant.Settings, 'parallelThreads' | 'parallelThreadLimit' | 'parallelThreadAgents'>;
+type StorySettings = Pick<
+  Assistant.Settings,
+  'parallelThreads' | 'parallelThreadLimit' | 'parallelThreadAgents' | 'codeMode'
+>;
 
 /**
  * The settings without the ones a story decides. The store outlives a story (it is persisted, and every story shares
@@ -234,6 +224,7 @@ const withoutStorySettings = ({
   parallelThreads: _threads,
   parallelThreadLimit: _limit,
   parallelThreadAgents: _agents,
+  codeMode: _codeMode,
   ...rest
 }: Assistant.Settings): Omit<Assistant.Settings, keyof StorySettings> => rest;
 
@@ -304,52 +295,61 @@ const toStoryDecoratorsProps = ({
   onChatCreated,
   onReady,
   assistantSettings,
+  codeMode,
   ...props
-}: DecoratorsProps): StoryHarness.Options => ({
-  ...props,
-  config: configProp,
-  types: [
-    AccessToken.AccessToken,
-    Agent.Session,
-    Collection.Collection,
-    Outline.Outline,
-    Task.Task,
-    TaskSet.TaskSet,
-    Text.Text,
-    Skill.Skill,
-    Operation.PersistentOperation,
-    Project.Project,
-    Markdown.Document,
-    Instructions.Instructions,
-    Trigger.Trigger,
-    ...types,
-  ],
-  plugins: [
-    // Registers the document card surface. Without it a seeded `Markdown.Document` has no card of
-    // its own and falls through to `plugin-preview`'s JSON dump, which is the last-resort surface.
-    MarkdownPlugin.make(),
-    PreviewPlugin.make(),
-    RoutinePlugin.make(),
-    AssistantPlugin.make(
-      scripted ? { aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(scripted) } : {},
+}: DecoratorsProps): StoryHarness.Options => {
+  // Built once per harness boot, since the applier re-applies whenever its settings change identity.
+  const settings = codeMode ? { ...assistantSettings, codeMode: true } : (assistantSettings ?? NO_STORY_SETTINGS);
+  return {
+    ...props,
+    config: configProp,
+    types: [
+      AccessToken.AccessToken,
+      Agent.Session,
+      Collection.Collection,
+      Outline.Outline,
+      Task.Task,
+      TaskSet.TaskSet,
+      Text.Text,
+      Skill.Skill,
+      Operation.PersistentOperation,
+      Project.Project,
+      Markdown.Document,
+      Instructions.Instructions,
+      Trigger.Trigger,
+      ...types,
+    ],
+    plugins: [
+      // Registers the document card surface. Without it a seeded `Markdown.Document` has no card of
+      // its own and falls through to `plugin-preview`'s JSON dump, which is the last-resort surface.
+      MarkdownPlugin.make(),
+      PreviewPlugin.make(),
+      RoutinePlugin.make(),
+      AssistantPlugin.make(
+        scripted
+          ? { aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(scripted) }
+          : codeMode
+            ? { codeModeTurnProducer }
+            : {},
+      ),
+      TranscriptionPlugin.make(),
+      StoryPlugin({
+        onChatCreated: scriptedModels?.select ? onScriptedChat(scriptedModels.select, onChatCreated) : onChatCreated,
+        createAgent,
+        onReady,
+      }),
+      ...(scriptedModels ? [ScriptedModelPlugin({ scenes: scriptedModels.scenes })] : []),
+      ...plugins,
+    ],
+    Wrapper: ({ children }) => (
+      <SettingsApplier settings={settings}>
+        <OperationsReady>
+          {skills?.length ? <SkillBinder skills={skills}>{children}</SkillBinder> : children}
+        </OperationsReady>
+      </SettingsApplier>
     ),
-    TranscriptionPlugin.make(),
-    StoryPlugin({
-      onChatCreated: scriptedModels?.select ? onScriptedChat(scriptedModels.select, onChatCreated) : onChatCreated,
-      createAgent,
-      onReady,
-    }),
-    ...(scriptedModels ? [ScriptedModelPlugin({ scenes: scriptedModels.scenes })] : []),
-    ...plugins,
-  ],
-  Wrapper: ({ children }) => (
-    <SettingsApplier settings={assistantSettings ?? NO_STORY_SETTINGS}>
-      <OperationsReady>
-        {skills?.length ? <SkillBinder skills={skills}>{children}</SkillBinder> : children}
-      </OperationsReady>
-    </SettingsApplier>
-  ),
-});
+  };
+};
 
 /**
  * Create storybook decorators for the assistant story groups: the shared harness plus the
