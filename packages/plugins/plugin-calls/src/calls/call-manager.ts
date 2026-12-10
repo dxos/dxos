@@ -11,6 +11,7 @@ import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
 import { generateName } from '@dxos/display-name';
+import * as AtomEx from '@dxos/effect/AtomEx';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
@@ -86,7 +87,9 @@ const PEEK_MEETING_TTL = 60_000;
 /**
  * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
  */
-export class CallManager extends Resource {
+export class CallManager extends Resource implements AtomEx.Owner {
+  static readonly #finalizer = new FinalizationRegistry<() => void>((unmount) => unmount());
+
   public readonly roomJoined = new Event<{ roomId?: string }>();
   public readonly left = new Event<string>();
   /** Each scripted line of a simulated call as it starts playing (see `simulate`). */
@@ -94,13 +97,15 @@ export class CallManager extends Resource {
   /** This device's own speech in the live call, transcribed by RealtimeKit: final segments only, in spoken order. */
   public readonly transcript = new Event<ContentBlock.Transcript>();
 
-  // The manager's own writable state, kept alive: a registry drops a writable atom nothing subscribes to, and the
-  // manager reads these imperatively as well.
-  readonly #own = Atom.make<ManagerState>({ joined: false, raisedHand: false }).pipe(Atom.keepAlive);
+  readonly [AtomEx.OwnerId]: AtomEx.Owner[typeof AtomEx.OwnerId];
+
+  // The manager's own writable state, owned so it lives as long as the manager: a registry drops a writable atom
+  // nothing subscribes to, and the manager reads these imperatively as well.
+  readonly #own: Atom.Writable<ManagerState>;
   /** A harness's deterministic state, which replaces the live call while set (see `_setState`). */
-  readonly #seed = Atom.make<GlobalState | undefined>(undefined).pipe(Atom.keepAlive);
+  readonly #seed: Atom.Writable<GlobalState | undefined>;
   /** The latest snapshot of the simulated participants (see `simulate`), which the live call merges in. */
-  readonly #simulated = Atom.make<SimulatedCall | undefined>(undefined).pipe(Atom.keepAlive);
+  readonly #simulated: Atom.Writable<SimulatedCall | undefined>;
 
   /** The live call: the manager's own state over `MediaService`'s atoms, with any simulated participants merged in. */
   readonly #live = Atom.make((get): GlobalState => {
@@ -318,6 +323,10 @@ export class CallManager extends Resource {
   }: CallManagerOptions) {
     super();
     this._registry = registry;
+    this[AtomEx.OwnerId] = { registry, finalizer: CallManager.#finalizer };
+    this.#own = AtomEx.makeOwned(this, Atom.make<ManagerState>({ joined: false, raisedHand: false }));
+    this.#seed = AtomEx.makeOwned(this, Atom.make<GlobalState | undefined>(undefined));
+    this.#simulated = AtomEx.makeOwned(this, Atom.make<SimulatedCall | undefined>(undefined));
     this._haloIdentity = identity;
     this._session = session;
     this._media = media;
