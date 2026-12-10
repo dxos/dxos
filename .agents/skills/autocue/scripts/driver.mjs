@@ -60,6 +60,8 @@ import { createOverlay } from './overlay.mjs';
 import { hasFullFfmpeg, startRecorder } from './recorder.mjs';
 import { recordingInfo } from './recording.mjs';
 import { launchTauri } from './tauri/launch.mjs';
+import { startX11Recorder } from './tauri/recorder.mjs';
+import { CHROME_ALLOWANCE, canGrabX11, locatePage, startScreen } from './x11.mjs';
 
 const parseArgs = () => {
   const args = process.argv.slice(2);
@@ -123,6 +125,9 @@ const parseArgs = () => {
     // Extra Chromium flags, comma-separated, e.g. a fake microphone fed from a voice file:
     // `--use-fake-device-for-media-stream,--use-fake-ui-for-media-stream,--use-file-for-fake-audio-capture=/tmp/voice.wav`.
     'chromium-args': '',
+    // `screencast` takes Chromium's screencast frames; `x11` runs Chromium headed on an Xvfb screen and grabs it at a
+    // steady `--fps`, for motion the screencast's few frames a second would stutter through (Linux only).
+    'capture': 'screencast',
   };
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index].replace(/^--/, '');
@@ -170,6 +175,15 @@ if (
 }
 const manual = options.mode === 'manual';
 const tauri = options.target === 'tauri';
+if (!['screencast', 'x11'].includes(options.capture)) {
+  console.error(`--capture must be screencast or x11, not ${JSON.stringify(options.capture)}`);
+  process.exit(1);
+}
+const x11 = !manual && !tauri && options.capture === 'x11';
+if (x11 && !canGrabX11()) {
+  console.error('--capture x11 needs Xvfb and an ffmpeg with x11grab and libx264 on the path');
+  process.exit(1);
+}
 mkdirSync(options.out, { recursive: true });
 
 /**
@@ -192,8 +206,15 @@ if (!manual && !hires) {
 }
 const scale = hires ? options.scale : 1;
 
+// Tall enough for the window's chrome above the page, which the grab leaves out.
+const screenSize = { width: viewport.width * scale, height: (viewport.height + CHROME_ALLOWANCE) * scale };
+const screen = x11 ? await startScreen(screenSize) : undefined;
+// A driver that dies must not leave its Xvfb holding the display for the next take.
+process.on('exit', () => screen?.close());
+
 const launchOptions = {
-  headless: !manual && options.headed !== 'on',
+  headless: !manual && options.headed !== 'on' && !x11,
+  ...(screen ? { env: { ...process.env, DISPLAY: screen.display } } : {}),
   // The default headless shell renders WebGL in software (SwiftShader), so a 3D plugin records at a few frames a
   // second and starves the page; full Chromium's headless mode (`--gpu on`) uses the GPU.
   ...(options.gpu === 'on' && !sandbox ? { channel: 'chromium' } : {}),
@@ -202,6 +223,8 @@ const launchOptions = {
     // The page follows the window, so a person can resize it for their capture without a fixed viewport
     // leaving dead space or scrollbars.
     ...(manual || options.headed === 'on' ? [`--window-size=${options.width},${options.height}`] : []),
+    // No window manager on Xvfb, so the window is placed and sized here, with room for its chrome above the page.
+    ...(x11 ? ['--window-position=0,0', `--window-size=${options.width},${options.height + CHROME_ALLOWANCE}`] : []),
     ...(sandbox
       ? [
           '--no-sandbox',
@@ -321,23 +344,33 @@ const idle = () => options['idle-timeout'] > 0 && opsInFlight === 0 && Date.now(
 
 const recorder = !hires
   ? undefined
-  : native
-    ? await native.record({
+  : screen
+    ? await startX11Recorder({
+        display: screen.display,
         dir: options.out,
         file: path.join(options.out, 'session.webm'),
         size: { width: viewport.width * scale, height: viewport.height * scale },
         fps: options.fps,
         crf: options.crf,
+        offset: await locatePage(page, { display: screen.display, screen: screenSize }),
       })
-    : await startRecorder(page, {
-        dir: options.out,
-        file: path.join(options.out, 'session.webm'),
-        size: { width: viewport.width * scale, height: viewport.height * scale },
-        fps: options.fps,
-        crf: options.crf,
-        quality: options.quality,
-        idle,
-      });
+    : native
+      ? await native.record({
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+        })
+      : await startRecorder(page, {
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+          quality: options.quality,
+          idle,
+        });
 
 /**
  * When each caption went up, measured from the first frame of the recording. `trim-static.mjs` remaps
@@ -1102,6 +1135,7 @@ const handlers = {
       await context?.close();
       await browser?.close();
       await native?.close();
+      screen?.close();
     }
     // `recorded.file` already carries the output directory; only the fallback's bare name needs it.
     const fallback = recorded ? undefined : readdirSync(options.out).find((entry) => entry.endsWith('.webm'));

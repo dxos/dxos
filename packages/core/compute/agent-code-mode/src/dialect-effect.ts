@@ -2,16 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
 import { trim } from '@dxos/util';
 
+import { takeAttachments } from './attachments.ts';
 import { type HintSyntax, makeDescriber } from './describe.ts';
 import {
   type BindingsContext,
@@ -54,14 +57,15 @@ export const EffectDialect: Dialect = {
 
   wrap: (code) => `return await runEffect(Effect.gen(function* () {\n${code}\n}));`,
 
-  bindings: ({ runtime, operations, lookupOperation, skills, print }: BindingsContext) => {
+  bindings: ({ runtime, operations, lookupOperation, skills, print, attach }: BindingsContext) => {
     const describe = makeDescriber({ syntax: EFFECT_HINTS, skills });
     // A print built without `yield*` runs when the program ends: told nothing printed, a model runs it all again.
     const unyielded = new Set<Effect.Effect<void>>();
     const printEffect = (...values: unknown[]): Effect.Effect<void> => {
       const effect: Effect.Effect<void> = Effect.suspend(() => {
         unyielded.delete(effect);
-        return Effect.forEach(values, describe).pipe(
+        // Taken before `describe`, which renders every value as text and would print a file as its bytes.
+        return Effect.forEach(takeAttachments(values, attach), describe).pipe(
           Effect.map((lines) => print(...lines)),
           Effect.provideContext(runtime),
         );
@@ -94,6 +98,9 @@ export const EffectDialect: Dialect = {
       Type,
       DXN,
       Operation,
+      // A service no operation exposes: found by key with `ServiceBroker.query`, or named by a `Context` tag in-process.
+      Context,
+      ServiceBroker,
       // A tool with no operation behind it, such as an MCP server's, is called by its name instead.
       Tools: Object.fromEntries(
         operations.flatMap((operation) =>
@@ -125,8 +132,14 @@ export const EffectDialect: Dialect = {
             ),
 
       /** Supplied by `wrap`, not by the model: runs its program against the turn's services. */
+      // Scoped, so a service the program resolves through the broker is released when the program ends.
       runEffect: <A, E>(effect: Effect.Effect<A, E>) =>
-        run(effect.pipe(Effect.ensuring(Effect.suspend(() => Effect.forEach([...unyielded], (left) => left))))),
+        run(
+          effect.pipe(
+            Effect.ensuring(Effect.suspend(() => Effect.forEach([...unyielded], (left) => left))),
+            Effect.scoped,
+          ),
+        ),
     };
   },
 
@@ -243,7 +256,7 @@ const load = <T>(ref: Ref.Ref<T> | T, options?: Parameters<typeof Database.load>
       ? Effect.succeed(ref)
       : Effect.fail(
           new ArgumentError({
-            message: `\`Database.load\` takes a Ref, such as a \`Ref<…>\` field; this is ${describeKind(ref)}.`,
+            message: `\`Database.load\` takes a Ref, such as a \`Ref<…>\` field; this is ${describeKind(ref)}.${refFieldsHint(ref)}`,
           }),
         );
 
@@ -252,11 +265,24 @@ class ArgumentError extends Schema.TaggedError<ArgumentError>('ArgumentError')('
   message: Schema.String,
 }) {}
 
+/** Names the Ref fields of a wrapper such as a skill's `instructions` template, which a model loads instead of its `source`. */
+const refFieldsHint = (value: unknown): string => {
+  if (typeof value !== 'object' || value === null) {
+    return '';
+  }
+  const fields = Object.entries(value).flatMap(([field, inner]) => (Ref.isRef(inner) ? [`\`.${field}\``] : []));
+  return fields.length === 0
+    ? ''
+    : ` Its ${fields.join(', ')} ${fields.length === 1 ? 'is a Ref' : 'are Refs'}: load that.`;
+};
+
 const describeKind = (value: unknown): string =>
-  value === null || value === undefined ? String(value) : `a ${typeof value}`;
+  value === null || value === undefined ? String(value) : `${typeof value === 'object' ? 'an' : 'a'} ${typeof value}`;
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
+const QUERY_TYPES = String(SkillManagerSkill.Operations.QueryTypes.meta.key);
+const ASK_TO_ENABLE_PLUGIN = String(SkillManagerSkill.Operations.AskToEnablePlugin.meta.key);
 
 const EFFECT_OPERATIONS = trim`
   ### Operations
@@ -266,7 +292,8 @@ const EFFECT_OPERATIONS = trim`
   Skill Manager's \`${ENABLE_SKILLS}\` (\`{ keys }\`) enables. Then run it: \`yield* Operation.invoke(yield* Database.resolve('<dxn>'), input)\`. Pass an object or
   \`Ref.make(obj)\` where the input takes one, never an id or a URI string. In an output, a typename is
   that object and a \`Ref<typename>\` a reference. Prefer plain \`Obj\`/\`Database\` code when it does
-  the job.
+  the job, except to create an object whose type lists \`skills\` (\`${QUERY_TYPES}\`): create it with that skill's
+  operation, which also makes the objects it owns.
 `;
 
 /** Operations by tool name and DXN, for a notice that more became available: `search` gives their inputs. */
@@ -293,10 +320,12 @@ const renderEffectTools = (operations: readonly SandboxOperation[]): string => {
 
 /**
  * What `search` returns: the host's search, as text the model prints, each hit with the code that goes further — reads
- * the whole document, enables the skill, or calls the operation.
+ * the whole document, enables the skill, or calls the operation. An operation hidden in code mode is left out: this
+ * dialect changes objects itself, so `Database.resolve` does not find it.
  */
 const search = (query: string): Effect.Effect<string, never, Operation.Service> =>
   Operation.invoke(SkillManagerSkill.Operations.Search, { query }).pipe(
+    Effect.map((found) => found.filter((hit) => !(hit.kind === 'operation' && hit.hiddenInCodeMode))),
     Effect.map((hits) =>
       hits.length === 0
         ? `Nothing matches ${JSON.stringify(query)}; try other words.`
@@ -330,6 +359,13 @@ const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
       return [
         `[type] \`${hit.key}\` (${hit.description}) — \`yield* Database.resolve('${hit.key}')\``,
         ...(hit.fields ? [`  fields: ${hit.fields}`] : []),
+      ].join('\n');
+    case 'plugin':
+      return [
+        `[plugin] \`${hit.key}\` — ${hit.name ?? hit.key}${hit.description ? `: ${hit.description}` : ''} (not enabled)`,
+        ...(hit.tags && hit.tags.length > 0 ? [`  tags: ${hit.tags.join(', ')}`] : []),
+        `  ask the user to enable it: \`yield* Operation.invoke(yield* Database.resolve('${ASK_TO_ENABLE_PLUGIN}'), { plugin: '${hit.key}' })\`, ` +
+          'then put the `prompt` it returns in your reply',
       ].join('\n');
   }
 };

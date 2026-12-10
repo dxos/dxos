@@ -159,6 +159,20 @@ feat DeckTemplate
 ```
 
 ```mdl
+feat SampleMail
+  desc: |
+    A Sample mail panel in the Debug companion of every mailbox fills its inbox for testing pipelines: a
+    count (default 10) and a dataset (Inbox triage, Follow-ups, Northwind Sales, Fieldstone), then **Add to
+    feed**. It invokes `DebugOperation.AddSampleMail` (`org.dxos.operation.debug.addSampleMail`), which agents
+    and tests call directly. Each call appends `count` received messages from the dataset to the mailbox's feed
+    and tags them `inbox`, the way the sample spaces seed their own mail, so a pipeline or trigger watching the
+    feed sees new items. The messages are dated over the last hours or days, or, when the feed already holds
+    mail, in the minutes after its newest message, so a cursor that processed the feed still reaches them. They
+    have fresh ids and one thread each, start at a random seed, and cycle through the dataset with the pass number suffixed to repeated
+    subjects. The datasets read the sample spaces' own seeds; mail the mailbox owner sent is left out.
+```
+
+```mdl
 feat StatsPanel
   desc: |
     The shared telemetry store (`AppCapabilities.StatsPanel`) as one `StatCard` per plugin
@@ -680,7 +694,61 @@ decision D-9: The merged template is `org.dxos.plugin-debug.template.architectur
 ```
 
 ```mdl
-decision D-10: [QA-11] demos the development loop with the Availability Poll template: the spec is finished and no task exists, the agent plans each milestone from it, the delegated tasks run on the Gantt chart, and feature status is the validation the reader follows, including a requirement change that fails and recovers.
+decision D-10: A debug control adds N sample emails, from a chosen sample space's dataset, to a mailbox's feed, so an inbox can be filled quickly to test pipelines.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [SampleMail]
+```
+
+```mdl
+decision D-11: The control is a panel on the `DebugSurface.ObjectPanel` role, shown in the Debug companion of a mailbox, and it invokes the `AddSampleMail` operation. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: The object panel is how this plugin already adds tools about one object type (access tokens, triggers); it keeps a debug tool out of plugin-inbox's user-facing toolbar, and the operation lets agents and tests do what the button does.
+  rejected:
+    - A button in the mailbox toolbar, which plugin-inbox owns and every user sees.
+    - A page of the debug panel, which would need its own mailbox picker.
+```
+
+```mdl
+decision D-12: The datasets are the sample spaces' own seeds (Inbox triage, Follow-ups, Northwind Sales, the Fieldstone threads), read in place, and only received mail is used. Messages are tagged `inbox` and appended to the feed in one call, as the samples' seeding does. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: One source per dataset keeps the generator and the templates from drifting; a pipeline test wants mail that arrived, not the owner's replies.
+  rejected:
+    - Copies of the seeds in the generator.
+    - Fieldstone's generated notifications, which are built from the space's live people and clock.
+```
+
+```mdl
+decision D-13: Each call starts at a random seed and suffixes repeated subjects with the pass number; messages are spread over half an hour each, between two hours and seven days back, and each is its own thread. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: Re-runs and counts past the dataset then add no exact duplicates, and a new message never joins an older thread a pipeline has already handled.
+  rejected:
+    - Rotating senders across repeats, which would sign one person's mail with another's name.
+```
+
+```mdl
+decision D-14: Messages are spread over half an hour each, between two hours and seven days back, only when the mailbox's feed is empty. When the feed already holds mail, they are dated in the minutes before now and after its newest message. Each call still starts at a random seed, suffixes repeated subjects with the pass number, and gives each message its own thread.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  supersedes: D-13
+  why: A feed's cursor sits at or before its newest processed message, and a classifier reads only mail created after it, so backdated samples added to a processed mailbox were silently skipped.
+  rejected:
+    - Resetting the feed's cursor, which would make every pipeline on the feed reprocess the mail it already handled.
+```
+
+```mdl
+decision D-15: [QA-11] demos the development loop with the Availability Poll template: the spec is finished and no task exists, the agent plans each milestone from it, the delegated tasks run on the Gantt chart, and feature status is the validation the reader follows, including a requirement change that fails and recovers.
   date: 2026-11-04
   by: agent:claude-code
   for: user:wittjosiah
@@ -690,7 +758,7 @@ decision D-10: [QA-11] demos the development loop with the Availability Poll tem
 ```
 
 ```mdl
-decision D-11: [QA-11] checks one scenario per milestone, plans one task per feature and a check task, sets each feature prototype as its task deploys it, and shows the showcase and a person accepting the tasks. Amends [D-4].
+decision D-16: [QA-11] checks one scenario per milestone, plans one task per feature and a check task, sets each feature prototype as its task deploys it, and shows the showcase and a person accepting the tasks. Amends [D-4].
   date: 2026-11-04
   by: agent:claude-code
   for: user:wittjosiah
@@ -700,7 +768,7 @@ decision D-11: [QA-11] checks one scenario per milestone, plans one task per fea
 ```
 
 ```mdl
-decision D-12: [QA-11] has the agent check each task and scenario on `wrangler dev` in its sandbox, exposed as a preview, and deploy only once the milestone's scenario passes; the take opens the preview on the scenario's poll instead of a showcase. Amends [D-5].
+decision D-17: [QA-11] has the agent check each task and scenario on `wrangler dev` in its sandbox, exposed as a preview, and deploy only once the milestone's scenario passes; the take opens the preview on the scenario's poll instead of a showcase. Amends [D-5].
   date: 2026-11-04
   by: agent:claude-code
   for: user:wittjosiah
@@ -710,7 +778,7 @@ decision D-12: [QA-11] has the agent check each task and scenario on `wrangler d
 ```
 
 ```mdl
-decision D-13: [QA-11] does not open the Worker: the take shows the spec, the tasks, the Gantt chart and the feature statuses, and a published cut edits a clip of the working poll in. The agent still checks on `wrangler dev` in its sandbox before it deploys. Amends [D-6].
+decision D-18: [QA-11] does not open the Worker: the take shows the spec, the tasks, the Gantt chart and the feature statuses, and a published cut edits a clip of the working poll in. The agent still checks on `wrangler dev` in its sandbox before it deploys. Amends [D-6].
   date: 2026-11-04
   by: user:wittjosiah
   affects: [QA-11]

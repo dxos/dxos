@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Bounds, MAJOR_GRID_RATIO, type Node, type Size } from '@dxos/scene';
+import { type Bounds, MAJOR_GRID_RATIO, type Node, type Scene, type Size } from '@dxos/scene';
 
 import { type RenderList2D } from '../model/index.ts';
 import { portalFrame } from './camera.ts';
@@ -28,5 +28,5 @@ export const emptyBounds = (portal: Node, viewport: Size): Bounds => {
 export const fitFrame = (scene: RenderList2D): Bounds => contentBounds(scene, 0, 1) ?? EMPTY_FRAME;
 
 /** A child scene's frame inside its portal, as drilling in maps it; an empty one stands in as the viewport. */
-export const childFrame = (portal: Node, child: RenderList2D, viewport: Size): Bounds =>
-  portalFrame(portal, contentBounds(child) ?? emptyBounds(portal, viewport));
+export const childFrame = (portal: Node, child: RenderList2D, viewport: Size, scale: Scene.ViewScale = 'fit'): Bounds =>
+  portalFrame(portal, contentBounds(child) ?? emptyBounds(portal, viewport), scale);

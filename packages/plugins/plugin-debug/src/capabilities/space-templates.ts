@@ -8,8 +8,8 @@ import {
   ArchitectureSpace,
   AvailabilityPollSpace,
   DemoSpace,
-  EmailCountsSpace,
   FieldstoneSpace,
+  FollowUpsSpace,
   IncidentSpace,
   PipelineSpace,
   PresenterSpace,
@@ -39,5 +39,5 @@ export default [
   ArchitectureSpace.makeTemplate(),
   TimelineSpace.makeTemplate(),
   TriageSpace.makeTemplate(),
-  EmailCountsSpace.makeTemplate(),
+  FollowUpsSpace.makeTemplate(),
 ] satisfies ReadonlyArray<AppCapabilities.SpaceTemplate>;

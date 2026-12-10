@@ -16,6 +16,7 @@ export const translations = [
         'delivery-read.label': 'Read',
         'delivery-failed.label': 'Not sent',
         'delivery-remove.label': 'Remove',
+        'delivery-send-now.label': 'Send now',
         'copy.label': 'Copy',
         'lane.untitled': 'Thread',
         'lane.running': 'Working',

@@ -12,10 +12,12 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 
 import { RemoteOperationInvoker, RemoteProcessManager } from '@dxos/compute-runtime';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { DXN, SpaceId } from '@dxos/keys';
@@ -143,7 +145,7 @@ describe('process manager late providers', () => {
               Effect.succeed([
                 Capability.contribute(
                   Capabilities.ServiceProvider,
-                  // Requires a framework service, as plugin-sandbox's SandboxService spec does.
+                  // Requires a framework service, as plugin-sandbox's RepositoryService spec does.
                   Service.provide(OtherService, {
                     lifecycle: 'application',
                     requires: [Capability.Service],
@@ -241,6 +243,128 @@ describe('process manager late providers', () => {
       expect(rejected).toHaveLength(1);
 
       remove();
+    }),
+  );
+});
+
+const registriesMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.registries'), name: 'Registries' });
+const LateRegistryEvent = ActivationEvent.make('org.dxos.test.lateRegistry');
+
+/** A registry of one listing, recording the space each resolution was made for. */
+const makeRegistry = (id: string, spaces: (SpaceId | undefined)[]): ServiceRegistry.ServiceRegistry => {
+  const info = ServiceRegistry.listing({
+    registry: id,
+    name: 'weather',
+    methods: ['forecast'],
+    metadata: { title: `Weather from ${id}`, description: 'Daily forecast.', source: id },
+  });
+  return {
+    id,
+    name: id,
+    size: Effect.succeed({ count: 1, exact: true }),
+    search: (request) =>
+      Effect.succeed(
+        (request.key === undefined || request.key === info.key) &&
+          ServiceRegistry.matches(request.text, [info.key, 'weather'])
+          ? [info]
+          : [],
+      ),
+    resolve: (listing, context) =>
+      Effect.sync(() => {
+        spaces.push(context.space);
+        return ServiceRegistry.client(listing, () => Effect.succeed(`sunny, from ${id}`));
+      }),
+  };
+};
+
+describe('service registries', () => {
+  it.effect('searches every contributed registry, a late one included, and resolves under the bound space', () =>
+    Effect.gen(function* () {
+      const spaces: (SpaceId | undefined)[] = [];
+      const Registries = Plugin.make(
+        Plugin.define(registriesMeta).pipe(
+          Plugin.addModule({
+            id: 'boot-registry',
+            activatesOn: ActivationEvents.Startup,
+            provides: [Capabilities.ServiceRegistry],
+            activate: () =>
+              Effect.succeed([Capability.contribute(Capabilities.ServiceRegistry, makeRegistry('boot.test', spaces))]),
+          }),
+          Plugin.addModule({
+            id: 'late-registry',
+            activatesOn: LateRegistryEvent,
+            provides: [Capabilities.ServiceRegistry],
+            activate: () =>
+              Effect.succeed([Capability.contribute(Capabilities.ServiceRegistry, makeRegistry('late.test', spaces))]),
+          }),
+        ),
+      );
+      const manager = makeManager({ plugins: [Registries()], enabled: [registriesMeta.profile.key] });
+      yield* manager.activate(ActivationEvents.Startup);
+      const space = SpaceId.random();
+      const broker = ServiceBroker.bind(yield* manager.capabilities.waitFor(Capabilities.ServiceBroker), { space });
+      const searchKeys = Effect.map(
+        ServiceBroker.search({ text: 'weather' }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker)),
+        (found) => found.services.map(({ key }) => key),
+      );
+
+      expect(yield* searchKeys).toEqual(['boot.test/weather']);
+      yield* manager.activate(LateRegistryEvent);
+      expect(yield* searchKeys).toEqual(['boot.test/weather', 'late.test/weather']);
+
+      const answers = yield* Effect.gen(function* () {
+        const [boot] = yield* ServiceBroker.query('boot.test/weather');
+        const [late] = yield* ServiceBroker.query('late.test/weather');
+        return [yield* (yield* boot).forecast(null), yield* (yield* late).forecast(null)];
+      }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker), Effect.scoped);
+      expect(answers).toEqual(['sunny, from boot.test', 'sunny, from late.test']);
+      expect(spaces).toEqual([space, space]);
+    }),
+  );
+});
+
+const machinesMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.machines'), name: 'Machines' });
+
+describe('machine service', () => {
+  it.effect("serves this platform's host and the machines plugins contribute, to each process", () =>
+    Effect.gen(function* () {
+      const sandbox: MachineService.MachineInfo = {
+        provider: MachineService.SANDBOX_PROVIDER,
+        id: 'sandbox-1',
+        location: 'remote',
+        isolated: true,
+      };
+      const Machines = Plugin.make(
+        Plugin.define(machinesMeta).pipe(
+          Plugin.addModule({
+            id: 'machines',
+            activatesOn: ActivationEvents.Startup,
+            provides: [Capabilities.MachineProvider],
+            activate: () =>
+              Effect.succeed([
+                Capability.contribute(
+                  Capabilities.MachineProvider,
+                  Effect.succeed({
+                    id: MachineService.SANDBOX_PROVIDER,
+                    list: () => Effect.succeed([sandbox]),
+                    get: () => Effect.die('unused'),
+                  }),
+                ),
+              ]),
+          }),
+        ),
+      );
+      const manager = makeManager({ plugins: [Machines()], enabled: [machinesMeta.profile.key] });
+      yield* manager.activate(ActivationEvents.Startup);
+      const resolver = yield* manager.capabilities.waitFor(Capabilities.ServiceBroker);
+      const machines = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* resolver.resolve(MachineService.MachineService, { process: Process.ID.make('p-1') });
+          return yield* service.list();
+        }),
+      );
+      // Under node the platform host is this process's machine, listed ahead of what plugins contribute.
+      expect(machines.map(({ provider, id }) => `${provider}/${id}`)).toEqual(['host/host', 'sandbox/sandbox-1']);
     }),
   );
 });

@@ -26,7 +26,7 @@ export type PortfolioReportsProps = {
 };
 
 /**
- * Companion to an Interactive Brokers portfolio: picks one of the Flex reports stored in the portfolio's feed (newest
+ * Companion to an Interactive Brokers portfolio: picks one of the Flex reports in the portfolio's report store (newest
  * first) and renders its parsed positions, lots, trades and cash. Parsing is memoized on the immutable report XML; the
  * toolbar copies the raw XML.
  */

@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -26,7 +25,7 @@ const operations = [
 export const semanticDiagrams = trim`
   ## Semantic diagrams
 
-  ${Operation.toolName(DrawingOperation.Draw)} takes SEMANTIC statements: you state the boxes, arrows and
+  ${Skill.toolName(DrawingOperation.Draw)} takes SEMANTIC statements: you state the boxes, arrows and
   groups, plus only the placement or routing you care about, and the engine does the rest — boxes on
   a grid, arrows through the gutters with the fewest bends, ports spread along each side, labels
   beside their own arrow. Prefer this to coordinates for any boxes-and-arrows diagram, and never
@@ -269,14 +268,14 @@ export const make = () =>
 
         For any boxes-and-arrows diagram (architecture, data flow, a sequence of messages) and any slide of boxes in
         rows and columns, state the boxes, arrows and groups and let the layout engine place them: call
-        ${Operation.toolName(DrawingOperation.Draw)} with semantic statements (below).
+        ${Skill.toolName(DrawingOperation.Draw)} with semantic statements (below).
         Never position the boxes of such a diagram by hand. Use coordinates (the scene model below) only for a
         picture that is not a graph, or to touch up one object the engine placed.
 
         ${semanticDiagrams}
 
         After each draw, read \`problems\` and \`diagnostics\`: fix every error and draw again. Then call
-        ${Operation.toolName(DrawingOperation.Score)} and refine for a few rounds, keeping the best-scoring version.
+        ${Skill.toolName(DrawingOperation.Score)} and refine for a few rounds, keeping the best-scoring version.
 
         ## Model
 
@@ -302,7 +301,7 @@ export const make = () =>
         ## Workflow
 
         1. If no drawing exists in context, create one first.
-        2. ALWAYS call ${Operation.toolName(DrawingOperation.Read)} before editing an existing drawing — it returns the scene as you
+        2. ALWAYS call ${Skill.toolName(DrawingOperation.Read)} before editing an existing drawing — it returns the scene as you
            (or the user) last left it, with origins derived from the live canvas, so it stays
            correct even after the user drags shapes around. Note "unmanaged" counts shapes the
            user drew by hand that are not part of the scene.

@@ -15,7 +15,7 @@ import { SpaceOperation } from '#types';
 
 import { SpaceNamespace } from '../namespace.ts';
 
-export type ArchiveMenuItem = { label: string; icon: string; onClick: () => void };
+export type ArchiveMenuItem = { label: string; icon: string; testId: string; onClick: () => void };
 
 // TODO(wittjosiah): Derive card menu items from the object's app-graph actions instead of per-card hooks.
 /**
@@ -37,6 +37,7 @@ export const useArchiveMenuItem = (object: Obj.Unknown): { archived: boolean; it
         ? {
             label: t(archived ? 'unarchive-object.label' : 'archive-object.label'),
             icon: archived ? 'ph--tray-arrow-up--regular' : 'ph--archive--regular',
+            testId: archived ? 'spacePlugin.unarchiveObject' : 'spacePlugin.archiveObject',
             onClick: () => void invokePromise(SpaceOperation.SetArchived, { objects: [object], archived: !archived }),
           }
         : undefined,

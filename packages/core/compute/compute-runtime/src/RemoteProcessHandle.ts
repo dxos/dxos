@@ -30,6 +30,12 @@ import * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 /** How long to wait before re-reading a process's event log after an empty page. */
 const DEFAULT_POLL_INTERVAL = Duration.millis(250);
 
+/**
+ * Poll intervals between the status requests a pushed subscription makes to learn its process has
+ * exited: it is pushed precisely so it need not poll, and an exit is news it can hear late.
+ */
+const EXIT_POLL_TICKS = 4;
+
 /** Retries of a failed event-page read, backing off from the poll interval, before the read dies. */
 const READ_RETRIES = 5;
 
@@ -259,13 +265,6 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
       );
     }
 
-    const buffered = replay
-      ? this.#readRing(0).pipe(
-          Stream.filter((event) => event._tag === 'trace'),
-          Stream.map((event) => event.message),
-        )
-      : Stream.empty;
-
     // Replay what the host already has, then take the rest as it is PUSHED. Paging the ring for the
     // rest would defeat the point: it is flushed at the end of an invocation, so the turn this
     // reader attached to would arrive whole, after the fact.
@@ -277,7 +276,16 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
       Effect.gen({ self: this }, function* () {
         // The live source is filtered by the pid the HOST publishes under; a queued spawn is known
         // locally by a placeholder until it is delivered, and a subscription under that hears nothing.
-        yield* this.#awaitState((state) => state !== Process.State.STARTING);
+        yield* this.#pollState((state) => state !== Process.State.STARTING);
+        // Where the ring has been read to: the replay advances it, and the catch-up resumes from it.
+        const position = { cursor: replay ? 0 : yield* this.#endCursor };
+        const delivered = new Map<string, number>();
+        const traces = (events: Stream.Stream<RemoteProcessManager.Event>) =>
+          events.pipe(
+            Stream.filter((event) => event._tag === 'trace'),
+            Stream.map((event) => event.message),
+          );
+
         const queue = yield* Effect.acquireRelease(Queue.unbounded<Trace.Message, Cause.Done>(), (queue) =>
           Queue.shutdown(queue),
         );
@@ -293,10 +301,41 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
             Effect.ensuring(Queue.end(queue)),
           ),
         );
+        // The live source says nothing when the process exits, so the pushed half is ended here.
+        yield* Effect.forkScoped(
+          this.#pollState(Process.isExited, EXIT_POLL_TICKS).pipe(Effect.andThen(Queue.end(queue))),
+        );
         // Lets the forked fiber reach its subscribe before the replay read is issued; a fork alone
         // is only scheduled, so the window this buffering exists to close would still be open.
         yield* Effect.yieldNow;
-        return Stream.concat(buffered, Stream.fromQueue(queue));
+
+        const pushed = Stream.concat(replay ? traces(this.#readRing(position)) : Stream.empty, Stream.fromQueue(queue));
+        // A broadcast is best-effort and the ring is not, so whatever the ring holds past the replay
+        // that was not pushed is delivered before the stream ends. Matched by content, since a
+        // message is rebuilt from the wire with a new id on each path; counted, since a process may
+        // write the same event twice.
+        const missed = Stream.suspend(() => traces(this.#readRing(position))).pipe(
+          Stream.filter((message) => {
+            const key = contentKey(message);
+            const count = delivered.get(key) ?? 0;
+            if (count === 0) {
+              return true;
+            }
+            delivered.set(key, count - 1);
+            return false;
+          }),
+        );
+        return Stream.concat(
+          pushed.pipe(
+            Stream.tap((message) =>
+              Effect.sync(() => {
+                const key = contentKey(message);
+                delivered.set(key, (delivered.get(key) ?? 0) + 1);
+              }),
+            ),
+          ),
+          missed,
+        );
       }),
     );
   }
@@ -307,16 +346,17 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
    * The replay half of a pushed subscription: it must END so the live stream can follow it, where
    * the polled read is deliberately open until the process settles. Pages to the ring's end rather
    * than reading once — a page is bounded, so a single read can leave buffered events in neither
-   * half of the subscription.
+   * half of the subscription. `position` is advanced past what was read, so a later read resumes there.
    */
-  #readRing(start: number): Stream.Stream<RemoteProcessManager.Event> {
-    return Stream.paginate(start, (cursor: number) =>
+  #readRing(position: { cursor: number }): Stream.Stream<RemoteProcessManager.Event> {
+    return Stream.paginate(position.cursor, (cursor: number) =>
       Effect.gen({ self: this }, function* () {
         const page = yield* this.#readPage(cursor);
         yield* this.#setInfo(page.snapshot);
         if (page.truncated) {
           log.warn('remote process event history truncated', { pid: page.snapshot.pid, cursor });
         }
+        position.cursor = page.cursor;
         return [page.events, page.events.length === 0 ? Option.none<number>() : Option.some(page.cursor)] as const;
       }),
     );
@@ -472,6 +512,25 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
     });
   }
 
+  /**
+   * {@link #awaitState} for a reader of the process rather than a caller of it: a failed process is
+   * a state like any other to a subscription, which still has what the process wrote to deliver.
+   */
+  #pollState(predicate: (state: Process.State) => boolean, askEvery = 1): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      for (let tick = 0; ; tick++) {
+        // Another reader's poll may already have brought the state, which saves this one the request.
+        if (tick % askEvery === 0 && !predicate(this.#info.state)) {
+          yield* this.#refresh;
+        }
+        if (predicate(this.#info.state)) {
+          return;
+        }
+        yield* Effect.sleep(this.#pollInterval);
+      }
+    });
+  }
+
   get #refresh(): Effect.Effect<void> {
     return this.#control.status(this.#target).pipe(Effect.flatMap((info) => this.#setInfo(info)));
   }
@@ -483,3 +542,6 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
     });
   }
 }
+
+/** Identifies a trace message by what it says: the events it carries, which both wire paths keep. */
+const contentKey = (message: Trace.Message): string => JSON.stringify(message.events);

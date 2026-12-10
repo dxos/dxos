@@ -4,6 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useMemo, useState } from 'react';
+import { expect, waitFor } from 'storybook/test';
 
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -21,6 +22,7 @@ type StoryProps = {
   mode: HypercubeViewMode;
   cardMode: HypercubeCardMode;
   fieldMode?: HypercubeFieldMode;
+  flow?: Hypercube.Flow;
   /** Ids focused on mount; the first person is the sample graph's hub. */
   focus: string[];
 };
@@ -29,6 +31,7 @@ const DefaultStory = ({
   mode: initialMode,
   cardMode: initialCardMode,
   fieldMode: initialFieldMode = 'all',
+  flow,
   focus,
 }: StoryProps) => {
   const source = useMemo(() => createMemorySource(createSampleGraph()), []);
@@ -37,7 +40,14 @@ const DefaultStory = ({
   const [fieldMode, setFieldMode] = useState<HypercubeFieldMode>(initialFieldMode);
 
   return (
-    <Hypercube.Root source={source} defaultFocus={focus} mode={mode} cardMode={cardMode} fieldMode={fieldMode}>
+    <Hypercube.Root
+      source={source}
+      defaultFocus={focus}
+      mode={mode}
+      flow={flow}
+      cardMode={cardMode}
+      fieldMode={fieldMode}
+    >
       <Panel.Root>
         <Panel.Header>
           <Toolbar.Root>
@@ -121,4 +131,26 @@ export const MergedLink: Story = {
 /** Full cards showing only their reference fields, the fields that carry ports. */
 export const ReferencesOnly: Story = {
   args: { mode: 'center', cardMode: 'full', fieldMode: 'references', focus: ['Project-0'] },
+};
+
+/** The columns run top to bottom, each a row, with links from the bottom of one card to the top of the next. */
+export const Down: Story = {
+  args: { mode: 'center', cardMode: 'compact', flow: 'down', focus: ['Project-0'] },
+  play: async ({ canvasElement }) => {
+    const rows = () =>
+      [...canvasElement.querySelectorAll('[data-column-key]')].map((row) => row.getBoundingClientRect());
+    await waitFor(() => expect(rows().length).toBeGreaterThan(1));
+    const [first, second] = rows();
+    await expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+    // Every link leaves its source card downward and enters its target from above.
+    await waitFor(() => expect(canvasElement.querySelectorAll('circle[data-link]').length).toBeGreaterThan(0));
+    const y = (key: string) =>
+      Number(canvasElement.querySelector(`circle[data-key="${CSS.escape(key)}"]`)?.getAttribute('cy'));
+    const links = new Set(
+      [...canvasElement.querySelectorAll('circle[data-link]')].map((dot) => dot.getAttribute('data-link')!),
+    );
+    for (const link of links) {
+      await expect(y(`${link}|start|0`)).toBeLessThan(y(`${link}|end`));
+    }
+  },
 };

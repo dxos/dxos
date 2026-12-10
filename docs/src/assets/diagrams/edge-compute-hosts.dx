@@ -1,0 +1,22 @@
+diagram flow=down
+node Defs "Definitions" ref="packages/core/compute/compute/src/index.ts"
+group app "App" {
+  node AppProc "Process" ref="packages/core/compute/compute-runtime/src/ProcessManager.ts"
+  node AppBroker "Service broker" ref="packages/core/compute/compute/src/ServiceBroker.ts"
+  node AppProvider "Local provider" ref="packages/core/compute/compute/src/Service.ts"
+  node AppDb "Database"
+}
+group cloud "EDGE" {
+  node EdgeProc "Process" ref="packages/core/compute/compute-runtime/src/RemoteProcessManager.ts"
+  node EdgeBroker "Service broker" ref="packages/core/compute/compute/src/ServiceBroker.ts"
+  node EdgeProvider "Local provider" ref="packages/core/compute/compute/src/Service.ts"
+  node EdgeDb "Database"
+}
+edge Defs -> AppProc, EdgeProc "same definitions" bus
+edge AppProc -> AppBroker "requires"
+edge EdgeProc -> EdgeBroker "requires"
+edge AppBroker -> AppProvider "local"
+edge AppBroker -> AppDb "host"
+edge EdgeBroker -> EdgeProvider "local"
+edge EdgeBroker -> EdgeDb "host"
+edge AppBroker -> EdgeBroker "remote"

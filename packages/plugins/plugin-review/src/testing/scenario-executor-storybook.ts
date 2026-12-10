@@ -17,17 +17,8 @@ import { type ReviewScenario, type ScenarioStep } from './scenarios.ts';
  */
 export const selectViewMode = async (canvasElement: HTMLElement, label: string): Promise<void> => {
   const body = within(canvasElement.ownerDocument.body);
-  // Both the trigger's accessible name AND its icon track the active item (applyActive), so locate
-  // it structurally: the view-mode dropdown is the last menu-popup button in the editor toolbar.
-  const trigger = await waitFor(
-    () => {
-      const buttons = canvasElement.querySelectorAll('button[aria-haspopup="menu"]');
-      const found = buttons[buttons.length - 1];
-      invariant(found instanceof HTMLElement);
-      return found;
-    },
-    { timeout: 15_000 },
-  );
+  // The trigger's accessible name and icon track the active item, and a drawn table adds menu buttons of its own.
+  const trigger = await within(canvasElement).findByTestId('editor.toolbar.viewMode', undefined, { timeout: 15_000 });
   await userEvent.click(trigger);
   // Scope to the open menu: the trigger renders the ACTIVE item's label too, so a body-wide text
   // lookup matches both once that mode is selected.

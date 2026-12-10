@@ -3,12 +3,13 @@
 //
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
+import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter } from '@dxos/echo';
 import { Pipeline, Stage } from '@dxos/pipeline';
 import { Message, TaskSet } from '@dxos/types';
 
@@ -19,17 +20,14 @@ const FileFollowUps = Operation.make({
   services: [Database.Service],
 });
 
-// The mailbox field this script reads, since the mailbox type lives in its plugin.
-const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
-
 export default FileFollowUps.pipe(
   Operation.withHandler(() =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;
-      const [mailbox]: unknown[] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
+      const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
       const taskSets = yield* Database.query(Filter.type(TaskSet.TaskSet)).run;
       const followUps = taskSets.find((taskSet) => taskSet.name === 'Follow-ups');
-      if (!Schema.is(Mailbox)(mailbox) || followUps === undefined) {
+      if (mailbox === undefined || followUps === undefined) {
         return yield* Effect.die(new Error('This space needs a mailbox and a "Follow-ups" task list.'));
       }
       const feed = yield* Database.load(mailbox.feed);
@@ -39,7 +37,8 @@ export default FileFollowUps.pipe(
 
       // 2. Process the items with a pipeline: each stage one step, the sink the one place that writes.
       // 3. Skip what an earlier run already did: a follow-up already in the list is not filed again.
-      const listed = new Set(TaskSet.resolveTasks(followUps).map((task) => task.title));
+      // The list holds refs to its tasks, and a run starts with none of them loaded: load them before reading titles.
+      const listed = new Set((yield* TaskSet.loadTasks(followUps)).map((task) => task.title));
       const filed: string[] = [];
       yield* Stream.fromIterable(messages).pipe(
         Stage.filter('asks-a-question', (message: Message.Message) => Message.extractText(message).includes('?')),
@@ -50,11 +49,13 @@ export default FileFollowUps.pipe(
         ),
         Stage.filter('not-filed', (title: string) => !listed.has(title)),
         Pipeline.run({
+          name: followUps.name,
           sink: (title) =>
             Effect.sync(() => {
               TaskSet.addTask(db, followUps, title);
               filed.push(title);
-            }),
+              // Tells the run this stage made a task, which the pipeline shows beside the items it passed.
+            }).pipe(Effect.andThen(Stage.created())),
         }),
       );
 

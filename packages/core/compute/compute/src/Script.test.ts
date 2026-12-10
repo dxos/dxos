@@ -27,8 +27,9 @@ describe('script operations', () => {
     expect(Operation.isDurable(script)).toBe(false);
   });
 
-  test('its output is the run result, so an invoking caller reads what the script printed', ({ expect }) => {
-    expect(Schema.decodeUnknownSync(Schema.toType(script.output))({ output: 'hi' })).toEqual({ output: 'hi' });
+  test('its output is the script value, whatever that is, unless the operation declares one', ({ expect }) => {
+    expect(Schema.decodeUnknownSync(Schema.toType(script.output))({ total: 3 })).toEqual({ total: 3 });
+    expect(Schema.decodeUnknownSync(Schema.toType(script.output))(undefined)).toBeUndefined();
   });
 
   test('an operation that declares its own output keeps it', ({ expect }) => {
@@ -46,29 +47,5 @@ describe('script operations', () => {
     expect(Operation.scriptDialectOf(Operation.scriptRef(Ref.make(Script.make())))).toBe('typescript');
     expect(Operation.isScriptDialect('effect')).toBe(true);
     expect(Operation.isScriptDialect('cobol')).toBe(false);
-  });
-});
-
-describe('Operation.scriptRequest', () => {
-  test('carries the operation source, its timeout and the input', ({ expect }) => {
-    const operation = Operation.makeScript({
-      meta: { key: KEY, name: 'Example' },
-      source: Operation.inlineScript('print(input)', { dialect: Operation.ScriptDialects.Effect }),
-      timeout: 5_000,
-    });
-    expect(Operation.scriptRequest(operation, { a: 1 }, { spaceId: 'SPACE' })).toEqual({
-      source: operation.source,
-      input: { a: 1 },
-      timeoutMs: 5_000,
-      spaceId: 'SPACE',
-    });
-  });
-
-  test('omits an absent input rather than sending undefined', ({ expect }) => {
-    const operation = Operation.makeScript({
-      meta: { key: KEY },
-      source: Operation.inlineScript('print(1)', { dialect: Operation.ScriptDialects.Plain }),
-    });
-    expect(Operation.scriptRequest(operation)).toEqual({ source: operation.source });
   });
 });

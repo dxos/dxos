@@ -5,14 +5,13 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Layer from 'effect/Layer';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 
-import * as NodeShell from '@dxos/compute-runtime/node-shell';
-import * as ShellService from '@dxos/compute/ShellService';
+import * as NodeMachine from '@dxos/compute-runtime/node-machine';
+import * as MachineService from '@dxos/compute/MachineService';
 
 import handler from './setup-token.ts';
 
@@ -25,15 +24,13 @@ const TOKEN = 'sk-ant-oat01-AbC_123-xyz';
 const withClaude = (body: string) => {
   const bin = mkdtempSync(join(tmpdir(), 'fake-claude-'));
   writeFileSync(join(bin, 'claude'), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-  return Layer.effect(
-    ShellService.ShellService,
-    ShellService.ShellService.use((shell) =>
-      Effect.succeed<ShellService.Service>({
-        spawn: shell.spawn,
-        exec: (options) => shell.exec({ ...options, env: { ...options.env, PATH: `${bin}:${process.env.PATH}` } }),
-      }),
-    ),
-  ).pipe(Layer.provide(NodeShell.layer));
+  const withPath = (machine: MachineService.Machine): MachineService.Machine => ({
+    ...machine,
+    exec: (request) => machine.exec({ ...request, env: { ...request.env, PATH: `${bin}:${process.env.PATH}` } }),
+  });
+  return MachineService.layer([
+    Effect.map(NodeMachine.provider, (host) => ({ ...host, get: (ref) => Effect.map(host.get(ref), withPath) })),
+  ]);
 };
 
 describe('SetupToken', () => {

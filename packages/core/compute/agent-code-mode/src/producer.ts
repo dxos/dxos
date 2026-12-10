@@ -3,14 +3,16 @@
 //
 
 import * as Tool from 'effect/ai/Tool';
+import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 
 import { type MakeTurnProducer, type TurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { type OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
+import { OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
 import {
+  AiAssistantError,
   AiRequest,
   AiSession,
   TrajectoryStore,
@@ -22,6 +24,7 @@ import {
 } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -29,9 +32,15 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
-import { type CallLabel, EVAL_TOOL_NAME, type Evaluation, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
-import * as Runner from './Runner.ts';
+import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, labelEvaluation, makeEvalToolkit } from './eval-tool.ts';
+import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+
+/**
+ * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
+ * or the provider pauses, and a bound keeps a model that never stops calling from holding the request open.
+ */
+const FINAL_ANSWER_CALLS = 3;
 
 /** How a code-mode producer is configured; every field has a default, so `{}` is a working producer. */
 export type CodeModeOptions = {
@@ -57,8 +66,9 @@ export type CodeModeOptions = {
   maxOutput?: number;
 
   /**
-   * Cap on the model/tool turns of a single request; uncapped when omitted. A code-mode agent's loop is driven
-   * entirely by what its own code printed, so a host that cannot watch the turn can bound it here.
+   * Cap on the model/tool turns of a single turn request. A code-mode agent's loop is driven entirely by what its own
+   * code printed; past the cap the model gets calls without tools to write its answer.
+   * @default no cap
    */
   maxTurns?: number;
 };
@@ -110,7 +120,18 @@ const runCodeModeTurn = ({
 
     // The turn's own services, not the producer's database-only runtime: the sandbox runs the
     // model's effects, and `Operation.invoke` resolves its handler through `Operation.Service`.
-    const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+    const services = yield* Effect.context<Database.Service | Operation.Service>();
+    // Each `eval` call runs as a child process of the turn's, so the turn must be running as one.
+    const manager = yield* Effect.serviceOption(Process.ManagerService).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.die(new Error('Code mode runs each eval call as a process: the turn has no process manager.')),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    const runtime = Context.add(services, Process.ManagerService, manager);
 
     // The dialect's own skill is stated in every turn, and registered so `search` finds and `read` reads its resources.
     const own = dialect.skill?.();
@@ -139,12 +160,13 @@ const runCodeModeTurn = ({
         Effect.gen(function* () {
           // Rebound each turn below, since a skill enabled mid-request changes what the operations are.
           let labelCall = labelEvalCall([]);
+          let labelRun = labelEvaluation([]);
           const evaluations = makeEvaluationLog();
           const request = new AiRequest.Request({
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
-                : append([annotateEvalBlocks(message, labelCall, evaluations)]).pipe(Effect.provide(runtime)),
+                : append([annotateEvalBlocks(message, labelCall, labelRun, evaluations)]).pipe(Effect.provide(runtime)),
           });
 
           yield* request.begin({
@@ -189,6 +211,7 @@ const runCodeModeTurn = ({
                 !dialect.database || !definition || !Operation.isHiddenInCodeMode(definition);
               const operations = (yield* projectOperations([lookups, ...skills], mcps)).filter(callable);
               labelCall = labelEvalCall(operations);
+              labelRun = labelEvaluation(operations);
               // The services `projectOperations` builds a toolkit against, held so a lookup made from the sandbox runs on them.
               const projection = yield* Effect.context<ProjectionServices>();
               // Re-reads the conversation's skills, so code that enabled one calls its operations in the same program.
@@ -213,20 +236,7 @@ const runCodeModeTurn = ({
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
               };
-              // Through the script API rather than straight into the sandbox: the turn states what to
-              // run and the runner says where, which is what lets a deployment move code mode off
-              // this thread without touching the turn loop. The turn's own dialect is registered under
-              // its name, since a producer may hand the model a variant of it (extra bindings) and the
-              // runner must evaluate THAT one, not the canonical entry.
-              const toolkit = makeEvalToolkit({
-                ...evalOptions,
-                ...(Operation.isScriptDialect(dialect.name)
-                  ? {
-                      runner: ({ toolCallId }: { readonly toolCallId?: string }) =>
-                        Runner.make({ ...evalOptions, dialects: { [dialect.name]: dialect }, toolCallId }),
-                    }
-                  : {}),
-              });
+              const toolkit = makeEvalToolkit(evalOptions);
               const objects = session.context.getObjects();
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
@@ -280,10 +290,32 @@ const runCodeModeTurn = ({
               // Checked before the pause branch below: a provider that keeps pausing would otherwise
               // re-issue the request forever, since a paused turn skips the rest of the loop.
               if (turn + 1 >= maxTurns) {
+                // The calls just made get their results first, so the answer can report them; then one call with no
+                // tools, since a request that ends on a call leaves the person who asked with no answer at all.
+                if (finishReason !== 'pause') {
+                  yield* request.runTools({ toolkit });
+                }
                 yield* request.submitNotice(
-                  `Stopped after ${maxTurns} turns without a final answer. Report what you established and what is left.`,
+                  `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
+                    'Write your answer now: what you did, what failed, and what is left.',
                 );
-                return 'done' as const;
+                for (let call = 1; ; call++) {
+                  const final = yield* request.runAgentTurn({ system: turnSystem.text, toolkit: OpaqueToolkit.empty });
+                  if (final.done) {
+                    return 'done' as const;
+                  }
+                  if (call >= FINAL_ANSWER_CALLS) {
+                    return yield* Effect.fail(
+                      new AiAssistantError({
+                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the request stopped running code.`,
+                      }),
+                    );
+                  }
+                  // A call to a tool it no longer has gets an error result, since the provider rejects a call left unanswered.
+                  if (final.finishReason !== 'pause') {
+                    yield* request.runTools({ toolkit: OpaqueToolkit.empty });
+                  }
+                }
               }
               // A paused server-tool turn resumes with another request and no local tool execution.
               if (finishReason === 'pause') {
@@ -314,14 +346,14 @@ type ProjectionServices = ToolResolverService | ToolExecutionService;
  * iteration starts.
  */
 const makeEvaluationLog = () => {
-  const byCall = new Map<string, Evaluation>();
+  const byCall = new Map<string, Runner.Evaluation>();
   return {
-    add: (evaluation: Evaluation): void => {
+    add: (evaluation: Runner.Evaluation): void => {
       if (evaluation.toolCallId !== undefined) {
         byCall.set(evaluation.toolCallId, evaluation);
       }
     },
-    take: (block: ContentBlock.ToolResult): Evaluation | undefined => {
+    take: (block: ContentBlock.ToolResult): Runner.Evaluation | undefined => {
       const evaluation = byCall.get(block.toolCallId);
       byCall.delete(block.toolCallId);
       return evaluation;
@@ -330,8 +362,11 @@ const makeEvaluationLog = () => {
   };
 };
 
-/** What an `eval` block is annotated with: a call's label, or the operations a result's evaluation ran. */
-type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
+/**
+ * What an `eval` block is annotated with: a call's label, or what a result's evaluation ran — its operations, and its
+ * label once the services it called are known.
+ */
+type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations' | 'displayName'>;
 
 /**
  * Annotates the message's `eval` blocks before it reaches the feed, which is what the thread renders and what a
@@ -341,6 +376,7 @@ type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
 const annotateEvalBlocks = (
   message: Message.Message,
   labelCall: (block: ContentBlock.ToolCall) => CallLabel | undefined,
+  labelRun: (evaluation: Runner.Evaluation) => CallLabel | undefined,
   evaluations: ReturnType<typeof makeEvaluationLog>,
 ): Message.Message => {
   const annotations = message.blocks.map((block): EvalAnnotation | undefined => {
@@ -348,8 +384,16 @@ const annotateEvalBlocks = (
       return labelCall(block);
     }
     if (block._tag === 'toolResult' && block.name === EVAL_TOOL_NAME) {
-      const invocations = evaluations.take(block)?.invocations ?? [];
-      return invocations.length > 0 ? { invocations: [...invocations] } : undefined;
+      const evaluation = evaluations.take(block);
+      const invocations = evaluation?.invocations ?? [];
+      // Only where it names services: otherwise it says what the call's own label already does.
+      const label = evaluation?.services?.length ? labelRun(evaluation)?.displayName : undefined;
+      return invocations.length > 0 || label !== undefined
+        ? {
+            ...(invocations.length > 0 ? { invocations: [...invocations] } : {}),
+            ...(label !== undefined ? { displayName: label } : {}),
+          }
+        : undefined;
     }
     return undefined;
   });

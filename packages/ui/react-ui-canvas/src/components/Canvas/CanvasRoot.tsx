@@ -13,7 +13,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useClock, useExposedClock } from '@dxos/react-ui-animation';
-import { MAJOR_GRID_RATIO, type ViewId, findLayout } from '@dxos/scene';
+import { MAJOR_GRID_RATIO, type Scene, type ViewId, findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
 import { type DrawState, createCanvasAtoms, readonlyCapabilities } from '../../engine/index.ts';
@@ -55,7 +55,7 @@ import {
   neuVars,
 } from '../../model/index.ts';
 import { fitFrame, gridPitch, leavesObject, visibleView } from '../../utils/index.ts';
-import { defaultLinkRegistry, defaultNodeRegistry } from '../SceneLayer/index.ts';
+import { ViewScaleContext, defaultLinkRegistry, defaultNodeRegistry } from '../SceneLayer/index.ts';
 import {
   CanvasEditingProvider,
   CanvasGestureProvider,
@@ -114,6 +114,14 @@ export const CanvasRoot = ({
     const layout = findLayout(document, sceneId);
     return layout?.dim === '2d' ? layout.lattice : undefined;
   };
+  // Stable while the document is, as every View reads it through context.
+  const layoutViewScale = useCallback(
+    (sceneId: ViewId): Scene.ViewScale | undefined => {
+      const layout = findLayout(document, sceneId);
+      return layout?.dim === '2d' ? layout.viewScale : undefined;
+    },
+    [document],
+  );
   return (
     <CanvasEngine
       key={root}
@@ -123,6 +131,7 @@ export const CanvasRoot = ({
       contextRef={contextRef}
       preview={preview}
       lattice={lattice}
+      layoutViewScale={layoutViewScale}
     />
   );
 };
@@ -136,6 +145,8 @@ type CanvasEngineProps = Omit<
   store: DrawState;
   root: ViewId;
   contextRef: { current: () => ConstrainContext };
+  /** The `viewScale` a scene's layout sets, if any. */
+  layoutViewScale: (sceneId: ViewId) => Scene.ViewScale | undefined;
 } & Pick<UseDrawSceneOptions, 'lattice'> & { preview: UseDrawSceneOptions['constrain'] };
 
 const CanvasEngine = ({
@@ -145,6 +156,7 @@ const CanvasEngine = ({
   contextRef,
   preview,
   lattice,
+  layoutViewScale,
   capabilities: capabilitiesProp,
   nodes: nodeRegistry = defaultNodeRegistry,
   links: linkRegistry = defaultLinkRegistry,
@@ -167,6 +179,7 @@ const CanvasEngine = ({
   styleSet,
   background,
   backgroundGrid,
+  viewScale = 'fit',
   refitKey,
   refitDuration,
   drift,
@@ -189,6 +202,10 @@ const CanvasEngine = ({
   const handleThemeChange = useCallback(
     (next: string | undefined) => (onThemeChange ? onThemeChange(next) : setThemeChoice({ theme: next })),
     [onThemeChange],
+  );
+  const viewScaleOf = useCallback(
+    (sceneId: ViewId) => layoutViewScale(sceneId) ?? viewScale,
+    [layoutViewScale, viewScale],
   );
   const { look, themeGrid } = useResolvedLook(themes, {
     theme: shownTheme,
@@ -311,8 +328,9 @@ const CanvasEngine = ({
       grid: { major, snap },
       viewport,
       inset,
+      viewScale: viewScaleOf,
       frame,
-      camera: { animateTo, target: cameraTarget, setOpening },
+      camera: { animateTo, target: cameraTarget, setOpening, cancel: cancelAnimation },
       fit: { enterFit, exitFit, takeOver: () => (interactedRef.current = true) },
       look: { onThemeChange: handleThemeChange, onBackgroundGridChange },
       history,
@@ -626,85 +644,87 @@ const CanvasEngine = ({
       document={documentCommands}
       objectActions={objectActions}
     >
-      <CanvasLookProvider
-        look={look}
-        themes={themes}
-        themeOverride={shownTheme}
-        themeGrid={themeGrid}
-        // The grid picker shows only when the host takes its changes; the theme picker always works.
-        setTheme={controller.look.setTheme}
-        setBackgroundGrid={onBackgroundGridChange && controller.look.setBackgroundGrid}
-      >
-        <CanvasTimeProvider atoms={timeAtoms} generated={generated}>
-          <CanvasEditingProvider atoms={editingAtoms} commands={controller.editing}>
-            <CanvasGestureProvider
-              displayScene={displayScene}
-              blocked={blocked}
-              createFrame={createFrame}
-              landing={landing}
-              dropHull={dropHull}
-              landedScene={landedScene}
-              handlers={handlers}
-              bounds={bounds}
-              viewport={viewport}
-              measured={measured}
-              navigating={navigating}
-              opening={opening}
-              onHandlePointerDown={onHandlePointerDown}
-              onPortPointerDown={onPortPointerDown}
-              onEndPointerDown={onEndPointerDown}
-              onPointPointerDown={onPointPointerDown}
-              onMidpointPointerDown={onMidpointPointerDown}
-              onPointContextMenu={onPointContextMenu}
-              onEndContextMenu={onEndContextMenu}
-              onVertexPointerDown={onVertexPointerDown}
-              onParamPointerDown={onParamPointerDown}
-              onVertexMidpointPointerDown={onVertexMidpointPointerDown}
-              onBendPointerDown={onBendPointerDown}
-              removePoint={removePoint}
-              menu={menu}
-              closeMenu={closeMenu}
-              menuAnchorRef={menuAnchorRef}
-            >
-              <SceneLookContext.Provider value={look}>
-                <Shell classNames={classNames} transparent={transparent}>
-                  <div
-                    ref={rootRef}
-                    tabIndex={0}
-                    className={mx(
-                      '@container/canvas relative grow h-full overflow-clip outline-none touch-none select-none',
-                      // A dark theme's `dark` class paints its own surface, which a transparent canvas must not show.
-                      transparent ? 'bg-transparent' : 'bg-base-surface',
-                      // A theme with a mode takes it over the app's, for everything over the canvas.
-                      look.tone === 'dark' && 'dark',
-                      (tool.kind === 'hand' || commandHeld) && 'cursor-grab',
-                      tool.kind === 'node' && !commandHeld && 'cursor-crosshair',
-                    )}
-                    style={
-                      look.tone === 'light'
-                        ? { ...LIGHT_MODE, ...NEU_STYLE, contain: 'strict' }
-                        : { ...NEU_STYLE, contain: 'strict' }
-                    }
-                    data-testid='scene-view'
-                    data-mode={look.tone === 'theme' ? undefined : look.tone}
-                    onPointerDown={onBackgroundPointerDown}
-                    onPointerMove={onScenePointerMove}
-                    onPointerUp={onPointerUp}
-                    // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
-                    onPointerCancel={cancelDrag}
-                    onPointerLeave={() => updateHover(undefined)}
-                    onDoubleClick={onDoubleClick}
-                    onContextMenu={onContextMenu}
-                    onKeyDown={onKeyDown}
-                  >
-                    {children}
-                  </div>
-                </Shell>
-              </SceneLookContext.Provider>
-            </CanvasGestureProvider>
-          </CanvasEditingProvider>
-        </CanvasTimeProvider>
-      </CanvasLookProvider>
+      <ViewScaleContext.Provider value={viewScaleOf}>
+        <CanvasLookProvider
+          look={look}
+          themes={themes}
+          themeOverride={shownTheme}
+          themeGrid={themeGrid}
+          // The grid picker shows only when the host takes its changes; the theme picker always works.
+          setTheme={controller.look.setTheme}
+          setBackgroundGrid={onBackgroundGridChange && controller.look.setBackgroundGrid}
+        >
+          <CanvasTimeProvider atoms={timeAtoms} generated={generated}>
+            <CanvasEditingProvider atoms={editingAtoms} commands={controller.editing}>
+              <CanvasGestureProvider
+                displayScene={displayScene}
+                blocked={blocked}
+                createFrame={createFrame}
+                landing={landing}
+                dropHull={dropHull}
+                landedScene={landedScene}
+                handlers={handlers}
+                bounds={bounds}
+                viewport={viewport}
+                measured={measured}
+                navigating={navigating}
+                opening={opening}
+                onHandlePointerDown={onHandlePointerDown}
+                onPortPointerDown={onPortPointerDown}
+                onEndPointerDown={onEndPointerDown}
+                onPointPointerDown={onPointPointerDown}
+                onMidpointPointerDown={onMidpointPointerDown}
+                onPointContextMenu={onPointContextMenu}
+                onEndContextMenu={onEndContextMenu}
+                onVertexPointerDown={onVertexPointerDown}
+                onParamPointerDown={onParamPointerDown}
+                onVertexMidpointPointerDown={onVertexMidpointPointerDown}
+                onBendPointerDown={onBendPointerDown}
+                removePoint={removePoint}
+                menu={menu}
+                closeMenu={closeMenu}
+                menuAnchorRef={menuAnchorRef}
+              >
+                <SceneLookContext.Provider value={look}>
+                  <Shell classNames={classNames} transparent={transparent}>
+                    <div
+                      ref={rootRef}
+                      tabIndex={0}
+                      className={mx(
+                        '@container/canvas relative grow h-full overflow-clip outline-none touch-none select-none',
+                        // A dark theme's `dark` class paints its own surface, which a transparent canvas must not show.
+                        transparent ? 'bg-transparent' : 'bg-base-surface',
+                        // A theme with a mode takes it over the app's, for everything over the canvas.
+                        look.tone === 'dark' && 'dark',
+                        (tool.kind === 'hand' || commandHeld) && 'cursor-grab',
+                        tool.kind === 'node' && !commandHeld && 'cursor-crosshair',
+                      )}
+                      style={
+                        look.tone === 'light'
+                          ? { ...LIGHT_MODE, ...NEU_STYLE, contain: 'strict' }
+                          : { ...NEU_STYLE, contain: 'strict' }
+                      }
+                      data-testid='scene-view'
+                      data-mode={look.tone === 'theme' ? undefined : look.tone}
+                      onPointerDown={onBackgroundPointerDown}
+                      onPointerMove={onScenePointerMove}
+                      onPointerUp={onPointerUp}
+                      // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
+                      onPointerCancel={cancelDrag}
+                      onPointerLeave={() => updateHover(undefined)}
+                      onDoubleClick={onDoubleClick}
+                      onContextMenu={onContextMenu}
+                      onKeyDown={onKeyDown}
+                    >
+                      {children}
+                    </div>
+                  </Shell>
+                </SceneLookContext.Provider>
+              </CanvasGestureProvider>
+            </CanvasEditingProvider>
+          </CanvasTimeProvider>
+        </CanvasLookProvider>
+      </ViewScaleContext.Provider>
     </CanvasServicesProvider>
   );
 };

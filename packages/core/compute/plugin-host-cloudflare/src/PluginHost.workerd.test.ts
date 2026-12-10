@@ -55,6 +55,7 @@ import {
   InspectEvent,
   MakeSession,
   Nest,
+  NestProbe,
   OtherSkill,
   RecordThenDelegate,
   ResolveRegistry,
@@ -196,6 +197,7 @@ describe('PluginHost', () => {
       expect(messages[0].meta).toMatchObject({ pid: 'minted' });
     });
 
+    // Cancellation is cooperative: the handler sees its signal abort and returns what it did.
     test("aborts the handler's cancellation signal when the caller cancels", async ({ expect }) => {
       const result = await makeHost().invoke(
         { operationKey: String(Inspect.meta.key), input: { waitForCancel: true } },
@@ -216,6 +218,20 @@ describe('PluginHost', () => {
       const [first, second] = [await invoke(), await invoke()];
       expect(first).toMatchObject({ ok: true });
       expect(first).toEqual(second);
+    });
+
+    // The invoked handler gets every service of the invocation; an operation it runs in process gets only what it
+    // declares, as any host runs it.
+    test('an in-process nested operation gets a fresh context of what it declares', async ({ expect }) => {
+      const result = await makeHost().invoke({ operationKey: String(NestProbe.meta.key), input: {} }, {}, {});
+      expect(result).toMatchObject({
+        ok: true,
+        output: {
+          outer: { capabilities: true, trace: true, operations: true, cancellation: true, registry: true },
+          // What a handler reaches without declaring it stays: `Operation.Service` and compute's optional reads.
+          inner: { capabilities: false, trace: false, operations: true, cancellation: true, registry: true },
+        },
+      });
     });
 
     // operation-service derives a nested invocation's seed from the parent's stream, and the parent continues on it.

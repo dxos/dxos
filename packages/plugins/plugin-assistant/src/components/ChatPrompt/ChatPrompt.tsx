@@ -19,6 +19,8 @@ import React, {
 } from 'react';
 
 import * as AppHooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
 import { type AiContext } from '@dxos/assistant';
@@ -42,7 +44,7 @@ import type { ActionGraphProps } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import type * as Util from '@dxos/react-ui/Util';
-import { objectLinks, pendingText } from '@dxos/ui-editor';
+import { createObjectLinkResolver, objectLinks, pendingText } from '@dxos/ui-editor';
 import { type Merge } from '@dxos/util';
 
 import { insertMention, mentionText, useAttachFile, useChatKeymapExtensions, useObjectMentions } from '#hooks';
@@ -324,8 +326,15 @@ export const ChatPrompt = ({
   const canSend = hasText && context != null && !queueFull && pending.length === 0;
 
   const extensions = useMemo(
-    () => [keymapExtensions, pendingText(), objectLinks(), attachmentAnchors(), commandsExtension, emptinessExtension],
-    [keymapExtensions, commandsExtension, emptinessExtension],
+    () => [
+      keymapExtensions,
+      pendingText(),
+      objectLinks({ resolve: db && createObjectLinkResolver(db) }),
+      attachmentAnchors(),
+      commandsExtension,
+      emptinessExtension,
+    ],
+    [keymapExtensions, commandsExtension, emptinessExtension, db],
   );
 
   // Submits while a turn is running too: the agent's input queue is feed state, so the prompt is
@@ -383,6 +392,8 @@ export const ChatPrompt = ({
         onPasteCapture={handlePaste}
       >
         {chatModel && <ChatMcpErrors chatModel={chatModel} />}
+        {/* Aspects of the conversation other plugins add (its budget, say), above the editor. */}
+        {chat && <Surface.Surface type={AppSurface.PromptAspect} data={{ subject: chat }} />}
         <ChatAttachments
           pending={pending}
           failed={failed}

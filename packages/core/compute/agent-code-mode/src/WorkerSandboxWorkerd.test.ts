@@ -14,7 +14,8 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Filter, Obj, Type } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Database, Feed, Filter, Obj, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, SpaceId } from '@dxos/keys';
@@ -22,6 +23,7 @@ import { DXN, SpaceId } from '@dxos/keys';
 import { EffectDialect } from './dialect-effect.ts';
 import { type SandboxOperation } from './Dialect.ts';
 import { evaluate } from './eval-tool.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 import * as WorkerSandboxWorkerd from './WorkerSandboxWorkerd.ts';
 import { serve } from './WorkerSandboxWorkerdEntry.ts';
@@ -111,7 +113,7 @@ const setup = async () => {
   const builder = new EchoTestBuilder();
   await builder.open();
   onTestFinished(async () => void (await builder.close()));
-  const peer = await builder.createPeer({ types: [Task] });
+  const peer = await builder.createPeer({ types: [Task, Feed.Feed] });
   const db = await peer.createDatabase();
 
   const loaded: WorkerSandboxWorkerd.WorkerCode[] = [];
@@ -140,7 +142,11 @@ const setup = async () => {
       loader,
       runtime: { modules: { [WorkerSandboxWorkerd.RUNTIME_MODULE]: { js: '' } } },
     }),
-    echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+    echo: () => ({
+      DataService: peer.host.dataService,
+      QueryService: peer.host.queryService,
+      FeedService: peer.host.feedService,
+    }),
     refresh: async () => {
       refreshes++;
     },
@@ -151,7 +157,12 @@ const setup = async () => {
       },
     }),
   });
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
+  const { manager, dispose } = await makeProcessManager();
+  onTestFinished(dispose);
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations(db)),
+    Context.add(Process.ManagerService, manager),
+  );
 
   /** What the code printed, or its failure, as the model would read either. */
   const run = (code: string) =>
@@ -277,5 +288,29 @@ describe('worker sandbox in a workerd isolate', () => {
       yield* print('read');
     `);
     expect(output).toContain(`Space ${other} is outside this sandbox`);
+  });
+
+  test('refuses a feed read and a feed write that name another space', async () => {
+    const { db, run } = await setup();
+    const feed = db.add(Feed.make());
+    await db.flush();
+    const other = SpaceId.random();
+    // The client names the space in every feed call, so code that builds a handle for another space reaches the host.
+    const elsewhere = `(yield* Database.Service).db._getOrCreateFeedHandle('echo://${other}/${feed.id}')`;
+
+    const read = await run(`
+      const handle = ${elsewhere};
+      yield* Effect.promise(() => handle.fetchObjectsJSON());
+      yield* print('read');
+    `);
+    expect(read).toContain(`Space ${other} is outside this sandbox`);
+
+    const removed = await run(`
+      const handle = ${elsewhere};
+      yield* Effect.promise(() => handle.delete(['${feed.id}']));
+      // A failed removal is kept on the handle rather than thrown.
+      yield* print(handle.error?.message ?? 'removed');
+    `);
+    expect(removed).toContain(`Space ${other} is outside this sandbox`);
   });
 });

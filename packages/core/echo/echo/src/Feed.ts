@@ -767,7 +767,9 @@ export const readBranch = <T extends Entity.Unknown | Entity.Snapshot>(
  * of its first block on the path, with the content of its latest one. Resume with {@link getLocalCursor}
  * of the last item of a page.
  *
- * @performance O(1) to build; a page reads every block of the path.
+ * @performance O(1) to build. A page with a `limit` reads the blocks of its items and those it passes on the
+ * way to them; without one, every block of the path. With `forks`, every page also reads the feed's branch and
+ * fork records, which the limit does not bound.
  */
 export const walk = <F extends Filter.Any>(
   feed: Feed,

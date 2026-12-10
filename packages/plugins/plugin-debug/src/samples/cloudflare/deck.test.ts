@@ -5,8 +5,10 @@
 import { describe, test } from 'vitest';
 
 import { DSL, GridEngine } from '@dxos/diagram';
+import { normalizeTemplate, placeRegions, splitRegions } from '@dxos/react-ui-slides/dialect';
 
 import { DIAGRAMS, SLIDES, diagramCommands, diagramPage, diagramTitle, slideTitle } from './deck.ts';
+import { TEMPLATES } from './templates.ts';
 
 describe('the studio deck', () => {
   test('names each diagram once, and each slide once', ({ expect }) => {
@@ -35,6 +37,25 @@ describe('the studio deck', () => {
       const slide = SLIDES.find(({ markdown }) => markdown.includes(`{{${id}}}`));
       expect(diagramTitle(id)).toBe(slide && slideTitle(slide));
     }
+  });
+
+  test('lays every slide out on a page, and fills only cells the page has', ({ expect }) => {
+    for (const { id, markdown, template } of SLIDES) {
+      // A grid of cells is a page of the deck, so no slide lays one out in its own text.
+      expect(markdown, id).not.toMatch(/<(Grid|Cell)\b/);
+      if (!template) {
+        continue;
+      }
+      const page = TEMPLATES[template];
+      expect(normalizeTemplate(page), template).toBe(page);
+      const { unplaced, issues } = placeRegions(page, splitRegions(markdown).regions);
+      expect(issues, id).toEqual([]);
+      expect(unplaced, id).toEqual([]);
+    }
+    // No page is kept that no slide is laid out on.
+    expect([...new Set(SLIDES.flatMap(({ template }) => (template ? [template] : [])))].sort()).toEqual(
+      Object.keys(TEMPLATES).sort(),
+    );
   });
 
   describe.each(DIAGRAMS)('$id', (diagram) => {

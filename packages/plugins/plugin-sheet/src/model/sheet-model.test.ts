@@ -115,6 +115,36 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
+  test('opens over a cell whose row is not in the sheet, shows the rest, and places it and what refers to it once the row returns', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load; past that, only the sync can place the cell.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
+    await graph.open();
+    await functionsLoaded;
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    Obj.update(sheet, (sheet) => {
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))] = { value: 'kept' };
+      sheet.cells[`${sheet.columns[0]}@unknown`] = { value: 21 };
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))] = {
+        value: `=${sheet.columns[0]}@unknown*2`,
+      };
+    });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    expect(model.getValue(addressFromA1Notation('A1'))).toBe('kept');
+
+    const row = sheet.rows.length;
+    Obj.update(sheet, (sheet) => {
+      sheet.rows.push('unknown');
+    });
+    await expect.poll(() => model.getValue({ row, col: 0 })).toBe(21);
+    await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(42);
+  });
+
   test('cut and paste moves a formula in the sheet, and it computes where it lands', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
@@ -143,6 +173,126 @@ describe('SheetModel', () => {
     model.setValue(addressFromA1Notation('A1'), 5);
     await synced.wait();
     expect(model.getValue(addressFromA1Notation('C1'))).toBe(10);
+  });
+
+  test('a row another writer appends leaves pasted formulas and the formulas a cut moved computing', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load, which drops the clipboard, so the test starts after.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
+    await graph.open();
+    await functionsLoaded;
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('A2'), 0);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.copy({ from: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('B2'));
+    model.cut({ from: addressFromA1Notation('A1') });
+    model.paste(addressFromA1Notation('C1'));
+
+    const synced = new Trigger();
+    onTestFinished(Obj.subscribe(sheet, () => synced.wake()));
+    Obj.update(sheet, (sheet) => {
+      sheet.rows.push('appended');
+    });
+    await synced.wait();
+    model.setValue(addressFromA1Notation('A2'), 3);
+    expect(model.getValue(addressFromA1Notation('B1'))).toBe(2);
+    expect(model.getValue(addressFromA1Notation('B2'))).toBe(6);
+  });
+
+  test('a copy-paste stores the pasted formulas, and leaves the formulas that refer to the pasted cells', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load, which drops the clipboard, so the test starts after.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
+    await graph.open();
+    await functionsLoaded;
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('A2'), 3);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.setValue(addressFromA1Notation('C3'), '=A3+1');
+    model.copy({ from: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('B2'));
+    model.copy({ from: addressFromA1Notation('A2') });
+    model.paste(addressFromA1Notation('A3'));
+
+    model.reset();
+    model.setValue(addressFromA1Notation('A2'), 4);
+    model.setValue(addressFromA1Notation('A3'), 5);
+    expect(model.getValue(addressFromA1Notation('B2'))).toBe(8);
+    expect(model.getValue(addressFromA1Notation('C3'))).toBe(6);
+  });
+
+  test('a cut-paste stores the formulas that refer to the cut cells as the engine rewrote them', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load, which drops the clipboard, so the test starts after.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
+    await graph.open();
+    await functionsLoaded;
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    model.setValue(addressFromA1Notation('A1'), 1);
+    model.setValue(addressFromA1Notation('B1'), '=A1*2');
+    model.setValue(addressFromA1Notation('D1'), '=A1+B1');
+    model.setValue(addressFromA1Notation('E1'), '=$A$1+10');
+    model.cut({ from: addressFromA1Notation('A1'), to: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('A3'));
+
+    model.reset();
+    model.setValue(addressFromA1Notation('A3'), 4);
+    expect(model.getValue(addressFromA1Notation('B3'))).toBe(8);
+    expect(model.getValue(addressFromA1Notation('D1'))).toBe(12);
+    expect(model.getValue(addressFromA1Notation('E1'))).toBe(14);
+  });
+
+  test('a paste stores what another model on the graph copied or cut, at the size it was', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load, which drops the clipboard, so the test starts after.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
+    await graph.open();
+    await functionsLoaded;
+
+    const model = new SheetModel(graph, Sheet.make({ rows: 5, columns: 5 }));
+    await model.open();
+    onTestFinished(() => void model.close());
+    const other = new SheetModel(graph, Sheet.make({ rows: 5, columns: 5 }));
+    await other.open();
+    onTestFinished(() => void other.close());
+
+    model.copy({ from: addressFromA1Notation('A1') });
+    other.setValue(addressFromA1Notation('A1'), 3);
+    other.setValue(addressFromA1Notation('B1'), '=A1*2');
+    other.copy({ from: addressFromA1Notation('A1'), to: addressFromA1Notation('B1') });
+    model.paste(addressFromA1Notation('A2'));
+    other.setValue(addressFromA1Notation('C1'), 7);
+    other.cut({ from: addressFromA1Notation('C1') });
+    model.paste(addressFromA1Notation('C3'));
+
+    model.reset();
+    other.reset();
+    model.setValue(addressFromA1Notation('A2'), 5);
+    expect(model.getValue(addressFromA1Notation('B2'))).toBe(10);
+    expect(model.getValue(addressFromA1Notation('C3'))).toBe(7);
+    expect(other.getValue(addressFromA1Notation('C1'))).toBe(null);
   });
 
   test('a cut that a later write aborts leaves its cells in place, with a second model on the sheet', async () => {

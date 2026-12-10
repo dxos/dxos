@@ -4,6 +4,7 @@
 
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -17,6 +18,7 @@ import {
   addStyle,
   convertList,
   getFormatting,
+  insertTable,
   removeBlockquote,
   removeCodeblock,
   removeLink,
@@ -512,6 +514,21 @@ describe('removeCodeblock', () => {
     removeCodeblock,
     '> 1. one\n>\n> 2. two',
   );
+});
+
+describe('insertTable', () => {
+  test('a new table is three columns by three rows of empty cells, on the line of the cursor', ({ onTestFinished }) => {
+    const view = new EditorView({
+      state: EditorState.create({ doc: 'Above.\n\n\nBelow.', selection: { anchor: 8 }, extensions: markdownLanguage }),
+    });
+    onTestFinished(() => view.destroy());
+    insertTable(view);
+    expect(view.state.doc.toString()).to.equal(
+      ['Above.', '', '|  |  |  |', '| --- | --- | --- |', '|  |  |  |', '|  |  |  |', '', 'Below.'].join('\n'),
+    );
+    // The cursor is in the first cell, where typing starts.
+    expect(view.state.selection.main.head).to.equal('Above.\n\n| '.length);
+  });
 });
 
 describe('getFormatting', () => {

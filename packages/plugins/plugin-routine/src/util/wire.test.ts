@@ -113,4 +113,34 @@ describe('wire', () => {
       expect(typeof blank.scaffold).toBe('function');
     });
   });
+
+  // EDGE runs a Script itself, reading its source on every run, so a remote trigger left on the function an earlier
+  // deploy published must come back to the Script or it keeps running what was published then.
+  test('a remote trigger goes back from the function its Script was published as to the Script', ({ expect }) => {
+    const script = Script.make({ name: 'Pipeline' });
+    const published = Operation.serialize(
+      Operation.make({
+        meta: { key: DXN.make('com.example.operation.pipeline'), name: 'Pipeline' },
+        input: Schema.Void,
+        output: Schema.Void,
+      }),
+    );
+    Obj.update(published, (published) => {
+      published.source = Ref.make(script);
+    });
+    const remote = Trigger.make({ spec: Trigger.specTimer('0 9 * * *'), remote: true });
+    const local = Trigger.make({ spec: Trigger.specTimer('0 9 * * *') });
+    const routine = makeRoutine({
+      name: 'R',
+      spec: { kind: 'runnable', runnable: Ref.make(script) },
+      triggers: [Ref.make(remote), Ref.make(local)],
+    });
+    Obj.update(remote, (remote) => {
+      remote.runnable = Ref.make(published);
+    });
+
+    wireTriggers(routine);
+    expect(remote.runnable?.target).toBe(script);
+    expect(local.runnable?.target).toBe(script);
+  });
 });

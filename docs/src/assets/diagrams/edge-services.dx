@@ -1,0 +1,14 @@
+diagram flow=right
+node Trigger "Trigger" ref="packages/core/compute/compute/src/types/Trigger.ts"
+node Operation "Operation" ref="packages/core/compute/compute/src/Operation.ts"
+node Contract "Contract" ref="packages/core/compute/compute/src/Service.ts"
+node Provider "Provider" ref="packages/core/compute/compute/src/Service.ts"
+node Plugin "Plugin" ref="packages/sdk/app-framework/src/common/capabilities.ts"
+node Requirement "Requirement" ref="packages/core/compute/compute/src/ServiceBroker.ts"
+node Host "Host" ref="packages/core/compute/compute/src/ServiceBroker.ts"
+edge Trigger -> Operation "invokes"
+edge Operation depends-on Contract "requires"
+edge Provider implements Contract
+edge Plugin one-to-many Provider "contributes"
+edge Provider one-to-many Requirement
+edge Host -> Requirement "satisfies"

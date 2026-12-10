@@ -23,7 +23,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import { ProcessNotFoundError, type RemoteProcessManager } from '@dxos/compute-runtime';
-import { handOffWorkingSet } from '@dxos/compute-runtime/protocol';
+import { handOffWorkingSet } from '@dxos/compute-runtime';
 import { ProcessProtocolCodec, RemoteProcessHandle } from '@dxos/compute-runtime/remote-process';
 import * as Agent from '@dxos/compute/Agent';
 import type * as Operation from '@dxos/compute/Operation';

@@ -5,8 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import { insertReferences } from '@dxos/assistant/Extraction';
-import { type Ref } from '@dxos/echo';
-import { type ContentBlock } from '@dxos/types';
+import { Obj, type Ref } from '@dxos/echo';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { type EntityLookup } from '../types/lookup.ts';
 import { DEFAULT_STAGE_MODEL } from '../types/pipeline-config.ts';
@@ -103,6 +103,47 @@ export const linkEntities = async (text: string, lookup: EntityLookup): Promise<
   }
   const { quotes } = await resolveEntities(text, lookup);
   return quotes.length > 0 ? insertReferences(text, { references: quotes }) : text;
+};
+
+/**
+ * Links every transcript block of `message`: matched entities become inline `[noun](echo:///<id>)` links in
+ * `text` (which renderers read) and `references`; the rest become `candidates`. Returns `message` itself
+ * when nothing changed, else a copy with the same id, sender and metadata.
+ */
+export const linkTranscriptMessage = async (
+  message: Message.Message,
+  lookup: EntityLookup,
+): Promise<Message.Message> => {
+  let changed = false;
+  const blocks = await Promise.all(
+    message.blocks.map(async (block) => {
+      if (block._tag !== 'transcript' || isLinked(block.text)) {
+        return block;
+      }
+      const { references, quotes, candidates } = await resolveEntities(block.text, lookup);
+      if (references.length === 0 && candidates.length === 0) {
+        return block;
+      }
+      changed = true;
+      return {
+        ...block,
+        text: quotes.length > 0 ? insertReferences(block.text, { references: quotes }) : block.text,
+        ...(references.length > 0 && { references }),
+        ...(candidates.length > 0 && { candidates }),
+      };
+    }),
+  );
+  if (!changed) {
+    return message;
+  }
+
+  return Obj.make(Message.Message, {
+    id: message.id,
+    sender: message.sender,
+    created: message.created,
+    properties: message.properties,
+    blocks,
+  });
 };
 
 /**

@@ -23,6 +23,7 @@ import {
   UnifiedProcessManager,
   Verifier,
 } from '@dxos/compute-runtime';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
@@ -35,6 +36,8 @@ import { log } from '@dxos/log';
 // Explicit import so the emitted `.d.ts` references the package via its public
 // alias instead of a relative `node_modules` path (TS2883).
 import { OperationInvoker } from '@dxos/operation';
+
+import * as HostMachine from '#host-machine';
 
 import { Capabilities } from '../common/index.ts';
 import { Capability, Plugin } from '../core/index.ts';
@@ -51,6 +54,8 @@ import { layerIdb } from './idb-key-value-store.ts';
 // 2. Collects all contributed {@link Service.AnyProvider}s and builds a
 //    {@link LayerStack} whose {@link ServiceBroker} drives process-scoped
 //    service resolution; specs contributed later are added to the live stack.
+//    The broker also searches and resolves through every contributed
+//    {@link Capabilities.ServiceRegistry}, read live.
 // 3. Wires a reactive {@link OperationHandlerSet} that tracks
 //    {@link Capabilities.OperationHandler} contributions and invalidates its
 //    cached merge when new handlers register.
@@ -111,6 +116,25 @@ const ProcessManagerSpec = Service.provide(Process.ManagerService, {
 });
 
 /**
+ * The machines each compute process can run commands on: this platform's host, where it can start processes, then
+ * every contributed {@link Capabilities.MachineProvider}. Read per process, so a provider contributed after boot is seen
+ * by the next process; per process, so whatever one spawns on the host ends with it.
+ */
+const MachineServiceSpec = Service.provide(MachineService.MachineService, {
+  lifecycle: 'process',
+  requires: [Capability.Service],
+  make: () =>
+    Layer.unwrap(
+      Effect.map(Capability.Service, (capabilities) =>
+        MachineService.layer([
+          ...(HostMachine.provider ? [HostMachine.provider] : []),
+          ...capabilities.getAll(Capabilities.MachineProvider),
+        ]),
+      ),
+    ),
+});
+
+/**
  * A {@link Process.Manager} that is the stack's {@link Process.ManagerService}, resolved on first use: building it
  * resolves the host's remote manager, which may need services (the client) that are not ready at activation.
  * The process tree reads empty until then.
@@ -160,6 +184,7 @@ export default Capability.makeModule(
     const traceSinkContributions = yield* Capabilities.TraceSink;
     const operationHandlerContributions = yield* Capabilities.OperationHandler;
     const remoteTraceMonitorContributions = yield* Capabilities.RemoteTraceMonitor;
+    const registryContributions = yield* Capabilities.ServiceRegistry;
     // Startup soft-ordering makes same-pass providers visible here; specs contributed later (a
     // plugin enabled after boot) join the live stack through the subscription below.
     const providers = providerContributions.get();
@@ -224,10 +249,14 @@ export default Capability.makeModule(
     );
 
     const layerStack = new LayerStack.LayerStack({
-      layers: [processManagerProvider, ProcessManagerSpec, ...providers],
+      layers: [processManagerProvider, ProcessManagerSpec, MachineServiceSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
-    const serviceBroker = layerStack.getServiceBroker();
+    // Registries are read per request, so one a plugin contributes after boot is searched without a rebuild.
+    const serviceBroker = ServiceBroker.compose(
+      layerStack.getServiceBroker(),
+      ServiceBroker.fromRegistries(() => registryContributions.get()),
+    );
 
     // The stack extends built slices in place, so admitting a late spec costs no live service.
     const rejectedProviders = new WeakSet<Service.AnyProvider>();

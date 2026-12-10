@@ -25,19 +25,44 @@ what it did to the trace feed.
 
 ## Model
 
-Compute has four parts, and each has a page of its own:
+Compute is a small set of parts. Operations are the work, services are what the work relies on, and hosts are where
+both run.
 
-- [Operations](/docs/edge/concepts/operations/) covers the unit of work. You define an operation once, by its key and
-  its schemas, and a handler does the work. Callers find it by key, and the invoker checks the input and output
-  against the schemas.
-- [Processes](/docs/edge/concepts/processes/) covers one run of an operation. A process gets the services its
-  operation declares, such as the space's database, storage of its own and the space's secrets. It has a state that
-  the app can watch, and it can hibernate while it waits and resume later, on the same device or on EDGE.
-- [Triggers](/docs/edge/concepts/triggers/) covers what starts an operation without anyone asking. A trigger is an
-  ECHO object. It fires on a schedule, when objects matching a query change, or when a feed gets new items. It also
-  fires when an email or an HTTP request arrives, or when something invokes it directly.
-- [Traces](/docs/edge/concepts/traces/) covers the record of what a process did. Durable trace events are kept in a
-  feed in the space. Live progress goes to the devices watching.
+### The parts
+
+Each part has one job:
+
+| Part      | What it is                                                                         | See                                            |
+| --------- | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Operation | A named act with an input and output schema. A handler does its work                        | [Operations](/docs/edge/concepts/operations/) |
+| Process   | One run of an operation, with a state, a lifetime and a trace                      | [Processes](/docs/edge/concepts/processes/)   |
+| Trigger   | An ECHO object that starts an operation when something happens                    | [Triggers](/docs/edge/concepts/triggers/)     |
+| Trace     | The record of what a process did                                                   | [Traces](/docs/edge/concepts/traces/)         |
+| Service   | A dependency that code holds, built by a provider for a lifecycle                  | [Services](/docs/edge/concepts/services/)     |
+| Host      | A runtime that runs processes and builds services, such as the app or EDGE         | [Where compute runs](#where-compute-runs)      |
+| Plugin    | A package that contributes operations, service providers and types                 | PLEX's [Plugins](/docs/plex/concepts/plugins/) |
+| Authority | Who a process acts as and the grants it holds, which admit or refuse each call     | [Processes](/docs/edge/concepts/processes/#authority) |
+
+<Diagram name="edge-compute-model" alt="A person, a trigger and an agent invoke an operation. A handler handles the operation, and a function, a script, an agent and a planned service method are each a kind of handler. The operation runs as a process, which writes a trace and which an authority admits. The handler requires services, which a host builds. A plugin contributes operations and services." />
+
+The callers at the top left invoke the operation, and the process below it is one run. To its right, a handler does
+the work, and the four kinds of handler sit under it. The service method is dashed because it is planned. The
+handler's dashed arrow leads to the services it requires, which the host builds and a plugin contributes.
+
+### How the parts relate
+
+The parts connect in one chain, from a caller to a host:
+
+1. A caller, which is a person, an agent or a trigger, invokes an operation by its key.
+2. The operation runs as a process. The process writes a trace, and its authority admits or refuses each call it makes.
+3. The operation's handler requires services, and the process gets them from its host.
+4. A plugin contributes the operations and the service providers, and each host builds the providers it needs.
+
+**Operations and services.** An operation is an act, which callers name by key, and each call becomes a process that
+the system records. A **service** is a dependency, which code holds and a host builds for its lifecycle.
+
+An operation requires services, and an operation is not a service. See [Services](/docs/edge/concepts/services/) for
+how the two meet.
 
 **Agents.** An **agent** is a process too, a model in a loop that calls operations as tools. By default an agent's
 chats run on EDGE, so the agent keeps working while every device is offline. It reaches models through EDGE's AI
@@ -49,7 +74,7 @@ their bundles, which Composer loads. See [Publishing a plugin](/docs/plex/publis
 
 ## Where compute runs
 
-Compute runs in three places:
+A **host** is a runtime that runs processes and builds the services they require. Compute has three hosts:
 
 | Where                       | What runs there                                                              | While                         |
 | --------------------------- | ---------------------------------------------------------------------------- | ----------------------------- |
@@ -58,6 +83,23 @@ Compute runs in three places:
 | EDGE                        | Remote triggers, operations deployed to EDGE, and agents' chats              | Always, whether a device is online or not |
 
 The app shows local and EDGE processes in one list. See [Processes](/docs/edge/concepts/processes/).
+
+### One definition on every host
+
+Operations and services are portable. You write an operation or a service contract once, in `@dxos/compute`, and the
+app, its workers and EDGE all run the same definition.
+
+<Diagram name="edge-compute-hosts" alt="The same definitions run as a process in the app and as a process on EDGE. In each host, the process requires services from that host's service broker, which binds each one to a local provider or to the host's own database. The app's broker can also bind a service to EDGE's broker remotely." />
+
+In each host, a process asks its **service broker** for the services it requires. The broker binds each one to a
+provider in the same host, to something the host supplies itself, such as the database, or to a host further away.
+
+- A call crosses from one host to another as data. Its input and output are schemas, so the process on the far side
+  decodes the same values.
+- A consumer holds the same service whether its provider is in the same host or in another one. Only the broker knows
+  which.
+- What differs between hosts is what each one can supply. The app has the UI and the device's copy of the space. EDGE
+  is always online, and it can hold a secret on the space's behalf.
 
 ## Behavior
 
@@ -73,3 +115,5 @@ The app shows local and EDGE processes in one list. See [Processes](/docs/edge/c
   access level. See HALO's [Spaces and membership](/docs/halo/concepts/spaces-membership/).
 - The AI service sends prompts and space content to the model provider a request names.
 - An operation that runs on EDGE needs every ECHO type it uses to be known there. Its definition lists them.
+- Not everything moves between hosts. A handler never gets the UI, and on EDGE a plugin reaches another plugin's
+  service only for one call at a time. See [Services](/docs/edge/concepts/services/).

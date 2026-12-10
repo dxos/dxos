@@ -53,15 +53,19 @@ export const ensureChannelChat = Effect.fnUntraced(function* ({
   title,
 }: EnsureChannelChatProps) {
   const key = AgentChannels.chatKey(channel.id, thread);
-  const match = yield* findChat(agent, key);
+  // Independent reads run together: each is a round trip to the space, and they sit on a first reply's path.
+  const [match, declared] = yield* Effect.all([findChat(agent, key), channelSkills(channel)], {
+    concurrency: 'unbounded',
+  });
   if (match) {
-    yield* bindChannelSkills(match, channel);
+    yield* bindChannelSkills(match, declared);
     return match;
   }
 
   // Read before the new chat exists: `Agent.loadSession` resolves the agent's latest chat.
-  const objects = yield* loadAgentObjects(agent);
-  const skills = yield* sessionSkills(agent);
+  const [objects, skills] = yield* Effect.all([loadAgentObjects(agent), sessionSkills(agent)], {
+    concurrency: 'unbounded',
+  });
 
   const feed = yield* Database.add(TrajectoryStore.makeFeed());
   const chat = yield* Database.add(
@@ -85,7 +89,6 @@ export const ensureChannelChat = Effect.fnUntraced(function* ({
   const runtime = yield* Effect.context<Database.Service>();
   const AiContext = yield* Effect.promise(aiContextRuntime);
   const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-  const declared = yield* channelSkills(channel);
   yield* Effect.promise(() =>
     binder.bind({
       skills: [...skills, ...declared],
@@ -132,8 +135,7 @@ const channelSkills = Effect.fnUntraced(function* (channel: Channel.Channel) {
 });
 
 /** Binds the channel's skills to a chat made before the channel declared them; a skill already bound is skipped. */
-const bindChannelSkills = Effect.fnUntraced(function* (chat: Agent.Session, channel: Channel.Channel) {
-  const skills = yield* channelSkills(channel);
+const bindChannelSkills = Effect.fnUntraced(function* (chat: Agent.Session, skills: Ref.Ref<Skill.Skill>[]) {
   if (skills.length === 0) {
     return;
   }
@@ -147,8 +149,9 @@ const bindChannelSkills = Effect.fnUntraced(function* (chat: Agent.Session, chan
 const handler: Operation.WithHandler<typeof AgentOperation.EnsureChannelChat> = AgentOperation.EnsureChannelChat.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ agent: agentRef, channel: channelRef, thread, title }) {
-      const agent = yield* Database.load(agentRef);
-      const channel = yield* Database.load(channelRef);
+      const [agent, channel] = yield* Effect.all([Database.load(agentRef), Database.load(channelRef)], {
+        concurrency: 'unbounded',
+      });
       const chat = yield* ensureChannelChat({ agent, channel, thread, title });
       return { chat: Ref.make(chat), feed: chat.feed };
     }),

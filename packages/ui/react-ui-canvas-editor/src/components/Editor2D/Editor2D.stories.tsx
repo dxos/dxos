@@ -222,6 +222,52 @@ export const Readonly: Story = {
   },
 };
 
+/** The radial menu on a locked scene: only Copy is shown; unlocked, every command is back and a submenu opens its arc. */
+export const ReadonlyRadial: Story = {
+  args: { depth: 0, liveDepth: 1, fixture: 'basic', readonly: true, contextMenu: 'radial' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const view = await canvas.findByTestId('scene-view');
+    const node = await waitFor(() => {
+      const found = view.querySelector('[data-node-id]');
+      if (!found) {
+        throw new Error('No node is drawn yet.');
+      }
+      return found;
+    });
+    const centreOf = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+    };
+    const open = async () => {
+      await fireEvent.contextMenu(node, { ...centreOf(node), button: 2 });
+      return screen.findByRole('menu', { name: 'Menu' });
+    };
+    const labels = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.getAttribute('aria-label'));
+
+    // 1. Locked, the ring holds Copy alone: no command that edits the scene, and no submenu that can not open.
+    const locked = await open();
+    await expect(labels(locked)).toEqual(['Copy']);
+    await fireEvent.keyDown(locked, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Menu' })).toBeNull());
+
+    // 2. Unlocked, the whole ring is back.
+    await userEvent.click(await canvas.findByTestId('palette-readonly'));
+    const unlocked = await open();
+    await expect(labels(unlocked)).toEqual(['Undo', 'Redo', 'Paste', 'Copy', 'Delete', 'Arrange', 'Group', 'Edit']);
+
+    // 3. Pointing at a submenu opens its arc.
+    const arrange = within(unlocked).getByRole('menuitem', { name: 'Arrange' });
+    await fireEvent.pointerMove(document.body, { ...centreOf(arrange), buttons: 0 });
+    await waitFor(() => expect(arrange).toHaveAttribute('aria-expanded', 'true'));
+    await expect(await screen.findByRole('menuitem', { name: 'Bring to front' })).toBeVisible();
+    await fireEvent.keyDown(unlocked, { key: 'Escape' });
+  },
+};
+
 /** A view nested in the root: drill into C and back out; `liveDepth` sets how many levels render live. */
 export const NestedSimple: Story = {
   args: { depth: 0, liveDepth: 1, fixture: 'nested' },

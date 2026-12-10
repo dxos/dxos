@@ -12,6 +12,7 @@ import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as Skill from '@dxos/compute/Skill';
 import { Collection, Database, Filter, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken, Connection } from '@dxos/link';
@@ -66,10 +67,10 @@ describe('weather MCP hand-off', () => {
             // Step three: the add, as the task text tells the session to make it.
             {
               parts: [
-                ScriptedLanguageModel.toolCall(
-                  Operation.toolName(SkillManagerSkill.Operations.AddMcpConnection),
-                  () => ({ url: target.server, name: 'weather' }),
-                ),
+                ScriptedLanguageModel.toolCall(Skill.toolName(SkillManagerSkill.Operations.AddMcpConnection), () => ({
+                  url: target.server,
+                  name: 'weather',
+                })),
               ],
             },
             // Step four: the tool exists on this turn only if the session connected the server it

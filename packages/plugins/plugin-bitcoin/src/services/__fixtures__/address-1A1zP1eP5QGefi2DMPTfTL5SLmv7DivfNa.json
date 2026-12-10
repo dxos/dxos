@@ -1,0 +1,17 @@
+{
+  "address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+  "chain_stats": {
+    "funded_txo_count": 83663,
+    "funded_txo_sum": 5774016643,
+    "spent_txo_count": 0,
+    "spent_txo_sum": 0,
+    "tx_count": 67686
+  },
+  "mempool_stats": {
+    "funded_txo_count": 0,
+    "funded_txo_sum": 0,
+    "spent_txo_count": 0,
+    "spent_txo_sum": 0,
+    "tx_count": 0
+  }
+}

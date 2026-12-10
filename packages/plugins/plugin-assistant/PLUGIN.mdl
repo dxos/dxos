@@ -236,6 +236,14 @@ feat F-1: AI Chat
   req F-1.5:
     when: a request fails
     then: the error offers "Try again", which runs the request again without showing the prompt twice
+  req F-1.6:
+    when: user stops a turn
+    then: the prompt goes back into the prompt box only if the agent had not accepted it; an accepted
+      prompt stays in the thread as a cancelled turn and the prompt box stays empty
+  req F-1.7:
+    when: a prompt waits in the agent's queue behind a running turn
+    then: its "Send now" action stops the running turn and sends that prompt next, with the other
+      waiting prompts behind it in the order they had
 ```
 
 ```mdl
@@ -359,6 +367,15 @@ feat F-10: Read-only Host
   req F-10.3:
     when: the host contributes `ReadOnly`
     then: nothing sends an AI request to EDGE, runs or resumes an agent turn, or provisions a companion chat
+```
+
+```mdl
+feat F-11: Prompt and Tool Call Aspects
+  uses: [Chat, ChatPanel]
+
+  req F-11.1: The prompt renders a `PromptAspect` surface slot above its editor, with the chat as its subject, so another plugin can show an aspect of the conversation (its budget) there.
+  req F-11.2: Each tool call row in the thread, and the header of a run holding a single call, renders a `ToolCallAspect` surface slot after its label, keyed by the call's `toolCallId`, so another plugin can show an aspect of the call (its cost) there.
+  req F-11.3: A slot with no contribution renders nothing and takes no space.
 ```
 
 ## Acceptance
@@ -530,7 +547,8 @@ test QA-3: The prompt carries context, commands and the agent's settings
     - name: Compose a message with mentions
       do: Add "Rich Burdon" with "+" > "Add an object…", then mention "Prompt redesign spec" and
         "Q4 roadmap" with "@".
-      expect: each object shows in the prompt as a chip; Context does not change while composing
+      expect: each object shows in the prompt as a chip that leads with the object's icon; Context does
+        not change while composing
     - name: Attach a file
       do: Add a file with "+" > "Add files…".
       expect: the file is listed as attaching until it is stored, then shows as a chip where it was added
@@ -1060,7 +1078,123 @@ decision D-37: QA-9 records code mode finding a skill with `search` before it ac
     - A storybook chat: it does not run Composer's code mode engine, which the host supplies.
 ```
 
+```mdl
+decision D-38: Code mode's `search` also lists plugins that are installed but not enabled, from their config (name, description, tags), each marked as not enabled. The agent cannot enable one: `ask-to-enable-plugin` hands it the `plugin-prompt` surface to put in its reply, and the user's click on that card enables the plugin and reports it as the next turn, telling the agent to enable the plugin's skills.
+  date: 2026-12-05
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.2, F-5.5]
+  why: A disabled plugin contributes no skills or operations, so a search over those never found the capability the user lacked. Enabling a plugin reshapes the user's workspace, so it stays the user's decision, taken on the card the Plugin Manager skill already uses. The list comes from the registry plugin's `queryDisabledPlugins`, found by key, so a host without the registry plugin (an agent running outside the app window) gets no plugins rather than an error.
+  rejected:
+    - Letting the agent call `enablePlugins`: it would change the workspace without the user's approval.
+    - Listing the skills a disabled plugin would contribute: they exist only once it activates.
+```
+
+```mdl
+decision D-39: Stopping a turn puts the prompt back into the prompt box only when the turn was cancelled before the agent accepted the prompt. After acceptance the prompt box stays empty and the prompt stays in the thread as a cancelled turn.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [F-1.6]
+  why: An accepted prompt is already part of the conversation, so restoring it leaves the same text in two places and risks sending again a prompt that was already acted on, possibly in part.
+```
+
+```mdl
+decision D-40: The agent has accepted a prompt once the chat model's request has handed it over (`Agent.submitPrompt` returned). `ChatModel.cancel` reports the request it stopped before that as `withdrawn`, and the chat restores only that prompt; a synthetic request is never restored. A stop that lands while the prompt is being handed over counts as not accepted. Fills in [D-39].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.6]
+  why: Until the hand-over the prompt exists only in this client's outbox, and the stop drops that row, so the prompt box is the only place left for the text. The chat used to restore the last prompt whenever a turn was streaming, which is exactly when the agent already had it.
+  rejected:
+    - Reading the row's delivery status in the view: the feed's copy of a prompt lags the hand-over, so a prompt the agent holds can still read as sent.
+    - Making the hand-over uninterruptible so a stop is never ambiguous: a hand-over that hangs would then hang the stop.
+    - Not restoring when the stop lands during the hand-over: the reader's text could be lost, which is worse than showing it twice.
+```
+
+```mdl
+decision D-41: User messages in the chat have a "send now" option.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [F-1.7]
+```
+
+```mdl
+decision D-42: "Send now" is an action on a prompt that waits in the agent's queue behind a running turn (delivery `delivered`). It stops the running turn as Stop does, restores no draft, and sends that prompt next; the other waiting prompts follow it in the order they had. Fills in [D-41].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: A message the agent already read has nothing left to send, and one typed while the agent is idle is sent at once, so a queued prompt is the only user message the option can act on. It sits in the prompt's toolbar beside Remove, the other action a queued prompt has.
+  rejected:
+    - A "send now" mode of the Send button that interrupts with the text being typed: the title names user messages, which are rows of the thread.
+    - Dropping the other waiting prompts: the reader asked for one prompt to go first, not for the rest to be withdrawn.
+```
+
+```mdl
+decision D-43: `ChatModel.sendNow` withdraws every waiting prompt from the agent's queue and sends them again through the outbox, the chosen one first, so each gets a new thread row. Fills in [D-42].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: A stopped process's queue is discarded by the process that replaces it, so a prompt left in it would be lost, and the queue is append-only, so nothing can be moved to its head. The withdrawn entries are hidden in the thread at once, since the feed's view drops them a query later and the same text would otherwise show twice.
+  rejected:
+    - A reorder verb in the agent's queue: it changes the session process and the agent protocol on both runtimes for one chat action.
+    - Sending only the chosen prompt again: the replacement process discards the others.
+```
+
+```mdl
+decision D-44: An object reference shown as a chip inside text leads with the referenced object's icon, before its label. The icon is resolved from the object in one generic way, not per type, and a chip whose object is not loaded or has no icon shows no icon.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-45: The chip's icon is the one `Obj.getIcon` answers for the object, loaded through the chat's database once the chip is drawn; the label stays the text the author wrote. It applies to chips in the prompt and in the thread, block references included. Fills in [D-44].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: The chip is drawn from the link's text alone, before the object is loaded, so the icon can only arrive after it; `Obj.getIcon` reads the type's icon annotation, which every type already declares for its other surfaces.
+  rejected:
+    - A placeholder icon while the object loads or when it has none: it reads as a broken glyph and shifts the label twice.
+    - Replacing the label with the object's current name: the author's wording in a sentence is theirs.
+```
+
 ---
+
+```mdl
+decision D-46: Each tool call row in the thread shows what the call spent on paid services.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.2]
+```
+
+```mdl
+decision D-47: A budget strip by the prompt shows what the conversation has spent against its budget.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.1]
+```
+
+```mdl
+decision D-48: Cost and budget are injected into the assistant as surfaces, the way the status bar takes its items: the assistant exposes slots and knows nothing of budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-49: The slots are the generic `AppSurface.PromptAspect` and `AppSurface.ToolCallAspect` roles. The prompt's sits above the editor; the call's sits after the row's label, passed to the package's `ToolWidget` as `renderCallAspect` by a `toolkit` entry the plugin layers over the registry, as it does for `surface` and `lane`. Fills in [D-48].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1, F-11.2, F-11.3]
+  why: react-ui-assistant cannot depend on app-framework, so the Surface is rendered by plugin-assistant and handed down as a render function; roles in app-toolkit let a plugin fill them without depending on plugin-assistant.
+  rejected:
+    - A cost field on `ContentBlock.ToolResult`: the cost comes from the broker's trace, keyed by `toolCallId`, so the transcript needs no new field.
+    - Roles defined in plugin-assistant: the budget plugin would depend on the assistant to fill them.
+```
 
 ## Appendix: Extension Definitions
 

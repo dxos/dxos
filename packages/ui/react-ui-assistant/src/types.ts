@@ -50,6 +50,8 @@ export type ChatThreadEvent =
   | { type: 'open-fork'; thread: string }
   /** Withdraw a prompt the agent has not taken up (its delivery row's remove). */
   | { type: 'remove-prompt'; id: string }
+  /** Stop the running turn and send a queued prompt next (its delivery row's send now). */
+  | { type: 'send-now'; id: string }
   /** A person chose one of a request block's options (allow or refuse an agent's tool call). */
   | { type: 'respond'; messageId: string; requestId: string; optionId: string };
 

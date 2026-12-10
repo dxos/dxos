@@ -3,12 +3,17 @@
 //
 
 import { type Port } from '@dxos/scene';
-import { type Hue } from '@dxos/ui-types';
+import { type Hue, hues } from '@dxos/ui-types';
+
+/** The theme hue a stored name stands for (a type's icon annotation holds a plain string), if it is one. */
+export const toHue = (name: string | undefined): Hue | undefined => hues.find((hue) => hue === name);
 
 /** A property shown on a full card. */
 export type HypercubeProperty = {
   label: string;
   value: string;
+  /** When a node's properties set it, its card lays them out in two columns: `start` on the left, `end` on the right. */
+  column?: 'start' | 'end';
 };
 
 /** An object in the graph, as the viewer displays it. */
@@ -22,6 +27,8 @@ export type HypercubeNode = {
   /** Icon color; usually one hue per type so cards of a type read as a set. */
   hue?: Hue;
   description?: string;
+  /** Names the card's open button; a node without it has none, since not every node stands for something to open. */
+  openLabel?: string;
   properties?: readonly HypercubeProperty[];
   /**
    * Outbound ports in display order, one per reference property or relation type; ids match `HypercubeEdgeGroup.port`.

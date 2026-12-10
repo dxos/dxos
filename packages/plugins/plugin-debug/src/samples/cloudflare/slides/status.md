@@ -5,7 +5,7 @@ layout: 'default'
 
 # What's built, and what's next
 
-<Grid cols="3" align="center">
+::a1::
 
 <Card icon="check-circle" tone="success">
 
@@ -17,6 +17,9 @@ layout: 'default'
 - Plugin registry
 
 </Card>
+
+::b1::
+
 <Card icon="arrow-circle-right" tone="info">
 
 ### Next
@@ -27,6 +30,9 @@ layout: 'default'
 - Access finer than a space
 
 </Card>
+
+::c1::
+
 <Card icon="wrench" tone="warning">
 
 ### In progress
@@ -36,5 +42,3 @@ layout: 'default'
 - Moving onto Agents SDK, Workflows, Secrets Store
 
 </Card>
-
-</Grid>
