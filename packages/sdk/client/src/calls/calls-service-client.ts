@@ -83,23 +83,30 @@ export class CallsServiceClient {
     return oldest?.id;
   }
 
-  /** How many are in the meeting now, the agent included; undefined when this EDGE does not proxy session reads. */
+  /**
+   * How many are in the meeting now, the agent included; undefined when calls-service cannot say, because it does not
+   * proxy session reads or RealtimeKit refused one.
+   */
   async countMeetingParticipants(ctx: Context, meetingId: string): Promise<number | undefined> {
-    let session: string;
+    let session: { id: string } | null;
     try {
-      session = (
-        await this.#call(ctx, ActiveSession, 'GET', `/meetings/${encodeURIComponent(meetingId)}/active-session`)
-      ).id;
+      session = await this.#call(
+        ctx,
+        Schema.NullOr(ActiveSession),
+        'GET',
+        `/meetings/${encodeURIComponent(meetingId)}/active-session`,
+      );
     } catch (error) {
-      // calls-service answers 404 for a route it does not proxy, and 502 when RealtimeKit refuses, as it does for a
-      // meeting with no session.
-      if (error instanceof EdgeCallFailedError && error.status === 404) {
+      // calls-service answers 404 for a route it does not proxy, and 502 for any RealtimeKit refusal, a rate limit or an
+      // outage included, so neither is an empty room.
+      if (error instanceof EdgeCallFailedError && (error.status === 404 || error.status === 502)) {
         return undefined;
       }
-      if (error instanceof EdgeCallFailedError && error.status === 502) {
-        return 0;
-      }
       throw error;
+    }
+    // calls-service answers null for a meeting nobody is in.
+    if (!session) {
+      return 0;
     }
     let count = 0;
     for (let page = 1; page <= MAX_PARTICIPANT_PAGES; page++) {
@@ -108,7 +115,7 @@ export class CallsServiceClient {
         ctx,
         SessionParticipants,
         'GET',
-        `/sessions/${encodeURIComponent(session)}/participants?${query}`,
+        `/sessions/${encodeURIComponent(session.id)}/participants?${query}`,
       );
       // A session lists everyone who joined it; only those who have not left are in the call.
       count += participants.filter((participant) => participant.left_at == null).length;
@@ -123,9 +130,16 @@ export class CallsServiceClient {
   async #listMeetings(ctx: Context, title: string): Promise<readonly Meeting[]> {
     const query = new URLSearchParams({ search: title, status: 'ACTIVE', per_page: '50' });
     const meetings = await this.#call(ctx, Schema.Array(Meeting), 'GET', `/meetings?${query}`);
-    return meetings
-      .filter((meeting) => meeting.title === title)
-      .toSorted((left, right) => (left.created_at ?? '').localeCompare(right.created_at ?? ''));
+    return (
+      meetings
+        .filter((meeting) => meeting.title === title)
+        // A meeting with no creation time sorts last and ties break on the id, so every device picks the same oldest.
+        .toSorted(
+          (left, right) =>
+            (left.created_at ?? '\uffff').localeCompare(right.created_at ?? '\uffff') ||
+            left.id.localeCompare(right.id),
+        )
+    );
   }
 
   async #oldestOrCreate(ctx: Context, title: string, meetings: readonly Meeting[]): Promise<string> {

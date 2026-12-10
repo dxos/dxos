@@ -51,6 +51,17 @@ describe('CallsServiceClient', () => {
     expect(requests.at(-1)?.body).toEqual({ custom_participant_id: 'device' });
   });
 
+  test('a meeting with no creation time is never taken for the oldest', async ({ expect }) => {
+    const { client } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [
+        { id: 'undated', title: 'echo:/room' },
+        { id: 'dated', title: 'echo:/room', created_at: '2026-11-10T10:00:00Z' },
+      ],
+    });
+
+    expect(await client.findCallRoomMeeting(ctx, 'echo:/room')).toBe('dated');
+  });
+
   test('joiners without a meeting id converge on the oldest meeting with the title', async ({ expect }) => {
     const { client, requests } = fakeEdge({
       'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [
@@ -156,11 +167,16 @@ describe('CallsServiceClient', () => {
   });
 
   test('a meeting with no session has nobody in it', async ({ expect }) => {
-    // calls-service answers 502 when RealtimeKit refuses the call, which it does for a meeting with no session.
+    const { client } = fakeEdge({ 'GET /meetings/meeting-1/active-session': null });
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(0);
+  });
+
+  test('a refused session read leaves the count unknown rather than zero', async ({ expect }) => {
+    // calls-service answers 502 for any RealtimeKit refusal: a rate limit or an outage, not an empty room.
     const { client } = fakeEdge({
       'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'refused', status: 502 }),
     });
-    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(0);
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBeUndefined();
   });
 
   test('an EDGE without the session routes cannot count', async ({ expect }) => {

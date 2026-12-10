@@ -141,6 +141,46 @@ describe('CallManager', () => {
     await manager.close();
   });
 
+  test("re-checks the room's meeting while alone, in case a racer's meeting was listed late", async ({ expect }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const { manager, joins, room } = await setup();
+      manager.setRoomId(ROOM_ID);
+      await manager.join();
+      expect(joins).toHaveLength(1);
+
+      room.meeting = 'meeting-racer';
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() => expect(joins).toHaveLength(2));
+      expect(joins[1].options.meetingId).toBe('meeting-racer');
+      expect(isOpen(joins[1])).toBe(true);
+
+      await manager.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("does not re-check the room's meeting once someone else is in its meeting", async ({ expect }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const { manager, joins, room, found } = await setup();
+      manager.setRoomId(ROOM_ID);
+      await manager.join();
+      meetingOf(joins[0]).setRemoteParticipants([{ id: 'remote-peer', customParticipantId: REMOTE_DEVICE }]);
+      const lookups = found.length;
+
+      room.meeting = 'meeting-racer';
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(found).toHaveLength(lookups);
+      expect(joins).toHaveLength(1);
+
+      await manager.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("stays in its meeting when the room's oldest cannot be joined", async ({ expect }) => {
     const { manager, joins } = await setup({ roomMeeting: 'meeting-gone', unreachable: 'meeting-gone' });
     manager.setRoomId(ROOM_ID);
@@ -283,6 +323,8 @@ type SetupOptions = {
 };
 
 const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOptions = {}) => {
+  // What calls-service answers for the room's meeting; a test changes it to stand in for a racer's late listing.
+  const room = { meeting: roomMeeting };
   const registry = AtomRegistry.make();
   // Each join request, and the meeting its token opened if calls-service let it join.
   const joins: Join[] = [];
@@ -313,7 +355,7 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
     },
     findRoomMeeting: async (roomId) => {
       found.push(roomId);
-      return roomMeeting ?? joins.at(-1)?.meetingId;
+      return room.meeting ?? joins.at(-1)?.meetingId;
     },
     countMeetingParticipants: async (meetingId) => {
       counted.push(meetingId);
@@ -321,5 +363,5 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
     },
   });
   await manager.open();
-  return { manager, media, joins, registry, found, counted };
+  return { manager, media, joins, registry, found, counted, room };
 };

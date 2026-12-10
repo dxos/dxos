@@ -1280,3 +1280,33 @@ decision D-76: A call is transcribed while its agent is in the RealtimeKit roste
     - Drop the activity and read the agent alone: on prod every transcription runs in a tab, so other participants would see it as off and start duplicates.
     - Keep the call-wide on/off flag: it stays on after the agent or the starting tab has gone.
 ```
+
+```mdl
+decision D-77: Any participant can write any key of the call's session store, so one can rename another device's tile or raise its hand; RealtimeKit's store does not report who wrote a key, and no check here can tell a spoofed name from a real one. Each participant is a member of the room's space or a guest it invited, and the agent's tile is named Kai whatever the store says. A client older than [D-74] builds its tiles and the audio it plays from swarm presence, so it neither shows nor plays a newer client, even in the same meeting, while a newer client shows and plays an older one. Fills in [D-74], [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3]
+  why: Review of this PR: the swarm let each peer publish only its own state, and the PR's safety notes understated what an older client loses.
+  source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-78: The lobby counts the room's meeting every 15 s, only while the page is visible and at once when it becomes visible again, one count at a time, dropping a count for a room it has since left. calls-service answers null for a meeting with no session, which counts as nobody; any other refusal leaves the count unknown, so the lobby shows none. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5.3]
+  why: Review of this PR: each count calls RealtimeKit's REST API, whose account-wide limit (1,200 requests in 5 minutes) also serves joins, and about ten lobbies polling every 5 s would spend it. calls-service answers 502 for a rate limit or an outage as well as for an idle meeting, so 502 read as zero showed a live room as empty.
+  source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-79: A device still alone in its meeting asks calls-service for the room's meeting again 5 s and 15 s after joining, so a racer's meeting that the search listed late still brings the two together; a meeting with no creation time sorts last, ties breaking on its id. RealtimeKit's active speaker counts only for a remote device in the roster: this device's own speech or an unknown peer clears it. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.2]
+  why: Review of this PR: the swarm kept correcting peers toward the advertised meeting for the whole call, where one check after joining does not; and an active speaker kept after self spoke left the last remote speaker ringing while this device talked.
+  source: https://github.com/dxos/dxos/pull/14824
+```

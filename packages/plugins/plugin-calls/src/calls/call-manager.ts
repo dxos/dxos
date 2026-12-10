@@ -6,7 +6,7 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
-import { Event, synchronized } from '@dxos/async';
+import { Event, scheduleTask, synchronized } from '@dxos/async';
 import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
 import { Context, Resource } from '@dxos/context';
@@ -61,6 +61,9 @@ export type CallManagerOptions = {
   /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
 };
+
+/** When a device still alone in its meeting asks calls-service for the room's meeting again, after joining. */
+const ROOM_MEETING_RECHECKS = [5_000, 15_000];
 
 /** How long the lobby trusts the room's meeting it resolved; a room changes meeting only when the old one ends. */
 const PEEK_MEETING_TTL = 60_000;
@@ -399,6 +402,7 @@ export class CallManager extends Resource {
     if (generation !== this.#joinGeneration) {
       return;
     }
+    this.#scheduleRoomMeetingRechecks(generation, roomId);
 
     this.roomJoined.emit({ roomId });
   }
@@ -429,6 +433,29 @@ export class CallManager extends Resource {
         await this.#connect(generation, roomId, current);
       }
     }
+  }
+
+  /**
+   * RealtimeKit's meeting search can list a racer's new meeting only after this device checked, which would leave the
+   * two apart for the whole call, so a device still alone in its meeting asks again. The checks belong to this
+   * meeting's context: a leave or a move ends them.
+   */
+  #scheduleRoomMeetingRechecks(generation: number, roomId: string): void {
+    const ctx = this.#callCtx;
+    if (!ctx) {
+      return;
+    }
+    for (const delay of ROOM_MEETING_RECHECKS) {
+      scheduleTask(ctx, () => this._recheckRoomMeeting(generation, roomId), delay);
+    }
+  }
+
+  @synchronized
+  private async _recheckRoomMeeting(generation: number, roomId: string): Promise<void> {
+    if (generation !== this.#joinGeneration || this._media._getState().remoteParticipants.length > 0) {
+      return;
+    }
+    await this.#convergeOnRoomMeeting(generation, roomId);
   }
 
   /**

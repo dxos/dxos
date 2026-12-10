@@ -328,11 +328,15 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     this.#emit();
   }
 
+  /** The active speaker is a remote device; when this device or a peer outside the roster speaks, no tile rings. */
   #onActiveSpeaker(meeting: RealtimeKitMeeting, peerId: string): void {
+    if (this.#meeting !== meeting) {
+      return;
+    }
     const device = meeting
       .getRemoteParticipants()
       .find((participant) => participant.id === peerId)?.customParticipantId;
-    if (this.#meeting !== meeting || !device || device === this._state.activeSpeaker) {
+    if (device === this._state.activeSpeaker) {
       return;
     }
     this._state.activeSpeaker = device;

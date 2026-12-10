@@ -223,7 +223,9 @@ describe('MediaService', () => {
     await media.close();
   });
 
-  test('names the active speaker by device and forgets one that left', async ({ expect }) => {
+  test('names the active speaker by device and clears it for self, an unknown peer or one that left', async ({
+    expect,
+  }) => {
     const { media, meeting, registry } = await setup();
     meeting.setRemoteParticipants([
       { id: 'peer-1-session', customParticipantId: 'peer-1' },
@@ -233,7 +235,15 @@ describe('MediaService', () => {
     meeting.emitActiveSpeaker('peer-2-session');
     expect(registry.get(media.activeSpeaker)).toBe('peer-2');
 
+    // This device's own speech, or a peer not in the roster, is no remote speaker.
+    meeting.emitActiveSpeaker('self-peer');
+    expect(registry.get(media.activeSpeaker)).toBeUndefined();
+
+    meeting.emitActiveSpeaker('peer-2-session');
     meeting.emitActiveSpeaker('unknown-session');
+    expect(registry.get(media.activeSpeaker)).toBeUndefined();
+
+    meeting.emitActiveSpeaker('peer-2-session');
     expect(registry.get(media.activeSpeaker)).toBe('peer-2');
 
     meeting.setRemoteParticipants([{ id: 'peer-1-session', customParticipantId: 'peer-1' }]);
