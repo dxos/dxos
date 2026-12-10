@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'vitest';
 
 import * as Skill from '@dxos/compute/Skill';
+import * as Template from '@dxos/compute/Template';
 import { Obj } from '@dxos/echo';
 import { InboxStage } from '@dxos/pipeline-email';
 import { Text } from '@dxos/schema';
@@ -43,6 +44,15 @@ describe('PipelineSkill', () => {
     expect(PipelineSkill.REFERENCE).toContain(INBOX_DIGEST.trimEnd());
     const named = [...PipelineSkill.REFERENCE.matchAll(/InboxStage\.([a-z]\w*)/g)].map(([, name]) => name);
     expect(named.filter((name) => !(name in InboxStage))).toEqual([]);
+  });
+
+  // A chat agent (not code mode) gets an enabled skill's instructions through `formatSkills`, which renders them with
+  // `Template.process` (Handlebars): the rule and the example must survive that rendering whole.
+  test('a chat agent that enables the skill reads the Source.feed rule and the InboxStage example', () => {
+    const rendered = Template.process(PipelineSkill.make().instructions.source.peek()?.content ?? '');
+    expect(rendered).toContain('never the whole feed');
+    expect(rendered).toContain('InboxStage.tasks({ taskSet })');
+    expect(rendered).toContain(INBOX_DIGEST.trim());
   });
 
   test('offers the conversion of an existing routine beside the creation of a new pipeline', () => {

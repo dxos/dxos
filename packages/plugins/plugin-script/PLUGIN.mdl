@@ -1973,6 +1973,30 @@ decision D-91: The Pipeline skill points mail pipelines at `@dxos/pipeline-email
   rejected: [`@dxos/pipeline-support`'s stages — the app does not serve that package to scripts; keeping the recipes as code to paste — each copy drifts and loses the rules]
 ```
 
+```mdl
+decision D-92: A pipeline the agent writes must use stages, not do its work in the sink.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-93: writeScript's advice (`adviseScript`) gains two pipeline cases, returned beside the saved script as before: per-item work (a write, an operation call, a model call, `buildContactGraph`) inside the arguments of a `Pipeline.run` that is the first step of its chain, so no stage comes before it; and a stream built with `Stream.fromIterable` over a whole-feed `Feed.query` read whose chain does per-item work. A whole-feed read used only for context, or a recount whose chain writes nothing per item, gets no advice. Fills in [D-92].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript]
+  why: A chat agent asked to extract contacts and orgs streamed the whole feed into a `Pipeline.run` whose sink did all the work, which `loopsOverFeed` let through because the script does call `Pipeline.run`.
+  rejected: [refusing to save the script — the advice design leaves the user free to ask for another shape; a TypeScript parser — the package ships none and `typescript` is too large to load in the app, so the check matches parentheses over the text and a narrow set of calls]
+```
+
+```mdl
+decision D-94: A chat agent (not code mode) already gets the Source.feed rule and the InboxStage example: an enabled skill's instructions reach its system prompt through `formatSkills`, which renders them with Handlebars, and writeScript's description carries the script format. A test renders the Pipeline skill's instructions as that path does. Fills in [D-92].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The user's pasted script came from the chat agent, and the code-mode prompt change did not cover that path.
+```
+
 ---
 
 ## Appendix: Extension Definitions
