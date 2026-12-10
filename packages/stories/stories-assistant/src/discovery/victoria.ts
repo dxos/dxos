@@ -105,9 +105,9 @@ const clip = yield* Effect.match(generator.generate({ prompt: 'Victoria, BC harb
 });
 yield* print(clip);`;
 
-/** One `eval` call with a program, and what the model says before it. */
-const step = (say: string, code: string): ScriptedLanguageModel.ScriptedTurn => ({
-  parts: [ScriptedLanguageModel.text(say), ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, { code })],
+/** One `eval` call with a program and the title the chat shows for it, and what the model says before it. */
+const step = (say: string, title: string, code: string): ScriptedLanguageModel.ScriptedTurn => ({
+  parts: [ScriptedLanguageModel.text(say), ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, { title, code })],
   delay: THINKING,
 });
 
@@ -182,6 +182,7 @@ export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (reque
     case 0:
       return step(
         "I'll find each piece through the service broker, starting with a free geocoder for Victoria.",
+        'Locate Victoria',
         locate,
       );
     case 1:
@@ -190,17 +191,20 @@ export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (reque
       }
       return step(
         `Victoria is at ${latitude}, ${longitude}. Next, a weather forecast for the weekend, from whichever registry has one.`,
+        'Forecast the weekend weather',
         forecast(latitude, longitude),
       );
     case 2:
       return step(
         `The weekend is ${dates.join(' and ') || 'next Saturday and Sunday'}. I'll check BC holidays and the rate to Canadian dollars.`,
+        'Check holidays and the exchange rate',
         holidaysAndRate(dates),
       );
     case 3: {
       const rate = match(checked, /1 USD = ([\d.]+) CAD/);
       return step(
         `${rate ? `1 USD buys ${rate} CAD. ` : ''}For places to visit, I'll run the cheapest Google Maps scraper on the Apify Store, capped at 10 places.`,
+        'Find places to visit',
         scrape,
       );
     }
@@ -209,16 +213,18 @@ export const victoriaModel: ScriptedLanguageModel.ScriptedTurnGenerator = (reque
         const reason = match(scraped, /run failed: (.+)/);
         return step(
           `The Apify run failed${reason ? ` (${reason})` : ''}, so nothing was charged. I fall back to the free BC geocoder for attractions nearby.`,
+          'Find attractions nearby',
           places(latitude ?? '', longitude ?? ''),
         );
       }
       return step(
         `Apify found ${attractions.length} attractions for $${scrapedCost}, among them ${attractions.slice(0, 2).join(' and ')}. ${TEASER_SAY}`,
+        'Make a teaser clip',
         teaser,
       );
     }
     case 5:
-      return fellBack ? step(TEASER_SAY, teaser) : answer();
+      return fellBack ? step(TEASER_SAY, 'Make a teaser clip', teaser) : answer();
     default:
       return answer();
   }

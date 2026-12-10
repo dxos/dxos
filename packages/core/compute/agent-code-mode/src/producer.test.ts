@@ -74,7 +74,7 @@ describe('code mode', () => {
             types: [AccessToken.AccessToken, Connection.Connection],
             agent: { makeTurnProducer: makeCodeModeTurnProducer({ dialect }) },
             aiService: scriptedAiService([
-              { parts: [toolCall(EVAL_TOOL_NAME, { code })] },
+              { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] },
               { parts: [text('It is sunny in Paris.')] },
             ]),
           }),
@@ -121,7 +121,14 @@ describe('turn cap', () => {
           aiService: scriptedAiService((request) => {
             offered.push(request.tools);
             return request.tools.length > 0
-              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
               : { parts: [text('I could not create the project.')] };
           }),
         }),
@@ -157,7 +164,14 @@ describe('turn cap', () => {
             offeredAfterCap.push(request.tools);
             const calls = offeredAfterCap.filter((tools) => tools.length === 0).length;
             return request.tools.length > 0 || calls === 1
-              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
               : { parts: [text('I could not create the project.')] };
           }),
         }),
@@ -377,7 +391,7 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               const code = steps[index];
               return code === undefined
                 ? { parts: [text('Scored and noted.')] }
-                : { parts: [toolCall(EVAL_TOOL_NAME, { code })] };
+                : { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] };
             }),
           }),
         ),
@@ -424,6 +438,7 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             {
               parts: [
                 toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
                   code:
                     `const Enable = yield* Database.resolve('${keyOf(EnableSkills)}');\n` +
                     "yield* Operation.invoke(Enable, { keys: ['com.example.skill.notes'] });\n" +
@@ -434,7 +449,10 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             },
             {
               parts: [
-                toolCall(EVAL_TOOL_NAME, { code: "yield* Database.resolve('dxn:com.example.operation.missing');" }),
+                toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
+                  code: "yield* Database.resolve('dxn:com.example.operation.missing');",
+                }),
               ],
             },
             { parts: [text('Noted.')] },

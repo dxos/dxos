@@ -121,7 +121,8 @@ export const make = (): Skill.Skill =>
         workspace: \`yield*\` each Effect (\`await\` does not compile), and write no wrapper, \`import\` or
         \`require\`. Only what you \`print\` comes back. Each call is a fresh program, so do the whole job —
         resolve, query, change, print — in as few calls as you can. Print the values you need, not whole lists,
-        and stay on the objects the request names.
+        and stay on the objects the request names. Give each call a short \`title\` that says what it does in the
+        user's terms (e.g. "Count mail per company"); the user sees it in place of the code.
 
         ${API}
       `,

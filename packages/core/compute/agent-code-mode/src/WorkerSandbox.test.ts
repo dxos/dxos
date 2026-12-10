@@ -866,7 +866,7 @@ const setup = async () => {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code }),
+          input: JSON.stringify({ title: 'Run the program', code }),
           providerExecuted: false,
         });
       }),
