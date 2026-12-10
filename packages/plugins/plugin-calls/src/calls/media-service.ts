@@ -4,17 +4,18 @@
 
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
 
 import { DeferredTask, Event, synchronized } from '@dxos/async';
 import { type RealtimeKitMeeting, type RealtimeKitSessionApi, type RealtimeKitStore, SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
-import { CallsService, type MediaService } from '#types';
+import { CallsService, MediaService } from '#types';
 
 import { toParticipant } from './participants.ts';
 import {
-  type ActivityPayload,
+  ActivityPayload,
   type CloseReason,
   type MediaStats,
   type RemoteTrackKey,
@@ -59,6 +60,8 @@ export const presenceKey = (device: string): string => `presence:${device}`;
 export const activityKey = (key: string): string => `activity:${key}`;
 
 const PRESENCE_PREFIX = presenceKey('');
+const isPresence = Schema.is(MediaService.Presence);
+const isActivityPayload = Schema.is(ActivityPayload);
 const ACTIVITY_PREFIX = activityKey('');
 
 export type MediaServiceOptions = {
@@ -293,12 +296,10 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     const presence: Record<string, MediaService.Presence> = {};
     const activities: Record<string, ActivityPayload> = {};
     for (const [key, value] of Object.entries(store.getAll())) {
-      if (key.startsWith(PRESENCE_PREFIX) && isRecord(value)) {
-        presence[key.slice(PRESENCE_PREFIX.length)] = {
-          ...(typeof value.name === 'string' ? { name: value.name } : {}),
-          ...(typeof value.raisedHand === 'boolean' ? { raisedHand: value.raisedHand } : {}),
-        };
-      } else if (key.startsWith(ACTIVITY_PREFIX) && isJsonObject(value)) {
+      // The store holds whatever any participant wrote, so only values of the expected shape are read.
+      if (key.startsWith(PRESENCE_PREFIX) && isPresence(value)) {
+        presence[key.slice(PRESENCE_PREFIX.length)] = value;
+      } else if (key.startsWith(ACTIVITY_PREFIX) && isActivityPayload(value)) {
         activities[key.slice(ACTIVITY_PREFIX.length)] = value;
       }
     }
@@ -581,20 +582,3 @@ const sameParticipants = (
 ): boolean =>
   next.length === current.length &&
   next.every((participant, index) => PARTICIPANT_FIELDS.every((field) => participant[field] === current[index][field]));
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-type JsonValue = ActivityPayload[string];
-
-const isJsonValue = (value: unknown): value is JsonValue =>
-  value === null ||
-  typeof value === 'string' ||
-  typeof value === 'number' ||
-  typeof value === 'boolean' ||
-  (Array.isArray(value) && value.every(isJsonValue)) ||
-  isJsonObject(value);
-
-/** The store holds whatever any participant wrote, so an activity is read only when it is a JSON object. */
-const isJsonObject = (value: unknown): value is ActivityPayload =>
-  isRecord(value) && Object.values(value).every(isJsonValue);

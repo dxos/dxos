@@ -123,8 +123,8 @@ describe('CallManager', () => {
     });
 
     await store.set(activityKey('meeting'), { meetingId: 'echo://space/meeting' });
-    expect(registry.get(manager.activityAtom('meeting'))?.payload).toEqual({ meetingId: 'echo://space/meeting' });
-    expect(states.at(-1)?.activities?.meeting?.payload).toEqual({ meetingId: 'echo://space/meeting' });
+    expect(registry.get(manager.activityAtom('meeting'))).toEqual({ meetingId: 'echo://space/meeting' });
+    expect(states.at(-1)?.activities?.meeting).toEqual({ meetingId: 'echo://space/meeting' });
 
     await manager.close();
   });

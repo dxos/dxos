@@ -6,6 +6,7 @@
 
 import * as Context from 'effect/Context';
 import type * as Atom from 'effect/reactivity/Atom';
+import * as Schema from 'effect/Schema';
 
 import { type Event } from '@dxos/async';
 
@@ -43,11 +44,12 @@ export type MediaTracks = {
 };
 
 /** What a participant shares about itself with the rest of the call. */
-export type Presence = {
+export const Presence = Schema.Struct({
   /** The display name its tile shows. */
-  name?: string;
-  raisedHand?: boolean;
-};
+  name: Schema.optional(Schema.String),
+  raisedHand: Schema.optional(Schema.Boolean),
+});
+export type Presence = Schema.Schema.Type<typeof Presence>;
 
 export interface Service {
   readonly state: Atom.Atom<MediaState>;

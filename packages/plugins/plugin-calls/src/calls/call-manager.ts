@@ -29,7 +29,6 @@ import { type LocalMediaState, type MediaServiceImpl } from './media-service.ts'
 import { toCallUsers } from './participants.ts';
 import {
   type ActivityPayload,
-  type ActivityState,
   type CallState,
   type CloseReason,
   type MediaStats,
@@ -117,7 +116,7 @@ export class CallManager extends Resource {
   private readonly _videoStreamAtomFamily = Atom.family<RemoteTrackKey, Atom.Atom<MediaStream | undefined>>((key) =>
     Atom.make((get) => get(this._stateAtom).media.pulledVideoStreams[key]),
   );
-  private readonly _activityAtomFamily = Atom.family<string, Atom.Atom<ActivityState | undefined>>((key) =>
+  private readonly _activityAtomFamily = Atom.family<string, Atom.Atom<ActivityPayload | undefined>>((key) =>
     Atom.make((get) => get(this._stateAtom).call.activities?.[key]),
   );
 
@@ -228,7 +227,7 @@ export class CallManager extends Resource {
   }
 
   /** Returns a derived atom for an activity by key. */
-  activityAtom(key: string): Atom.Atom<ActivityState | undefined> {
+  activityAtom(key: string): Atom.Atom<ActivityPayload | undefined> {
     return this._activityAtomFamily(key);
   }
 
@@ -560,7 +559,7 @@ export class CallManager extends Resource {
         activeSpeaker: media.activeSpeaker,
         self,
       }),
-      activities: Object.fromEntries(Object.entries(media.activities).map(([key, payload]) => [key, { payload }])),
+      activities: media.activities,
     };
     const state = { call, media };
     this._registry.set(this._stateAtom, this.#simulation ? this.#simulation.merge(state, localUser) : state);

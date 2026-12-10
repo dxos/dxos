@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Types from 'effect/Types';
+
 import { Event } from '@dxos/async';
 import { SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
@@ -9,7 +11,7 @@ import { log } from '@dxos/log';
 
 import { type LocalMediaState } from './media-service.ts';
 import { AGENT_ID_PREFIX } from './participants.ts';
-import { type CallState, type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
+import { type CallState, type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
@@ -64,7 +66,7 @@ type SimulatedParticipant = {
     stream: MediaStream;
     on: boolean;
     /** The participant's own track record, whose `screenshareEnabled` the call reads. */
-    tracks: NonNullable<UserState['tracks']>;
+    tracks: Types.Mutable<Tracks>;
   };
 };
 
@@ -274,7 +276,7 @@ export class CallSimulation extends Resource {
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
     const screenshareTrackName = remoteTrackKey(id, 'screenshare');
-    const tracks: NonNullable<UserState['tracks']> = {
+    const tracks: Types.Mutable<Tracks> = {
       videoEnabled: !agent,
       audioEnabled: true,
       ...(share ? { screenshareEnabled: false } : {}),

@@ -2,28 +2,31 @@
 // Copyright 2025 DXOS.org
 //
 
-type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+import * as Schema from 'effect/Schema';
 
 /** A call-wide value, as plugins write it under their own key; JSON, since the meeting's session store carries it. */
-export type ActivityPayload = { readonly [key: string]: JsonValue };
+export const ActivityPayload = Schema.JsonObject;
+export type ActivityPayload = Schema.Schema.Type<typeof ActivityPayload>;
 
-/** A call-wide value in call state. */
-export type ActivityState = { payload?: ActivityPayload };
+/** What a participant publishes. */
+export const Tracks = Schema.Struct({
+  audioEnabled: Schema.optional(Schema.Boolean),
+  videoEnabled: Schema.optional(Schema.Boolean),
+  screenshareEnabled: Schema.optional(Schema.Boolean),
+});
+export type Tracks = Schema.Schema.Type<typeof Tracks>;
 
 /** One tile of the call grid. */
-export type UserState = {
+export const UserState = Schema.Struct({
   /** The participant's device (`customParticipantId`). */
-  id?: string;
-  name?: string;
-  joined?: boolean;
-  raisedHand?: boolean;
-  speaking?: boolean;
-  tracks?: {
-    audioEnabled?: boolean;
-    videoEnabled?: boolean;
-    screenshareEnabled?: boolean;
-  };
-};
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  joined: Schema.optional(Schema.Boolean),
+  raisedHand: Schema.optional(Schema.Boolean),
+  speaking: Schema.optional(Schema.Boolean),
+  tracks: Schema.optional(Tracks),
+});
+export type UserState = Schema.Schema.Type<typeof UserState>;
 
 /** The call as the UI renders it. */
 export type CallState = {
@@ -37,9 +40,9 @@ export type CallState = {
   /** Every tile: RealtimeKit's roster with each participant's shared presence, then self. */
   users?: UserState[];
   /** Call-wide values by key, from the meeting's session store. */
-  activities?: Record<string, ActivityState>;
+  activities?: Record<string, ActivityPayload>;
   /** What this device publishes. */
-  tracks?: UserState['tracks'];
+  tracks?: Tracks;
 };
 
 /** A kind of media a participant publishes; screenshare is its own kind, separate from the camera's video. */
