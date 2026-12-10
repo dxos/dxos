@@ -413,8 +413,8 @@ feat F-7: Pipeline State
   req F-7.9: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
              cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
              pipeline may have more than one trigger. The position is an `org.dxos.type.cursor` Cursor the routine
-             owns in its `cursor` field; every trigger passes it to the script as the `cursor` input, and the
-             script's `Source.feed` reads past its `max`, then writes `max` and `lastTick` when the run succeeds and
+             owns in its `cursor` field; every trigger passes it to the script as the `cursor` input, beside the
+             event that fired it as `event`, and the script's `Source.feed` reads past its `max`, then writes `max` and `lastTick` when the run succeeds and
              `lastError` when it fails. A run with no Cursor, such as a dry run, reads from the start and keeps no
              position.
   req F-7.8: Reset rewinds only this routine's Cursor and leaves the Cursors of other pipelines over the same feed.
@@ -879,6 +879,26 @@ decision D-32: F-7.6 and F-7.8 drop their "not built yet" notes, and F-7.9 state
   for: user:dmaretskyi
   affects: [F-7.6, F-7.8, F-7.9]
   why: The notes said what Reset did before the routine owned a Cursor; once Reset is built they describe behaviour the code no longer has.
+```
+
+```mdl
+decision D-33: A trigger that had no input binds `event` to the whole trigger event (`{{event}}`) beside `cursor`, and `Source.Input` declares an optional `event`. Fills in [D-27].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: A trigger with no input hands the script its event as the whole payload, and one with an input hands only the fields the input names, so binding `cursor` alone dropped the event on every run; a run on local EDGE received only `cursor`.
+  rejected: [leaving the event out, since a pipeline reads through `Source.feed` — a script that reads the item that fired it would silently get nothing]
+```
+
+```mdl
+decision D-34: Before it rewinds a remote trigger, Reset waits, for at most thirty seconds, until EDGE holds every document of the space, so EDGE's replay reads the rewound Cursor. Revises [D-31].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6]
+  why: A flush reaches only local storage. On local EDGE, Reset of a remote pipeline replayed nothing: EDGE started the replay before the rewound Cursor replicated, so the script read past the old position.
+  rejected: [rewinding the Cursor on EDGE from the trigger reset — the Cursor belongs to the routine, which EDGE does not know about]
 ```
 
 ## Appendix: Extension Definitions

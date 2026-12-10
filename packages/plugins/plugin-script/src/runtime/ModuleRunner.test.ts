@@ -1047,6 +1047,8 @@ export default Operation.make({
         expect(cursor?.spec.target.uri).toBe(Ref.make(routine).uri);
         const bound = trigger.input?.cursor;
         expect(Ref.isRef(bound) ? bound.uri : undefined).toBe(cursor ? Ref.make(cursor).uri : undefined);
+        // The event the trigger passed before it had an input still reaches the script.
+        expect(trigger.input?.event).toBe('{{event}}');
 
         yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
         takeStages();

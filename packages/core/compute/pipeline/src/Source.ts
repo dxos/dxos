@@ -23,13 +23,20 @@ export const CursorsAnnotation = Annotation.make({
 });
 
 /**
- * The input a pipeline script declares to receive its position: the `org.dxos.type.cursor` Cursor its routine owns.
+ * The input a pipeline script declares to receive its position: the `org.dxos.type.cursor` Cursor its routine owns, and
+ * the event of the trigger that ran it.
  * Typed as any object, since `@dxos/link`, which defines the Cursor, depends on this package.
  */
 export const Input = Schema.Struct({
   cursor: Ref.Ref(Obj.Unknown).pipe(
     Schema.annotate({
       description: "The pipeline's position in its source; the routine that runs the script binds it.",
+    }),
+    Schema.optional,
+  ),
+  event: Schema.Any.pipe(
+    Schema.annotate({
+      description: 'The trigger event that started the run, such as the feed item for a feed trigger.',
     }),
     Schema.optional,
   ),
