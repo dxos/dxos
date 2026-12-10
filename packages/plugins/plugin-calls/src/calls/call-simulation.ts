@@ -2,14 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Types from 'effect/Types';
+
 import { Event } from '@dxos/async';
 import { SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
-import { type CallState } from './call-swarm-synchronizer.ts';
+import { CallsService } from '#types';
+
 import { type LocalMediaState } from './media-service.ts';
-import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
+import { type CallState, type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
@@ -23,6 +26,8 @@ export type SimulatedParticipantProps = {
    * agent's synthesized voice): `true` for the default look, or a visualization id and config overrides.
    */
   avatar?: boolean | SimulatedAvatar;
+  /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
+  agent?: boolean;
 };
 
 /** An agent visualization (by id, from react-ui-experimental's `Avatar`) and overrides of its defaults. */
@@ -62,7 +67,7 @@ type SimulatedParticipant = {
     stream: MediaStream;
     on: boolean;
     /** The participant's own track record, whose `screenshareEnabled` the call reads. */
-    tracks: NonNullable<UserState['tracks']>;
+    tracks: Types.Mutable<Tracks>;
   };
 };
 
@@ -70,7 +75,7 @@ const CLOCK_INTERVAL = 100;
 
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
- * Stands in for the swarm and the SFU in stories, tests and demo recordings, where no EDGE is reachable:
+ * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
  * the manager merges them into its call and media state as if their tracks had been pulled.
  */
 export class CallSimulation extends Resource {
@@ -84,7 +89,7 @@ export class CallSimulation extends Resource {
   readonly #renderAvatar?: SimulatedAvatarRenderer;
   readonly #participants: SimulatedParticipant[] = [];
   readonly #audioContext = new AudioContext();
-  /** Kept here rather than in the swarm synchronizer, whose joined state would announce this device to EDGE. */
+  /** Kept here rather than in the manager, whose joined state would open a RealtimeKit session. */
   #joined = false;
   #clock?: ReturnType<typeof setInterval>;
 
@@ -236,17 +241,14 @@ export class CallSimulation extends Resource {
     }
 
     return {
-      call:
-        this.#joined && self
-          ? { ...call, joined: true, self: { ...self, joined: true }, users: [...users, { ...self, joined: true }] }
-          : { ...call, users: [] },
+      call: this.#joined && self ? { ...call, joined: true, self, users: [...users, self] } : { ...call, users: [] },
       media: { ...media, pulledVideoStreams, pulledAudioTracks },
     };
   }
 
   async #load(
     index: number,
-    { name, src, screenshare: share, avatar: avatarOptions }: SimulatedParticipantProps,
+    { name, src, screenshare: share, avatar: avatarOptions, agent }: SimulatedParticipantProps,
   ): Promise<SimulatedParticipant> {
     const { video, videoTrack, audioTrack } = await loadMediaFile(this.#audioContext, src);
     holdLastFrame(video);
@@ -261,19 +263,19 @@ export class CallSimulation extends Resource {
             avatarOptions === true ? DEFAULT_AVATAR : avatarOptions,
           )
         : undefined;
-    const stream = avatar?.stream ?? new MediaStream([videoTrack]);
+    const stream = avatar?.stream ?? new MediaStream(videoTrack ? [videoTrack] : []);
 
     const monitor = new SpeakingMonitor(audioTrack);
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `simulated-${index}`;
+    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}simulated-${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
     const screenshareTrackName = remoteTrackKey(id, 'screenshare');
-    const tracks: NonNullable<UserState['tracks']> = {
-      videoEnabled: true,
+    const tracks: Types.Mutable<Tracks> = {
+      videoEnabled: !agent,
       audioEnabled: true,
       ...(share ? { screenshareEnabled: false } : {}),
     };
@@ -285,7 +287,7 @@ export class CallSimulation extends Resource {
       ...(await loadMediaFile(this.#audioContext, share.src).then(
         ({ video: screen, videoTrack: screenTrack }) => {
           holdLastFrame(screen);
-          return { video: screen, stream: new MediaStream([screenTrack]) };
+          return { video: screen, stream: new MediaStream(screenTrack ? [screenTrack] : []) };
         },
         async (err) => {
           // This participant is not in the list yet, so the open's rollback would miss its camera and monitor.
@@ -299,7 +301,7 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks, activities: {} };
+    const user: UserState = { id, name, raisedHand: false, speaking: false, tracks };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }
@@ -330,7 +332,7 @@ export const holdLastFrame = (video: HTMLVideoElement) =>
 export const loadMediaFile = async (
   audioContext: AudioContext,
   src: string,
-): Promise<{ video: HTMLVideoElement; videoTrack: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
+): Promise<{ video: HTMLVideoElement; videoTrack?: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
   const video = document.createElement('video');
   video.src = src;
   video.playsInline = true;

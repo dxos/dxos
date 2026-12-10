@@ -359,8 +359,8 @@ const meta = {
             Skill.Skill,
             ...TrajectoryStore.types,
           ],
-          // As Composer sets them: the call's swarm needs EDGE signaling, and an invited tab receives the space's
-          // objects and the transcript feed through the replicators.
+          // As Composer sets them: an invited tab receives the space's objects and the transcript feed through the
+          // replicators.
           config: new Config({
             runtime: {
               client: { edgeFeatures: { signaling: true, subductionReplicator: true, feedReplicator: true } },
