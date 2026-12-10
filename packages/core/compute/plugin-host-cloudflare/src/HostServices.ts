@@ -15,6 +15,7 @@ import * as Stream from 'effect/Stream';
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import { handOffWorkingSet } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import { Database, Entity, Obj } from '@dxos/echo';
 import * as HostProcessManager from '@dxos/edge-compute/host-process-manager';
@@ -169,7 +170,7 @@ const bareKey = (key: string): string => (DXN.isDXN(key) ? DXN.getName(key) : ke
 
 export type OperationsOptions = {
   /** The context the bundle's handler runs in, which its own nested operations run in too. */
-  readonly context: Context.Context<unknown>;
+  readonly context: Context.Context<never>;
   /** The bundle's own handlers, run in process. */
   readonly handlers: readonly Handler[];
   /** EDGE's router, for every other operation; without it only the bundle's own run. */
@@ -350,7 +351,7 @@ export const makeOperations = ({
 /** Gives the handler {@link makeOperations}, in place of the function context's, which needs a deployed id. */
 export const withOperations = (handler: Handler, options: Omit<OperationsOptions, 'context'>): Handler =>
   RequestContext.mapHandler(handler, (effect) =>
-    Effect.flatMap(Effect.context<unknown>(), (context) =>
+    Effect.flatMap(Effect.context<never>(), (context) =>
       effect.pipe(Effect.provideService(Operation.Service, makeOperations({ ...options, context }))),
     ),
   );
@@ -388,4 +389,46 @@ const collectEntities = (value: unknown, seen = new WeakSet<object>()): Entity.U
     return [];
   }
   return Object.values(value).flatMap((entry) => collectEntities(entry, seen));
+};
+
+/**
+ * A process's handler set: `local` first, then every other key through EDGE's router (`env.OPERATIONS`), as an
+ * invocation's {@link makeOperations} reaches it. Resolved optimistically, since asking EDGE whether a plugin serves
+ * the key would cost an RPC per lookup; a key none serves fails the invocation there.
+ */
+export const withOperationHost = (
+  local: OperationHandlerSet.OperationHandlerSet,
+  host: PluginProtocol.OperationHost,
+  options: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+): OperationHandlerSet.OperationHandlerSet => ({
+  [OperationHandlerSet.TypeId]: OperationHandlerSet.TypeId,
+  definitions: () => local.definitions(),
+  getHandlers: () => local.getHandlers(),
+  handlers: local.handlers,
+  getHandlerFor: async (key) => (await local.getHandlerFor(key)) ?? remoteHandler(bareKey(key), host, options),
+});
+
+/** Runs `key` on EDGE with the calling process's services, which hold the database its input's entities live in. */
+const remoteHandler = (
+  key: string,
+  host: PluginProtocol.OperationHost,
+  { spaceId, pid }: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+): Handler => {
+  // Named by the caller's key, which only EDGE resolves; permissive schemas, since the caller holds the real definition
+  // and validates against it.
+  const meta = { key: DXN.make(key) };
+  const definition = Operation.make({ input: Schema.Unknown, output: Schema.Unknown, meta });
+  return Operation.withHandler(definition, (input) =>
+    Effect.flatMap(Effect.context<never>(), (context) =>
+      makeOperations({
+        context,
+        handlers: [],
+        host,
+        spaceId,
+        conversation: undefined,
+        pid,
+        idSeed: undefined,
+      }).invoke(definition, input),
+    ),
+  );
 };

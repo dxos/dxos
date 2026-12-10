@@ -36,6 +36,7 @@ import { log } from '@dxos/log';
 import { type PluginProtocol } from '@dxos/protocols';
 
 import * as FileStorage from './FileStorage.ts';
+import * as HostServices from './HostServices.ts';
 import * as InvocationRegistry from './InvocationRegistry.ts';
 import type * as PluginActivation from './PluginActivation.ts';
 import * as ProcessSettle from './ProcessSettle.ts';
@@ -215,12 +216,7 @@ export const make = (
       kvStore: keyValueStore(storage),
       traceSink: { write: recordTrace },
       runtimeName: Trace.CommonRuntimeName.edgeWorkerLoader,
-      // The plugin's own operations, which the process invokes in this isolate; EDGE's are not reachable from a facet.
-      handlerSet: OperationHandlerSet.make(
-        ...activation.operationHandlers.map((handler) =>
-          InvocationRegistry.withCapabilities(handler, activation.capabilities),
-        ),
-      ),
+      handlerSet: operationHandlers(activation, env, { spaceId, pid: stored.pid }),
       serviceBroker: services,
     });
     descriptor = stored;
@@ -461,3 +457,20 @@ const RUNTIME_SERVICE_KEYS: ReadonlySet<string> = new Set([SqlService.SqlService
 /** Whether the process declares a service only its space's function context has (its database, AI, credentials). */
 const needsFunctionServices = (process: Operation.Durable.Any): boolean =>
   [...process.services, ...(process.optionalServices ?? [])].some((tag) => !RUNTIME_SERVICE_KEYS.has(tag.key));
+
+/**
+ * The operations the process invokes: the plugin's own in this isolate, and any other plugin's through EDGE's router,
+ * as a nested call of the process (`pid`) in its space.
+ */
+const operationHandlers = (
+  activation: PluginActivation.Activation,
+  env: PluginProtocol.Env,
+  options: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+): OperationHandlerSet.OperationHandlerSet => {
+  const local = OperationHandlerSet.make(
+    ...activation.operationHandlers.map((handler) =>
+      InvocationRegistry.withCapabilities(handler, activation.capabilities),
+    ),
+  );
+  return env.OPERATIONS === undefined ? local : HostServices.withOperationHost(local, env.OPERATIONS, options);
+};

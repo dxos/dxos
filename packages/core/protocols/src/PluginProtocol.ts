@@ -56,6 +56,11 @@ export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERV
    */
   readonly REGISTRY?: Registry;
   /**
+   * EDGE's router for the operations of every enabled plugin, bound for the isolate's life: a process's facet holds no
+   * invocation, so it has no {@link InvocationScope.operations} to reach another plugin's operation through.
+   */
+  readonly OPERATIONS?: OperationHost;
+  /**
    * EDGE's hosted blob store, the default file storage of every bundle: the host registers it as the `edge` blob
    * backend and offers it as a file backend, so no plugin contributes one on EDGE. Without it a bundle stores inline.
    */
@@ -91,6 +96,8 @@ export interface Registry extends TypeRegistry {
 export type SkillCatalog = {
   readonly skills: readonly SkillRecord[];
   readonly operations: readonly object[];
+  /** Every enabled plugin's hooks; absent from an EDGE that predates listing them. */
+  readonly hooks?: readonly HookRecord[];
 };
 
 /** One invocation of an operation the bundle's primary plugin handles. */

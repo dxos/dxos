@@ -1989,3 +1989,12 @@ decision D-95: A plugin-contributed process that declares services beyond its SQ
   affects: [F-8]
   why: Moving the built-in processes into plugins needs the services they use, and the bundle already receives every binding an invocation's function context is opened over, so the facet opens the same one rather than a second stack that could drift.
 ```
+
+```mdl
+decision D-96: A bundle's `env` carries `OPERATIONS`, EDGE's router for the operations of every enabled plugin, bound for the isolate's life. A plugin-contributed process invokes its own plugin's operations in its isolate and every other key through `OPERATIONS`, in its space and as the parent of the call. `REGISTRY.listSkills` also answers the enabled plugins' hooks, as plain records that name the operation each runs. Supersedes the operation-invocation limit of [D-95].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8]
+  why: A facet holds no invocation, so it has no invocation scope to reach another plugin's operation through; a binding fixed for the isolate gives it the same route an invocation's scope gives. Hooks are data already in the merged catalog, so listing them needs no new storage and lets a host that runs a session in a plugin find them as compute-service does.
+```
