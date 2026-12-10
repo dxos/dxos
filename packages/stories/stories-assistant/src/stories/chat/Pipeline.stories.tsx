@@ -29,7 +29,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
 import { Message, Organization, Person } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   EdgeFrame,
   createDecorators,
@@ -159,11 +159,18 @@ const decorators = (
 
 const AGENT_SKILLS = [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY];
 
-const agentLayout = ({ sheet }: Seeded): ModuleContainer.Layout => [
-  [StoryRole.Chat],
-  [SupportRole.Messages, Cell.article(sheet)],
-  [SupportRole.Routine],
-];
+/** What {@link AgentEdge} offers above its prompt: the request that has the agent build the pipeline. */
+const BUILD_REQUEST =
+  'Build a pipeline that counts the support mail from each company into the Email counts sheet, skipping personal addresses.';
+
+/** The chat, with `suggestions` offered one at a time above its prompt, beside the inbox, the sheet and the pipeline. */
+const agentLayout =
+  (suggestions: readonly string[] = []) =>
+  ({ sheet }: Seeded): ModuleContainer.Layout => [
+    [{ type: StoryRole.Chat, data: { suggestions } satisfies ChatModuleData }],
+    [SupportRole.Messages, Cell.article(sheet)],
+    [SupportRole.Routine],
+  ];
 
 /**
  * An inbox, an empty sheet and no pipeline, with the chat bound to both.
@@ -177,7 +184,7 @@ const agentLayout = ({ sheet }: Seeded): ModuleContainer.Layout => [
  * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
  */
 export const Default: Story = {
-  decorators: decorators({}, agentLayout, AGENT_SKILLS),
+  decorators: decorators({}, agentLayout(), AGENT_SKILLS),
   args: {
     columns: 'minmax(20rem,28rem)_1fr_1fr',
   },
@@ -198,14 +205,14 @@ const renderEdge: Story['render'] = (args) => (
  * The toolbar picks the EDGE (local, `pnpm stack start` in dxos/edge on :8787, unless changed), whose ai-service serves
  * the model. Live, so excluded from CI.
  *
- * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each company into the
- *    Email counts sheet, skipping personal addresses." The agent creates the pipeline, writes its script and tests it.
+ * 1. Send a few messages, then pick the suggestion above the prompt (or ask the same in your own words): the agent creates
+ *    the pipeline, writes its script and tests it.
  * 2. Click Enable in the pipeline's toolbar, then send more messages: EDGE runs the script on each, and the sheet and the
  *    pipeline's counters follow.
  */
 export const AgentEdge: Story = {
   render: renderEdge,
-  decorators: decorators({ remote: true, codeMode: true }, agentLayout, AGENT_SKILLS),
+  decorators: decorators({ remote: true, codeMode: true }, agentLayout([BUILD_REQUEST]), AGENT_SKILLS),
   args: Default.args,
   tags: ['!test'],
 };
