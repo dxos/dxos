@@ -32,6 +32,7 @@ export interface RealtimeKitRemoteParticipant {
   customParticipantId?: string;
   /** The participant name, which calls-service sets to the verified identity DID. */
   name?: string;
+  isHost?: boolean;
   audioEnabled?: boolean;
   videoEnabled?: boolean;
   screenShareEnabled?: boolean;

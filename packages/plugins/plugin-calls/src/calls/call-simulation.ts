@@ -43,6 +43,17 @@ export type SimulatedAvatarRenderer = (
   avatar: SimulatedAvatar,
 ) => Promise<{ stream: MediaStream; close: () => void }>;
 
+/** The simulation at one moment: an immutable value the call state is computed from. */
+export type SimulatedCall = {
+  /** Whether the local user has joined; until then no simulated tile shows. */
+  joined: boolean;
+  /** The participants' tiles, each speaking as its file sounds now. */
+  users: readonly UserState[];
+  /** Their cameras and screen shares, keyed as a transport keys pulled tracks. */
+  pulledVideoStreams: Readonly<Record<RemoteTrackKey, MediaStream>>;
+  pulledAudioTracks: Readonly<Record<RemoteTrackKey, MediaStreamTrack>>;
+};
+
 /** One spoken line of a scripted conversation, timed in seconds from the top of the participants' files. */
 export type SimulatedUtterance = {
   /** Display name of whoever speaks the line, local user included. */
@@ -76,10 +87,10 @@ const CLOCK_INTERVAL = 100;
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
  * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
- * the manager merges them into its call state and tracks as if their tracks had been pulled.
+ * the manager merges each {@link CallSimulation.snapshot} into its call state as if their tracks had been pulled.
  */
 export class CallSimulation extends Resource {
-  /** Fires when the local user joins or leaves, and when a participant starts or stops speaking or sharing. */
+  /** Fires when {@link snapshot} would change: the local user joins or leaves, or a participant starts or stops speaking or sharing. */
   public readonly changed = new Event<void>();
   /** Fires as each scripted line starts playing, standing in for live transcription. */
   public readonly spoke = new Event<SimulatedUtterance>();
@@ -223,12 +234,10 @@ export class CallSimulation extends Resource {
     this.#clock = undefined;
   }
 
-  /** Adds the participants to the call (only once the local user has joined) and their media to the pulled tracks. */
-  merge(state: GlobalState, self: UserState | undefined): GlobalState {
-    const { call, tracks } = state;
-    const users = this.#participants.map(({ user, monitor }) => ({ ...user, speaking: monitor.isSpeaking }));
-    const pulledVideoStreams = { ...tracks.pulledVideoStreams };
-    const pulledAudioTracks = { ...tracks.pulledAudioTracks };
+  /** What the simulation shows now, copied out of the participants it changes in place. */
+  snapshot(): SimulatedCall {
+    const pulledVideoStreams: Record<RemoteTrackKey, MediaStream> = {};
+    const pulledAudioTracks: Record<RemoteTrackKey, MediaStreamTrack> = {};
     for (const { videoTrackName, audioTrackName, stream, audioTrack, screenshare } of this.#participants) {
       pulledVideoStreams[videoTrackName] = stream;
       pulledAudioTracks[audioTrackName] = audioTrack;
@@ -236,11 +245,15 @@ export class CallSimulation extends Resource {
         pulledVideoStreams[screenshare.trackName] = screenshare.stream;
       }
     }
-
     return {
-      ...state,
-      call: this.#joined && self ? { ...call, joined: true, self, users: [...users, self] } : { ...call, users: [] },
-      tracks: { ...tracks, pulledVideoStreams, pulledAudioTracks },
+      joined: this.#joined,
+      users: this.#participants.map(({ user, monitor }) => ({
+        ...user,
+        speaking: monitor.isSpeaking,
+        tracks: user.tracks && { ...user.tracks },
+      })),
+      pulledVideoStreams,
+      pulledAudioTracks,
     };
   }
 
@@ -304,6 +317,27 @@ export class CallSimulation extends Resource {
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }
 }
+
+/**
+ * Adds a simulation's participants to the call (only once the local user has joined) and their media to the pulled
+ * tracks.
+ */
+export const mergeSimulation = (
+  state: GlobalState,
+  simulated: SimulatedCall,
+  self: UserState | undefined,
+): GlobalState => ({
+  ...state,
+  call:
+    simulated.joined && self
+      ? { ...state.call, joined: true, self, users: [...simulated.users, self] }
+      : { ...state.call, users: [] },
+  tracks: {
+    ...state.tracks,
+    pulledVideoStreams: { ...state.tracks.pulledVideoStreams, ...simulated.pulledVideoStreams },
+    pulledAudioTracks: { ...state.tracks.pulledAudioTracks, ...simulated.pulledAudioTracks },
+  },
+});
 
 const DEFAULT_AVATAR: SimulatedAvatar = { visualization: 'orb' };
 

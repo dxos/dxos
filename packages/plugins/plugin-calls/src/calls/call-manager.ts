@@ -22,8 +22,10 @@ import { CallsService, type MediaService } from '#types';
 import {
   CallSimulation,
   type SimulatedAvatarRenderer,
+  type SimulatedCall,
   type SimulatedParticipantProps,
   type SimulatedUtterance,
+  mergeSimulation,
 } from './call-simulation.ts';
 import { toCallUsers } from './participants.ts';
 import {
@@ -85,7 +87,6 @@ const PEEK_MEETING_TTL = 60_000;
  * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
  */
 export class CallManager extends Resource {
-  public readonly callStateUpdated = new Event<CallState>();
   public readonly roomJoined = new Event<{ roomId?: string }>();
   public readonly left = new Event<string>();
   /** Each scripted line of a simulated call as it starts playing (see `simulate`). */
@@ -98,8 +99,8 @@ export class CallManager extends Resource {
   readonly #own = Atom.make<ManagerState>({ joined: false, raisedHand: false }).pipe(Atom.keepAlive);
   /** A harness's deterministic state, which replaces the live call while set (see `_setState`). */
   readonly #seed = Atom.make<GlobalState | undefined>(undefined).pipe(Atom.keepAlive);
-  /** Simulated participants (see `simulate`), set again on each of their changes: the simulation changes in place. */
-  readonly #simulation = Atom.make<{ current: CallSimulation } | undefined>(undefined).pipe(Atom.keepAlive);
+  /** The latest snapshot of the simulated participants (see `simulate`), which the live call merges in. */
+  readonly #simulated = Atom.make<SimulatedCall | undefined>(undefined).pipe(Atom.keepAlive);
 
   /** The live call: the manager's own state over `MediaService`'s atoms, with any simulated participants merged in. */
   readonly #live = Atom.make((get): GlobalState => {
@@ -124,14 +125,13 @@ export class CallManager extends Resource {
       media,
       tracks: get(this._media.tracks),
     };
-    const simulation = get(this.#simulation)?.current;
-    return simulation ? simulation.merge(state, localUser) : state;
+    const simulated = get(this.#simulated);
+    return simulated ? mergeSimulation(state, simulated, localUser) : state;
   });
 
   private readonly _stateAtom = Atom.make((get) => get(this.#seed) ?? get(this.#live));
 
   // Derived atoms for reactive subscriptions.
-  private readonly _callAtom = Atom.make((get) => get(this._stateAtom).call);
   private readonly _roomIdAtom = Atom.make((get) => get(this._stateAtom).call.roomId);
   private readonly _raisedHandAtom = Atom.make((get) => get(this._stateAtom).call.raisedHand ?? false);
   private readonly _joinedAtom = Atom.make((get) => get(this._stateAtom).call.joined ?? false);
@@ -165,6 +165,8 @@ export class CallManager extends Resource {
   /** The live call's meeting and the context its listeners are bound to, replaced on a meeting switch or rejoin. */
   #meetingId?: string;
   #callCtx?: Context;
+  /** The simulated participants' resource, which the manager opens and closes (see `simulate`). */
+  #simulation?: CallSimulation;
 
   private readonly _session: RealtimeKitSessionApi;
   private readonly _media: MediaService.Service;
@@ -325,9 +327,6 @@ export class CallManager extends Resource {
   }
 
   protected override async _open(): Promise<void> {
-    const unsubscribeCall = this._registry.subscribe(this._callAtom, (call) => this.callStateUpdated.emit(call));
-    this._ctx.onDispose(unsubscribeCall);
-
     const unsubscribe = this._haloIdentity.subscribe((identity) => {
       if (Option.isSome(identity)) {
         const displayName = identity.value.displayName ?? generateName(identity.value.identityKey ?? '');
@@ -342,7 +341,7 @@ export class CallManager extends Resource {
   }
 
   protected override async _close(): Promise<void> {
-    await this.#simulated?.close();
+    await this.#simulation?.close();
     await this.#disconnect();
   }
 
@@ -371,25 +370,27 @@ export class CallManager extends Resource {
     transcript?: SimulatedUtterance[],
     renderAvatar?: SimulatedAvatarRenderer,
   ): Promise<void> {
-    await this.#simulated?.close();
-    this._registry.set(this.#simulation, undefined);
+    await this.#simulation?.close();
+    this.#simulation = undefined;
+    this._registry.set(this.#simulated, undefined);
     if (participants) {
       const simulation = new CallSimulation(participants, transcript, renderAvatar);
       await simulation.open();
       simulation.changed.on(this._ctx, () => {
-        if (this.#simulated === simulation) {
-          this._registry.set(this.#simulation, { current: simulation });
+        if (this.#simulation === simulation) {
+          this._registry.set(this.#simulated, simulation.snapshot());
         }
       });
       simulation.spoke.on(this._ctx, (utterance) => this.simulatedUtterance.emit(utterance));
-      this._registry.set(this.#simulation, { current: simulation });
+      this.#simulation = simulation;
+      this._registry.set(this.#simulated, simulation.snapshot());
     }
   }
 
   // Not `@synchronized`: presence flips to joined at once so the in-call UI shows without waiting for a prior join or
   // a queued teardown to release the lock; `_runJoin` does the serialized work.
   async join(): Promise<void> {
-    const simulation = this.#simulated;
+    const simulation = this.#simulation;
     if (simulation) {
       await simulation.join();
       return;
@@ -570,7 +571,7 @@ export class CallManager extends Resource {
 
   // Not `@synchronized`: presence flips at once so the lobby shows without waiting for an in-flight SFU connect.
   async leave(): Promise<void> {
-    this.#simulated?.leave();
+    this.#simulation?.leave();
     this.#updateOwn({ joined: false, raisedHand: false });
     void this._media.setPresence({ raisedHand: false }).catch((error) => log.catch(error));
     this.#joinGeneration++;
@@ -588,10 +589,6 @@ export class CallManager extends Resource {
 
   #updateOwn(change: Partial<ManagerState>): void {
     this._registry.update(this.#own, (own) => ({ ...own, ...change }));
-  }
-
-  get #simulated(): CallSimulation | undefined {
-    return this._registry.get(this.#simulation)?.current;
   }
 
   /**

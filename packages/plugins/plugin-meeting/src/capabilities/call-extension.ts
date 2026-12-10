@@ -24,6 +24,7 @@ export default Capability.makeModule(
     const capabilities = yield* Capability.Service;
     const store = yield* MeetingCapabilities.State;
     const callManager = yield* Capability.get(CallsCapabilities.Manager);
+    const registry = yield* Capability.get(Capabilities.AtomRegistry);
 
     /** The active meeting's transcript feed, resolved per segment so a meeting selected mid-call is written to. */
     const resolveTarget = async (): Promise<TranscriptTarget | undefined> => {
@@ -39,7 +40,7 @@ export default Capability.makeModule(
     // A simulated call's scripted lines are written as spoken; a live call's are written by its participant process.
     const simulatedSink = new TranscriptSink({ resolveTarget });
 
-    /** The meeting id last resolved from the call, so repeated call-state updates do not resolve it again. */
+    /** The meeting id last resolved from the call, so a rewrite of the same activity does not resolve it again. */
     let handledMeetingId: string | undefined;
     const unsubscribe = [
       callManager.simulatedUtterance.on(({ speaker, text }) => {
@@ -52,16 +53,20 @@ export default Capability.makeModule(
         handledMeetingId = undefined;
         store.updateState(() => ({}));
       }),
-      callManager.callStateUpdated.on((state) => {
-        const meetingId = MeetingActivity.getMeetingId(state.activities?.[MeetingActivity.meetingKey()]);
-        // Every speaking flip updates call state; only a newly shared meeting needs resolving.
-        if (meetingId === undefined || meetingId === handledMeetingId) {
-          return;
-        }
-        handledMeetingId = meetingId;
-        const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
-        void invokePromise(MeetingOperation.HandlePayload, { meetingId }).catch((error) => log.catch(error));
-      }),
+      // Immediate, so a meeting the call already shares when this module activates is resolved too.
+      registry.subscribe(
+        callManager.activityAtom(MeetingActivity.meetingKey()),
+        (payload) => {
+          const meetingId = MeetingActivity.getMeetingId(payload);
+          if (meetingId === undefined || meetingId === handledMeetingId) {
+            return;
+          }
+          handledMeetingId = meetingId;
+          const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+          void invokePromise(MeetingOperation.HandlePayload, { meetingId }).catch((error) => log.catch(error));
+        },
+        { immediate: true },
+      ),
     ];
     // The manager outlives this module, so a reactivation would otherwise write every segment twice.
     yield* Effect.addFinalizer(() => Effect.sync(() => unsubscribe.forEach((dispose) => dispose())));
