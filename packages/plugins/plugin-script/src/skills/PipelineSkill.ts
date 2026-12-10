@@ -99,6 +99,6 @@ export const make = (): Skill.Skill =>
         An enabled pipeline, in the app or on EDGE, reads its script on every run, so the change takes effect from its
         next run with nothing to deploy again. DeployPipeline only switches a pipeline on or off where its trigger
         runs: call it only when the user asks you to enable or disable one.
-`,
+      `,
     }),
   });

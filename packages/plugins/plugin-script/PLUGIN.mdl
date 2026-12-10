@@ -1881,6 +1881,7 @@ decision D-82: The skill resources QA-9's added stages follow carry prompt text,
 decision D-83: A script imports the operations it calls with a `dxn:` import instead of resolving them in its handler body.
   date: 2026-12-09
   by: user:dmaretskyi
+  supersedes: D-27
   affects: [script-imports-operations]
 ```
 
