@@ -53,17 +53,14 @@ export default Capability.makeModule(
         store.updateState(() => ({}));
       }),
       callManager.callStateUpdated.on((state) => {
-        const payload: MeetingActivity.MeetingPayload | undefined =
-          state.activities?.[MeetingActivity.meetingKey()]?.payload;
-        // Every speaking flip updates call state; only a newly advertised meeting needs resolving.
-        if (!payload || payload.meetingId === handledMeetingId) {
+        const meetingId = MeetingActivity.getMeetingId(state.activities?.[MeetingActivity.meetingKey()]);
+        // Every speaking flip updates call state; only a newly shared meeting needs resolving.
+        if (meetingId === undefined || meetingId === handledMeetingId) {
           return;
         }
-        handledMeetingId = payload.meetingId;
+        handledMeetingId = meetingId;
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
-        void invokePromise(MeetingOperation.HandlePayload, { meetingId: payload.meetingId }).catch((error) =>
-          log.catch(error),
-        );
+        void invokePromise(MeetingOperation.HandlePayload, { meetingId }).catch((error) => log.catch(error));
       }),
     ];
     // The manager outlives this module, so a reactivation would otherwise write every segment twice.

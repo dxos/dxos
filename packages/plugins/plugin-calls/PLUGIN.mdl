@@ -149,7 +149,7 @@ type TrackInfo
 
 ```mdl
 type SessionId
-  desc: Opaque identifier for the room's RealtimeKit meeting, agreed through the swarm.
+  desc: Opaque identifier for the room's RealtimeKit meeting, the oldest active meeting calls-service finds titled after the room.
   fields:
     value: string
 ```
@@ -340,14 +340,20 @@ service MediaTransport
     `CreateTransport` the CallManager is given. The RealtimeKit transport joins through EDGE's
     RealtimeKit proxy (`<edge>/calls/realtimekit/*`, signed by the identity): the client finds or
     creates the room's meeting and adds itself, labelled with its device key, and calls-service adds
-    the API token, our preset and a short token lifetime. Publishes local tracks, exposes the remote tracks in its
-    roster keyed by device key and kind, and delivers this peer's own transcription.
+    the API token, our preset and a short token lifetime. Publishes local tracks, exposes the roster and its remote
+    tracks keyed by device key and kind, names the active speaker by device, and delivers this peer's own transcription.
+    The meeting's session store (`dxos-call`) carries each device's presence (name, raised hand) and the call-wide
+    activities, last write wins, and RealtimeKit keeps it for late joiners. After joining, a device asks calls-service
+    for the room's meeting once and moves to it if it is in a newer one, so peers that raced into an empty room converge.
+    The lobby counts the live participants of the meeting's active session through calls-service.
   ops:
     open()
     close()
     setAudio(track?: MediaStreamTrack)
     setVideo(track?: MediaStreamTrack)
     setScreenShare(enabled: boolean) → MediaStreamTrack?
+    setPresence(presence: { name?: string, raisedHand?: boolean })
+    setActivity(key: string, payload: object)
     getRemoteTracks() → { deviceKey, kind, track }[]
     getStats() → MediaStats
   events:
@@ -357,24 +363,6 @@ service MediaTransport
   errors:
     SessionUnavailable: EDGE or RealtimeKit refused the join
   effects: [network, device]
-```
-
-```mdl
-service CallSwarmSynchronizer
-  desc: |
-    Discovers peers in a room via DXOS swarm signalling and shares each peer's
-    enabled media flags and the room's meeting id (last write wins). A peer in
-    another meeting than the agreed one moves to it, so peers that raced into an
-    empty room converge; the UI finds remote tracks by user id and kind.
-  ops:
-    join(roomId: RoomId) → Participant[]
-    leave(roomId: RoomId)
-    publish(state: MediaToggles)
-  events:
-    onPeerJoin(peer: Participant)
-    onPeerLeave(peer: Participant)
-    onPeerStateChanged(peer: Participant)
-  effects: [network]
 ```
 
 ```mdl
@@ -489,7 +477,7 @@ op SetSimulatedParticipants
   key: org.dxos.operation.calls.setSimulatedParticipants
   desc: |
     Test seam for stories, tests and demo recordings. Fills the call with participants whose
-    camera and microphone are played from video files, with no swarm or SFU behind them. While
+    camera and microphone are played from video files, with no RealtimeKit meeting behind them. While
     set, joining stays local (no EDGE needed): the participants appear once the local user joins,
     their files play from the top, and their speaking state follows their audio. An empty list
     removes them. A participant's `screenshare` starts sharing a screen recording `start` seconds
@@ -556,14 +544,14 @@ feat F-3: Participant Grid
 
 ```mdl
 feat F-4: Media Controls
-  uses: [Call, CallArticle, CallSwarmSynchronizer, leaveCall, MediaManager, Toolbar]
+  uses: [Call, CallArticle, leaveCall, MediaManager, MediaTransport, Toolbar]
 
   req F-4.1: Toolbar exposes toggles for microphone, camera, screenshare,
              raise-hand, and a Leave button.
   req F-4.2:
     when: user toggles a media control
     then: corresponding op:toggleX runs; MediaManager updates the local
-          track; track changes propagate to peers via CallSwarmSynchronizer
+          track; track changes reach peers through the RealtimeKit roster
 
   req F-4.3:
     when: user clicks Leave
@@ -777,7 +765,7 @@ scenario T-7: Media toggle
   then:
     - op:toggleAudio({ enabled: false }) runs
     - local audio track is muted within 100ms
-    - remote peers observe the muted track via swarm-synchronised state
+    - remote peers observe the muted track through the RealtimeKit roster
 ```
 
 ```mdl
@@ -1045,6 +1033,14 @@ decision D-15: `CallMenu.items(roomId)` is an atom of items, each with menu acti
   why: Contributors need the call manager's atoms to decide checked state and visibility, and an atom per room lets CallArticle subscribe once.
   rejected:
     - Graph actions on a call node: a meeting's call has no node of its own, only the meeting's room id.
+```
+
+```mdl
+decision D-16: Calls no longer use the swarm. Who is in the call and their tracks come from the RealtimeKit roster; names, raised hands and call-wide activities from the meeting's session store; speaking from RealtimeKit's active speaker. The room's meeting is calls-service's oldest active one, which a device checks once after joining, and the lobby's count comes from calls-service. `CallSwarmSynchronizer` is gone. Supersedes [D-12].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  supersedes: D-12
+  affects: [service:MediaTransport, type:SessionId, F-4, T-7]
 ```
 
 ## Appendix: Extension Definitions
