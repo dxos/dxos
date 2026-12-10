@@ -9,9 +9,8 @@ import * as Match from 'effect/Match';
 import type * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import { AiModelResolver, type AiService } from '@dxos/ai';
+import { AiModelResolver, type AiService, EdgeResolver } from '@dxos/ai';
 import { LMStudioResolver, OllamaResolver } from '@dxos/ai/resolvers';
-import { AiServiceTestingPreset } from '@dxos/ai/testing';
 import { spaceLayer } from '@dxos/cli-util';
 import { ClientService, ConfigService } from '@dxos/client';
 import { accessTokenResolverFromEdge, credentialsLayerFromDatabase } from '@dxos/compute-runtime';
@@ -21,7 +20,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Trace from '@dxos/compute/Trace';
 import { type Database, Hypergraph, type Key, Registry } from '@dxos/echo';
 import { registryLayer } from '@dxos/echo-client';
-import { EdgeHttpClientService } from '@dxos/edge-client';
+import { EdgeAiHttpClient, EdgeHttpClientService } from '@dxos/edge-client';
 import { type Identity } from '@dxos/halo';
 import { layerIdentity } from '@dxos/halo-adapter-client';
 
@@ -53,7 +52,20 @@ export const chatLayer = ({
   functions,
 }: LayerOptions): Layer.Layer<AiChatServices, ConfigError.ConfigError, ClientService> => {
   const aiServiceLayer = Match.value(provider).pipe(
-    Match.when('edge', () => AiServiceTestingPreset('direct')),
+    // EDGE maps every model onto its provider, so the CLI bundles no provider SDK.
+    Match.when('edge', () =>
+      AiModelResolver.buildAiService.pipe(
+        Layer.provideMerge(
+          Layer.unwrap(
+            Effect.map(ClientService.client, (client) =>
+              EdgeResolver.make({ baseUrl: 'http://edge.internal' }).pipe(
+                Layer.provide(EdgeAiHttpClient.layer(() => client.edge.http, { service: 'protocol' })),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
     Match.when('lmstudio', () => AiModelResolver.buildAiService.pipe(Layer.provideMerge(LMStudioResolver.make()))),
     Match.when('ollama', () => AiModelResolver.buildAiService.pipe(Layer.provideMerge(OllamaResolver.make()))),
     Match.exhaustive,

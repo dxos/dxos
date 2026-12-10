@@ -20,12 +20,7 @@ import * as Layer from 'effect/Layer';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
 
-import { AiParser } from '@dxos/ai';
-import { TestHelpers } from '@dxos/effect/testing';
-import { log } from '@dxos/log';
-import { trim } from '@dxos/util';
-
-import * as AiService from '../AiService.ts';
+import { AiParser, AiService } from '@dxos/ai';
 import {
   AiServiceTestingPreset,
   CalculatorLayer,
@@ -33,7 +28,10 @@ import {
   LanguageModelFixture,
   hasToolCall,
   testingLayer,
-} from './index.ts';
+} from '@dxos/ai/testing';
+import { TestHelpers } from '@dxos/effect/testing';
+import { log } from '@dxos/log';
+import { trim } from '@dxos/util';
 
 // https://effect.website/docs/ai/tool-use/#5-bring-it-all-together
 // https://github.com/Effect-TS/effect/blob/main/packages/ai/ai/CHANGELOG.md

@@ -2,7 +2,6 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as OpenAiClient from '@effect/ai-openai/OpenAiClient';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as HttpClient from 'effect/http/HttpClient';
@@ -26,14 +25,7 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 const localModelResolver = Capability.makeModule(() =>
   Effect.succeed(
     Capability.contributeAll(AppCapabilities.AiModelResolver, [
-      LMStudioResolver.make().pipe(
-        Layer.provide(
-          OpenAiClient.layer({
-            apiUrl: LMStudioResolver.DEFAULT_LMSTUDIO_ENDPOINT,
-          }),
-        ),
-        Layer.provide(FetchHttpClient.layer),
-      ),
+      LMStudioResolver.make(),
       OllamaResolver.make({
         transformClient: HttpClient.transformResponse(
           Effect.provideService(HttpClient.TracerPropagationEnabled, false),

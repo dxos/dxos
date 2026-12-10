@@ -283,6 +283,8 @@ export class EdgeHttpClientService extends EffectContext.Service<EdgeHttpClientS
  */
 /** Upstream service the EDGE AI proxy forwards to; selects the `/ai/generate/<service>` route. */
 export type EdgeAiService =
+  /** The provider-neutral AI protocol (`/ai/v1/*`): EDGE maps each request onto the provider serving the model. */
+  | 'protocol'
   | 'anthropic'
   | 'deepseek'
   | 'typesafe'
@@ -1067,7 +1069,8 @@ export class EdgeHttpClient extends BaseHttpClient {
   public async aiRequest(service: EdgeAiService, request: Request): Promise<Response> {
     const incoming = new URL(request.url);
     const base = this.baseUrl.replace(/\/$/, '');
-    const target = new URL(`${base}/ai/generate/${service}${incoming.pathname}${incoming.search}`);
+    const route = service === 'protocol' ? '/ai' : `/ai/generate/${service}`;
+    const target = new URL(`${base}${route}${incoming.pathname}${incoming.search}`);
 
     const method = request.method;
     const body = method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer();

@@ -205,8 +205,6 @@
     "@dxos/ui-theme": "workspace:*",
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@effect/ai-anthropic": "catalog:",
-    "@effect/ai-openai": "catalog:",
     "@effect/platform-browser": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/api-logs": "catalog:",

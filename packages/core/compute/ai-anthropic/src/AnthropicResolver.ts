@@ -8,10 +8,7 @@ import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import * as AiModelResolver from '../../AiModelResolver.ts';
-import { AiModelNotAvailableError } from '../../errors.ts';
-import * as Model from '../../Model.ts';
-import * as Provider from '../../Provider.ts';
+import { AiModelNotAvailableError, AiModelResolver, Model, Provider } from '@dxos/ai';
 
 /** Developer authority of the model ids this resolver serves. */
 const ANTHROPIC_DEVELOPER = 'com.anthropic';

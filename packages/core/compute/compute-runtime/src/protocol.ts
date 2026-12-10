@@ -2,16 +2,15 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as AnthropicClient from '@effect/ai-anthropic/AnthropicClient';
 import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as HttpClient from 'effect/http/HttpClient';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
-import { AiModelResolver, AiService, OpaqueToolkit } from '@dxos/ai';
-import { AnthropicResolver } from '@dxos/ai/anthropic';
+import { AiModelResolver, AiService, EdgeResolver, OpaqueToolkit } from '@dxos/ai';
 import { type BlobBackend } from '@dxos/blob';
 import * as Credential from '@dxos/compute/Credential';
 import * as Header from '@dxos/compute/Header';
@@ -450,16 +449,16 @@ const makeTraceWriterLayer = (traceService: TraceProtocol.TraceService): Layer.L
     },
   });
 
-/** Proxies Anthropic requests through the EDGE-provided `FunctionsAiService`, BYOK-wrapped. */
+/** Every EDGE model over the AI protocol, through the EDGE-provided `FunctionsAiService`, BYOK-wrapped per provider. */
 const InternalAiServiceLayer = (functionsAiService: EdgeFunctionEnv.FunctionsAiService) => {
-  // `apiUrl` is a sentinel — the request gets re-routed by the AI gateway in EDGE.
-  const httpClient = Header.byokLayer('anthropic.com').pipe(
-    Layer.provide(FunctionsAiHttpClient.layer(functionsAiService)),
-  );
-  const anthropicClient = AnthropicClient.layer({ apiUrl: 'http://internal/provider/anthropic' }).pipe(
-    Layer.provide(httpClient),
-  );
-  const resolver = AnthropicResolver.make().pipe(Layer.provide(anthropicClient));
+  const resolver = EdgeResolver.make({
+    // A sentinel origin: `FunctionsAiService` forwards the path to ai-service over its binding.
+    baseUrl: 'http://internal',
+    client: (model) => {
+      const source = EdgeResolver.byokSource(model);
+      return source ? Header.byokLayer(source) : Layer.effect(HttpClient.HttpClient, HttpClient.HttpClient);
+    },
+  }).pipe(Layer.provide(FunctionsAiHttpClient.layer(functionsAiService)));
   return AiModelResolver.buildAiService.pipe(Layer.provide(resolver));
 };
 

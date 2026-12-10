@@ -26,10 +26,10 @@
       "types": "./dist/types/src/resolvers/index.d.ts",
       "import": "./dist/lib/resolvers.mjs"
     },
-    "./anthropic": {
-      "source": "./src/resolvers/anthropic/index.ts",
-      "types": "./dist/types/src/resolvers/anthropic/index.d.ts",
-      "import": "./dist/lib/anthropic.mjs"
+    "./protocol": {
+      "source": "./src/protocol/index.ts",
+      "types": "./dist/types/src/protocol/index.d.ts",
+      "import": "./dist/lib/protocol.mjs"
     },
     "./chat-completions": {
       "source": "./src/resolvers/ChatCompletionsAdapter.ts",
@@ -59,15 +59,13 @@
     "@dxos/node-std": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@effect/ai-anthropic": "catalog:",
-    "@effect/ai-openai": "catalog:",
-    "@effect/platform-node": "catalog:",
     "parsimmon": "catalog:",
     "tokenx": "catalog:"
   },
   "devDependencies": {
     "@bufbuild/protobuf": "catalog:",
     "@dxos/protocols": "workspace:*",
+    "@effect/ai-anthropic": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
     "@types/parsimmon": "catalog:",
     "diff": "catalog:",
@@ -75,7 +73,13 @@
     "json-stable-stringify": "catalog:"
   },
   "peerDependencies": {
+    "@effect/ai-anthropic": "catalog:",
     "effect": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/ai-anthropic": {
+      "optional": true
+    }
   },
   "publishConfig": {
     "access": "public"

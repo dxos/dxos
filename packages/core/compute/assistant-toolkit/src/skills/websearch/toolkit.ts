@@ -5,8 +5,7 @@
 import * as Toolkit from 'effect/ai/Toolkit';
 import * as Layer from 'effect/Layer';
 
-import { OpaqueToolkit } from '@dxos/ai';
-import { AnthropicWebSearchTool } from '@dxos/ai/resolvers';
+import { AnthropicWebSearchTool, OpaqueToolkit } from '@dxos/ai';
 
 export const WebSearchToolkit = Toolkit.make(AnthropicWebSearchTool);
 

@@ -300,8 +300,6 @@
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@effect/ai-anthropic": "catalog:",
-    "@effect/ai-openai": "catalog:",
     "@effect/atom-react": "catalog:",
     "effect": "catalog:"
   },

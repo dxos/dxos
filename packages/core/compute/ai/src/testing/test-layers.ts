@@ -3,6 +3,8 @@
 //
 
 import * as AnthropicClient from '@effect/ai-anthropic/AnthropicClient';
+import * as AnthropicLanguageModel from '@effect/ai-anthropic/AnthropicLanguageModel';
+import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Config from 'effect/Config';
 import type * as ConfigError from 'effect/Config';
 import * as Effect from 'effect/Effect';
@@ -14,13 +16,11 @@ import * as Redacted from 'effect/Redacted';
 
 import * as AiModelResolver from '../AiModelResolver.ts';
 import type * as AiService from '../AiService.ts';
-import {
-  AnthropicResolver,
-  ChatCompletionsAdapter,
-  DeepSeekResolver,
-  LMStudioResolver,
-  OllamaResolver,
-} from '../resolvers/index.ts';
+import { AiModelNotAvailableError } from '../errors.ts';
+import * as Model from '../Model.ts';
+import { EdgeResolver } from '../protocol/index.ts';
+import * as Provider from '../Provider.ts';
+import { ChatCompletionsAdapter, DeepSeekResolver, LMStudioResolver, OllamaResolver } from '../resolvers/index.ts';
 import { LanguageModelFixture } from './model-fixture/index.ts';
 import { tapHttpErrors } from './tap.ts';
 
@@ -28,10 +28,38 @@ export type AiServiceLayer = Layer.Layer<AiService.AiService, ConfigError.Config
 
 // TODO(burdon): Adapt Config to @dxos/config.
 
+/**
+ * Serves the catalog's Anthropic models with the Anthropic SDK, for the presets that call Anthropic directly or
+ * through EDGE's pass-through proxy. The SDK is an optional peer of `@dxos/ai`, imported only here, so nothing
+ * outside tests pulls it in; `AnthropicResolver` in `@dxos/ai-anthropic` is the full resolver for callers that
+ * need one, and depends on this package, so it cannot be reused here.
+ */
+const anthropicTestResolver = AiModelResolver.resolver(
+  { name: 'Anthropic (test)' },
+  Effect.gen(function* () {
+    const clientLayer = Layer.succeed(AnthropicClient.AnthropicClient, yield* AnthropicClient.AnthropicClient);
+    return (model, options): Layer.Layer<LanguageModel.LanguageModel, AiModelNotAvailableError> => {
+      const info = Model.get(Provider.edge.id, model);
+      if (!info || Model.developer(model) !== 'com.anthropic') {
+        return Layer.unwrap(Effect.fail(new AiModelNotAvailableError(model)));
+      }
+      const thinks = info.characteristics?.thinking ?? false;
+      const thinking = !thinks
+        ? undefined
+        : (options?.thinking ?? true)
+          ? ({ type: 'adaptive', display: 'summarized' } as const)
+          : ({ type: 'disabled' } as const);
+      return AnthropicLanguageModel.layer({
+        model: info.backend,
+        config: { thinking, max_tokens: info.characteristics?.maxTokens },
+      }).pipe(Layer.provide(clientLayer));
+    };
+  }),
+);
+
 export const TestRouter = AiModelResolver.buildAiService.pipe(
-  Layer.provide(AnthropicResolver.make()),
+  Layer.provide(anthropicTestResolver),
   Layer.provide(LMStudioResolver.make()),
-  // Layer.provide(OpenAiResolver.OpenAiResolver),
 );
 
 /**
@@ -74,6 +102,15 @@ export const RemoteEdgeAiServiceLayer: AiServiceLayer = TestRouter.pipe(
       apiUrl: Config.succeed('https://preview.dxos.network/ai/provider/anthropic'),
     }),
   ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+/**
+ * Speaks the AI protocol (`org.dxos.compute.ai-service`) to a local EDGE ai-service on `localhost:8788`, the way
+ * Composer reaches EDGE, with no provider SDK.
+ */
+export const ProtocolLocalAiServiceLayer: AiServiceLayer = AiModelResolver.buildAiService.pipe(
+  Layer.provide(EdgeResolver.make({ baseUrl: 'http://localhost:8788' })),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -122,7 +159,7 @@ export const DeepSeekAiServiceLayer: AiServiceLayer = AiModelResolver.buildAiSer
   Layer.provide(FetchHttpClient.layer),
 );
 
-export type AiServicePreset = 'direct' | 'deepseek' | 'edge-local' | 'edge-remote' | 'ollama';
+export type AiServicePreset = 'direct' | 'deepseek' | 'edge-local' | 'edge-remote' | 'protocol-local' | 'ollama';
 
 /**
  * Create an appropriate testing layer based on the preset.
@@ -133,6 +170,8 @@ export const AiServiceTestingPreset = (preset: AiServicePreset): AiServiceLayer 
       return LocalEdgeAiServiceLayer;
     case 'edge-remote':
       return RemoteEdgeAiServiceLayer;
+    case 'protocol-local':
+      return ProtocolLocalAiServiceLayer;
     case 'ollama':
       return OllamaAiServiceLayer;
     case 'deepseek':

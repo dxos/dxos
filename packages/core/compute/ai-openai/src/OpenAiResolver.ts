@@ -7,12 +7,8 @@ import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 
-import { DXN } from '@dxos/keys';
-
-import * as AiModelResolver from '../../AiModelResolver.ts';
-import { type AiModelNotAvailableError } from '../../errors.ts';
-import * as Model from '../../Model.ts';
-import * as Provider from '../../Provider.ts';
+import { type AiModelNotAvailableError, AiModelResolver, Model, Provider } from '@dxos/ai';
+import { type DXN } from '@dxos/keys';
 
 export const make = () =>
   AiModelResolver.fromModelMap(

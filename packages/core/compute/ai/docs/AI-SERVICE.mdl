@@ -1,0 +1,557 @@
+---
+id: org.dxos.compute.ai-service
+name: AiService
+version: 0.1.0
+---
+
+`AiService` is how compute code asks a model to generate. A caller names a **model** (a catalog id such
+as `com.anthropic.model.claude-sonnet-5.default`) and gets an Effect `LanguageModel`; it never sees the
+provider that serves the model, its SDK, or its wire format.
+
+Models are served by **providers**. A provider is reached one of two ways:
+
+- **Through EDGE (the common case).** The client speaks one provider-neutral protocol, the **AI
+  protocol** below, to EDGE's ai-service. EDGE maps each request onto the provider that serves the
+  model (Anthropic Messages, OpenAI-style chat completions, Workers AI), streams the answer back in the
+  protocol's own events, and meters it. This is the OpenRouter shape: one endpoint, one schema, any
+  model in the catalog [F-1].
+- **Directly.** A caller that must reach a provider without EDGE (a CLI with its own key, a local
+  model server) adds a **provider package**, such as `@dxos/ai-anthropic` or `@dxos/ai-openai`, which
+  contributes a resolver built on that provider's SDK [F-4].
+
+`@dxos/ai` itself holds the service, the model catalog, the protocol schemas and the EDGE client, and
+depends on no provider SDK [F-4.1]. Composer, scripts and functions resolve models through EDGE, so they
+depend on no provider SDK either [F-4.2].
+
+| Caller                         | Reaches models through                         | Provider SDKs in its bundle |
+| ------------------------------ | ---------------------------------------------- | --------------------------- |
+| Composer (browser, desktop)    | `EdgeResolver` over the EDGE HTTP client       | none                        |
+| Functions on EDGE              | `EdgeResolver` over `FUNCTIONS_AI_SERVICE`     | none                        |
+| Local models (Ollama, LM Studio) | `OllamaResolver`, `LMStudioResolver` (OpenAI-compatible HTTP, no SDK) | none |
+| Tools and tests that call a provider directly | a provider package's resolver   | that provider's only        |
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.machine-service: The pattern this spec follows: one service tag, resolved per compute process from contributed providers.
+```
+
+```mdl
+uses org.dxos.compute.service-http: How EDGE serves a contract over HTTP; the protocol's routes are an early binding of the AI contract that will move onto it.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `route`    | `org.dxos.mdl.route@1.0`    |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## The AI protocol
+
+The protocol is versioned by its path prefix (`/v1`). Its request and stream events are the JSON
+encodings of Effect AI's `Prompt` and `Response.StreamPart`, pinned by the protocol's own schemas
+(`AiProtocol` in `@dxos/ai/protocol`) so that a change to Effect cannot change the wire unseen [D-3].
+Because the events are already Effect's encoded parts, the client turns the stream into a
+`LanguageModel` without a mapping step; all provider mapping lives on EDGE.
+
+The protocol is one service contract, `org.dxos.service.ai`, whose `generate` method streams a
+`GenerateRequest` into `StreamEvent`s and whose `models` method lists `ModelInfo`. EDGE implements it on
+ai-service, as a platform service (`org.dxos.compute.service-http#PlatformServiceTable`). Until that
+plumbing exists, route:generate and route:models below are the contract's HTTP binding; once it does,
+the same calls are `POST /service/org.dxos.service.ai/generate` and `/models`, with the same bodies [D-8].
+
+Every part carries an optional `options` (request) or `metadata` (response) record keyed by provider
+slug (`anthropic`, `openai`, …). It is the protocol's one escape hatch: it carries what only one
+provider understands — a reasoning signature, a cache-control mark — through EDGE and back unchanged,
+and a provider that does not know a key ignores it [F-2.4].
+
+### Types
+
+```mdl
+type ProviderOptions
+  desc: Provider-specific values keyed by provider slug; JSON only. Opaque to every party but that provider's mapping.
+  fields:
+    <slug>: Record<string, Json> | null
+```
+
+```mdl
+type TextPart
+  fields:
+    type: text
+    text: string
+    options?: ProviderOptions
+```
+
+```mdl
+type ReasoningPart
+  desc: A model's reasoning, replayed in later turns so a provider that signs it can verify the signature.
+  fields:
+    type: reasoning
+    text: string
+    options?: ProviderOptions     # e.g. anthropic.info: { type: thinking, signature } | { type: redacted_thinking, redactedData }
+```
+
+```mdl
+type FilePart
+  fields:
+    type: file
+    mediaType: string             # image/png, application/pdf, …
+    fileName?: string
+    data: string | { _tag: URL, href: string } | { _tag: Uint8Array, base64: string }   # a bare string is base64
+    options?: ProviderOptions
+```
+
+```mdl
+type ToolCallPart
+  fields:
+    type: tool-call
+    id: string
+    name: string
+    params: Json
+    providerExecuted?: boolean    # true for a provider-defined tool the provider ran (web search)
+    options?: ProviderOptions
+```
+
+```mdl
+type ToolResultPart
+  fields:
+    type: tool-result
+    id: string                    # the id of the call it answers
+    name: string
+    isFailure: boolean
+    result: Json
+    modelOutput?: (TextPart | FilePart)[]   # what the model sees instead of `result`, when set
+    providerExecuted?: boolean
+    options?: ProviderOptions
+```
+
+```mdl
+type Message
+  desc: One turn of the conversation, as Effect AI's encoded `Prompt.Message`.
+  fields:
+    role: system | user | assistant | tool
+    content: string | Part[]      # system: string; user: string | (TextPart | FilePart)[] (a bare string is one text part); assistant: string | (TextPart | ReasoningPart | FilePart | ToolCallPart | ToolResultPart)[]; tool: ToolResultPart[]
+    options?: ProviderOptions
+```
+
+```mdl
+type ToolDefinition
+  desc: A tool the model may call. A function tool is run by the caller; a provider tool is run by the provider.
+  fields:
+    type: function | provider
+    name: string
+    description?: string          # function tools
+    parameters?: JsonSchema       # function tools: the input's JSON Schema
+    id?: string                   # provider tools: `<provider>.<tool>`, e.g. anthropic.web_search_20250305
+    args?: Json                   # provider tools: the tool's configuration
+```
+
+```mdl
+type ToolChoice
+  fields:
+    choice: auto | none | required | { tool: string } | { mode?: auto | required, oneOf: string[] }
+```
+
+```mdl
+type ResponseFormat
+  fields:
+    type: text | json
+    name?: string                 # json: the object's name
+    schema?: JsonSchema           # json: the object's JSON Schema
+```
+
+```mdl
+type GenerateRequest
+  desc: The body of route:generate.
+  fields:
+    model: string                 # a catalog model id as a DXN (`dxn:com.anthropic.model.…`), never a provider's back-end name
+    provider?: string             # a provider DXN, when the caller pins one; EDGE picks otherwise
+    prompt: Message[]
+    tools?: ToolDefinition[]
+    toolChoice?: ToolChoice       # default auto
+    responseFormat?: ResponseFormat   # default text
+    maxOutputTokens?: number      # default: the catalog's maxTokens for the model
+    temperature?: number
+    topP?: number
+    stopSequences?: string[]
+    thinking?: boolean            # default: on for a model that thinks
+    stream?: boolean              # default true
+    options?: ProviderOptions     # request-level escape hatch
+```
+
+```mdl
+type Usage
+  fields:
+    inputTokens: { total?: number, uncached?: number, cacheRead?: number, cacheWrite?: number }
+    outputTokens: { total?: number, text?: number, reasoning?: number }
+```
+
+```mdl
+type StreamEvent
+  desc: |
+    One event of a streamed response: Effect AI's encoded `Response.StreamPart`. Text, reasoning and tool
+    input each stream as start, deltas and end sharing an `id`; a complete tool call follows its
+    `tool-params-end`. `finish` is always the last event of a stream that did not fail.
+  fields:
+    type: response-metadata | text-start | text-delta | text-end | reasoning-start | reasoning-delta | reasoning-end | tool-params-start | tool-params-delta | tool-params-end | tool-call | tool-result | file | source | finish | error
+    id?: string                   # text-*, reasoning-*, tool-params-*, tool-call, tool-result
+    delta?: string                # *-delta
+    name?: string                 # tool-params-start, tool-call, tool-result
+    params?: Json                 # tool-call
+    result?: Json                 # tool-result (provider-executed tools only)
+    isFailure?: boolean           # tool-result
+    providerExecuted?: boolean
+    modelId?: string              # response-metadata: the back-end model that answered
+    timestamp?: string            # response-metadata
+    reason?: stop | length | content-filter | tool-calls | error | pause | other | unknown   # finish
+    usage?: Usage                 # finish
+    error?: ErrorBody             # error
+    metadata?: ProviderOptions
+```
+
+```mdl
+type GenerateResponse
+  desc: The body of route:generate when the request sets `stream: false`.
+  fields:
+    parts: Part[]                 # Effect AI's encoded `Response.Part`s: the stream's events folded into whole parts, `finish` last
+```
+
+```mdl
+type ErrorBody
+  desc: Every error the protocol reports, as the HTTP body of a failed request or an `error` event.
+  fields:
+    type: invalid-request | authentication | quota-exceeded | rate-limited | model-not-available | context-too-long | invalid-output | upstream | internal
+    message: string
+    retryable: boolean
+    provider?: string             # the provider slug the error came from, when one did
+    status?: number               # the upstream HTTP status, when there was one
+```
+
+```mdl
+type ModelInfo
+  desc: One model route:models lists: a catalog entry as EDGE serves it.
+  fields:
+    id: string                    # the catalog id
+    label: string
+    developer: string             # the id's reverse-DNS authority, e.g. com.anthropic
+    characteristics?: { contextWindow?, maxTokens?, image?, documents?, tools?, thinking? }
+    pricing?: { input, output, cacheRead?, cacheWrite? }   # USD per million tokens
+```
+
+### HTTP
+
+Every route is mounted on EDGE's ai-service; the EDGE gateway strips `/ai` before it arrives, so a client
+calls `https://<edge host>/ai/v1/generate`. Requests and non-streamed responses are
+`application/json`; a stream is `text/event-stream`.
+
+```mdl
+route generate: Generates a response from one model, streamed by default.
+  method: POST
+  path: /v1/generate
+  app: ai-service `api`; the gateway strips `/ai`
+  auth: a verifiable presentation of the caller's identity, or the admin key
+  input:
+    body: GenerateRequest
+    X-BYOK?: string               # header: the caller's own key for the provider that serves the model
+    X-Edge-Client-Tag?: string    # header: the caller's label for metering
+  output: text/event-stream of StreamEvent, or GenerateResponse when `stream` is false
+  errors:
+    400: invalid-request — the body does not decode, or the model cannot take a part it was given
+    401: authentication — the identity, or the BYOK key at the provider, was rejected
+    404: model-not-available — the catalog has no such model on EDGE
+    429: quota-exceeded (the caller's metering limit) or rate-limited (the provider's)
+    502: upstream — the provider failed
+  note: |
+    Each SSE message is `event: <StreamEvent.type>` and `data: <StreamEvent as JSON>`. An error after the
+    stream started is an `error` event, after which the stream ends. Metering reserves before the
+    upstream call and commits the usage the `finish` event reports.
+```
+
+```mdl
+route models: Lists the models EDGE serves.
+  method: GET
+  path: /v1/models
+  app: ai-service `api`; the gateway strips `/ai`
+  auth: none
+  output: { models: ModelInfo[] }
+```
+
+A streamed request and its response:
+
+```http
+POST /ai/v1/generate
+Authorization: VerifiablePresentation pb;base58,…
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "model": "dxn:com.anthropic.model.claude-sonnet-5.default",
+  "prompt": [
+    { "role": "system", "content": "You are terse." },
+    { "role": "user", "content": [{ "type": "text", "text": "What is 2+2? Use the calculator." }] }
+  ],
+  "tools": [{ "type": "function", "name": "calc", "description": "Evaluates arithmetic.",
+              "parameters": { "type": "object", "properties": { "expr": { "type": "string" } }, "required": ["expr"] } }]
+}
+```
+
+```text
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+
+event: response-metadata
+data: {"type":"response-metadata","id":"msg_01…","modelId":"claude-sonnet-5","timestamp":"2026-12-10T12:00:00Z"}
+
+event: tool-params-start
+data: {"type":"tool-params-start","id":"toolu_01…","name":"calc"}
+
+event: tool-params-delta
+data: {"type":"tool-params-delta","id":"toolu_01…","delta":"{\"expr\":\"2+2\"}"}
+
+event: tool-params-end
+data: {"type":"tool-params-end","id":"toolu_01…"}
+
+event: tool-call
+data: {"type":"tool-call","id":"toolu_01…","name":"calc","params":{"expr":"2+2"}}
+
+event: finish
+data: {"type":"finish","reason":"tool-calls","usage":{"inputTokens":{"total":412},"outputTokens":{"total":38}}}
+```
+
+A failed request answers with its status and an `ErrorBody`:
+
+```json
+{ "error": { "type": "quota-exceeded", "message": "Monthly AI limit reached.", "retryable": false } }
+```
+
+## Services
+
+```mdl
+service AiService
+  desc: |
+    Resolves a model id to a model layer. Context tag `@dxos/ai/AiService`, built by `AiModelResolver.buildAiService`
+    from the resolvers the runtime contributes, chained so a resolver that does not serve a model falls through
+    to the next.
+  ops:
+    languageModel(model: DXN, options?: ResolveOptions) → Layer<LanguageModel>       # [F-3.1]
+    decisionModel(model: DXN, options?: ResolveOptions) → Layer<DecisionModel>
+    extractionModel(model: DXN, options?: ResolveOptions) → Layer<ExtractionModel>
+  errors:
+    AiModelNotAvailableError: no resolver serves the model
+```
+
+```mdl
+service AiProtocolClient
+  desc: |
+    The client half of the AI protocol, in `@dxos/ai/protocol`: a `LanguageModel` for one model, over any
+    `HttpClient` whose base is the protocol's prefix. The EDGE HTTP client, the functions binding and a test
+    server are all such a client. It depends on no provider SDK.
+  ops:
+    languageModel(model: DXN, options?: ResolveOptions) → Layer<LanguageModel, never, HttpClient>   # [F-3.2]
+```
+
+```mdl
+service EdgeResolver
+  desc: |
+    An `AiModelResolver` that serves every catalog model whose provider is EDGE through `AiProtocolClient`.
+    Replaces the per-provider resolvers that ran a provider SDK against EDGE's pass-through proxy.
+  ops:
+    make() → Layer<AiModelResolver, never, HttpClient>                                 # [F-3.3]
+```
+
+```mdl
+service ProviderMapping
+  desc: |
+    EDGE's half of the protocol: one per upstream wire format. Turns a `GenerateRequest` into the provider's
+    request and the provider's response into `StreamEvent`s. Selected by the model's catalog entry.
+  ops:
+    toUpstream(request: GenerateRequest, model: ModelInfo) → Request                     # [F-2.1]
+    fromUpstream(response: Response) → Stream<StreamEvent>                                # [F-2.2]
+    usage(events: StreamEvent[]) → Usage                                                  # [F-2.5]
+```
+
+## Features
+
+```mdl
+feat F-1: One protocol for every model
+  req F-1.1:
+    when: a client sends route:generate for any model the catalog lists under the EDGE provider
+    then: the request and the response use only the types of this spec, whatever provider serves the model
+  req F-1.2:
+    when: EDGE adds a provider or a model
+    then: no client changes; a client learns the model from the catalog or route:models
+  req F-1.3:
+    when: a client asks for a model the catalog does not list under EDGE
+    then: EDGE answers 404 with ErrorBody `model-not-available` before calling any provider
+  req F-1.4:
+    when: a client sends `stream: false`
+    then: EDGE answers one GenerateResponse whose parts equal the stream's events folded into whole parts
+```
+
+```mdl
+feat F-2: EDGE maps requests onto providers
+  req F-2.1:
+    when: EDGE receives a valid GenerateRequest
+    then: it builds the request of the provider the model's catalog entry names, with the catalog's back-end
+          name, the caller's generation options, and the catalog's maxTokens when the caller sets none
+  req F-2.2:
+    when: the provider streams its answer
+    then: EDGE emits StreamEvents as the provider's events arrive, without waiting for the whole answer
+  req F-2.3:
+    when: a provider fails, before or during the stream
+    then: the client gets one ErrorBody whose `type` and `retryable` say what failed and whether retrying can help
+  req F-2.4:
+    when: a request part carries `options.<slug>` for the provider that serves the model
+    then: the mapping applies it; a response part the provider attaches data to carries it back in `metadata.<slug>`,
+          so a client can replay it in the next turn (reasoning signatures)
+  req F-2.5:
+    when: a generation ends
+    then: EDGE meters the usage the `finish` event reports, the same way the pass-through proxy did; a BYOK
+          request is neither billed nor limited
+  req F-2.6:
+    when: a request carries X-BYOK
+    then: EDGE calls the provider with that key instead of the platform's
+```
+
+```mdl
+feat F-3: Clients use the protocol, not provider SDKs
+  req F-3.1:
+    when: code resolves a model with `AiService.languageModel`
+    then: it gets a `LanguageModel` it uses the same way whatever resolver served it
+  req F-3.2:
+    when: `AiProtocolClient` streams a response
+    then: every StreamEvent is decoded against the protocol's schema; an event that does not decode fails the
+          stream as an `AiError` rather than being passed on
+  req F-3.3:
+    when: Composer or a function on EDGE resolves a model the EDGE provider serves
+    then: `EdgeResolver` serves it
+  req F-3.4:
+    when: a request fails with ErrorBody `quota-exceeded` or `authentication` on a BYOK request
+    then: the client surfaces it as `UsageQuotaExceededError` or `ByokError`, as it did for the pass-through proxy
+```
+
+```mdl
+feat F-4: Provider SDKs live in provider packages
+  req F-4.1:
+    when: a package depends on `@dxos/ai`
+    then: it gets no provider SDK (`@effect/ai-anthropic`, `@effect/ai-openai`, `@anthropic-ai/sdk`) with it
+  req F-4.2:
+    when: Composer, a script or a function is built
+    then: its bundle holds no provider SDK
+  req F-4.3:
+    when: a caller must reach a provider without EDGE
+    then: it adds that provider's package (`@dxos/ai-anthropic`, `@dxos/ai-openai`), whose resolver plugs into
+          `AiModelResolver` like any other
+```
+
+## Changelog
+
+```mdl
+decision D-1: Specify one provider-neutral AI protocol, with a schema for streamed requests and its HTTP shape, served by EDGE's ai-service. Per-provider clients move out of `@dxos/ai`: either into separate packages, for calling a provider directly, or onto EDGE, which maps the protocol onto each provider (the common case, OpenRouter-style). Composer, scripts and other clients, and `@dxos/ai` itself, depend on no provider SDK.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-1, F-2, F-3, F-4, AiProtocolClient, EdgeResolver, ProviderMapping]
+```
+
+```mdl
+decision D-2: Model the spec on `MachineService`: one service tag in `@dxos/ai`, resolved per runtime from contributed resolvers. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AiService, EdgeResolver]
+  why: "As a @dxos/compute service" reads as the shape `MachineService` already has; `AiService` and `AiModelResolver` already chain resolvers that way, so the protocol slots in as one more resolver.
+```
+
+```mdl
+decision D-3: The wire format is the JSON encoding of Effect AI's `Prompt` and `Response.StreamPart`, pinned by the protocol's own schemas. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GenerateRequest, StreamEvent, AiProtocolClient]
+  why: Every client already speaks Effect AI, so these encodings make the client a decoder with no mapping, and all provider knowledge sits on EDGE. Pinning them with our own schemas keeps an Effect upgrade from changing the wire unseen.
+  rejected:
+    - The OpenAI chat-completions format (what OpenRouter uses): it has no reasoning blocks, signatures or provider-executed tools, so Anthropic features would need extensions anyway, and the client would need a mapping.
+    - The Anthropic Messages format: ties every client to one provider's vocabulary, which is what [D-1] removes.
+```
+
+```mdl
+decision D-4: Routes are `POST /ai/v1/generate` (SSE by default, JSON with `stream: false`) and `GET /ai/v1/models`; errors are one ErrorBody with a closed `type` and a `retryable` flag. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:generate, route:models, ErrorBody]
+  why: The version in the path lets a v2 run beside v1; SSE event names equal the part type so a client can filter without parsing; a closed error type lets the client keep the typed quota and BYOK errors it has today.
+```
+
+```mdl
+decision D-5: Provider-specific data rides only in the `options` and `metadata` records keyed by provider slug. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ProviderOptions, F-2.4]
+  why: Anthropic reasoning signatures and cache-control marks must round-trip through clients that do not understand them; Effect AI already carries them this way.
+```
+
+```mdl
+decision D-6: The SDK-backed resolvers move to `@dxos/ai-anthropic` and `@dxos/ai-openai`; the OpenAI-compatible HTTP adapter for local servers (Ollama, LM Studio) stays in `@dxos/ai` because it uses no SDK. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4]
+  why: [D-1] removes provider SDKs; the local adapter is plain `HttpClient` code that Composer needs for local models.
+```
+
+```mdl
+question Q-1: Should the decision (TypeSafe, Workers AI Clef) and extraction (Clairic) models move onto the protocol as `/v1/decide` and `/v1/extract`, or keep their own pass-through routes?
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1]
+  context: They are not language models, so `/v1/generate` does not fit them; today each speaks its vendor's wire through EDGE.
+  options:
+    - Move: one protocol for every kind of model.
+    - Keep: their wires are already provider-neutral enough and few callers use them.
+```
+
+```mdl
+question Q-2: When do the pass-through routes (`/ai/generate/anthropic/*`, `/ai/generate/deepseek/*`, `/ai/provider/anthropic/*`) go?
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1]
+  context: Released Composer builds call them; removing them breaks those builds.
+  options:
+    - After one release: once the release that uses the protocol is the oldest supported.
+    - Keep: as the direct-SDK path for callers that hold a platform identity but want a provider's native wire.
+```
+
+```mdl
+decision D-7: The protocol's schemas define one service contract, and `/ai/v1/generate` is a thin HTTP binding of it; how any contract is served over HTTP is specified apart, in `org.dxos.compute.service-http`. The service plumbing that spec describes is not built with this protocol.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [route:generate, route:models]
+```
+
+```mdl
+decision D-8: The contract's key is `org.dxos.service.ai`, with methods `generate` (streaming) and `models`; once `org.dxos.service.ai` is served at `/service/org.dxos.service.ai/*`, the `/ai/v1` routes stay as aliases until released clients stop calling them. Fills in [D-7].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:generate, route:models]
+  why: The bodies are already the contract's JSON encoding, so moving the binding changes only the URL and the SSE event names.
+```
+
+```mdl
+decision D-9: Provider tools that callers name (Anthropic web search) are declared in `@dxos/ai` with their own schemas, not the provider SDK's; the protocol carries them as `provider` tools and EDGE maps them. A message's content may be a bare string, the JSON encoding of one text part. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [type:ToolDefinition, type:Message]
+  why: A toolkit that names a provider tool would otherwise pull the provider SDK into every caller; and Effect AI's prompt encoding writes single-text content as a string.
+```

@@ -1,0 +1,243 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as AiError from 'effect/ai/AiError';
+import * as LanguageModel from 'effect/ai/LanguageModel';
+import * as Prompt from 'effect/ai/Prompt';
+import type * as Response from 'effect/ai/Response';
+import * as Tool from 'effect/ai/Tool';
+import * as Effect from 'effect/Effect';
+import * as Sse from 'effect/encoding/Sse';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientError from 'effect/http/HttpClientError';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import type * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+
+import * as AiProtocol from './AiProtocol.ts';
+
+const MODULE = 'AiProtocolClient';
+
+/** What a caller fixes when it resolves a model; the rest of a request comes from each `LanguageModel` call. */
+export type Config = {
+  /** Origin and path the protocol's routes hang under (EDGE's `/ai`); empty when the `HttpClient` adds it. */
+  readonly baseUrl?: string;
+  /** Catalog model id (a DXN string). */
+  readonly model: string;
+  /** Provider DXN string, when the caller pins one. */
+  readonly provider?: string;
+  readonly thinking?: boolean;
+  readonly maxOutputTokens?: number;
+};
+
+const encodePrompt = Schema.encodeEffect(Schema.toCodecJson(Prompt.Prompt));
+const decodePrompt = Schema.decodeUnknownEffect(Schema.Struct({ content: Schema.Array(AiProtocol.Message) }));
+const decodeErrorResponse = Schema.decodeUnknownOption(Schema.fromJsonString(AiProtocol.ErrorResponse));
+const decodeGenerateResponse = Schema.decodeUnknownEffect(AiProtocol.GenerateResponse);
+
+const toolDefinitions = (tools: ReadonlyArray<Tool.Any>): AiProtocol.ToolDefinition[] =>
+  tools.map((tool) =>
+    Tool.isProviderDefined(tool)
+      ? { type: 'provider', id: tool.id, name: tool.name, args: tool.args }
+      : {
+          type: 'function',
+          name: tool.name,
+          description: Tool.getDescription(tool),
+          parameters: Tool.getJsonSchema(tool),
+        },
+  );
+
+const responseFormat = (format: LanguageModel.ProviderOptions['responseFormat']): AiProtocol.ResponseFormat =>
+  format.type === 'json'
+    ? { type: 'json', name: format.objectName, schema: Tool.getJsonSchemaFromSchema(format.schema) }
+    : { type: 'text' };
+
+/** Builds the protocol request for one `LanguageModel` call. */
+export const makeRequest = (
+  config: Config,
+  options: LanguageModel.ProviderOptions,
+  stream: boolean,
+): Effect.Effect<AiProtocol.GenerateRequest, AiError.AiError> =>
+  Effect.gen(function* () {
+    const { content: prompt } = yield* encodePrompt(options.prompt).pipe(Effect.flatMap(decodePrompt));
+    const request: AiProtocol.GenerateRequest = {
+      model: config.model,
+      ...(config.provider !== undefined ? { provider: config.provider } : {}),
+      prompt,
+      ...(options.tools.length > 0 ? { tools: toolDefinitions(options.tools) } : {}),
+      toolChoice: options.toolChoice,
+      responseFormat: responseFormat(options.responseFormat),
+      ...(config.thinking !== undefined ? { thinking: config.thinking } : {}),
+      ...(config.maxOutputTokens !== undefined ? { maxOutputTokens: config.maxOutputTokens } : {}),
+      stream,
+    };
+    // Validates the request against the wire schema before it leaves, so a malformed tool schema fails here.
+    return yield* Schema.decodeUnknownEffect(AiProtocol.GenerateRequest)(request);
+  }).pipe(
+    Effect.mapError((cause) =>
+      AiError.isAiError(cause)
+        ? cause
+        : AiError.make({
+            module: MODULE,
+            method: 'makeRequest',
+            reason: new AiError.InvalidUserInputError({ description: String(cause) }),
+          }),
+    ),
+  );
+
+/** Maps a protocol error onto the semantic `AiError` reason a caller branches on. */
+export const toAiError = (method: string, error: AiProtocol.ErrorBody, model?: string): AiError.AiError => {
+  const description = error.provider ? `${error.provider}: ${error.message}` : error.message;
+  const reason: AiError.AiErrorReason = (() => {
+    switch (error.type) {
+      case 'invalid-request':
+      case 'context-too-long':
+        return new AiError.InvalidRequestError({ description });
+      case 'model-not-available':
+        // Phrased like `AiModelNotAvailableError` so the chat recognizes it after it is stringified.
+        return new AiError.InvalidRequestError({ description: `AI Model not available: ${model ?? description}` });
+      case 'authentication':
+        return new AiError.AuthenticationError({ kind: 'InvalidKey', description });
+      case 'quota-exceeded':
+        return new AiError.QuotaExhaustedError({});
+      case 'rate-limited':
+        return new AiError.RateLimitError({});
+      case 'invalid-output':
+        return new AiError.InvalidOutputError({ description });
+      case 'upstream':
+        return new AiError.InternalProviderError({ description });
+      case 'internal':
+        return new AiError.UnknownError({ description });
+    }
+  })();
+  return AiError.make({ module: MODULE, method, reason });
+};
+
+const transportError = (method: string, cause: unknown): AiError.AiError =>
+  AiError.make({
+    module: MODULE,
+    method,
+    reason: new AiError.NetworkError({
+      reason: 'TransportError',
+      method: 'POST',
+      url: AiProtocol.GENERATE_PATH,
+      description: cause instanceof Error ? cause.message : String(cause),
+      cause,
+    }),
+  });
+
+/** A status the HTTP client itself rejected (the EDGE client turns 401/403/429 into errors) keeps its meaning. */
+const fromHttpClientError = (method: string, error: HttpClientError.HttpClientError): AiError.AiError => {
+  if (error.reason._tag === 'StatusCodeError') {
+    const status = error.reason.response.status;
+    const message = error.reason.cause instanceof Error ? error.reason.cause.message : `HTTP ${status}`;
+    if (status === 429) {
+      return toAiError(method, AiProtocol.makeError('quota-exceeded', message));
+    }
+    if (status === 401 || status === 403) {
+      return toAiError(method, AiProtocol.makeError('authentication', message));
+    }
+  }
+  return transportError(method, error);
+};
+
+const send = (
+  method: string,
+  config: Config,
+  request: AiProtocol.GenerateRequest,
+): Effect.Effect<HttpClientResponse.HttpClientResponse, AiError.AiError, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const httpRequest = HttpClientRequest.post(`${config.baseUrl ?? ''}${AiProtocol.GENERATE_PATH}`).pipe(
+      HttpClientRequest.setHeader('accept', request.stream ? 'text/event-stream' : 'application/json'),
+      HttpClientRequest.bodyJsonUnsafe(request),
+    );
+    const response = yield* httpClient
+      .execute(httpRequest)
+      .pipe(Effect.mapError((error) => fromHttpClientError(method, error)));
+    if (response.status >= 200 && response.status < 300) {
+      return response;
+    }
+    const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''));
+    const error = decodeErrorResponse(body);
+    return yield* Effect.fail(
+      error._tag === 'Some'
+        ? toAiError(method, error.value.error, config.model)
+        : toAiError(
+            method,
+            AiProtocol.makeError(
+              response.status === 404 ? 'model-not-available' : 'upstream',
+              body || `HTTP ${response.status}`,
+              {
+                status: response.status,
+              },
+            ),
+            config.model,
+          ),
+    );
+  });
+
+/**
+ * Turns a protocol event into Effect AI's encoded stream part. The protocol's events are those parts, so this
+ * only peels off `error`, which ends the stream as a typed failure instead of passing on as a part.
+ */
+const toStreamPart = (
+  method: string,
+  event: AiProtocol.StreamEvent,
+): Effect.Effect<Response.StreamPartEncoded, AiError.AiError> =>
+  event.type === 'error' ? Effect.fail(toAiError(method, event.error)) : Effect.succeed(event);
+
+/** A `LanguageModel` that speaks the AI protocol to the `HttpClient` in context, rooted at the protocol's base. */
+export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel, never, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const provide = Effect.provideService(HttpClient.HttpClient, httpClient);
+    return yield* LanguageModel.make({
+      generateText: (options) =>
+        Effect.gen(function* () {
+          const request = yield* makeRequest(config, options, false);
+          const response = yield* send('generateText', config, request).pipe(provide);
+          const body = yield* response.json.pipe(Effect.mapError((error) => transportError('generateText', error)));
+          const decoded = yield* decodeGenerateResponse(body).pipe(
+            Effect.mapError((error) =>
+              AiError.make({
+                module: MODULE,
+                method: 'generateText',
+                reason: new AiError.InvalidResponseError({ description: error.message }),
+              }),
+            ),
+          );
+          return [...decoded.parts];
+        }),
+      streamText: (options) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const request = yield* makeRequest(config, options, true);
+            const response = yield* send('streamText', config, request).pipe(provide);
+            return response.stream.pipe(
+              Stream.decodeText,
+              Stream.pipeThroughChannel(Sse.decodeDataSchema(AiProtocol.StreamEvent)),
+              Stream.mapError((error) =>
+                Schema.isSchemaError(error)
+                  ? AiError.make({
+                      module: MODULE,
+                      method: 'streamText',
+                      reason: new AiError.InvalidResponseError({ description: error.message }),
+                    })
+                  : transportError('streamText', error),
+              ),
+              Stream.mapEffect((event) => toStreamPart('streamText', event.data)),
+            );
+          }),
+        ),
+    });
+  });
+
+/** {@link make} as a layer. */
+export const layer = (config: Config): Layer.Layer<LanguageModel.LanguageModel, never, HttpClient.HttpClient> =>
+  Layer.effect(LanguageModel.LanguageModel, make(config));

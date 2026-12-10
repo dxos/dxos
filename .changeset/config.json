@@ -13,6 +13,8 @@
       "@dxos/agent-code-mode",
       "@dxos/agent-runtime",
       "@dxos/ai",
+      "@dxos/ai-anthropic",
+      "@dxos/ai-openai",
       "@dxos/animation",
       "@dxos/app-framework",
       "@dxos/app-graph",

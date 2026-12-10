@@ -2,14 +2,9 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as AnthropicClient from '@effect/ai-anthropic/AnthropicClient';
-import * as AnthropicLanguageModel from '@effect/ai-anthropic/AnthropicLanguageModel';
-import * as OpenAiClient from '@effect/ai-openai/OpenAiClient';
-import * as OpenAiLanguageModel from '@effect/ai-openai/OpenAiLanguageModel';
 import { describe, expect, it } from '@effect/vitest';
 import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
-import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
 
 import { DXN } from '@dxos/keys';
@@ -17,67 +12,45 @@ import { DXN } from '@dxos/keys';
 import * as AiModelResolver from './AiModelResolver.ts';
 import * as AiService from './AiService.ts';
 import { AiModelNotAvailableError } from './errors.ts';
-import * as LMStudioResolver from './resolvers/lmstudio/LMStudioResolver.ts';
+import * as ScriptedLanguageModel from './testing/ScriptedLanguageModel.ts';
 
 const SONNET = DXN.make('com.anthropic.model.claude-sonnet-4-6.default');
 const GEMMA = DXN.make('com.google.model.gemma-3-27b.default');
 
-const TestRouter = AiModelResolver.buildAiService.pipe(
-  Layer.provide(
-    AiModelResolver.resolver(
-      {
-        name: 'Anthropic',
-      },
-      Effect.gen(function* () {
-        const claudeSonnet = yield* AnthropicLanguageModel.model('claude-sonnet-4-6').captureRequirements;
-        return (name: DXN.DXN) =>
-          name === SONNET ? claudeSonnet : Layer.unwrap(Effect.fail(new AiModelNotAvailableError(name)));
-      }),
-    ),
-  ),
-  Layer.provide(
-    AiModelResolver.resolver(
-      {
-        name: 'LM Studio',
-      },
-      Effect.gen(function* () {
-        const gemma = yield* OpenAiLanguageModel.model('google/gemma-3-27b').captureRequirements.pipe(
-          Effect.provide(
-            OpenAiClient.layer({
-              apiUrl: LMStudioResolver.DEFAULT_LMSTUDIO_ENDPOINT,
-            }),
-          ),
-        );
-
-        return (name: DXN.DXN) =>
-          name === GEMMA ? gemma : Layer.unwrap(Effect.fail(new AiModelNotAvailableError(name)));
-      }),
-    ),
-  ),
-  Layer.provide(AnthropicClient.layer({})),
-  Layer.provide(FetchHttpClient.layer),
-);
-
-describe('AiModelResolver', () => {
-  it.effect(
-    'claude',
-    Effect.fn(
-      function* () {
-        const model = yield* LanguageModel.LanguageModel;
-        expect(model).toBeDefined();
-      },
-      Effect.provide(AiService.languageModel(DXN.getName(SONNET)).pipe(Layer.provide(TestRouter))),
+/** A resolver that serves one model, answering with its own name so a test can tell which resolver ran. */
+const serving = (name: string, model: DXN.DXN) =>
+  AiModelResolver.resolver(
+    { name },
+    Effect.succeed((requested: DXN.DXN) =>
+      requested === model
+        ? ScriptedLanguageModel.layer([{ parts: [ScriptedLanguageModel.text(name)] }])
+        : Layer.unwrap(Effect.fail(new AiModelNotAvailableError(requested))),
     ),
   );
 
-  it.effect(
-    'gemini',
-    Effect.fn(
-      function* () {
-        const model = yield* LanguageModel.LanguageModel;
-        expect(model).toBeDefined();
-      },
+const TestRouter = AiModelResolver.buildAiService.pipe(
+  Layer.provide(serving('Anthropic', SONNET)),
+  Layer.provide(serving('LM Studio', GEMMA)),
+);
+
+const answer = Effect.gen(function* () {
+  const model = yield* LanguageModel.LanguageModel;
+  const response = yield* model.generateText({ prompt: 'hello' });
+  return response.text;
+});
+
+describe('AiModelResolver', () => {
+  it.effect('resolves a model the outer resolver serves', () =>
+    answer.pipe(
+      Effect.provide(AiService.languageModel(DXN.getName(SONNET)).pipe(Layer.provide(TestRouter))),
+      Effect.map((text) => expect(text).toBe('Anthropic')),
+    ),
+  );
+
+  it.effect('falls through to the resolver upstream', () =>
+    answer.pipe(
       Effect.provide(AiService.languageModel(DXN.getName(GEMMA)).pipe(Layer.provide(TestRouter))),
+      Effect.map((text) => expect(text).toBe('LM Studio')),
     ),
   );
 });
