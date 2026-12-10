@@ -23,6 +23,8 @@ const PIPELINE = '[data-testid="routine.pipeline"]';
 const ITEM = '[data-testid="routine.pipeline.item"]';
 const PANEL = '[data-testid="routine.pipeline.items.panel"]';
 const ITEMS_TAB = '[data-testid="routine.tab.items"]';
+const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const STAGES = '[data-testid="routine.pipeline.stages"]';
 const FIRST =
   'Build a pipeline over the support inbox from the support stages. For now it should only match each sender to a person and an organization.';
 const FACTS = "Add the facts stage, so it reads each message's statements, questions and requests.";
@@ -56,8 +58,21 @@ const waitForTest = async (demo, page, runs, stages, count) => {
     { pipeline: PIPELINE, panel: PANEL, runs },
     { timeout: AGENT_TIMEOUT, polling: 500 },
   );
+  // The Items tab is hidden while its per-item view is broken; the Pipeline tab's chain shows the stages instead.
+  if ((await page.locator(ITEMS_TAB).count()) === 0) {
+    await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+    await page.waitForFunction(
+      ({ chain, stages }) => {
+        const text = document.querySelector(chain)?.textContent ?? '';
+        return stages.every((stage) => text.includes(stage));
+      },
+      { chain: STAGES, stages },
+      { timeout: 60_000, polling: 500 },
+    );
+    return;
+  }
   // The routine opens on its Overview; the cards are on the Items tab.
-  if ((await page.locator(ITEM).count()) === 0 && (await page.locator(ITEMS_TAB).count()) > 0) {
+  if ((await page.locator(ITEM).count()) === 0) {
     await demo.click({ selector: ITEMS_TAB, label: 'Items' });
   }
   await page.waitForFunction(

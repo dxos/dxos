@@ -102,6 +102,9 @@ const HOUR = 60 * MINUTE;
 /** Half an hour per message, so a handful reads as this morning's mail and hundreds as the past week's. */
 const windowFor = (count: number): number => Math.min(Math.max(count * HOUR * 0.5, 2 * HOUR), 7 * 24 * HOUR);
 
+/** The earliest `now` at which `count` messages fit, one millisecond apart at least, after `after`. */
+export const earliestNowAfter = (after: number, count: number): number => after + count + 1;
+
 const slug = (text: string): string =>
   text
     .normalize('NFKD')
@@ -116,7 +119,8 @@ export type GenerateOptions = {
   readonly now: number;
   /**
    * When set, every message is dated after this time (ms), in the minutes before `now`: a feed's cursor sits at or
-   * before its newest message, so mail added to a processed feed must be newer than what it already holds.
+   * before its newest message, so mail added to a processed feed must be newer than what it already holds. `now` must
+   * be at least `count` ms past it ({@link earliestNowAfter}), so each message gets a distinct millisecond.
    */
   readonly after?: number;
   /** Uniform in [0, 1); a seeded source makes the output repeatable. */
@@ -139,8 +143,11 @@ export const generateMail = ({
   if (seeds.length === 0) {
     return [];
   }
+  if (after !== undefined && now < earliestNowAfter(after, count)) {
+    throw new Error(`Mail dated after ${after} needs \`now\` at least ${count} ms later; got ${now}.`);
+  }
   const from = after === undefined ? now - windowFor(count) : Math.max(after + 1, now - count * MINUTE);
-  const window = Math.max(now - from, count);
+  const window = now - from;
   const step = window / count;
   const start = Math.floor(random() * seeds.length);
   const run = Math.floor(random() * 36 ** 6)

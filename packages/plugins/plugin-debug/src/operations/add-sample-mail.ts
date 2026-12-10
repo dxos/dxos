@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
@@ -12,7 +13,7 @@ import { Message } from '@dxos/types';
 
 import { DebugOperation } from '#types';
 
-import { MAIL_DATASETS, generateMail } from '../samples/mail-datasets.ts';
+import { MAIL_DATASETS, earliestNowAfter, generateMail } from '../samples/mail-datasets.ts';
 
 const handler: Operation.WithHandler<typeof DebugOperation.AddSampleMail> = DebugOperation.AddSampleMail.pipe(
   Operation.withHandler(
@@ -26,6 +27,11 @@ const handler: Operation.WithHandler<typeof DebugOperation.AddSampleMail> = Debu
         const created = Date.parse(message.created);
         return latest === undefined || created > latest ? created : latest;
       }, undefined);
+      // Mail from the last few milliseconds leaves no room to date the new messages apart before now, so wait it out.
+      const gap = newest === undefined ? 0 : earliestNowAfter(newest, count) - Date.now();
+      if (gap > 0) {
+        yield* Effect.sleep(Duration.millis(gap));
+      }
       const messages = generateMail({ seeds: MAIL_DATASETS[dataset](), count, now: Date.now(), after: newest });
 
       // The sample spaces' own seeding path: inbox membership in the mailbox's tag index, then one feed append, so a

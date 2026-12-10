@@ -33,6 +33,7 @@ import { EvalRunError } from '../errors.ts';
 import { createEvalRunner } from '../runner.ts';
 import * as Scorer from '../Scorer.ts';
 import { getDefaultSkills } from '../skills.ts';
+import { stageNames } from './stage-names.ts';
 
 /**
  * A user asked code mode for an inbox pipeline and it took far too many steps. This replays that request on the
@@ -89,13 +90,6 @@ const pipelines = Scorer.shared(
 const mailboxPipelineSource = pipelines.pipe(
   Effect.map((found) => found.find(({ overMailbox }) => overMailbox)?.source ?? ''),
 );
-
-/** The source without its comments, so words in a comment never read as code. */
-const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-
-/** The `Stage.*(name, …)` names the source declares in code. */
-const stageNames = (source: string): string[] =>
-  [...stripComments(source).matchAll(/Stage\.\w+\(\s*['"`]([^'"`]+)['"`]/g)].map(([, name]) => name);
 
 /**
  * Whether a pipeline over the mailbox ran to a successful end: its trigger's trace history, which a
