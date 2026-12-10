@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -87,6 +87,46 @@ const usePrivacyMode = (): [boolean, (next: boolean) => void] => {
   return [privacy, setPrivacy];
 };
 
+/**
+ * Whether a live query holds all it will on first load: as many results as running the same query once returns.
+ * A live query fills as the index answers, so figures computed from it pass through partial values first.
+ */
+const useQueryLoaded = (
+  db: Database.Database | undefined,
+  query: Query.Any | Filter.Any,
+  current: readonly unknown[],
+): boolean => {
+  const key = JSON.stringify((Filter.is(query) ? Query.select(query) : query).ast);
+  const [expected, setExpected] = useState<{ key: string; count: number }>();
+  useEffect(() => {
+    if (!db) {
+      return;
+    }
+    let live = true;
+    void db
+      .query(Query.fromAst(JSON.parse(key)))
+      .run()
+      .then(
+        (results) => live && setExpected({ key, count: results.length }),
+        // A query that cannot run once must not hold the dashboard back.
+        () => live && setExpected({ key, count: 0 }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [db, key]);
+  return expected?.key === key && current.length >= expected.count;
+};
+
+/** True from the first render on which every flag is true; later loads update the figures in place. */
+const useLatch = (...flags: boolean[]): boolean => {
+  const latched = useRef(false);
+  if (flags.every(Boolean)) {
+    latched.current = true;
+  }
+  return latched.current;
+};
+
 /** Spaces whose price cache this app session has refreshed, so reopening a dashboard does not fetch again. */
 const refreshedSpaces = new Set<string>();
 
@@ -100,7 +140,7 @@ const usePriceCache = (
   db: Database.Database | undefined,
   instruments: readonly Finance.Instrument[],
   held: ReadonlySet<string>,
-): PriceInput | undefined => {
+): { prices: PriceInput | undefined; loaded: boolean } => {
   const feeds = useQuery(db, Filter.type(Feed.Feed));
   const priced = useMemo(
     () => instruments.filter((instrument) => held.has(instrument.id) || Finance.isFxInstrument(instrument)),
@@ -110,12 +150,12 @@ const usePriceCache = (
     const owned = new Set(priced.flatMap((instrument) => (instrument.feed ? [Ledger.targetId(instrument.feed)] : [])));
     return feeds.filter((feed) => owned.has(feed.id));
   }, [feeds, priced]);
-  const observations = useQuery(
-    db,
+  const observationsQuery =
     priceFeeds.length > 0
       ? Query.select(Filter.type(Finance.Observation)).from(priceFeeds)
-      : Query.select(Filter.nothing()),
-  );
+      : Query.select(Filter.nothing());
+  const observations = useQuery(db, observationsQuery);
+  const loaded = useQueryLoaded(db, observationsQuery, observations);
 
   const { invokePromise } = Hooks.useOperationInvoker();
   const spaceId = db?.spaceId;
@@ -131,22 +171,28 @@ const usePriceCache = (
     });
   }, [invokePromise, spaceId]);
 
-  return useMemo(
+  const prices = useMemo(
     () => (observations.length === 0 ? undefined : PriceCache.bookOf(observations, priced)),
     [observations, priced],
   );
+  return { prices, loaded };
 };
 
 /**
  * The feeds of the given accounts, which hold their history. Read off the space's feeds rather than each account's
  * ref, so the result changes when a feed is made or loads.
  */
-const useAccountFeeds = (db: Database.Database | undefined, accounts: readonly Finance.Account[]): Feed.Feed[] => {
-  const feeds = useQuery(db, Filter.type(Feed.Feed));
-  return useMemo(() => {
+const useAccountFeeds = (
+  db: Database.Database | undefined,
+  accounts: readonly Finance.Account[],
+): { feeds: Feed.Feed[]; loaded: boolean } => {
+  const all = useQuery(db, Filter.type(Feed.Feed));
+  const loaded = useQueryLoaded(db, Filter.type(Feed.Feed), all);
+  const feeds = useMemo(() => {
     const owned = new Set(accounts.flatMap((account) => (account.feed ? [Ledger.targetId(account.feed)] : [])));
-    return feeds.filter((feed) => owned.has(feed.id));
-  }, [feeds, accounts]);
+    return all.filter((feed) => owned.has(feed.id));
+  }, [all, accounts]);
+  return { feeds, loaded };
 };
 
 /**
@@ -160,22 +206,21 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
   const db = useMemo(() => Obj.getDatabase(portfolio), [portfolio]);
   const id = attendableId ?? Obj.getURI(subject);
 
-  const accounts = useQuery(
-    db,
-    Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(subject, { transitive: false }))),
+  const accountsQuery = Query.select(
+    Filter.and(Filter.type(Finance.Account), Filter.childOf(subject, { transitive: false })),
   );
+  const accounts = useQuery(db, accountsQuery);
   // Lots are children of their account, so of the portfolio transitively.
-  const lots = useQuery(db, Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject))));
-  const feeds = useAccountFeeds(db, accounts);
+  const lotsQuery = Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject)));
+  const lots = useQuery(db, lotsQuery);
+  const { feeds, loaded: feedsLoaded } = useAccountFeeds(db, accounts);
   const instruments = useQuery(db, Filter.type(Finance.Instrument));
-  const transactions = useQuery(
-    db,
-    feeds.length > 0 ? Query.select(Filter.type(Finance.Transaction)).from(feeds) : Query.select(Filter.nothing()),
-  );
-  const valuations = useQuery(
-    db,
-    feeds.length > 0 ? Query.select(Filter.type(Finance.Valuation)).from(feeds) : Query.select(Filter.nothing()),
-  );
+  const transactionsQuery =
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Transaction)).from(feeds) : Query.select(Filter.nothing());
+  const transactions = useQuery(db, transactionsQuery);
+  const valuationsQuery =
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Valuation)).from(feeds) : Query.select(Filter.nothing());
+  const valuations = useQuery(db, valuationsQuery);
   const held = useMemo(
     () =>
       new Set([
@@ -186,7 +231,19 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
       ]),
     [lots, transactions],
   );
-  const prices = usePriceCache(db, instruments, held);
+  const { prices, loaded: pricesLoaded } = usePriceCache(db, instruments, held);
+
+  // Figures appear once every query behind them has loaded, so the value does not climb through partial totals.
+  // Upstream first: the transaction, valuation and price queries are only final once accounts, feeds and lots are.
+  const loaded = useLatch(
+    useQueryLoaded(db, accountsQuery, accounts),
+    useQueryLoaded(db, lotsQuery, lots),
+    feedsLoaded,
+    useQueryLoaded(db, Filter.type(Finance.Instrument), instruments),
+    useQueryLoaded(db, transactionsQuery, transactions),
+    useQueryLoaded(db, valuationsQuery, valuations),
+    pricesLoaded,
+  );
 
   const input = useMemo((): DashboardInput => {
     const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
@@ -294,18 +351,20 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         <ActionToolbar {...menuActions} onAction={runAction} attendableId={id} />
       </Panel.Header>
       <Panel.Body>
-        <PortfolioDashboard
-          model={model}
-          layout={layout}
-          onLayoutChange={handleLayoutChange}
-          view={view}
-          onViewChange={setView}
-          privacy={privacy}
-          onPrivacyChange={setPrivacy}
-          displayCurrency={displayCurrency || undefined}
-          onDisplayCurrencyChange={setDisplayCurrency}
-          onHoldingClick={handleHoldingClick}
-        />
+        {loaded && (
+          <PortfolioDashboard
+            model={model}
+            layout={layout}
+            onLayoutChange={handleLayoutChange}
+            view={view}
+            onViewChange={setView}
+            privacy={privacy}
+            onPrivacyChange={setPrivacy}
+            displayCurrency={displayCurrency || undefined}
+            onDisplayCurrencyChange={setDisplayCurrency}
+            onHoldingClick={handleHoldingClick}
+          />
+        )}
       </Panel.Body>
     </Panel.Root>
   );

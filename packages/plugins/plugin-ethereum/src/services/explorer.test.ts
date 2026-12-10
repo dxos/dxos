@@ -5,10 +5,36 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Layer from 'effect/Layer';
 
 import { DEFAULT_EXPLORER_URL } from '../constants.ts';
 import { FORWARDER, tokenTransfersFixture } from '../testing/fixtures.ts';
 import { collectRows, explorerUrl, fetchBalance, fetchTokenTransfers } from './explorer.ts';
+
+/** A client that answers every request with `body` and keeps the headers each request was sent with. */
+const recordingClient = (body: unknown) => {
+  const sent: Record<string, string>[] = [];
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      sent.push({ ...request.headers });
+      return HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { status: 200 }));
+    }),
+  );
+  return { sent, layer: Layer.succeed(HttpClient.HttpClient, client) };
+};
+
+describe('requests', () => {
+  it.live("carry no trace headers, which fail the explorer's CORS preflight in a browser", ({ expect }) => {
+    const { sent, layer } = recordingClient({ status: '1', message: 'OK', result: '0' });
+    return Effect.gen(function* () {
+      yield* fetchBalance({ apiUrl: DEFAULT_EXPLORER_URL }, FORWARDER);
+      expect(sent).toHaveLength(1);
+      expect(Object.keys(sent[0])).toEqual(['accept']);
+    }).pipe(Effect.provide(layer));
+  });
+});
 
 describe('explorerUrl', () => {
   it('appends to a base that already carries a query, with the key', ({ expect }) => {

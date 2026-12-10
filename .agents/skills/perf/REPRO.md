@@ -9,9 +9,24 @@ and served like the projects flow, with its own fixture, stages and (once calibr
 If the slow app is still running, profile it before it is closed. Any browser with a debugging
 port works: a dev tab, a preview, the desktop app.
 
+For the user's own Chrome, ask them to open `chrome://inspect/#remote-debugging` and turn on
+**Allow remote debugging for this browser instance**. That listens on 9222 with no restart and keeps
+their profile, so the capture sees their real spaces. Chrome asks them to click Allow on each
+connection, so run `pnpm perf relay` in the background first: it holds one approved connection and
+shares it, so every later `--attach 9333` capture or CDP script needs no further approval. The relay
+asks for Allow once when it starts. Do not ask them to relaunch Chrome with
+`--remote-debugging-port`: since Chrome 136 that flag needs a separate `--user-data-dir`, which has
+none of their data.
+
 ```bash
-pnpm perf capture --attach 9222 --seconds 30      # while the user repeats X
+pnpm perf relay                                                               # background; Allow once
+pnpm perf capture --attach 9333 --seconds 30                                  # while the user repeats X
+pnpm perf capture --attach 9333 --url localhost:5173 --reload --seconds 20    # profile a page load
 ```
+
+`--url` keeps only realms whose URL contains the text, so the user's other tabs are left alone.
+`--reload` reloads the matched page once profiling runs and also profiles the workers the load
+starts, from their first instruction; without it the database worker a reload replaces is missed.
 
 The capture keeps a profile per realm and prints the hot functions. Its run name is the
 `--capture` argument below. With no live app, use the report's own evidence (a trace, the PostHog lag gauge,

@@ -6,8 +6,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { attachAll, detachAll } from '../cdp.ts';
-import { startProfiling } from '../collectors/profiler.ts';
+import { type Attached, type TargetInfo, attachAll, closeBrowserSocket, detachAll, targetName } from '../cdp.ts';
+import { type ProfileSession, startProfiling } from '../collectors/profiler.ts';
 import { ARMS_FILE, type ArmsRecord, CAPTURE_STAGE, summarize } from './summarize.ts';
 import { TARGETS } from './targets.ts';
 import { HarnessError, perfDir, workspaceRoot } from './workspace.ts';
@@ -17,16 +17,65 @@ export type CaptureOptions = {
   /** A browser's remote debugging port: dev, preview, or an Electron profile started with one. */
   attach: number;
   seconds: number;
+  /** Only realms whose URL contains this, so the user's other tabs are left alone. */
+  url?: string;
+  /** Reloads the matched pages once profiling has started, to profile a page load. */
+  reload?: boolean;
   /** The bundle the page was served from, for source maps; a dev server needs none. */
   dist?: string;
   top: number;
+};
+
+type AttachedToTarget = {
+  sessionId: string;
+  targetInfo: { targetId: string; type: string; url: string; title: string };
+};
+
+/**
+ * Profiles each worker `owner` starts from now on, from its first instruction: auto-attach holds a new worker until
+ * its profiler runs, since the workers a reload replaces start (and do the database work) before a later
+ * attach could reach them.
+ */
+const profileSpawnedWorkers = async (owner: Attached, profiler: ProfileSession, spawned: Attached[]) => {
+  owner.cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }: AttachedToTarget) => {
+    const cdp = owner.cdp.session(sessionId);
+    const info: TargetInfo = {
+      id: targetInfo.targetId,
+      type: targetInfo.type,
+      url: targetInfo.url,
+      title: targetInfo.title,
+    };
+    void (async () => {
+      try {
+        if (targetInfo.type === 'worker') {
+          const child: Attached = { info, name: targetName(info), kind: 'worker', cdp, hasPerformanceDomain: false };
+          await profiler.add(child);
+          spawned.push(child);
+          // A worker's own workers start paused too.
+          await profileSpawnedWorkers(child, profiler, spawned);
+        }
+      } finally {
+        // Held targets the capture does not profile (iframes) must still run, or the page hangs.
+        await cdp.trySend('Runtime.runIfWaitingForDebugger');
+      }
+    })();
+  });
+  await owner.cdp.trySend('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
 };
 
 /**
  * Profiles every realm of an app someone is already running, for `seconds`, and prints the same
  * digest `summarize` gives a measured run. The capture is the field evidence a scenario must match.
  */
-export const capture = async ({ target: name, attach, seconds, dist, top }: CaptureOptions): Promise<number> => {
+export const capture = async ({
+  target: name,
+  attach,
+  seconds,
+  url,
+  reload,
+  dist,
+  top,
+}: CaptureOptions): Promise<number> => {
   const target = TARGETS[name];
   if (!target) {
     throw new HarnessError(`unknown target "${name}"; known: ${Object.keys(TARGETS).join(', ')}`);
@@ -37,23 +86,42 @@ export const capture = async ({ target: name, attach, seconds, dist, top }: Capt
   const artifacts = path.join(dir, 'results', 'artifacts', id);
   mkdirSync(artifacts, { recursive: true });
 
-  const targets = await attachAll(attach).catch((error: unknown) => {
-    throw new HarnessError(
-      `nothing to attach to on port ${attach}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
+  const targets = await attachAll(attach, (info) => url === undefined || info.url.includes(url)).catch(
+    (error: unknown) => {
+      throw new HarnessError(
+        `nothing to attach to on port ${attach}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    },
+  );
   if (targets.length === 0) {
-    throw new HarnessError(`no page or worker on port ${attach}`);
+    await closeBrowserSocket(attach);
+    throw new HarnessError(
+      `no page or worker on port ${attach}${url === undefined ? '' : ` whose URL contains "${url}"`}`,
+    );
   }
   try {
     const profiler = startProfiling(artifacts);
     await profiler.beginStage(CAPTURE_STAGE, targets);
     process.stderr.write(`profiling ${targets.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
+    const spawned: Attached[] = [];
+    if (reload) {
+      for (const page of targets.filter(({ kind }) => kind === 'page')) {
+        await profileSpawnedWorkers(page, profiler, spawned);
+        await page.cdp.send('Page.reload', {});
+      }
+      process.stderr.write('reloaded the page\n');
+    }
     await sleep(seconds * 1000);
     const { files } = await profiler.endStage();
+    if (spawned.length > 0) {
+      process.stderr.write(
+        `also profiled ${spawned.map(({ name: realm }) => realm).join(', ')}, started by the load\n`,
+      );
+    }
     process.stderr.write(`wrote ${files.length} profiles under ${path.relative(root, artifacts)}\n`);
   } finally {
     detachAll(targets);
+    await closeBrowserSocket(attach);
   }
 
   writeFileSync(

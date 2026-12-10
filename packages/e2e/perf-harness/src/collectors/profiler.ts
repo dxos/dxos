@@ -32,6 +32,8 @@ export type ProfileSession = {
    * each realm actually spent.
    */
   endStage: () => Promise<{ files: string[]; cpu: RealmCpu[] }>;
+  /** Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. */
+  add: (target: Attached) => Promise<void>;
 };
 
 /**
@@ -89,17 +91,21 @@ export const startProfiling = (outputDir: string): ProfileSession => {
   let label = 'unstarted';
   const started: Attached[] = [];
 
+  const add = async (target: Attached) => {
+    const enabled = await target.cdp.trySend('Profiler.enable');
+    if (enabled === undefined) {
+      return;
+    }
+    await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
+    if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
+      started.push(target);
+    }
+  };
+
   const begin = async (current: Attached[]) => {
     started.length = 0;
     for (const target of current) {
-      const enabled = await target.cdp.trySend('Profiler.enable');
-      if (enabled === undefined) {
-        continue;
-      }
-      await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
-      if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
-        started.push(target);
-      }
+      await add(target);
     }
   };
 
@@ -125,5 +131,6 @@ export const startProfiling = (outputDir: string): ProfileSession => {
       await begin(current);
     },
     endStage: end,
+    add,
   };
 };
