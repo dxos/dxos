@@ -31,7 +31,8 @@ const FUNCTION_FORMAT = trim`
   import * as Effect from 'effect/Effect';
   import * as Schema from 'effect/Schema';
 
-  import { Operation } from '@dxos/compute';
+  import * as Operation from '@dxos/compute/Operation';
+  import { DXN } from '@dxos/echo';
 
   const MyFunction = Operation.make({
     meta: {
@@ -72,17 +73,17 @@ const AVAILABLE_PACKAGES = trim`
 
   DXOS SDK:
   - \`@dxos/echo\` — Reactive local-first database: query, filter, and mutate ECHO objects in spaces.
-  - \`@dxos/functions\` — Edge function framework: triggers, queues, and function definitions.
+  - \`@dxos/compute\` — Define and handle typed operations with input/output schemas (\`@dxos/compute/Operation\`).
   - \`@dxos/ai\` — AI/LLM integration via AiService (access models like Claude, GPT).
+  - \`@dxos/pipeline\` — Stream items through named stages.
   - \`@dxos/schema\` — Schema utilities and built-in DXOS types.
   - \`@dxos/types\` — DXOS type definitions.
-  - \`@dxos/operation\` — Define and handle typed operations with input/output schemas.
   - \`@dxos/util\` — General utility functions.
   - \`@dxos/log\` — Structured logging.
 
   Effect-TS (functional programming toolkit):
-  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Either, Match, etc.
-  - \`@effect/platform\` — HTTP client (\`HttpClient\`), platform abstractions for making typed API requests.
+  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Result, Match, etc.
+  - \`effect/http\` — HTTP client (\`effect/http/HttpClient\`, \`effect/http/FetchHttpClient\`) for making typed API requests.
 
   Data format parsing & querying:
   - \`jsonata\` — Powerful query and transformation expressions for JSON data (filter, sort, group, aggregate, reshape).

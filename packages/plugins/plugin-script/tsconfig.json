@@ -188,10 +188,16 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-crm"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-game"
+    },
+    {
+      "path": "../plugin-inbox"
     },
     {
       "path": "../plugin-markdown"

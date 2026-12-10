@@ -15,6 +15,9 @@ export const DebugObjectPanel: ComponentType<any> = lazy(() => import('./DebugOb
 export const AccessTokenPanel: ComponentType<any> = lazy(() =>
   import('./ObjectPanels/index.ts').then(({ AccessTokenPanel }) => ({ default: AccessTokenPanel })),
 );
+export const SampleMailPanel: ComponentType<any> = lazy(() =>
+  import('./ObjectPanels/index.ts').then(({ SampleMailPanel }) => ({ default: SampleMailPanel })),
+);
 export const TriggerStatePanel: ComponentType<any> = lazy(() =>
   import('./ObjectPanels/index.ts').then(({ TriggerStatePanel }) => ({ default: TriggerStatePanel })),
 );

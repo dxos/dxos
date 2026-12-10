@@ -244,6 +244,8 @@
     "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/pipeline-support": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
+    "@dxos/plugin-crm": "workspace:*",
+    "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-ui": "workspace:*",
