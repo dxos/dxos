@@ -1708,6 +1708,23 @@ describe('TriggerDispatcher', () => {
       }, Effect.provide(TestLayer())),
     );
 
+    it.effect(
+      'a manual run of a disabled trigger continues through its retries',
+      Effect.fnUntraced(function* ({ expect }) {
+        const dispatcher = yield* TriggerDispatcher;
+        const op = yield* registerOperation(RetryOp);
+        const trigger = Trigger.make({ runnable: Ref.make(op), enabled: false, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        yield* dispatcher.invokeTrigger({ trigger, event: {}, manual: true });
+        yield* dispatcher.invokeScheduledTriggers({ untilExhausted: true });
+
+        const counter = yield* Database.query(Filter.type(RetryCounter)).first.pipe(
+          Effect.flatMap((result) => Effect.fromOption(result)),
+        );
+        expect(counter.count).toBe(3);
+      }, Effect.provide(TestLayer())),
+    );
+
     // Each retry is a new process. Its trace names the first invocation's pid as `runId`, so the trace
     // shows the invocations as one run.
     const traced: Trace.Message[] = [];

@@ -12,7 +12,7 @@ import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as Sandbox from '@dxos/plugin-sandbox/Sandbox';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
-import { SpaceTemplateToolbar, StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, SpaceTemplateToolbar, StoryRole } from '../../modules/index.ts';
 import { applyStagedProfileImport } from '../../modules/profile-archive.ts';
 import {
   HelpdeskSpacePlugin,
@@ -134,6 +134,9 @@ const persistentDecorators = createDecorators(() => ({
 /** Ephemeral, for the play test: a fixture that outlives the run would make the next one lie. */
 const decorators = createDecorators(storyOptions);
 
+/** {@link Default}'s requests: what the instructions say, then one of their sentinel commands. */
+const DEFAULT_REQUESTS = ['What project are you assisting with?', '$track buy milk'];
+
 const sharedArgs = {
   layout: [[StoryRole.Project], [StoryRole.Chat], [AppSurface.deckCompanion('trace')]],
 };
@@ -193,15 +196,21 @@ const waitForResponse = async (canvasElement: HTMLElement, needle: string, timeo
  *
  * Test:
  * 1. Wait for the chat prompt to activate (context chips show "Voyage" and "Instructions").
- * 2. Send "What project are you assisting with?" — the reply names Voyage and ends with AHOY.
- * 3. Send "$track buy milk" — the reply is exactly "TRACKED: buy milk" (plus AHOY per the instructions).
+ * 2. Pick the suggestion above the prompt (which project) — the reply names Voyage and ends with AHOY.
+ * 3. Pick the next suggestion (`$track`) — the reply is exactly "TRACKED: buy milk" (plus AHOY per the instructions).
  * 4. Type "$" in the prompt — the autocomplete offers `$track`.
  * 5. Pick "Tidepool — Offline sync v2" — the project column shows that work-stream with its task
  *    tree and documents, and the chat starts empty against it.
  */
 export const Default: Story = {
   decorators: persistentDecorators,
-  args: sharedArgs,
+  args: {
+    layout: [
+      [StoryRole.Project],
+      [{ type: StoryRole.Chat, data: { suggestions: DEFAULT_REQUESTS } satisfies ChatModuleData }],
+      [AppSurface.deckCompanion('trace')],
+    ],
+  },
 };
 
 /**

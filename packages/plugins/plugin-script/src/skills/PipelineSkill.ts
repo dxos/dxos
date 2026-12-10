@@ -96,10 +96,9 @@ export const make = (): Skill.Skill =>
         replies; the CRM skill's for research documents or a sales funnel), read them and use the prompts and
         operations they give rather than writing your own rules.
 
-        An enabled pipeline that runs in the app picks the new script up on its next run; one that runs on EDGE runs
-        the script it was last deployed with, so after changing the script of an enabled EDGE pipeline (one converted
-        with ConvertToPipeline included), call DeployPipeline to publish it. Otherwise call DeployPipeline only when
-        the user asks you to enable or disable one.
+        An enabled pipeline, in the app or on EDGE, reads its script on every run, so the change takes effect from its
+        next run with nothing to deploy again. DeployPipeline only switches a pipeline on or off where its trigger
+        runs: call it only when the user asks you to enable or disable one.
       `,
     }),
   });

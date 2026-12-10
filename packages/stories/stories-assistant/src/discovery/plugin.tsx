@@ -58,7 +58,7 @@ const codeModeTurnProducer =
     const sandbox = WorkerSandbox.make({
       echo: () => WorkerSandbox.echoServices(client.services.rpc),
       spawn: WorkerSandboxBrowser.spawn(
-        () => new Worker(new URL('./code-mode-worker.ts', import.meta.url), { type: 'module' }),
+        () => new Worker(new URL('../testing/code-mode-worker.ts', import.meta.url), { type: 'module' }),
       ),
     });
     return makeCodeModeTurnProducer({ sandbox: instrumentSandbox(sandbox, options) })(turn);

@@ -108,9 +108,28 @@ export const RunRoutine = Operation.make({
   output: Schema.Void,
 });
 
-// Makes a routine's `remote` triggers runnable on EDGE before it is deployed: EDGE invokes only a deployed function,
-// never a Script, so the routine's action is published and those triggers point at the function. Handled by the plugin
-// that owns the action's type (plugin-script deploys a Script); a routine with no remote trigger is left as it is.
+// Rewinds a routine's feed trigger so its next run reads the feed from the start. The script's own position on the
+// feed (`Source.feed`) is rewound and flushed first: EDGE replays a remote trigger as soon as it is rewound, and the
+// script then reads from wherever its own position stands.
+export const ResetRoutine = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.routine.reset'),
+    name: 'Reset Routine',
+    icon: 'ph--arrow-counter-clockwise--regular',
+  },
+  services: [Capability.Service, Database.Service, Trigger.ManagerService],
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine),
+  }),
+  output: Schema.Void,
+});
+
+/**
+ * Publishes a routine's Script as a function and points its `remote` triggers at it.
+ *
+ * @deprecated EDGE runs a trigger whose runnable is a Script, reading its source on every run, so enabling a routine
+ * needs no publish. Nothing in the app calls this.
+ */
 export const PublishRoutine = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.routine.publish'),

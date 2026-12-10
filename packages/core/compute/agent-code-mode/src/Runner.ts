@@ -37,6 +37,8 @@ export const DIALECTS: Partial<Record<Operation.ScriptDialect, Dialect>> = {
 export type Evaluation = {
   /** The `eval` call this evaluation answered, when it ran as one. */
   readonly toolCallId?: string;
+  /** What the model said the program does, where its `eval` call gave a title. */
+  readonly title?: string;
   readonly code: string;
   readonly invocations: readonly ContentBlock.Invocation[];
   /** The calls its code made to services through the broker, in order, where its runner recorded them. */

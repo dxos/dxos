@@ -31,6 +31,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
 | `decision`  | `org.dxos.mdl.decision@1.0`   |
+| `rule`      | `org.dxos.mdl.rule@1.0`       |
 
 ## Types
 
@@ -1143,6 +1144,19 @@ test QA-11: Grow a support pipeline a stage at a time in Composer
   note: Shares QA-10's checks.
 ```
 
+## Rules
+
+```mdl
+rule script-imports-operations: a script imports the operations it calls instead of resolving them in its body
+  files: src/**/*.script.ts
+  severity: error
+  grep: Database\.resolve\(
+  question: Does this script resolve an operation by its DXN inside its handler (`Database.resolve`) instead of importing it with `import X from 'dxn:<key>' with { type: 'dx-operation' }`?
+
+  A `dxn:` import is resolved when the runner links the script, so the operation is named once at the top of the
+  file, typed by the module declaration, and a missing one fails the link instead of the run part-way through.
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -1861,6 +1875,24 @@ decision D-82: The skill resources QA-9's added stages follow carry prompt text,
   for: user:wittjosiah
   affects: [QA-9]
   why: The user found prompts, thread grouping and transcripts out of place in `@dxos/extractor-lib` and chose to let the agent generate that code from the prompt text, with a clean recorded run as the test that it can.
+```
+
+```mdl
+decision D-83: A script imports the operations it calls with a `dxn:` import instead of resolving them in its handler body.
+  date: 2026-12-09
+  by: user:dmaretskyi
+  supersedes: D-27
+  affects: [script-imports-operations]
+```
+
+```mdl
+decision D-84: [script-imports-operations] applies to the repository's `*.script.ts` files, finds candidates by `Database.resolve(`, and is an error. Fills in [D-83].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [script-imports-operations]
+  why: The example scripts are what the Pipeline skill teaches from, so one that resolves an operation in its body teaches the agent to do the same. A `dxn:` import fails at link time and is typed by the module declaration.
+  rejected: [also flagging `Database.query` by a type DXN — not what [D-83] covers, and the examples still query types that way]
 ```
 
 ---

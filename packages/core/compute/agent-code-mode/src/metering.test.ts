@@ -95,6 +95,7 @@ describe('metered service calls', () => {
           toolCallId: 'tc-1',
           name: EVAL_TOOL_NAME,
           input: JSON.stringify({
+            title: 'Scrape cafes and make a clip',
             code: `
               const [scraper] = yield* ServiceBroker.query('${scraper.key}');
               const items = yield* (yield* scraper).run({ query: 'cafes' });
@@ -179,7 +180,7 @@ describe('metered service calls', () => {
           _tag: 'toolCall',
           toolCallId: 'tc-7',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code: 'yield* Tools.probe({});' }),
+          input: JSON.stringify({ title: 'Run the program', code: 'yield* Tools.probe({});' }),
           providerExecuted: false,
         });
       }),
@@ -221,6 +222,7 @@ describe('metered service calls', () => {
           toolCallId: 'tc-2',
           name: EVAL_TOOL_NAME,
           input: JSON.stringify({
+            title: 'Make a clip of waves',
             code: `
               const { services } = yield* ServiceBroker.search({ text: 'clips' });
               const [video] = yield* ServiceBroker.query(services.find((service) => service.methods.includes('generate')).key);
@@ -237,8 +239,11 @@ describe('metered service calls', () => {
     expect(evaluations.map(({ services }) => services)).toEqual([
       [{ key: video.key, method: 'generate', name: 'Video' }],
     ]);
-    // The service first: it is what the program did, the operation after it bookkeeping.
-    expect(labelEvaluation(operations)(evaluations[0])).toEqual({ displayName: 'Video, save' });
+    // The call's title wins over the services and operations, as it does on the call.
+    expect(labelEvaluation(operations)(evaluations[0])).toEqual({ displayName: 'Make a clip of waves' });
+    // Untitled, the service first: it is what the program did, the operation after it bookkeeping.
+    const { code, invocations, services } = evaluations[0];
+    expect(labelEvaluation(operations)({ code, invocations, services })).toEqual({ displayName: 'Video, save' });
     expect(labelEvaluation(operations)({ code: 'yield* Tools.save({});', invocations: [] })).toEqual({
       displayName: 'save',
     });

@@ -366,6 +366,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, () => ({
+                      title: 'Run the program',
                       code: `yield* print((yield* Database.query(Filter.id('${seeded.feature}')).run)[0]);`,
                     })),
                   ],
@@ -375,6 +376,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
                       code: `const relations = ${fetch}; yield* print(relations.map((relation) => Relation.getSource(relation).title).join(', '));`,
                     }),
                   ],
