@@ -24,6 +24,7 @@ const STATUS_ICONS: Record<RunStatus, string> = {
   failure: 'ph--x-circle--regular',
   incomplete: 'ph--arrows-clockwise--regular',
   pending: 'ph--clock--regular',
+  lost: 'ph--link-break--regular',
 };
 
 const STATUS_ICON_PROPS: Record<RunStatus, Pick<Icon.IconProps, 'valence' | 'tone'>> = {
@@ -31,6 +32,7 @@ const STATUS_ICON_PROPS: Record<RunStatus, Pick<Icon.IconProps, 'valence' | 'ton
   failure: { valence: 'error' },
   incomplete: { valence: 'warning' },
   pending: { tone: 'muted' },
+  lost: { valence: 'warning' },
 };
 
 export type RoutineTraceCompanionProps = {

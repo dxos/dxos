@@ -434,6 +434,18 @@ feat F-8: Article Tabs
           the Pipeline tab shows only the chain of stages
 ```
 
+```mdl
+feat F-9: Run History
+
+  req F-9.1: The runs companion lists the routine's runs from the space's trace feed, newest first, one row per
+             run with its start, its status and its duration; a run-again chain is one run.
+  req F-9.2:
+    when: a run recorded no end, no live process belongs to it, and it has been silent for longer than three
+          times the median duration of the routine's finished runs, and never less than five minutes
+    then: the row reads Lost, with the duration up to its last event, instead of Running; the run and its
+          events stay in the list
+```
+
 ## Acceptance
 
 ```mdl
@@ -696,6 +708,33 @@ decision D-14: The per-item cards move out from under the Pipeline tab's chain o
   by: user:dmaretskyi
   affects: [F-8.1, F-8.3, F-8.4, PipelineItems, PipelinePanel]
   why: The user wanted the cards in a separate tab, so the chain and the cards each get the full height.
+```
+
+```mdl
+decision D-15: The runs companion joins the runs read from the trace with the live process state, and a run that reads Running but has no live process and is older than a tolerance, a few times the routine's typical duration with a floor, is no longer shown as running.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-9.2]
+```
+
+```mdl
+decision D-16: Such a run stays in the list and reads Lost, rather than being removed. Fills in [D-15].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The trace is the only record of the run, and its events say how far it got before whatever ran it died; removing the row would make a crash look like a run that never happened. Lost is derived when the list is read, so a late event or a live process turns it back into Running.
+  rejected: [removing the run from the list — it hides the failure it is evidence of]
+```
+
+```mdl
+decision D-17: The tolerance is three times the median duration of the routine's finished runs, and at least five minutes; silence counts from the run's last event, and a run is live while any of its pids is a process that has not exited in the process tree. Fills in [D-15].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The median ignores one slow outlier; counting from the last event keeps a long run that is still reporting progress from being called lost; the floor covers routines with no finished runs or very quick ones. A run on EDGE has no process in this client's tree, so for it the tolerance alone decides.
+  rejected: [counting from the run's start — a long backfill that still reports would read Lost]
 ```
 
 ## Appendix: Extension Definitions

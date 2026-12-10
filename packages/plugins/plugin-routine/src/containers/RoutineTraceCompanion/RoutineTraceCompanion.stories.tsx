@@ -34,9 +34,9 @@ const types = [Routine.Routine, Trigger.Trigger, Feed.Feed, Trace.Message];
 // Fixed base so the seeded runs render deterministically across reloads.
 const BASE = new Date('2026-06-26T09:00:00Z').getTime();
 
-const event = (type: string, offset: number, data: unknown = { key: 'summarize' }): Trace.Event => ({
+const event = (type: string, offset: number, data: unknown = { key: 'summarize' }, base = BASE): Trace.Event => ({
   type,
-  timestamp: BASE + offset,
+  timestamp: base + offset,
   data,
 });
 
@@ -53,8 +53,14 @@ const runMessage = (opts: {
     events: opts.events,
   });
 
+type SeedOptions = {
+  empty?: boolean;
+  /** Seeds runs relative to the time the story loads, so one is still running and one has gone stale. */
+  live?: boolean;
+};
+
 /** Seed a routine, its backing trace feed, and (unless `empty`) a spread of success/failure/pending runs. */
-const seed = (space: Space, { empty = false }: { empty?: boolean } = {}) =>
+const seed = (space: Space, { empty = false, live = false }: SeedOptions = {}) =>
   Effect.gen(function* () {
     const trigger = Trigger.make({ enabled: true });
     space.db.add(makeRoutine({ name: empty ? 'Sync Mail' : 'Summarize Notes', trigger }));
@@ -67,37 +73,64 @@ const seed = (space: Space, { empty = false }: { empty?: boolean } = {}) =>
     }
 
     const triggerRef = Ref.make(trigger);
-    const messages = [
-      runMessage({
-        pid: 'run-0001',
-        trigger: triggerRef,
-        processName: 'summarize-notes',
-        events: [
-          event(Trace.OperationStart.key, 0),
-          event('tool.call', 800, { tool: 'fetch' }),
-          event(Trace.OperationEnd.key, 2500, { key: 'summarize', outcome: 'success' }),
-        ],
-      }),
-      runMessage({
-        pid: 'run-0002',
-        trigger: triggerRef,
-        events: [
-          event(Trace.OperationStart.key, -60_000),
-          event(Trace.OperationEnd.key, -57_400, { key: 'summarize', outcome: 'failure' }),
-        ],
-      }),
-      runMessage({
-        pid: 'run-0003',
-        trigger: triggerRef,
-        events: [event(Trace.OperationStart.key, -300_000)],
-      }),
-    ];
+    const messages = live
+      ? liveRunMessages(triggerRef, Date.now())
+      : [
+          runMessage({
+            pid: 'run-0001',
+            trigger: triggerRef,
+            processName: 'summarize-notes',
+            events: [
+              event(Trace.OperationStart.key, 0),
+              event('tool.call', 800, { tool: 'fetch' }),
+              event(Trace.OperationEnd.key, 2500, { key: 'summarize', outcome: 'success' }),
+            ],
+          }),
+          runMessage({
+            pid: 'run-0002',
+            trigger: triggerRef,
+            events: [
+              event(Trace.OperationStart.key, -60_000),
+              event(Trace.OperationEnd.key, -57_400, { key: 'summarize', outcome: 'failure' }),
+            ],
+          }),
+          runMessage({
+            pid: 'run-0003',
+            trigger: triggerRef,
+            events: [event(Trace.OperationStart.key, -300_000)],
+          }),
+        ];
 
     yield* Feed.append(feed, messages).pipe(Effect.provide(Database.layer(space.db)));
     yield* Effect.promise(() => space.db.flush({ indexes: true }));
   });
 
-const withCompanion = ({ empty }: { empty?: boolean } = {}) =>
+/**
+ * A finished run, one that started seconds ago and has no end yet, and one that never ended two hours ago: the
+ * first reads Success, the second Running with a duration that counts up, the third Lost.
+ */
+const liveRunMessages = (trigger: Ref.Ref<Trigger.Trigger>, now: number) => [
+  runMessage({
+    pid: 'run-finished',
+    trigger,
+    events: [
+      event(Trace.OperationStart.key, -10 * 60_000, undefined, now),
+      event(Trace.OperationEnd.key, -10 * 60_000 + 4_200, { key: 'summarize', outcome: 'success' }, now),
+    ],
+  }),
+  runMessage({
+    pid: 'run-running',
+    trigger,
+    events: [event(Trace.OperationStart.key, -12_000, undefined, now)],
+  }),
+  runMessage({
+    pid: 'run-stale',
+    trigger,
+    events: [event(Trace.OperationStart.key, -2 * 60 * 60_000, undefined, now)],
+  }),
+];
+
+const withCompanion = ({ empty, live }: SeedOptions = {}) =>
   withPluginManager({
     plugins: [
       ...CorePlugins.make(),
@@ -108,7 +141,7 @@ const withCompanion = ({ empty }: { empty?: boolean } = {}) =>
             yield* Effect.promise(() => client.halo.createIdentity());
             const space = yield* Effect.promise(() => client.spaces.create());
             yield* Effect.promise(() => space.waitUntilReady());
-            yield* seed(space, { empty });
+            yield* seed(space, { empty, live });
           }),
       }),
       RoutinePlugin.make(),
@@ -274,4 +307,12 @@ export const Default: Story = {
 export const RunAgainChain: Story = {
   render: SyncChainStory,
   decorators: [withCompanion({ empty: true })],
+};
+
+/**
+ * A running, a stale and a finished run: the running row's duration counts up each second, and the run that never
+ * ended hours ago, with no live process behind it, reads Lost rather than Running.
+ */
+export const RunningAndLost: Story = {
+  decorators: [withCompanion({ live: true })],
 };
