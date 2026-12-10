@@ -20,7 +20,8 @@ const SUMMARY_PROMPT = 'Summarize this email conversation in two sentences: what
 
 const InboxDigest = Operation.make({
   meta: { key: DXN.make('com.example.operation.inboxDigest'), name: 'Inbox digest' },
-  input: Schema.Struct({}),
+  // The routine binds its position Cursor as `cursor`; a run outside a routine has none and reads the whole feed.
+  input: Source.Input,
   output: Schema.Struct({
     read: Schema.Number,
     rejected: Schema.Record(Schema.String, Schema.Number),
@@ -31,7 +32,7 @@ const InboxDigest = Operation.make({
 });
 
 export default InboxDigest.pipe(
-  Operation.withHandler(() =>
+  Operation.withHandler(({ cursor }) =>
     Effect.gen(function* () {
       const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
       if (mailbox === undefined) {
@@ -56,7 +57,7 @@ export default InboxDigest.pipe(
       // once, however often the pipeline runs.
       const { read } = yield* Source.feed(
         feed,
-        { name: 'inbox-digest', filter: Filter.type(Message.Message) },
+        { name: 'inbox-digest', cursor, filter: Filter.type(Message.Message) },
         (messages) =>
           messages.pipe(
             InboxStage.contacts({ correspondents, rejected }),

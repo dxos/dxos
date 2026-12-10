@@ -30,7 +30,8 @@ export const TASKS = trim`
     (yield* Database.query(Filter.type(TaskSet.TaskSet)).run).find((set) => set.name === 'Inbox tasks') ??
     (yield* Database.add(TaskSet.make({ name: 'Inbox tasks' })));
 
-  yield* Source.feed(feed, { name: 'inbox', filter: Filter.type(Message.Message) }, (messages) =>
+  // \`cursor\` is the handler's input (\`input: Source.Input\`): the pipeline's position, which its routine passes.
+  yield* Source.feed(feed, { name: 'inbox', cursor, filter: Filter.type(Message.Message) }, (messages) =>
     messages.pipe(
       // ...the pipeline's other stages
       InboxStage.tasks({ taskSet }),

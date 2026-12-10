@@ -42,7 +42,8 @@ export const CONTACTS = trim`
   // Why senders were turned down, for the pipeline's result: { 'not-a-correspondent': 9 }.
   const rejected = {};
 
-  yield* Source.feed(feed, { name: 'inbox', filter: Filter.type(Message.Message) }, (messages) =>
+  // \`cursor\` is the handler's input (\`input: Source.Input\`): the pipeline's position, which its routine passes.
+  yield* Source.feed(feed, { name: 'inbox', cursor, filter: Filter.type(Message.Message) }, (messages) =>
     messages.pipe(
       InboxStage.contacts({ correspondents, rejected }),
       // ...the pipeline's other stages

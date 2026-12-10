@@ -2020,6 +2020,16 @@ decision D-96: A script run in the app accepts an input that holds live referenc
   rejected: Encoding the trigger's input to JSON before the run, which leaves the reference with nothing to load it through.
 ```
 
+```mdl
+decision D-97: The Source.feed rule of [D-90] reads past the routine's Cursor: the Pipeline skill, the script format, writeScript's advice, the `file-follow-ups` and `inbox-digest` examples and the Inbox skill's recipes declare `input: Source.Input` and pass `cursor` to `Source.feed`, and the static test holds every per-item example to it. testPipeline runs the script with the routine's Cursor as its `cursor` input, and `fromStart` rewinds that Cursor. Fills in [D-90], [D-95].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript, testPipeline]
+  why: A script that passes no Cursor reads the whole feed on every run (org.dxos.plugin.routine#D-28), so guidance written against the name-keyed position would teach the re-reading [D-89] set out to stop; a test with no Cursor would call the model on every message again, which [D-90] rejected.
+  rejected: [a test run with no Cursor, as org.dxos.plugin.routine#D-28 describes a dry run — every test would read and model the whole mailbox]
+```
+
 ---
 
 ## Appendix: Extension Definitions

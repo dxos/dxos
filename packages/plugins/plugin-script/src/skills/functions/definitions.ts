@@ -141,9 +141,10 @@ export const SCRIPT_FORMAT = [
 
   A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
   each new item. Unless the user asks for something else, write it in this shape:
-  1. Read the new items with \`Source.feed(feed, { name, filter }, (items) => items.pipe(...))\` from @dxos/pipeline. It
-     reads only the items past this pipeline's own position, named by \`name\` (keep it the same on every run), and moves
-     the position when the run succeeds, so each item is processed once however often the script runs. The routine's
+  1. Read the new items with \`Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))\` from
+     @dxos/pipeline. Declare the operation's input as \`input: Source.Input\` and pass the handler's \`cursor\` input:
+     it is this pipeline's own position, which the routine passes to every run. Source.feed reads only the items past
+     it and moves it when the run succeeds, so each item is processed once however often the script runs. The routine's
      trigger only decides when the script runs; it does not limit what the script reads.
      Per-item work (a contact, a task, a summary, any model call) MUST read through \`Source.feed\`. Read the whole feed
      with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a sheet), or

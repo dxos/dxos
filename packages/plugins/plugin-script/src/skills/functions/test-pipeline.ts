@@ -9,6 +9,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import { Source } from '@dxos/pipeline';
+import * as Wire from '@dxos/plugin-routine/Wire';
 
 import { runOnce } from '../../runtime/run-once.ts';
 import { TestPipeline } from './definitions.ts';
@@ -28,17 +29,17 @@ export default TestPipeline.pipe(
         );
       }
       const [trigger] = routine.triggers;
-      // The script's position on the feed, which `Source.feed` keeps, rewound so this test reads every item again.
-      const spec = fromStart && trigger ? (yield* Database.load(trigger)).spec : undefined;
-      if (spec?.kind === 'feed' && spec.feed) {
-        yield* Source.reset(yield* Database.load(spec.feed));
+      // The routine's Cursor, passed as the trigger passes it, so a test reads past the pipeline's position as a run does.
+      const cursor = yield* Wire.ensurePipelineCursor(routine);
+      if (fromStart && cursor) {
+        yield* Source.reset(cursor);
       }
       const operation = Operation.makeScript({
         meta: { key: DXN.make('org.dxos.operation.script.run'), name: script.name },
         source: Operation.scriptRef(Ref.make(script)),
       });
       // Attributed to the pipeline's trigger, which is what its history is read by, so a test shows up there.
-      return yield* runOnce(operation, undefined, {
+      return yield* runOnce(operation, cursor ? { cursor: Ref.make(cursor) } : undefined, {
         spaceId: yield* Database.spaceId,
         ...(trigger ? { tracing: { trigger } } : {}),
       });

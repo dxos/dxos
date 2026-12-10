@@ -123,9 +123,11 @@ export const make = (): Skill.Skill =>
            as the description. It returns the pipeline and its empty script.
         3. Write the script with WriteScript, following the script format exactly: it is this skill's
            \`${SCRIPT_FORMAT_RESOURCE}\` resource, and WriteScript's description is the same text. Read the feed's
-           new items through \`Source.feed(feed, { name, filter }, (items) => items.pipe(...))\`, never the whole feed
-           with \`Feed.query\`: Source.feed keeps the pipeline's own position, so each item is worked on once however
-           often the pipeline runs, while the trigger only decides when it runs. Read the whole feed only to recount an
+           new items through \`Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))\`,
+           never the whole feed with \`Feed.query\`. Declare the operation's input as \`input: Source.Input\` and
+           pass the handler's \`cursor\` input: it is the pipeline's own position, which the routine passes to every
+           run, so each item is worked on once however often the pipeline runs, while the trigger only decides when
+           it runs. Read the whole feed only to recount an
            aggregate each run rewrites, or for context a stage looks up without a model call. Process the items
            with a @dxos/pipeline pipeline: one named stage per step (Stage.filter, Stage.map, Stage.batch), drained
            by Pipeline.run with a sink that is the one place that writes: the user sees each stage's counts and

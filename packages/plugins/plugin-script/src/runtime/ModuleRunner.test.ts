@@ -806,6 +806,8 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         const followUps = yield* Database.add(TaskSet.make({ name: FILE_FOLLOW_UPS_LIST }));
+        // The position a routine binds as the script's `cursor` input.
+        const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(followUps) }));
         yield* Feed.append(feed, [
           message('ada@example.com', 'Can you resend the invoice?'),
           message('ben@example.com', 'Thanks, all sorted.'),
@@ -813,7 +815,7 @@ console.log('unreachable');`),
         yield* Database.flush({ indexes: true });
 
         takeStages();
-        const first = yield* run(FILE_FOLLOW_UPS);
+        const first = yield* run(FILE_FOLLOW_UPS, { cursor: Ref.make(cursor) });
         expect(first.error).toBeUndefined();
         expect(takeStages()).toEqual([
           ['asks-a-question', 2, 1],
@@ -828,7 +830,7 @@ console.log('unreachable');`),
 
         yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
         yield* Database.flush({ indexes: true });
-        const second = yield* run(FILE_FOLLOW_UPS);
+        const second = yield* run(FILE_FOLLOW_UPS, { cursor: Ref.make(cursor) });
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
         // The second run reads only the message that arrived since the first.
@@ -840,7 +842,7 @@ console.log('unreachable');`),
         ]);
         expect(followUps.tasks).toHaveLength(2);
       },
-      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
+      Effect.provide(testLayer([Cursor.Cursor, Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
     ),
   );
 
@@ -912,7 +914,8 @@ console.log('unreachable');`),
     Effect.fnUntraced(
       function* () {
         const feed = yield* Database.add(Feed.make());
-        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(mailbox) }));
         yield* registerOperations(addSummaryOperation(summaries));
         yield* Feed.append(feed, [
           message('ada@lumen.example', 'Can you send the deck?'),
@@ -921,7 +924,7 @@ console.log('unreachable');`),
         yield* Database.flush({ indexes: true });
 
         modelCalls.splice(0);
-        const first = yield* run(INBOX_DIGEST);
+        const first = yield* run(INBOX_DIGEST, { cursor: Ref.make(cursor) });
         expect(first.error).toBeUndefined();
         // One summary and one task call per message, each its own conversation.
         expect(modelCalls.toSorted()).toEqual(['summary', 'summary', 'tasks', 'tasks']);
@@ -933,7 +936,7 @@ console.log('unreachable');`),
         yield* Feed.append(feed, [message('cy@lumen.example', 'Please review the contract.')]);
         yield* Database.flush({ indexes: true });
         modelCalls.splice(0);
-        const second = yield* run(INBOX_DIGEST);
+        const second = yield* run(INBOX_DIGEST, { cursor: Ref.make(cursor) });
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('read 1 new messages');
         expect(modelCalls.toSorted()).toEqual(['summary', 'tasks']);
@@ -941,7 +944,16 @@ console.log('unreachable');`),
       },
       Effect.provide(
         testLayer(
-          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          [
+            Cursor.Cursor,
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Organization.Organization,
+            Person.Person,
+            Task.Task,
+            TaskSet.TaskSet,
+          ],
           addSummaryOperation(summaries),
         ),
       ),
@@ -1135,6 +1147,7 @@ export default Operation.make({
       Effect.provide(
         testLayer(
           [
+            Cursor.Cursor,
             Feed.Feed,
             Mailbox,
             Message.Message,

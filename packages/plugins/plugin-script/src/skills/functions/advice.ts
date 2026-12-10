@@ -122,7 +122,7 @@ export const adviseScript = (source: string): string | undefined => {
       ? [
           [
             'This pipeline streams a whole-feed Feed.query read, so every run works on every item again (and asks the',
-            'model again). Per-item work must read through `Source.feed(feed, { name, filter }, (items) => items.pipe(...))`',
+            'model again). Per-item work must read through `Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))`',
             'from @dxos/pipeline, so each run sees only the items that arrived since the last. A whole-feed read is fine',
             'only for context a stage looks up, such as `InboxStage.correspondents(feed, owner)`, or a recount that writes once.',
           ].join(' '),

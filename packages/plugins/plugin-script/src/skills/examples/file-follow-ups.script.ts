@@ -14,13 +14,14 @@ import { Message, TaskSet } from '@dxos/types';
 
 const FileFollowUps = Operation.make({
   meta: { key: DXN.make('com.example.operation.fileFollowUps'), name: 'File follow-ups' },
-  input: Schema.Struct({}),
+  // The routine binds its position Cursor as `cursor`; a run outside a routine has none and reads the whole feed.
+  input: Source.Input,
   output: Schema.Struct({ filed: Schema.Number }),
   services: [Database.Service],
 });
 
 export default FileFollowUps.pipe(
-  Operation.withHandler(() =>
+  Operation.withHandler(({ cursor }) =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;
       const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
@@ -39,7 +40,7 @@ export default FileFollowUps.pipe(
       //    them loaded: load them before reading titles.
       const listed = new Set((yield* TaskSet.loadTasks(followUps)).map((task) => task.title));
       const filed: string[] = [];
-      yield* Source.feed(feed, { name: 'file-follow-ups', filter: Filter.type(Message.Message) }, (messages) =>
+      yield* Source.feed(feed, { name: 'file-follow-ups', cursor, filter: Filter.type(Message.Message) }, (messages) =>
         messages.pipe(
           Stage.filter('asks-a-question', (message: Message.Message) => Message.extractText(message).includes('?')),
           Stage.map('title', (message: Message.Message) =>
