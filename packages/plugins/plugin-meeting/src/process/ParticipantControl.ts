@@ -12,6 +12,7 @@ import * as Process from '@dxos/compute/Process';
 import { Obj } from '@dxos/echo';
 import { type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import type * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import { type Meeting } from '#types';
 
@@ -146,7 +147,7 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
  */
 export const start = Effect.fn('ParticipantControl.start')(function* (
   manager: Process.Manager,
-  { roomId, meeting, meetingId }: { roomId: string; meeting: Meeting.Meeting; meetingId: string },
+  { roomId, meeting, meetingId }: { roomId: string; meeting: Meeting.Meeting; meetingId: CallsService.MeetingId },
 ) {
   const uri = Obj.getURI(meeting);
   const space = Obj.getDatabase(meeting)?.spaceId;

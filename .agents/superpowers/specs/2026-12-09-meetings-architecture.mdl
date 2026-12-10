@@ -122,8 +122,8 @@ uses org.dxos.plugin.transcription: Owns the `Transcript` type and the one-perso
 type RoomTicket
   desc: What a device needs to join a room's RealtimeKit meeting.
   fields:
-    roomId: string                 # the ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel
-    meetingId: string              # the RealtimeKit meeting the room maps to
+    roomId: RoomId                 # the ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel
+    meetingId: MeetingId           # the RealtimeKit meeting the room maps to
     authToken: string              # a RealtimeKit participant token, minted by calls-service
 ```
 
@@ -162,8 +162,8 @@ type TranscriptGap
 type MediaState
   desc: The device's call, as the UI renders it.
   fields:
-    roomId?: string                # the ECHO URI of the object the call is for
-    meetingId?: string             # the RealtimeKit meeting the session is in
+    roomId?: RoomId                # the ECHO URI of the object the call is for
+    meetingId?: MeetingId          # the RealtimeKit meeting the session is in
     connection: idle | joining | joined | reconnecting | left
     leftReason?: ended | lost      # ended: RealtimeKit ended, kicked or rejected the session; lost: the connection failed
     audio: boolean
@@ -225,10 +225,10 @@ service CallsService
     The Meeting Participant Process requires it; the environment supplies the implementation. Only
     the two room operations take a room id; everything else takes the RealtimeKit meeting id.
   ops:
-    joinRoom(roomId: string, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
-    findMeeting(roomId: string) → string?                       # the room's meeting id, never creating one [F-2.10]
-    participants(meetingId: string) → Participant[]             # [F-2.3]
-    transcript(meetingId: string) → Stream<SpeakerSegment | TranscriptGap>  # every speaker's final segments, and each gap [F-2.4, F-2.8]
+    joinRoom(roomId: RoomId, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
+    findMeeting(roomId: RoomId) → MeetingId?                    # the room's meeting id, never creating one [F-2.10]
+    participants(meetingId: MeetingId) → Participant[]          # [F-2.3]
+    transcript(meetingId: MeetingId) → Stream<SpeakerSegment | TranscriptGap>  # every speaker's final segments, and each gap [F-2.4, F-2.8]
   errors:
     CallsError: calls-service or RealtimeKit refused or failed
     NotAllowed: the caller is not a member of the space of the room's object
@@ -1192,4 +1192,14 @@ decision D-68: The transcription agent is named Kai.
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [F-2.6, D-66]
+```
+
+```mdl
+decision D-69: `RoomId` and `MeetingId` are branded strings in `CallsService`, and `MediaState` and the participant process's `listen` input carry them; a raw string becomes one only where it enters from calls-service, the SDK or the swarm. `MediaService` is a `Context.Service` class, so its tag is also its type. The API keeps both ids: the two room operations resolve a room to its meeting, and everything else takes the meeting. Fills in [D-35], [D-36].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, MediaService, MediaState]
+  why: Review of dxos/dxos#14813: the two ids were both `string`, so one could be passed for the other, and a `const` tag has no type to name. A room can map to several meetings over time, and two racing joins can each create one, so a meeting-keyed listener stays on one call where a room-keyed one would follow into the next.
+  source: https://github.com/dxos/dxos/pull/14813
 ```
