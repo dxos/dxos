@@ -396,10 +396,12 @@ const collectEntities = (value: unknown, seen = new WeakSet<object>()): Entity.U
  * invocation's {@link makeOperations} reaches it. Resolved optimistically, since asking EDGE whether a plugin serves
  * the key would cost an RPC per lookup; a key none serves fails the invocation there.
  */
+export type OperationHostOptions = Pick<OperationsOptions, 'spaceId' | 'pid' | 'refreshWorkingSet'>;
+
 export const withOperationHost = (
   local: OperationHandlerSet.OperationHandlerSet,
   host: PluginProtocol.OperationHost,
-  options: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+  options: OperationHostOptions,
 ): OperationHandlerSet.OperationHandlerSet => ({
   [OperationHandlerSet.TypeId]: OperationHandlerSet.TypeId,
   definitions: () => local.definitions(),
@@ -412,7 +414,7 @@ export const withOperationHost = (
 const remoteHandler = (
   key: string,
   host: PluginProtocol.OperationHost,
-  { spaceId, pid }: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+  { spaceId, pid, refreshWorkingSet }: OperationHostOptions,
 ): Handler => {
   // Named by the caller's key, which only EDGE resolves; permissive schemas, since the caller holds the real definition
   // and validates against it.
@@ -428,6 +430,7 @@ const remoteHandler = (
         conversation: undefined,
         pid,
         idSeed: undefined,
+        ...(refreshWorkingSet === undefined ? {} : { refreshWorkingSet }),
       }).invoke(definition, input),
     ),
   );

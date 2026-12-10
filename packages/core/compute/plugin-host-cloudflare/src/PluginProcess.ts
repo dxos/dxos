@@ -80,6 +80,8 @@ export const make = (
   let initPromise: Promise<void> | undefined;
   /** Holds the process's function context open for the facet's life: the process outlives any one request. */
   let serviceScope: Scope.Closeable | undefined;
+  /** The function context's data plane, re-read when another plugin's operation the process invoked returns. */
+  let serviceContainer: ServiceContainer | undefined;
 
   const record = (event: PluginProtocol.HostedProcessEvent): void => {
     events.push(event);
@@ -163,9 +165,10 @@ export const make = (
     }
     const scope = await EffectEx.runPromise(Scope.make());
     serviceScope = scope;
-    const serviceContainer = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE);
+    const container = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE);
+    serviceContainer = container;
     const protocolContext = await createFunctionContext({
-      serviceContainer,
+      serviceContainer: container,
       contextSpaceId: spaceId,
       serviceScope: scope,
     });
@@ -216,7 +219,11 @@ export const make = (
       kvStore: keyValueStore(storage),
       traceSink: { write: recordTrace },
       runtimeName: Trace.CommonRuntimeName.edgeWorkerLoader,
-      handlerSet: operationHandlers(activation, env, { spaceId, pid: stored.pid }),
+      handlerSet: operationHandlers(activation, env, {
+        spaceId,
+        pid: stored.pid,
+        refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
+      }),
       serviceBroker: services,
     });
     descriptor = stored;
@@ -356,6 +363,7 @@ export const make = (
       await flush();
       const scope = serviceScope;
       serviceScope = undefined;
+      serviceContainer = undefined;
       if (scope !== undefined) {
         await EffectEx.runPromise(Scope.close(scope, Exit.void));
       }
@@ -465,7 +473,7 @@ const needsFunctionServices = (process: Operation.Durable.Any): boolean =>
 const operationHandlers = (
   activation: PluginActivation.Activation,
   env: PluginProtocol.Env,
-  options: { readonly spaceId: SpaceId | undefined; readonly pid: string },
+  options: HostServices.OperationHostOptions,
 ): OperationHandlerSet.OperationHandlerSet => {
   const local = OperationHandlerSet.make(
     ...activation.operationHandlers.map((handler) =>
