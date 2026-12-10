@@ -20,13 +20,13 @@ node = "24.11.1"
 pnpm = "12.28.0"
 # 1.3.4 leaks `--smol` into `process.argv` of every `--compile`d binary, which makes the published
 # `dx` reject its own arguments ("Invalid subcommand for dx").
-bun = "1.3.14"
+bun = "1.4.5"
 
 # Upgrading moon: https://moonrepo.dev/docs/install#upgrading
 # The root npm packages carry moon too, purely so Cloudflare Pages deploys work — they never run proto.
 # Developers are expected to use moon via proto.
 moon = "2.6.9"
-rust = "1.93.0"
+rust = "1.100.1"
 
 [settings]
 auto-install = true

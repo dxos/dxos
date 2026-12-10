@@ -23,7 +23,7 @@ catalog:
   '@ark-ui/react': ^5.39.1
   '@ark-ui/solid': ^5.39.1
   '@assistant-ui/react': ^0.12.24
-  '@astrojs/react': 7.1.1
+  '@astrojs/react': 7.1.10
   '@astrojs/rss': ^4.0.19
   '@astrojs/starlight': ^0.42.6
   '@atlaskit/pragmatic-drag-and-drop': 1.7.7
@@ -323,7 +323,7 @@ catalog:
   '@uiw/codemirror-theme-vscode': ^4.25.2
   '@valtown/codemirror-continue': ^2.3.1
   '@valtown/codemirror-ts': ^2.3.1
-  '@vitejs/plugin-react': 6.1.1
+  '@vitejs/plugin-react': 6.3.1
   '@vitejs/plugin-react-swc': ^4.3.3
   '@vitest/browser': 4.1.12
   '@vitest/browser-playwright': ^4.1.12
@@ -471,7 +471,7 @@ catalog:
   hash-wasm: ^4.12.0
   hast-util-to-jsx-runtime: ^2.3.6
   html-to-image: ^1.11.13
-  husky: ^8.0.0
+  husky: ^9.1.7
   hyparquet: ^1.26.2
   hyparquet-writer: ^0.16.1
   hypercore: ^9.12.0
@@ -507,7 +507,7 @@ catalog:
   jszip: ^3.10.1
   jwt-decode: ^4.0.0
   kbn-handlebars: ^1.0.0
-  knip: ^5.64.3
+  knip: ^6.55.0
   koffi: ^2.8.0
   ldkit: ^2.7.2
   leaflet: ^1.9.4
@@ -560,7 +560,7 @@ catalog:
   opentype.js: ^2.0.0
   oxc-parser: ^0.148.0
   oxc-resolver: ^11.9.0
-  oxc-transform-react: ~0.145.0
+  oxc-transform-react: ~0.156.0
   oxigraph: ^0.5.11
   oxlint-tsgolint: 7.0.2009
   papaparse: ^5.5.3
@@ -913,3 +913,8 @@ minimumReleaseAgeExclude:
   - '@effect/tsgo-win32-arm64@0.76.2'
   - '@effect/tsgo-win32-x64@0.76.2'
   - '@effect/tsgo@0.76.2'
+  - knip@6.55.0
+  - '@astrojs/internal-helpers@0.14.0'
+  - '@astrojs/react-renderer@0.1.5'
+  - '@astrojs/react@7.1.10'
+  - '@astrojs/runtime@0.1.4'
