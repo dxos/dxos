@@ -1,13 +1,16 @@
 # Script pipelines on the existing Cursor pattern — Tasks
 
-_Resume: branch `dm/sweet-edison-aznjgq` holds the combined follow-up (trace UI, eval fixes, pipeline position, seven
+_Resume: dxos branch `dm/sweet-edison-aznjgq` (no open PR yet) and edge PR #1640 (branch `dm/sweet-edison-aznjgq`) are both owned by this project and land at the end. The dxos branch holds the combined follow-up (trace UI, eval fixes, pipeline position, seven
 routine templates), all tested on `Source.feed`. This project rewrites every pipeline script onto `@dxos/link`'s
 `Cursor.advance` sink pattern, proves it on EDGE and in Composer, then lands both repos. Read DESIGN.md first; it holds
 the target shape and the facts behind it._
 
 ## Ground rules for the agent running this
 
-- **Work on `dm/sweet-edison-aznjgq`** in dxos. In edge, on a branch off `origin/main`, per edge's own rules.
+- **This project subsumes the open PRs and lands them.** In dxos, work on `dm/sweet-edison-aznjgq`; it has no open PR,
+  so you open it in Phase 7. In edge, take over https://github.com/dxos/edge/pull/1640 (branch `dm/sweet-edison-aznjgq`,
+  head `73e768b979`, serves `@dxos/extractor-lib` to scripts and adds `title` to the eval calls in edge-test-harness).
+  All edge work goes on that branch, so one edge PR lands everything. Never open a second edge PR.
 - **Commit per phase** (`scope: description`, `pnpm format` first) and push each one.
 - **Never commit edge's `file:` link overrides** (`pnpm-workspace.yaml` / `pnpm-lock.yaml` changes from
   `pnpm link-packages`). Edge's `CLAUDE.md` covers the undo.
@@ -104,6 +107,11 @@ The target shape is DESIGN.md §"The shape every script takes".
 
 Edge consumes dxos through `pnpm link-packages` locally and through a pinned `pkg.pr.new` build in CI.
 
+- [ ] Check out edge#1640's branch `dm/sweet-edison-aznjgq` in edge. Its Check is red on 2026-12-10:
+      `test-e2e (compute-e2e 1/3)` and `(compute-e2e 2/3)` failed; everything else passed. Read the failure first:
+      `gh run view <id> --repo dxos/edge --log-failed`. Fix what this branch broke. A failure that needs the dxos side
+      of this project is fixed by the work below, and the green run comes in Phase 7.
+
 - [ ] In edge, link this dxos checkout: `pnpm link-packages` (from the edge checkout, with `../dxos` pointing at
       this branch).
 - [ ] **compute-service must declare `@dxos/link`** (Phase 1 added it to `SCRIPT_RUNTIME_PACKAGES`): add it to
@@ -163,15 +171,14 @@ The order matters: edge's CI needs a dxos build that serves `@dxos/link`.
       `bun .agents/skills/agentic-review/scripts/fast.ts`, resolve its findings, and commit the store.
 - [ ] Get the dxos PR green, then land it (`land` skill, merge queue).
 - [ ] Dispatch `.github/workflows/pkg-pr-new.yml` on the landed `main` commit, for the pinned build edge consumes.
-- [ ] Edge PR:
+- [ ] Edge PR = edge#1640, on its branch:
   - bump the dxos catalog to that build;
   - add the compute-service `@dxos/link` dep;
   - add the e2e tests;
   - revert the link overrides first.
 
   Get Check and E2E green, then land it.
-- [ ] Edge PR https://github.com/dxos/edge/pull/1640 (eval `title` fix in edge-test-harness) is the user's to land.
-      Do not touch it, unless it is still open and blocks yours; then say so in your report.
+- [ ] Retitle and re-describe edge#1640 for everything it now carries (`pr-description` skill).
 - [ ] Final report:
   - both PR links;
   - the e2e pass output;

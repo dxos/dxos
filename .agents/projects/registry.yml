@@ -15,7 +15,7 @@ projects:
     tasks: .agents/projects/script-cursor-pipelines/TASKS.md
     design: .agents/projects/script-cursor-pipelines/DESIGN.md
     prs: []
-    resume: 'Branch dm/sweet-edison-aznjgq. Start at Phase 0 in TASKS.md; the edge tests to adapt are in edge-tests.patch beside it.'
+    resume: 'dxos branch dm/sweet-edison-aznjgq (no PR yet) + edge#1640 (subsumed, lands with it). Start at Phase 0 in TASKS.md; the edge tests to adapt are in edge-tests.patch beside it.'
   - name: finance
     status: active
     user: dmaretskyi
