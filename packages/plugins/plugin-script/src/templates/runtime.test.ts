@@ -154,7 +154,7 @@ import { buildContactGraph } from '@dxos/extractor-lib';`),
   // A per-item example that read the whole feed taught the agent a pipeline that re-read the mailbox and called the
   // model on every message, every run.
   test.each(Object.entries(PER_ITEM_EXAMPLES).map(([name, source]) => ({ name, source })))(
-    'the $name example reads its items through Source.feed past its routine\'s Cursor, never the whole feed',
+    "the $name example reads its items through Source.feed past its routine's Cursor, never the whole feed",
     ({ source }) => {
       expect(source).toMatch(/Source\.feed\(/);
       expect(source).toMatch(/input: Source\.Input/);
