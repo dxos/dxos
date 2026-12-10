@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+export * as EdgeServices from './edge-services/EdgeServices.ts';
+export { handOffWorkingSet } from './edge-services/working-set.ts';
 export * from './errors.ts';
 export * as Consent from './Consent.ts';
 export * as FeedTraceSink from './FeedTraceSink.ts';

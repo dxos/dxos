@@ -13,6 +13,7 @@ import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { DXN } from '@dxos/keys';
 import { type PluginProtocol } from '@dxos/protocols';
 
@@ -171,10 +172,10 @@ export type Options = {
 type Send = (member: string, payload: string) => Effect.Effect<string, Service.CallError>;
 
 /**
- * A contract this bundle provides is called in process, in the caller's context; any other goes
- * through EDGE's service router to the bundle that provides it.
+ * A contract this bundle provides is called in process, in a fresh context of what its handler declares; any other
+ * goes through EDGE's service router to the bundle that provides it.
  */
-const send = (contract: Service.AnyContract, context: Context.Context<unknown>, options: Options): Send => {
+const send = (contract: Service.AnyContract, broker: ServiceBroker.ServiceBroker, options: Options): Send => {
   const failure = (member: string, cause: unknown, reason?: string) =>
     new Service.CallError({
       cause,
@@ -183,18 +184,15 @@ const send = (contract: Service.AnyContract, context: Context.Context<unknown>, 
   const local = options.local.get(contract.key);
   if (local !== undefined) {
     return (member, payload) =>
-      // The provider's own contracts are reached the same way.
-      withContracts(local, options)
-        .handler({ member, payload })
-        .pipe(
-          Effect.provide(context),
-          Effect.flatMap((reply: unknown) =>
-            isRecord(reply) && typeof reply.value === 'string'
-              ? Effect.succeed(reply.value)
-              : Effect.fail(failure(member, undefined, 'the provider returned no result')),
-          ),
-          Effect.catchCause((cause) => Effect.fail(failure(member, cause))),
-        );
+      // The provider's own contracts are reached the same way, through the stack.
+      RequestContext.runFresh(local, { member, payload }, broker).pipe(
+        Effect.flatMap((reply: unknown) =>
+          isRecord(reply) && typeof reply.value === 'string'
+            ? Effect.succeed(reply.value)
+            : Effect.fail(failure(member, undefined, 'the provider returned no result')),
+        ),
+        Effect.catchCause((cause) => Effect.fail(failure(member, cause))),
+      );
   }
   const host = options.host;
   if (host === undefined) {
@@ -253,20 +251,30 @@ const client = (contract: Service.AnyContract, invoke: Send): Record<string, unk
 };
 
 /**
- * Gives a handler the client of each contract it lists in `services`. The handler yields the
- * contract as it would in any host.
+ * A provider of the client of each contract `handlers` list in their `services`, which a handler yields as it would in
+ * any host. Requires the stack's broker, which a contract this bundle provides runs in.
  */
-export const withContracts = (handler: Handler, options: Options): Handler => {
-  const contracts = handler.services.filter(Service.isContract);
-  return contracts.length === 0
-    ? handler
-    : RequestContext.mapHandler(handler, (effect) =>
-        Effect.flatMap(Effect.context<unknown>(), (context) =>
-          contracts.reduce(
-            (provided, contract) =>
-              provided.pipe(Effect.provideService(contract, client(contract, send(contract, context, options)))),
-            effect,
-          ),
+export const providers = (handlers: Iterable<Handler>, options: Options): Service.AnyProvider[] => {
+  const contracts = new Map<string, Service.AnyContract & Service.AnyTag>();
+  for (const handler of handlers) {
+    for (const tag of handler.services) {
+      if (Service.isContract(tag)) {
+        contracts.set(tag.key, tag);
+      }
+    }
+  }
+  return [...contracts.values()].map((contract) =>
+    Service.provide(contract, {
+      lifecycle: 'application',
+      requires: [ServiceBroker.ServiceBroker],
+      make: () =>
+        Layer.effect(
+          contract,
+          Effect.gen(function* () {
+            const broker = yield* ServiceBroker.ServiceBroker;
+            return client(contract, send(contract, broker, options));
+          }),
         ),
-      );
+    }),
+  );
 };
