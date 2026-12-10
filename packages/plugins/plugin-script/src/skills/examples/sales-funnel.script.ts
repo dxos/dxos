@@ -5,15 +5,21 @@
 
 import Kanban from 'dxn:org.dxos.type.kanban' with { type: 'dx-type' };
 import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Filter, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Query, Ref } from '@dxos/echo';
+import { Cursor } from '@dxos/link';
 import { Pipeline, Source } from '@dxos/pipeline';
 import { InboxStage } from '@dxos/pipeline-email';
 import { Message, Organization, Person } from '@dxos/types';
+
+// Messages per page: the Cursor advances after each one.
+const PAGE = 20;
 
 const SalesFunnel = Operation.make({
   meta: { key: DXN.make('com.example.operation.salesFunnel'), name: 'Sales funnel' },
@@ -21,13 +27,14 @@ const SalesFunnel = Operation.make({
   // routine has none, reads the whole feed and uses the space's.
   input: Source.Input.mapFields((fields) => ({
     ...fields,
+    cursor: Schema.optional(Ref.Ref(Cursor.Cursor)),
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
     board: Schema.optional(Ref.Ref(Kanban)),
   })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
-  types: [Organization.Organization, Person.Person],
+  types: [Cursor.Cursor, Organization.Organization, Person.Person],
 });
 
 export default SalesFunnel.pipe(
@@ -48,21 +55,45 @@ export default SalesFunnel.pipe(
       const correspondents = yield* InboxStage.correspondents(feed, mailbox.name ? [mailbox.name] : []);
       const mailOf = yield* InboxStage.correspondence(feed);
 
-      // Only the mail past this pipeline's own position. A sender's organization comes from their contact, so the
-      // contacts stage goes first; each organization's card moves only forward, or to Lost.
-      const { read } = yield* Source.feed(
-        feed,
-        { name: 'sales-funnel', cursor, filter: Filter.type(Message.Message) },
-        (messages) =>
-          messages.pipe(
-            InboxStage.contacts({ correspondents }),
-            InboxStage.funnel({ board, mailOf }),
-            Pipeline.run({ name: board.name ?? 'Sales funnel' }),
-          ),
-      );
+      // Only the mail past the routine's Cursor, in feed order, so each message reaches each stage once however often
+      // the pipeline runs; a run by hand has no Cursor, reads the whole feed and advances nothing.
+      const position = cursor ? yield* Database.load(cursor) : undefined;
+      const range = position?.max ? Filter.feedCursor({ begin: Feed.Cursor.make(position.max) }) : Filter.feedCursor();
+      const messages = yield* Feed.query(feed, Query.select(Filter.and(range, Filter.type(Message.Message)))).run;
 
-      console.log('read', read, 'new messages');
-      return { read };
+      yield* Stream.fromIterable(messages).pipe(
+        InboxStage.contacts({ correspondents }),
+        InboxStage.funnel({ board, mailOf }),
+        Stream.grouped(PAGE),
+        // Advance per page, once the stages have saved the page's work, so a failed run keeps the pages it finished.
+        Pipeline.run({
+          name: board.name ?? 'Sales funnel',
+          sink: (page) =>
+            Effect.gen(function* () {
+              if (position) {
+                Cursor.advance(position, Feed.getCursor(page[page.length - 1]));
+                yield* Database.flush();
+              }
+            }),
+        }),
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            if (position && !Cause.hasInterruptsOnly(cause)) {
+              Cursor.recordError(position, Cause.pretty(cause).slice(0, 500));
+              yield* Database.flush();
+            }
+          }),
+        ),
+      );
+      // The stages may drop messages, so the last page can end before the last message read; a run with nothing new
+      // still records that it ran.
+      if (position) {
+        Cursor.advance(position, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        yield* Database.flush();
+      }
+
+      console.log('read', messages.length, 'new messages');
+      return { read: messages.length };
     }),
   ),
 );

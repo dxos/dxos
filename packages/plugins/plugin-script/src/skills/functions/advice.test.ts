@@ -28,7 +28,7 @@ describe('adviseScript', () => {
 
   test('gives no pipeline advice on the count-companies recount, which reads the whole feed and writes once', () => {
     // It still gets the DXN advice: it finds the mailbox and sheet with `Filter.type(DXN.make(...))`.
-    expect(adviseScript(COUNT_COMPANIES)).not.toMatch(/Pipeline\.run|Source\.feed|by hand/);
+    expect(adviseScript(COUNT_COMPANIES)).not.toMatch(/Pipeline\.run|Cursor|by hand/);
   });
 
   test('advises importing a type or operation the script looks up by DXN as it runs', () => {
@@ -53,32 +53,48 @@ describe('adviseScript', () => {
     expect(adviseScript(loop)).toMatch(/processes the items by hand/);
   });
 
-  test('advises stages and Source.feed for a pipeline that works in its sink over a whole-feed read', () => {
+  test('advises stages and a read past the Cursor for a pipeline that works in its sink over a whole-feed read', () => {
     const advice = adviseScript(WORK_IN_SINK);
     expect(advice).toMatch(/per-item work in the sink of Pipeline.run/);
-    expect(advice).toMatch(/must read through `Source.feed/);
+    expect(advice).toMatch(/must read only the items past the routine's Cursor/);
     expect(advice).not.toMatch(/processes the items by hand/);
   });
 
-  test('advises Source.feed, not stages, when the work is in a stage over a whole-feed read', () => {
+  test('advises a read past the Cursor, not stages, when the work is in a stage over a whole-feed read', () => {
     const inStage = WORK_IN_SINK.replace(
       "Pipeline.run({\n          name: 'contacts',\n          sink: (message) =>",
       "Stage.map('save-contact', (message) =>",
     ).replace(/\}\),\n {8}\}\),\n {6}\);/, "})),\n        Pipeline.run({ name: 'contacts' }),\n      );");
     const advice = adviseScript(inStage);
     expect(advice).not.toMatch(/in the sink/);
-    expect(advice).toMatch(/Source.feed/);
+    expect(advice).toMatch(/Filter\.feedCursor/);
   });
 
   test('says nothing about a whole-feed read used only for context', () => {
-    expect(FILE_FOLLOW_UPS).toContain('Source.feed(');
+    expect(FILE_FOLLOW_UPS).toContain('Cursor.advance(');
     expect(
       adviseScript(`
-        const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-        const correspondents = new Set(deriveCorrespondents(messages, []).map(({ email }) => email));
-        yield* Source.feed(feed, { name: 'contacts' }, (items) => items.pipe(Stage.map('save', save), Pipeline.run({})));
+        const all = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        const correspondents = new Set(deriveCorrespondents(all, []).map(({ email }) => email));
+        const range = position?.max ? Filter.feedCursor({ begin: Feed.Cursor.make(position.max) }) : Filter.feedCursor();
+        const messages = yield* Feed.query(feed, Query.select(Filter.and(range, Filter.type(Message.Message)))).run;
+        yield* Stream.fromIterable(messages).pipe(
+          Stage.map('save', save),
+          Stream.grouped(20),
+          Pipeline.run({ sink: (page) => Effect.sync(() => Cursor.advance(position, Feed.getCursor(page[page.length - 1]))) }),
+        );
       `),
     ).toBeUndefined();
+  });
+
+  test('advises advancing the Cursor for a script that reads past it and never moves it', () => {
+    const advice = adviseScript(`
+      const range = position?.max ? Filter.feedCursor({ begin: Feed.Cursor.make(position.max) }) : Filter.feedCursor();
+      const messages = yield* Feed.query(feed, Query.select(Filter.and(range, Filter.type(Message.Message)))).run;
+      yield* Stream.fromIterable(messages).pipe(Stage.map('save', save), Pipeline.run({}));
+    `);
+    expect(advice).toMatch(/never calls `Cursor.advance`/);
+    expect(advice).not.toMatch(/whole-feed/);
   });
 });
 

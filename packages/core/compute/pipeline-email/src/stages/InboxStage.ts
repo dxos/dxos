@@ -37,7 +37,7 @@ import { transcript as messageTranscript } from './inbox/mail.ts';
 export { type SenderOrganization, correspondence, organizationOf, transcript } from './inbox/mail.ts';
 
 //
-// Stages a pipeline script runs over the new messages of a mailbox, read through `Source.feed`. Each skips the work an
+// Stages a pipeline script runs over the new messages of a mailbox, read past the routine's Cursor. Each skips the work an
 // earlier run already did before it calls the model, and calls the model at most once per new message.
 //
 

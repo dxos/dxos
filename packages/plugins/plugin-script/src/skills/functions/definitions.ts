@@ -141,16 +141,25 @@ export const SCRIPT_FORMAT = [
 
   A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
   each new item. Unless the user asks for something else, write it in this shape:
-  1. Read the new items with \`Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))\` from
-     @dxos/pipeline. Declare the operation's input as \`input: Source.Input\` and pass the handler's \`cursor\` input:
-     it is this pipeline's own position, which the routine passes to every run. Source.feed reads only the items past
-     it and moves it when the run succeeds, so each item is processed once however often the script runs. The routine's
-     trigger only decides when the script runs; it does not limit what the script reads.
-     Per-item work (a contact, a task, a summary, any model call) MUST read through \`Source.feed\`. Read the whole feed
-     with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a sheet), or
-     for context a stage looks up without a model call (who the user corresponds with, a thread's earlier messages).
-  2. Process the items with a pipeline: the stream \`Source.feed\` hands you through \`Stage.filter\` / \`Stage.map\`
-     stages, drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
+  1. Read only the new items. Declare the operation's input as
+     \`Source.Input.mapFields((fields) => ({ ...fields, cursor: Schema.optional(Ref.Ref(Cursor.Cursor)) }))\`
+     (\`Source\` from @dxos/pipeline, \`Cursor\` from @dxos/link), and list \`Cursor.Cursor\` in the operation's \`types\`. The handler's \`cursor\` input is this pipeline's own position, which
+     the routine passes to every run; the routine's trigger only decides when the script runs, not what it reads.
+     Load it (\`const position = cursor ? yield* Database.load(cursor) : undefined\`) and query the items past it, in
+     feed order: \`Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })\` when \`position?.max\` is set, else
+     \`Filter.feedCursor()\`, combined with the type filter in \`Feed.query(feed, Query.select(Filter.and(range, filter))).run\`.
+     A run by hand has no cursor: it reads the whole feed and advances nothing.
+     Per-item work (a contact, a task, a summary, any model call) MUST read past the Cursor this way. Read the whole
+     feed with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a
+     sheet), or for context a stage looks up without a model call (who the user corresponds with, a thread's earlier
+     messages).
+  2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
+     then \`Stream.grouped(PAGE)\`, drained by \`Pipeline.run({ name, sink })\`, rather than a hand-written loop. The sink
+     takes a page: it advances the position past the page's last item with
+     \`Cursor.advance(position, Feed.getCursor(page[page.length - 1]))\`, after the page's work is saved, so a run that
+     fails keeps the pages it finished. On failure record it with \`Cursor.recordError(position, message)\` in
+     \`Effect.onError\`; after the stream, advance once more to the last item read, since a stage may have dropped it.
+     Never loop over the whole feed, and never read past a Cursor without advancing it.
   3. Make a second run give the same result: replace what the last run wrote, or skip what it already did (a task
      already filed). Replace a sheet's table with one \`setRange\` call that also writes \`''\` over the rows the last run
      wrote and this one does not; clearing in a separate call first shows the sheet empty in between.
@@ -196,9 +205,9 @@ export const SCRIPT_FORMAT = [
     \`const { text } = yield* LanguageModel.generateText({ prompt }).pipe(Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)));\`
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
-    effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
+    effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Cause,
     effect/Console, effect/Layer, effect/ai/LanguageModel), @dxos/ai, @dxos/compute/Operation, @dxos/echo,
-    @dxos/extractor-lib, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email, @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
+    @dxos/extractor-lib, @dxos/keys, @dxos/link, @dxos/pipeline, @dxos/pipeline-email, @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`
@@ -210,7 +219,7 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. To change part of an existing script, pass \`edits\` instead of \`source\`: each replaces one exact passage, which must occur once. A script that works per item of a feed reads the items through \`Source.feed\`, never the whole feed. ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. To change part of an existing script, pass \`edits\` instead of \`source\`: each replaces one exact passage, which must occur once. A script that works per item of a feed reads only the items past the routine's Cursor and advances it, never the whole feed. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
@@ -298,7 +307,7 @@ export const CreatePipeline = Operation.make({
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
       'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask. ' +
-      "The script reads the feed's new items through `Source.feed`; the trigger only decides when it runs. " +
+      "The script reads the feed's items past the routine's Cursor and advances it; the trigger only decides when it runs. " +
       'For a routine that already runs a script, call ConvertToPipeline instead, which keeps the routine and its script.',
     icon: 'ph--flow-arrow--regular',
   },
@@ -363,7 +372,7 @@ export const TestPipeline = Operation.make({
     key: DXN.make('org.dxos.operation.script.runPipelineTest'),
     name: 'Test pipeline',
     description:
-      "Runs a pipeline's script once and records the run in the pipeline's history. A script that reads through `Source.feed` reads the items past its own position: everything on the first test, and only what arrived since on the next. " +
+      "Runs a pipeline's script once and records the run in the pipeline's history. A script that reads past the routine's Cursor reads the items past its own position: everything on the first test, and only what arrived since on the next. " +
       "Returns what the script printed and each stage's counts, in pipeline order, which the user also reads on the pipeline's page. " +
       'Judge the run by the stages: items that reached the sink with nothing created is what a second run of a pipeline that skips its own earlier work looks like, ' +
       'while no stages at all means the script ran no pipeline. When it fails, fix the source with WriteScript and test again.',

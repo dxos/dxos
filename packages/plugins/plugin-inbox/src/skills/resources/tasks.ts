@@ -30,13 +30,17 @@ export const TASKS = trim`
     (yield* Database.query(Filter.type(TaskSet.TaskSet)).run).find((set) => set.name === 'Inbox tasks') ??
     (yield* Database.add(TaskSet.make({ name: 'Inbox tasks' })));
 
-  // \`cursor\` is the handler's input (\`input: Source.Input\`): the pipeline's position, which its routine passes.
-  yield* Source.feed(feed, { name: 'inbox', cursor, filter: Filter.type(Message.Message) }, (messages) =>
-    messages.pipe(
-      // ...the pipeline's other stages
-      InboxStage.tasks({ taskSet }),
-      Pipeline.run({ name: taskSet.name }),
-    ),
+  // \`position\` is the routine's Cursor (the handler's \`cursor\` input, loaded), and \`messages\` the mail past it,
+  // read with \`Filter.feedCursor\` as the Pipeline skill's script format shows.
+  yield* Stream.fromIterable(messages).pipe(
+    // ...the pipeline's other stages
+    InboxStage.tasks({ taskSet }),
+    Stream.grouped(PAGE),
+    // Advance per page, once the stages have saved the page's work.
+    Pipeline.run({
+      name: taskSet.name,
+      sink: (page) => Effect.sync(() => Cursor.advance(position, Feed.getCursor(page[page.length - 1]))),
+    }),
   );
   \`\`\`
 

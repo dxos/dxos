@@ -819,7 +819,6 @@ console.log('unreachable');`),
         expect(first.error).toBeUndefined();
         expect(takeStages()).toEqual([
           ['asks-a-question', 2, 1],
-          ['title', 1, 1],
           ['not-filed', 1, 1],
           // The sink reports under the list it files into, with the task it created.
           [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
@@ -827,6 +826,9 @@ console.log('unreachable');`),
         expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
           'Reply to ada@example.com: Can you resend the invoice?',
         ]);
+        // The script imports `Cursor` from `@dxos/link` and advances the routine's position itself.
+        expect(cursor.max).toBeDefined();
+        expect(cursor.lastTick).toBeDefined();
 
         yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
         yield* Database.flush({ indexes: true });
@@ -836,7 +838,6 @@ console.log('unreachable');`),
         // The second run reads only the message that arrived since the first.
         expect(takeStages()).toEqual([
           ['asks-a-question', 1, 1],
-          ['title', 1, 1],
           ['not-filed', 1, 1],
           [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
         ]);
@@ -1141,7 +1142,6 @@ export default Operation.make({
         // From the start the message is read again, and the follow-up it already filed is not filed twice.
         expect(yield* test(true)).toEqual([
           ['asks-a-question', 1],
-          ['title', 1],
           ['not-filed', 1],
           [FILE_FOLLOW_UPS_LIST, 0],
         ]);

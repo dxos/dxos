@@ -39,8 +39,8 @@ export const COUNT_COMPANIES = body(COUNT_COMPANIES_SOURCE);
 export const FILE_FOLLOW_UPS_LIST = 'Follow-ups';
 
 /**
- * The shape of a script over a feed, shown to the agent in WriteScript's guidance: it reads the new items through
- * `Source.feed`, processes them with a pipeline and skips what an earlier run already did. It files a task for each message that asks a
+ * The shape of a script over a feed, shown to the agent in WriteScript's guidance: it reads the items past the
+ * routine's Cursor, advances it page by page in the sink, processes the items with a pipeline and skips what an earlier run already did. It files a task for each message that asks a
  * question, a job unlike any the stories ask for, so the agent learns the shape
  * rather than copying an answer.
  */
@@ -56,7 +56,7 @@ export const SUPPORT_INBOX = body(SUPPORT_INBOX_SOURCE);
 
 /**
  * The pipeline for "extract orgs, contacts, tasks and summaries from my inbox", built from `@dxos/pipeline-email`'s
- * `InboxStage` over the mail past its own position (`Source.feed`): each new message reaches the model at most once
+ * `InboxStage` over the mail past its routine's Cursor: each new message reaches the model at most once
  * per stage, however often the pipeline runs.
  */
 export const INBOX_DIGEST = body(INBOX_DIGEST_SOURCE);
@@ -64,7 +64,7 @@ export const INBOX_DIGEST = body(INBOX_DIGEST_SOURCE);
 //
 // The scripts of the mailbox pipeline templates (plugin-inbox and plugin-crm scaffold a routine from each). Each takes
 // the mailbox and the object it writes as its input, falling back to the space's own when a test run passes none, and
-// reads the mail past its own position through `Source.feed`.
+// reads the mail past its routine's Cursor, which it advances page by page.
 //
 
 /** The sheet {@link SENDER_COUNTS} writes when the routine names none. */
@@ -108,7 +108,7 @@ export const TEMPLATE_SCRIPTS = {
   'inbox-assistant': INBOX_ASSISTANT,
 };
 
-/** The examples that work per item, and so must read through `Source.feed`; the others recount an aggregate. */
+/** The examples that work per item, and so must read past the routine's Cursor; the others recount an aggregate. */
 export const PER_ITEM_EXAMPLES = {
   'file-follow-ups': FILE_FOLLOW_UPS,
   'inbox-digest': INBOX_DIGEST,

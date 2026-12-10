@@ -5,7 +5,7 @@
 
 // An aggregate, recomputed on every run: it reads the WHOLE feed with `Feed.query` to recount each sender's email and
 // rewrites the table. Never copy this read for per-message work (a contact, a task, a summary, any model call):
-// that reads through `Source.feed`, so each message is processed once.
+// that reads only the items past the routine's Cursor and advances it, so each message is processed once.
 
 import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };
 import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };

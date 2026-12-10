@@ -11,15 +11,21 @@ import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-op
 import Kanban from 'dxn:org.dxos.type.kanban' with { type: 'dx-type' };
 import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
 import Sheet from 'dxn:org.dxos.type.sheet' with { type: 'dx-type' };
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Filter, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Query, Ref } from '@dxos/echo';
+import { Cursor } from '@dxos/link';
 import { Pipeline, Source } from '@dxos/pipeline';
 import { InboxStage } from '@dxos/pipeline-email';
 import { Message, Organization, Person } from '@dxos/types';
+
+// Messages per page: the Cursor advances after each one.
+const PAGE = 20;
 
 const InboxAssistant = Operation.make({
   meta: { key: DXN.make('com.example.operation.inboxAssistant'), name: 'Inbox assistant' },
@@ -27,6 +33,7 @@ const InboxAssistant = Operation.make({
   // routine has none, reads the whole feed and uses the space's.
   input: Source.Input.mapFields((fields) => ({
     ...fields,
+    cursor: Schema.optional(Ref.Ref(Cursor.Cursor)),
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
     board: Schema.optional(Ref.Ref(Kanban)),
     sheet: Schema.optional(Ref.Ref(Sheet)),
@@ -34,7 +41,7 @@ const InboxAssistant = Operation.make({
   output: Schema.Struct({ read: Schema.Number, rejected: Schema.Record(Schema.String, Schema.Number) }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
-  types: [Organization.Organization, Person.Person],
+  types: [Cursor.Cursor, Organization.Organization, Person.Person],
 });
 
 export default InboxAssistant.pipe(
@@ -58,8 +65,7 @@ export default InboxAssistant.pipe(
       const spaceId = yield* Database.spaceId;
 
       // Context that spans the whole mailbox, read once without a model call: the owner and who they correspond with, each
-      // thread's earlier messages, each organization's mail, what already has a summary or a reply draft, and the
-      // sender counts the last run wrote.
+      // thread's earlier messages, each organization's mail, and what already has a summary or a reply draft.
       const me = mailbox.name ? [mailbox.name] : [];
       const correspondents = yield* InboxStage.correspondents(feed, me);
       const owner = yield* InboxStage.ownerAddresses(feed, me);
@@ -69,62 +75,90 @@ export default InboxAssistant.pipe(
         mailbox.annotations ? yield* Database.load(mailbox.annotations) : undefined,
       );
       const drafted = yield* InboxStage.draftedMessages();
-      const { values } = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) }, { spaceId });
-      const counts = InboxStage.parseCounts(values);
       const rejected: InboxStage.Rejections = {};
 
-      // Only the mail past this pipeline's own position, so each message reaches each stage once however often the
-      // pipeline runs. Contacts go first, since a sender's organization comes from their contact; the counts go
-      // last, since they are written once at the end and a run that fails before then is read again.
-      const { read } = yield* Source.feed(
-        feed,
-        { name: 'inbox-assistant', cursor, filter: Filter.type(Message.Message) },
-        (messages) =>
-          messages.pipe(
-            InboxStage.contacts({ correspondents, rejected }),
-            InboxStage.messageSummaries({
-              summarized: new Set(summarized),
-              save: (message, text) =>
-                Operation.invoke(
-                  AddSummary,
-                  { mailbox: Ref.make(mailbox), message: message.id, text },
-                  { spaceId },
-                ).pipe(Effect.map(({ added }) => added)),
-            }),
-            InboxStage.research({
-              mailOf,
-              save: (organization, sections) =>
-                Operation.invoke(ResearchOrganization, { subject: Ref.make(organization), sections }, { spaceId }).pipe(
-                  Effect.map(({ created }) => created),
-                ),
-            }),
-            InboxStage.funnel({ board, mailOf }),
-            InboxStage.drafts({
-              threadOf,
-              owner,
-              drafted,
-              save: (message, reply) =>
-                Operation.invoke(
-                  DraftEmail,
-                  { mailbox: Ref.make(mailbox), replyTo: Ref.make(message), to: '', subject: '', body: reply },
-                  { spaceId },
-                ).pipe(Effect.as(true)),
-            }),
-            InboxStage.senderCounts({
-              counts,
-              save: (counts) =>
-                Operation.invoke(
-                  SetRange,
-                  { sheet: Ref.make(sheet), cells: InboxStage.countCells(counts) },
-                  { spaceId },
-                ),
-            }),
-            Pipeline.run({ name: 'Inbox assistant' }),
-          ),
-      );
+      // Only the mail past the routine's Cursor, in feed order, so each message reaches each stage once however often
+      // the pipeline runs; a run by hand has no Cursor, reads the whole feed and advances nothing.
+      const position = cursor ? yield* Database.load(cursor) : undefined;
+      const range = position?.max ? Filter.feedCursor({ begin: Feed.Cursor.make(position.max) }) : Filter.feedCursor();
+      const messages = yield* Feed.query(feed, Query.select(Filter.and(range, Filter.type(Message.Message)))).run;
 
-      console.log('read', read, 'new messages; senders turned down', JSON.stringify(rejected));
-      return { read, rejected };
+      // The sender counts the last run wrote; a read from the start counts every message again, so it starts from
+      // nothing and replaces the old table.
+      const { values } = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) }, { spaceId });
+      const counts = position?.max ? InboxStage.parseCounts(values) : {};
+      const rows = position?.max ? 0 : values.length;
+
+      // Contacts go first, since a sender's organization comes from their contact; the counts go last, so a page's
+      // counts are saved only once every other stage has done the page.
+      yield* Stream.fromIterable(messages).pipe(
+        InboxStage.contacts({ correspondents, rejected }),
+        InboxStage.messageSummaries({
+          summarized: new Set(summarized),
+          save: (message, text) =>
+            Operation.invoke(AddSummary, { mailbox: Ref.make(mailbox), message: message.id, text }, { spaceId }).pipe(
+              Effect.map(({ added }) => added),
+            ),
+        }),
+        InboxStage.research({
+          mailOf,
+          save: (organization, sections) =>
+            Operation.invoke(ResearchOrganization, { subject: Ref.make(organization), sections }, { spaceId }).pipe(
+              Effect.map(({ created }) => created),
+            ),
+        }),
+        InboxStage.funnel({ board, mailOf }),
+        InboxStage.drafts({
+          threadOf,
+          owner,
+          drafted,
+          save: (message, reply) =>
+            Operation.invoke(
+              DraftEmail,
+              { mailbox: Ref.make(mailbox), replyTo: Ref.make(message), to: '', subject: '', body: reply },
+              { spaceId },
+            ).pipe(Effect.as(true)),
+        }),
+        InboxStage.senderCounts({
+          counts,
+          size: PAGE,
+          save: (counts) =>
+            Operation.invoke(
+              SetRange,
+              { sheet: Ref.make(sheet), cells: InboxStage.countCells(counts, { rows }) },
+              { spaceId },
+            ),
+        }),
+        Stream.grouped(PAGE),
+        // Advance per page, once the stages have saved the page's work, so a failed run keeps the pages it finished.
+        Pipeline.run({
+          name: 'Inbox assistant',
+          sink: (page) =>
+            Effect.gen(function* () {
+              if (position) {
+                Cursor.advance(position, Feed.getCursor(page[page.length - 1]));
+                yield* Database.flush();
+              }
+            }),
+        }),
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            if (position && !Cause.hasInterruptsOnly(cause)) {
+              Cursor.recordError(position, Cause.pretty(cause).slice(0, 500));
+              yield* Database.flush();
+            }
+          }),
+        ),
+      );
+      // The stages may drop messages, so the last page can end before the last message read; a run with nothing new
+      // still records that it ran.
+      if (position) {
+        Cursor.advance(position, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        yield* Database.flush();
+      }
+
+      console.log('read', messages.length, 'new messages; senders turned down', JSON.stringify(rejected));
+      return { read: messages.length, rejected };
     }),
   ),
 );

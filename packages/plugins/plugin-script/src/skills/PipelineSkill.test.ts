@@ -35,12 +35,14 @@ describe('PipelineSkill', () => {
     expect(PipelineSkill.REFERENCE).toContain('TaskSet.make({ name })');
   });
 
-  test('has per-item work read through Source.feed, and names only mail stages that exist', () => {
+  test('has per-item work read past the Cursor, and names only mail stages that exist', () => {
     const instructions = PipelineSkill.make().instructions.source.peek()?.content ?? '';
     for (const text of [instructions, SCRIPT_FORMAT, WriteScript.meta.description ?? '']) {
-      expect(text).toContain('Source.feed');
+      expect(text).toContain('Filter.feedCursor');
+      expect(text).toContain('Cursor.advance');
+      expect(text).not.toContain('Source.feed');
     }
-    expect(SCRIPT_FORMAT).toMatch(/Per-item work .* MUST read through/);
+    expect(SCRIPT_FORMAT).toMatch(/Per-item work .* MUST read past the Cursor/);
     expect(PipelineSkill.REFERENCE).toContain(INBOX_DIGEST.trimEnd());
     expect(PipelineSkill.REFERENCE).toContain(INBOX_ASSISTANT.trimEnd());
     const named = [...PipelineSkill.REFERENCE.matchAll(/InboxStage\.([a-z]\w*)/g)].map(([, name]) => name);
@@ -49,7 +51,7 @@ describe('PipelineSkill', () => {
 
   // A chat agent (not code mode) gets an enabled skill's instructions through `formatSkills`, which renders them with
   // `Template.process` (Handlebars): the rule and the example must survive that rendering whole.
-  test('a chat agent that enables the skill reads the Source.feed rule and the InboxStage example', () => {
+  test('a chat agent that enables the skill reads the Cursor rule and the InboxStage example', () => {
     const rendered = Template.process(PipelineSkill.make().instructions.source.peek()?.content ?? '');
     expect(rendered).toContain('never the whole feed');
     expect(rendered).toContain('InboxStage.tasks({ taskSet })');
