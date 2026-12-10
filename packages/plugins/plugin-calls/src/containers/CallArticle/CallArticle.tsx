@@ -9,13 +9,10 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { useSoundEffect } from '@dxos/react-ui-audio';
-import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { Call, Lobby } from '#components';
+import { Call, Lobby, type ToolbarItem } from '#components';
 import { CallsCapabilities } from '#types';
-
-import { CallsNamespace } from '../../namespace.ts';
 
 export type CallArticleProps = {
   role?: string;
@@ -28,7 +25,7 @@ export type CallArticleProps = {
  * Video/participant grid for a call room. Shows the live grid only when joined to *this* `roomId`;
  * otherwise the lobby (join), even while another call is in progress.
  */
-export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
+export const CallArticle = ({ roomId }: CallArticleProps) => {
   const callManager = Hooks.useCapability(CallsCapabilities.Manager);
   const provider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const joined = useAtomValue(callManager.joinedAtom);
@@ -55,7 +52,7 @@ export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
     [menus, roomId],
   );
   const items = useAtomValue(itemsAtom);
-  // An item stays disabled until its run settles, since the menu action itself does not await it; the ref guards
+  // An item stays disabled until its run settles, since the click does not await it; the ref guards
   // a second click that lands before the disabled state renders.
   const running = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -73,36 +70,25 @@ export const CallArticle = ({ roomId, attendableId }: CallArticleProps) => {
         setPending(new Set(running.current));
       });
   }, []);
-  const menuActions = useMenuBuilder(
+  const toolbarItems = useMemo<ToolbarItem[]>(
     () =>
-      MenuBuilder.make()
-        .root({ label: ['call-toolbar.menu', { ns: CallsNamespace.key }] })
-        .subgraph((builder) => {
-          for (const item of items) {
-            builder.action(
-              item.id,
-              { ...item.properties, disabled: pending.has(item.id) || item.properties.disabled },
-              () => runItem(item),
-            );
-          }
-          return builder;
-        })
-        .build(),
+      items.map((item) => ({
+        id: item.id,
+        properties: { ...item.properties, disabled: pending.has(item.id) || item.properties.disabled },
+        onClick: () => runItem(item),
+      })),
     [items, pending, runItem],
   );
 
   return (
     <Call.Root>
       <Panel.Root>
-        <Panel.Header>
-          <ActionToolbar {...menuActions} attendableId={attendableId} />
-        </Panel.Header>
         <Panel.Body asChild>
           <Call.Viewport>
             {inThisRoom ? (
               <>
                 <Call.Grid />
-                <Call.Toolbar onLeave={handleLeave} />
+                <Call.Toolbar items={toolbarItems} onLeave={handleLeave} />
               </>
             ) : (
               <>

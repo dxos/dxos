@@ -19,13 +19,22 @@ import * as UiToolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 import { type Channel } from '@dxos/types';
 import { hoverableControlItem, mx } from '@dxos/ui-theme';
+import { type MenuActionProperties } from '@dxos/ui-types';
 
 import { CallsCapabilities } from '#types';
 
 import { CallsNamespace } from '../../namespace.ts';
 
+/** A control another plugin adds to the call (e.g. transcription); `checked` shows it as on. */
+export type ToolbarItem = {
+  id: string;
+  properties: MenuActionProperties;
+  onClick: () => void;
+};
+
 export type ToolbarProps = Util.ThemedClassName<{
   channel?: Channel.Channel;
+  items?: ToolbarItem[];
   participants?: number;
   autoHideControls?: boolean;
   isInRoom?: boolean;
@@ -39,6 +48,7 @@ export type ToolbarProps = Util.ThemedClassName<{
 export const Toolbar = ({
   classNames,
   channel,
+  items,
   participants,
   autoHideControls = true,
   isInRoom,
@@ -133,6 +143,19 @@ export const Toolbar = ({
                 },
               }}
             />
+
+            {items?.map(({ id, properties, onClick }) => (
+              <Button.Root
+                key={id}
+                {...defaultButtonProps}
+                disabled={properties.disabled}
+                icon={properties.icon}
+                label={Theme.toLocalizedString(properties.label, t)}
+                classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
+                data-testid={properties.testId}
+                onClick={onClick}
+              />
+            ))}
 
             {/* Companion actions. */}
             {actions

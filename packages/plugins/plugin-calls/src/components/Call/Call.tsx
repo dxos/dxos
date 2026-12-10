@@ -118,7 +118,7 @@ CallGrid.displayName = 'Call.Grid';
 // Toolbar
 //
 
-type CallToolbarProps = Pick<ToolbarProps, 'channel' | 'onJoin' | 'onLeave'>;
+type CallToolbarProps = Pick<ToolbarProps, 'channel' | 'items' | 'onJoin' | 'onLeave'>;
 
 const CallToolbar = (props: CallToolbarProps) => (
   <Layout.Flex justify='center' classNames='absolute bottom-0 left-0 right-0'>
