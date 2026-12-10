@@ -30,41 +30,59 @@ export const parseCounts = (values: ReadonlyArray<ReadonlyArray<unknown>>): Coun
   return counts;
 };
 
-/** The table as A1-addressed cells for a sheet's Set range operation: the header, then the busiest sender first. */
-export const countCells = (counts: Counts): Record<string, string | number> => {
-  const rows = Object.entries(counts).toSorted(
+/**
+ * The table as A1-addressed cells for a sheet's Set range operation: the header, then the busiest sender first.
+ * `rows` is how many rows the table it replaces holds, header included; the rows past the new table are blanked, so
+ * a table recounted from the start leaves none of the old one behind.
+ */
+export const countCells = (
+  counts: Counts,
+  { rows = 0 }: { readonly rows?: number } = {},
+): Record<string, string | number> => {
+  const entries = Object.entries(counts).toSorted(
     ([leftSender, left], [rightSender, right]) => right - left || leftSender.localeCompare(rightSender),
+  );
+  const blank = Array.from(
+    { length: Math.max(0, rows - entries.length - 1) },
+    (_, index) => entries.length + index + 2,
   );
   return Object.fromEntries([
     ['A1', COUNTS_HEADER[0]],
     ['B1', COUNTS_HEADER[1]],
-    ...rows.flatMap(([sender, count], index) => [
+    ...entries.flatMap(([sender, count], index) => [
       [`A${index + 2}`, sender],
       [`B${index + 2}`, count],
+    ]),
+    ...blank.flatMap((row) => [
+      [`A${row}`, ''],
+      [`B${row}`, ''],
     ]),
   ]);
 };
 
-/** Large enough that the batch below closes only when the run's messages end. */
-const WHOLE_RUN = Number.MAX_SAFE_INTEGER;
+/** Messages counted between saves, unless the script says otherwise. */
+export const COUNTS_PAGE_SIZE = 20;
 
 /**
  * Adds each new message to its sender's count in `counts` (the totals the last run wrote, which the script reads
- * first), then hands the new totals to `save` once, when the run's messages end. Reports a created artifact for each
- * sender seen for the first time. Calls no model.
+ * first; empty when the run reads from the start), and hands the new totals to `save` after every `size` messages
+ * and when the run's messages end. Reports a created artifact for each sender seen for the first time. Calls no
+ * model.
  *
- * It counts only what `Source.feed` hands it, so each message is counted once however often the pipeline runs. It
- * writes once per run, after every stage before it has seen every message: in a pipeline whose other stages can
- * fail, put it last, so a failed run (which `Source.feed` reads again) has written no counts.
+ * It counts only what the script reads past its Cursor, so each message is counted once however often the pipeline
+ * runs. It saves a page before the page reaches the sink that advances the Cursor: put it last, with `size` the
+ * sink's page, so a run that fails has saved the counts of exactly the pages it advanced past.
  */
 export const senderCounts = <E, R>({
   counts,
   save,
+  size = COUNTS_PAGE_SIZE,
 }: {
   readonly counts: Counts;
   readonly save: (counts: Counts) => Effect.Effect<void, E, R>;
+  readonly size?: number;
 }): Stage.Stage<Message.Message, Message.Message, E, R> =>
-  Stage.batch('count-senders', { size: WHOLE_RUN }, (messages: readonly Message.Message[]) =>
+  Stage.batch('count-senders', { size }, (messages: readonly Message.Message[]) =>
     Effect.gen(function* () {
       let added = 0;
       for (const message of messages) {

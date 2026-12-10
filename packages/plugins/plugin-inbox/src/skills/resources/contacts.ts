@@ -42,13 +42,17 @@ export const CONTACTS = trim`
   // Why senders were turned down, for the pipeline's result: { 'not-a-correspondent': 9 }.
   const rejected = {};
 
-  // \`cursor\` is the handler's input (\`input: Source.Input\`): the pipeline's position, which its routine passes.
-  yield* Source.feed(feed, { name: 'inbox', cursor, filter: Filter.type(Message.Message) }, (messages) =>
-    messages.pipe(
-      InboxStage.contacts({ correspondents, rejected }),
-      // ...the pipeline's other stages
-      Pipeline.run({ name: 'Inbox' }),
-    ),
+  // \`position\` is the routine's Cursor (the handler's \`cursor\` input, loaded), and \`messages\` the mail past it,
+  // read with \`Filter.feedCursor\` as the Pipeline skill's script format shows.
+  yield* Stream.fromIterable(messages).pipe(
+    InboxStage.contacts({ correspondents, rejected }),
+    // ...the pipeline's other stages
+    Stream.grouped(PAGE),
+    // Advance per page, once the stages have saved the page's work.
+    Pipeline.run({
+      name: 'Inbox',
+      sink: (page) => Effect.sync(() => Cursor.advance(position, Feed.getCursor(page[page.length - 1]))),
+    }),
   );
   \`\`\`
 

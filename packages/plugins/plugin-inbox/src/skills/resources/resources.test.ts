@@ -24,7 +24,7 @@ describe('Inbox recipes', () => {
     (name, recipe) => {
       expect(stagesNamed(recipe)).toContain(name);
       expect(stagesNamed(recipe).filter((helper) => !(helper in InboxStage))).toEqual([]);
-      expect(recipe).toContain('Source.feed(');
+      expect(recipe).toContain('Cursor.advance(position');
       expect(recipe).not.toContain('Feed.query(');
       expect(recipe).not.toContain('LanguageModel.generate');
     },

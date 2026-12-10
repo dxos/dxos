@@ -137,6 +137,8 @@ const errorMessage = (cause: Cause.Cause<unknown>): string => {
  * `source` is the feed, or a query for it (e.g. `Query.type(Mailbox).reference('feed')`), resolved to its first match.
  *
  * Ignores the batch a feed trigger hands its script: a run by hand and a reset trigger read the same way.
+ *
+ * @deprecated Use the Cursor.advance sink pattern (see the Pipeline skill).
  */
 export const feed = <F extends Filter.Any, E, R>(
   source: Feed.Feed | Query.Query<Feed.Feed>,

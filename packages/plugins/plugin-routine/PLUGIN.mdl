@@ -414,8 +414,8 @@ feat F-7: Pipeline State
              cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
              pipeline may have more than one trigger. The position is an `org.dxos.type.cursor` Cursor the routine
              owns in its `cursor` field; every trigger passes it to the script as the `cursor` input, beside the
-             event that fired it as `event`, and the script's `Source.feed` reads past its `max`, then writes `max` and `lastTick` when the run succeeds and
-             `lastError` when it fails. A run with no Cursor, such as a dry run, reads from the start and keeps no
+             event that fired it as `event`, and the script reads the items past its `max`, then advances `max` and writes `lastTick` page by page
+             (`Cursor.advance` of `@dxos/link`), and writes `lastError` when it fails, keeping the pages it finished. A run with no Cursor, such as a dry run, reads from the start and keeps no
              position.
   req F-7.8: Reset rewinds only this routine's Cursor and leaves the Cursors of other pipelines over the same feed.
   req F-7.4:
@@ -909,6 +909,23 @@ decision D-35: Create routine gives a pipeline routine its position Cursor (`ens
   affects: [F-7.9]
   why: A template's scaffold must not add objects, and the Cursor targets the saved routine, so only the create flow can make it; without one a template's pipeline would read the whole mailbox on every run.
   rejected: [an in-memory Cursor made in the scaffold — `ensurePipelineCursor` is the one path that binds `cursor` into every trigger's input]
+```
+
+```mdl
+decision D-36: Pipeline scripts use the existing `@dxos/link` Cursor pattern, advancing the routine's Cursor per page in the sink, not a new Source API (org.dxos.plugin.script#D-102, #D-103). Revises [D-28].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.9]
+```
+
+```mdl
+decision D-37: A run that fails leaves `max` past the last page it finished, not where the run started, and records `lastError`. Fills in [D-36].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: The per-page advance is what keeps a failed run from asking the model about the same messages again.
+  rejected: [rolling `max` back on failure — it would undo the reason for advancing per page]
 ```
 
 

@@ -17,6 +17,7 @@ import { Database, Feed, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestContextService } from '@dxos/effect/testing';
 import { Cursor } from '@dxos/link';
+import { Source } from '@dxos/pipeline';
 import { InboxStage } from '@dxos/pipeline-email';
 import * as CrmOperationHandlers from '@dxos/plugin-crm/CrmOperationHandlers';
 import * as InboxOperationHandlerSet from '@dxos/plugin-inbox/InboxOperationHandlerSet';
@@ -30,8 +31,10 @@ import * as SheetOperationHandlers from '@dxos/plugin-sheet/SheetOperationHandle
 import { TagIndex, Text } from '@dxos/schema';
 import { DraftMessage, Message, Organization, Person, ProfileOf } from '@dxos/types';
 
+import { INBOX_CONTACTS } from '../skills/examples/index.ts';
 import { PipelineTestLayer, type RunResult, registerOperations, runPipeline } from '../testing/pipeline.ts';
 import * as Templates from './index.ts';
+import { makeMailboxPipeline } from './mailbox-pipeline.ts';
 
 //
 // Each template scaffolds a routine as the create flow does, runs it over a small mailbox, runs it again, and runs it
@@ -396,6 +399,112 @@ describe('mailbox pipeline templates', { tags: ['model-fixture'], timeout }, () 
         ctx.expect(calls.count).toBe(10);
         ctx.expect(yield* drafts).toHaveLength(2);
         ctx.expect((yield* sheetCounts(sheet))[ben.email]).toBe(1);
+      }),
+    );
+  });
+});
+
+/** The routine's position Cursor, which the create flow made. */
+const cursorOf = (routine: Routine.Routine) =>
+  Effect.gen(function* () {
+    if (routine.cursor === undefined) {
+      return yield* Effect.die(new Error('The routine has no Cursor.'));
+    }
+    return yield* Database.load(routine.cursor);
+  });
+
+/** The feed positions of the mailbox's messages, in feed order. */
+const positions = (mailbox: Mailbox.Mailbox) =>
+  Effect.gen(function* () {
+    const messages = yield* Feed.query(yield* Database.load(mailbox.feed), Filter.type(Message.Message)).run;
+    return messages.map((message) => Feed.getCursor(message));
+  });
+
+/**
+ * The Contacts script with a page of one message, and a stage that fails on the second message of a read of three:
+ * the first run fails on its second page, and the run after it, which reads two, does not.
+ */
+const FAILS_ON_SECOND_PAGE = INBOX_CONTACTS.replace('const PAGE = 20;', 'const PAGE = 1;')
+  .replace(
+    "import { Pipeline, Source } from '@dxos/pipeline';",
+    "import { Pipeline, Source, Stage } from '@dxos/pipeline';",
+  )
+  .replace(
+    'yield* Stream.fromIterable(messages).pipe(',
+    `yield* Stream.fromIterable(messages).pipe(
+        Stage.map('fails-on-second', (message: Message.Message) =>
+          messages.length === 3 && message === messages[1] ? Effect.die(new Error('second page failed')) : Effect.succeed(message),
+        ),`,
+  );
+
+describe('mailbox pipeline position', { timeout }, () => {
+  test('Sender counts: a reset reads the mail again and leaves the same totals', async (ctx) => {
+    await inSpace(ctx, () =>
+      Effect.gen(function* () {
+        const mailbox = yield* makeMailbox;
+        const routine = yield* create(Templates.senderCounts, { mailbox: Ref.make(mailbox) });
+        const [sheet] = yield* Database.query(Filter.type(Sheet.Sheet)).run;
+        const cursor = yield* cursorOf(routine);
+
+        ctx.expect(readCount(yield* run(routine))).toBe(3);
+        const totals = yield* sheetCounts(sheet);
+        ctx.expect(cursor.max).toBe((yield* positions(mailbox)).at(-1));
+        ctx.expect(cursor.lastTick).toBeDefined();
+        ctx.expect(cursor.lastError).toBeUndefined();
+
+        yield* Source.reset(cursor);
+        ctx.expect(cursor.max).toBe(Feed.START);
+        ctx.expect(readCount(yield* run(routine))).toBe(3);
+        ctx.expect(yield* sheetCounts(sheet)).toEqual(totals);
+        ctx.expect(cursor.max).toBe((yield* positions(mailbox)).at(-1));
+      }),
+    );
+  });
+
+  test('a run with no Cursor reads the whole feed every time and advances nothing', async (ctx) => {
+    await inSpace(ctx, () =>
+      Effect.gen(function* () {
+        const mailbox = yield* makeMailbox;
+        // Scaffolded but not given a Cursor: the script's `cursor` input is unbound, as in a run by hand.
+        const routine = yield* Database.add(
+          yield* Templates.senderCounts.scaffold({ input: { mailbox: Ref.make(mailbox) } }),
+        );
+        const [sheet] = yield* Database.query(Filter.type(Sheet.Sheet)).run;
+
+        ctx.expect(readCount(yield* run(routine))).toBe(3);
+        ctx.expect(readCount(yield* run(routine))).toBe(3);
+        ctx.expect(yield* sheetCounts(sheet)).toEqual({ [OWNER]: 1, [ada.email]: 1, 'noreply@news.example': 1 });
+        ctx.expect(routine.cursor).toBeUndefined();
+        ctx.expect(yield* Database.query(Filter.type(Cursor.Cursor)).run).toHaveLength(0);
+      }),
+    );
+  });
+
+  test('a run that fails on its second page keeps the first, records the error, and the next run resumes', async (ctx) => {
+    await inSpace(ctx, () =>
+      Effect.gen(function* () {
+        const mailbox = yield* makeMailbox;
+        const template = makeMailboxPipeline({
+          id: 'org.dxos.routine.test.failsOnSecondPage',
+          label: 'Fails on its second page',
+          icon: 'ph--warning--regular',
+          description: 'Fails on the second message of a read of three.',
+          source: FAILS_ON_SECOND_PAGE,
+        });
+        const routine = yield* create(template, { mailbox: Ref.make(mailbox) });
+        const cursor = yield* cursorOf(routine);
+        const [first, , last] = yield* positions(mailbox);
+
+        const failed: RunResult = yield* runPipeline(routine);
+        ctx.expect(failed.error).toContain('second page failed');
+        ctx.expect(cursor.max).toBe(first);
+        ctx.expect(cursor.lastError).toContain('second page failed');
+
+        // The next run starts at the second page, and clears the error once it finishes.
+        yield* Database.flush({ indexes: true });
+        ctx.expect(readCount(yield* run(routine))).toBe(2);
+        ctx.expect(cursor.max).toBe(last);
+        ctx.expect(cursor.lastError).toBeUndefined();
       }),
     );
   });

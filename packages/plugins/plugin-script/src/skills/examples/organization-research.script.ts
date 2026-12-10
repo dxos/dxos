@@ -5,15 +5,21 @@
 
 import ResearchOrganization from 'dxn:org.dxos.operation.crm.researchOrganization' with { type: 'dx-operation' };
 import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Filter, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Query, Ref } from '@dxos/echo';
+import { Cursor } from '@dxos/link';
 import { Pipeline, Source } from '@dxos/pipeline';
 import { InboxStage } from '@dxos/pipeline-email';
 import { Message, Organization, Person } from '@dxos/types';
+
+// Messages per page: the Cursor advances after each one.
+const PAGE = 20;
 
 const OrganizationResearch = Operation.make({
   meta: { key: DXN.make('com.example.operation.organizationResearch'), name: 'Organization research' },
@@ -21,12 +27,13 @@ const OrganizationResearch = Operation.make({
   // routine has none, reads the whole feed and uses the space's.
   input: Source.Input.mapFields((fields) => ({
     ...fields,
+    cursor: Schema.optional(Ref.Ref(Cursor.Cursor)),
     mailbox: Schema.optional(Ref.Ref(Mailbox)),
   })),
   output: Schema.Struct({ read: Schema.Number }),
   services: [Database.Service, AiService.AiService],
   // A deployed function's database knows only the types it declares, and the contacts stage makes these.
-  types: [Organization.Organization, Person.Person],
+  types: [Cursor.Cursor, Organization.Organization, Person.Person],
 });
 
 export default OrganizationResearch.pipe(
@@ -45,28 +52,51 @@ export default OrganizationResearch.pipe(
       const mailOf = yield* InboxStage.correspondence(feed);
       const spaceId = yield* Database.spaceId;
 
-      // Only the mail past this pipeline's own position. A sender's organization comes from their contact, so the
-      // contacts stage goes first; the CRM's Research organization finds the document an earlier run made and
-      // replaces its sections, so an organization keeps one document.
-      const { read } = yield* Source.feed(
-        feed,
-        { name: 'organization-research', cursor, filter: Filter.type(Message.Message) },
-        (messages) =>
-          messages.pipe(
-            InboxStage.contacts({ correspondents }),
-            InboxStage.research({
-              mailOf,
-              save: (organization, sections) =>
-                Operation.invoke(ResearchOrganization, { subject: Ref.make(organization), sections }, { spaceId }).pipe(
-                  Effect.map(({ created }) => created),
-                ),
-            }),
-            Pipeline.run({ name: 'Research documents' }),
-          ),
-      );
+      // Only the mail past the routine's Cursor, in feed order, so each message reaches each stage once however often
+      // the pipeline runs; a run by hand has no Cursor, reads the whole feed and advances nothing.
+      const position = cursor ? yield* Database.load(cursor) : undefined;
+      const range = position?.max ? Filter.feedCursor({ begin: Feed.Cursor.make(position.max) }) : Filter.feedCursor();
+      const messages = yield* Feed.query(feed, Query.select(Filter.and(range, Filter.type(Message.Message)))).run;
 
-      console.log('read', read, 'new messages');
-      return { read };
+      yield* Stream.fromIterable(messages).pipe(
+        InboxStage.contacts({ correspondents }),
+        InboxStage.research({
+          mailOf,
+          save: (organization, sections) =>
+            Operation.invoke(ResearchOrganization, { subject: Ref.make(organization), sections }, { spaceId }).pipe(
+              Effect.map(({ created }) => created),
+            ),
+        }),
+        Stream.grouped(PAGE),
+        // Advance per page, once the stages have saved the page's work, so a failed run keeps the pages it finished.
+        Pipeline.run({
+          name: 'Research documents',
+          sink: (page) =>
+            Effect.gen(function* () {
+              if (position) {
+                Cursor.advance(position, Feed.getCursor(page[page.length - 1]));
+                yield* Database.flush();
+              }
+            }),
+        }),
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            if (position && !Cause.hasInterruptsOnly(cause)) {
+              Cursor.recordError(position, Cause.pretty(cause).slice(0, 500));
+              yield* Database.flush();
+            }
+          }),
+        ),
+      );
+      // The stages may drop messages, so the last page can end before the last message read; a run with nothing new
+      // still records that it ran.
+      if (position) {
+        Cursor.advance(position, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        yield* Database.flush();
+      }
+
+      console.log('read', messages.length, 'new messages');
+      return { read: messages.length };
     }),
   ),
 );

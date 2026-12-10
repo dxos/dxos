@@ -63,18 +63,28 @@ const workInSink = (chain: string): boolean => {
   return chain.slice(0, run).trim() === '' && options !== undefined && PER_ITEM_WORK.test(options);
 };
 
+/** The names of the variables that hold a `Filter.feedCursor` range, e.g. `const range = position?.max ? ... : ...`. */
+const rangeNames = (source: string): string[] =>
+  [...source.matchAll(/\b(?:const|let)\s+(\w+)\b[^=;]*=[^;]*\bFilter\.feedCursor\s*\(/g)].map(([, name]) => name);
+
+/** Whether a `Feed.query` call's arguments bound the read to a cursor range, directly or through a variable. */
+const readsRange = (args: string, ranges: readonly string[]): boolean =>
+  /\bFilter\.feedCursor\s*\(/.test(args) || ranges.some((name) => new RegExp(`\\b${name}\\b`).test(args));
+
 /**
- * A stream built from a whole-feed `Feed.query` read, either directly or through a variable that holds it, whose
- * chain does per-item work. A whole-feed read that only feeds context (who the user corresponds with) or a recount
- * that writes nothing per item is let through.
+ * A stream built from a whole-feed `Feed.query` read (one with no `Filter.feedCursor` range), either directly or
+ * through a variable that holds it, whose chain does per-item work. A whole-feed read that only feeds context (who
+ * the user corresponds with) or a recount that writes nothing per item is let through.
  */
 const workOverWholeFeed = (source: string): boolean => {
-  const wholeFeed = [...source.matchAll(/\b(?:const|let)\s+(\w+)\b[^=;]*=\s*(?:yield\*\s*)?Feed\.query\s*\(/g)].map(
-    ([, name]) => name,
-  );
+  const ranges = rangeNames(source);
+  const wholeFeedRead = (from: number): boolean => !readsRange(callArguments(source, from) ?? '', ranges);
+  const wholeFeed = [...source.matchAll(/\b(?:const|let)\s+(\w+)\b[^=;]*=\s*(?:yield\*\s*)?Feed\.query\s*\(/g)]
+    .filter((match) => wholeFeedRead(match.index + match[0].length - 1))
+    .map(([, name]) => name);
   return [...source.matchAll(/\bStream\.fromIterable\s*\(/g)].some((match) => {
     const items = callArguments(source, match.index)?.trim() ?? '';
-    const fromFeed = /\bFeed\.query\s*\(/.test(items) || wholeFeed.includes(items);
+    const fromFeed = (/\bFeed\.query\s*\(/.test(items) && !readsRange(items, ranges)) || wholeFeed.includes(items);
     if (!fromFeed) {
       return false;
     }
@@ -84,6 +94,10 @@ const workOverWholeFeed = (source: string): boolean => {
     return chain !== undefined && PER_ITEM_WORK.test(chain);
   });
 };
+
+/** A read past a Cursor whose position nothing moves, so every run reads the same items again. */
+const neverAdvances = (source: string): boolean =>
+  /\bFilter\.feedCursor\s*\(\s*\{/.test(source) && !/\bCursor\.advance\s*\(/.test(source);
 
 /** A feed read item by item rather than through a pipeline. */
 const loopsOverFeed = (source: string): boolean => /\bFeed\.query\(/.test(source) && !/\bPipeline\.run\(/.test(source);
@@ -122,9 +136,20 @@ export const adviseScript = (source: string): string | undefined => {
       ? [
           [
             'This pipeline streams a whole-feed Feed.query read, so every run works on every item again (and asks the',
-            'model again). Per-item work must read through `Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))`',
-            'from @dxos/pipeline, so each run sees only the items that arrived since the last. A whole-feed read is fine',
-            'only for context a stage looks up, such as `InboxStage.correspondents(feed, owner)`, or a recount that writes once.',
+            "model again). Per-item work must read only the items past the routine's Cursor (the handler's `cursor`",
+            'input): `Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })` in the Feed.query, then the stages,',
+            '`Stream.grouped(PAGE)` and a Pipeline.run sink that calls `Cursor.advance(position, Feed.getCursor(lastItem))`',
+            "per page, as in the script over a feed in WriteScript's description. A whole-feed read is fine only for",
+            'context a stage looks up, such as `InboxStage.correspondents(feed, owner)`, or a recount that writes once.',
+          ].join(' '),
+        ]
+      : []),
+    ...(neverAdvances(source)
+      ? [
+          [
+            'This script reads the items past a Cursor but never calls `Cursor.advance`, so every run reads the same',
+            'items again. Advance it in the Pipeline.run sink, page by page: `Stream.grouped(PAGE)` before the sink, and',
+            "`Cursor.advance(position, Feed.getCursor(page[page.length - 1]))` in it (`import { Cursor } from '@dxos/link'`).",
           ].join(' '),
         ]
       : []),

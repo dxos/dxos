@@ -97,7 +97,7 @@ describe('InboxStage', () => {
     expect(rejected).toEqual({ 'not-a-correspondent': 1, 'automated': 1 });
   });
 
-  test('senderCounts: adds the new mail to the totals read back, and writes the table once per run', async ({
+  test('senderCounts: adds the new mail to the totals read back, and writes the table once per page', async ({
     expect,
   }) => {
     // The table as a sheet's Get range answers it: the header, then a sender the user had already counted.
@@ -127,6 +127,33 @@ describe('InboxStage', () => {
     // A run with no new mail writes nothing.
     await drain(InboxStage.senderCounts({ counts, save }), []);
     expect(writes).toHaveLength(1);
+
+    // A page of two: the totals are saved after each page, so a run that fails later has saved the pages before.
+    const paged: InboxStage.Counts[] = [];
+    await drain(
+      InboxStage.senderCounts({
+        counts: {},
+        size: 2,
+        save: (counts) => Effect.sync(() => void paged.push({ ...counts })),
+      }),
+      [message('ada@corp.com', 'One'), message('ben@corp.com', 'Two'), message('ben@corp.com', 'Three')],
+    );
+    expect(paged).toEqual([
+      { 'ada@corp.com': 1, 'ben@corp.com': 1 },
+      { 'ada@corp.com': 1, 'ben@corp.com': 2 },
+    ]);
+
+    // A table recounted from the start blanks the rows of the longer table it replaces.
+    expect(InboxStage.countCells({ 'ada@corp.com': 1 }, { rows: 4 })).toEqual({
+      A1: 'Sender',
+      B1: 'Messages',
+      A2: 'ada@corp.com',
+      B2: 1,
+      A3: '',
+      B3: '',
+      A4: '',
+      B4: '',
+    });
   });
 
   test('summaries: one model call for the newest message of a thread, none for one already summarized', async ({

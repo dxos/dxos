@@ -131,7 +131,7 @@ describe('InboxStage (model)', { tags: ['model-fixture'], timeout }, () => {
   const run = (ctx: TestContext, effect: Effect.Effect<void, unknown, Database.Service | TestContextService>) =>
     EffectEx.runPromise(TestHelpers.provideTestContext(effect.pipe(Effect.provide(Database.layer(db))), ctx));
 
-  /** Runs `stage` over the feed's messages, oldest first, as `Source.feed` hands them over. */
+  /** Runs `stage` over the feed's messages, oldest first, as a pipeline script reads them. */
   const drain = <E, R>(
     stage: Stage.Stage<Message.Message, Message.Message, E, Database.Service | AiService.AiService>,
     ai: Layer.Layer<AiService.AiService, unknown, R>,

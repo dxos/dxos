@@ -576,7 +576,7 @@ runnables, disabled by default, surfaced in the automations companion.
   resource carries the reply generator's instructions and shows a stage that drafts a reply to each conversation
   ending in a contact's question, and saves it with DraftEmail as a reply that joins the thread. Its `tasks` resource
   gives `InboxStage.tasks`, which files what an email asks of the user into a TaskSet, keyed by the email so a rerun
-  files nothing twice. Each stage runs over the new mail that `Source.feed` reads.
+  files nothing twice. Each stage runs over the new mail past the routine's Cursor.
 - **Inbox Send** (`org.dxos.skill.inboxSend`) — send-only companion: GmailSend.
 - **Calendar** (`org.dxos.skill.calendar`; attached to Calendar) — GoogleCalendarSync.
 
@@ -941,6 +941,15 @@ decision D-17: A pipeline draft is the inbox's own draft (a Message with `parent
   for: user:dmaretskyi
   why: The mailbox shows drafts and summaries only in these forms, and `@dxos/pipeline-email` cannot depend on this plugin, so the prompts are copied and held equal by a test.
   rejected: [a draft or summary object of the pipeline's own — the mailbox would not show it]
+```
+
+```mdl
+decision D-18: The `contacts`, `summaries` and `tasks` resources show their stage in a pipeline that reads past the routine's Cursor and advances it in the sink, following org.dxos.plugin.script#D-102 and #D-103. Revises [D-14].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The recipes must show the shape the Pipeline skill teaches, or an agent that reads both writes two shapes.
+  rejected: [leaving the recipes on `Source.feed` — it is deprecated and no longer taught]
 ```
 
 

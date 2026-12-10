@@ -49,7 +49,7 @@ export const wireTriggers = (routine: Routine.Routine): void => {
 /**
  * Creates the in-memory graph of a pipeline: a routine marked `pipeline` whose action is `script`, fired by a trigger
  * on `feed` that carries `input` (the objects the script reads and writes). The trigger keeps the feed's position and
- * hands the script the largest batch, though the script reads its new items itself through `Source.feed`. It starts
+ * hands the script the largest batch, though the script reads its new items itself, past the routine's Cursor. It starts
  * disabled unless `enabled` is set, so nothing runs a script no one has tested. One `Database.add` of the routine adds
  * the trigger it owns, the script, and every object `input` names that is not yet in the space.
  */

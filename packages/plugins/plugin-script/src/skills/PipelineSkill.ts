@@ -11,7 +11,14 @@ import * as Template from '@dxos/compute/Template';
 import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { COUNT_COMPANIES, COUNT_EMAILS_SHEET, INBOX_ASSISTANT, INBOX_DIGEST, SUPPORT_INBOX } from './examples/index.ts';
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS_SHEET,
+  INBOX_ASSISTANT,
+  INBOX_DIGEST,
+  SUPPORT_INBOX,
+  TEMPLATE_SCRIPTS,
+} from './examples/index.ts';
 import {
   ConvertToPipeline,
   CreatePipeline,
@@ -25,7 +32,7 @@ import {
 export { ConvertToPipeline, CreatePipeline, DeployPipeline, TestPipeline };
 
 /** A pipeline's script for stories and tests to seed as written; the agent is never shown it. */
-export { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX };
+export { COUNT_COMPANIES, COUNT_EMAILS_SHEET, SUPPORT_INBOX, TEMPLATE_SCRIPTS };
 
 const SKILL_KEY = 'org.dxos.skill.pipeline';
 
@@ -75,7 +82,7 @@ export const REFERENCE = [
   "Query a type with `Filter.type(Type)`; there is no `Filter.typename`. A message's text is `Message.extractText(message)`,",
   'its subject `message.properties?.subject`.',
   '',
-  "Mail stages (`import { InboxStage } from '@dxos/pipeline-email'`), for the stream `Source.feed` hands you; each skips",
+  "Mail stages (`import { InboxStage } from '@dxos/pipeline-email'`), for the stream of the mail past the Cursor; each skips",
   'its own earlier work before it calls the model, and calls it at most once per new message:',
   '- `InboxStage.contacts({ correspondents, rejected })`: saves a sender as a Person (and an Organization for a company',
   "  the space lacks) when @dxos/extractor-lib's rules admit them; counts why the others were turned down in `rejected`.",
@@ -90,8 +97,10 @@ export const REFERENCE = [
   "  its members change; `save(organization, sections)` stores it, e.g. with the CRM's ResearchOrganization operation.",
   '- `InboxStage.funnel({ board, mailOf })`: places each organization on a sales-funnel Kanban whose columns are',
   '  `InboxStage.FUNNEL_STAGES`; a card moves only forward, or to Lost.',
-  '- `InboxStage.senderCounts({ counts, save })`: adds the new mail to per-sender totals and saves them once per run;',
-  '  `InboxStage.parseCounts(values)` reads a sheet range back and `InboxStage.countCells(counts)` writes it.',
+  '- `InboxStage.senderCounts({ counts, save, size })`: adds the new mail to per-sender totals and saves them after each',
+  '  page of `size` messages; put it last, with `size` the page the sink advances by. `InboxStage.parseCounts(values)`',
+  '  reads a sheet range back and `InboxStage.countCells(counts, { rows })` writes it; a read from the start begins from',
+  "  empty counts and passes the old table's row count as `rows`, so a reset never counts a message twice.",
   '- Context, read once without a model call: `yield* InboxStage.correspondents(feed, [mailbox.name])`,',
   '  `yield* InboxStage.ownerAddresses(feed, [mailbox.name])`, `yield* InboxStage.threads(feed)` (gives `threadOf`),',
   '  `yield* InboxStage.summarizedMessages(annotationsFeed)`, `yield* InboxStage.draftedMessages()`,',
@@ -141,18 +150,20 @@ export const make = (): Skill.Skill =>
         2. Call CreatePipeline with a short name, the feed (or the mailbox that holds it) and the user's request
            as the description. It returns the pipeline and its empty script.
         3. Write the script with WriteScript, following the script format exactly: it is this skill's
-           \`${SCRIPT_FORMAT_RESOURCE}\` resource, and WriteScript's description is the same text. Read the feed's
-           new items through \`Source.feed(feed, { name, cursor, filter }, (items) => items.pipe(...))\`,
-           never the whole feed with \`Feed.query\`. Declare the operation's input as \`input: Source.Input\` and
-           pass the handler's \`cursor\` input: it is the pipeline's own position, which the routine passes to every
-           run, so each item is worked on once however often the pipeline runs, while the trigger only decides when
-           it runs. Read the whole feed only to recount an
-           aggregate each run rewrites, or for context a stage looks up without a model call. Process the items
-           with a @dxos/pipeline pipeline: one named stage per step (Stage.filter, Stage.map, Stage.batch), drained
-           by Pipeline.run with a sink that is the one place that writes: the user sees each stage's counts and
-           counts what reached the sink as the pipeline's outputs, so the sink is called once per thing it creates.
-           Give Pipeline.run a name that says what the sink writes to (the task list's or sheet's name), which
-           the user sees on the sink. A stage or sink that creates objects ends with Stage.created() (or
+           \`${SCRIPT_FORMAT_RESOURCE}\` resource, and WriteScript's description is the same text. Read only the
+           feed's items past the routine's Cursor, never the whole feed: the handler's \`cursor\` input (declared as
+           \`Ref.Ref(Cursor.Cursor)\`, \`Cursor\` from @dxos/link) is the pipeline's own position, which the routine
+           passes to every run. Load it, and query the feed with
+           \`Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })\` when it holds a position, so each item is
+           worked on once however often the pipeline runs, while the trigger only decides when it runs. Read the
+           whole feed only to recount an aggregate each run rewrites, or for context a stage looks up without a
+           model call. Process the items with a @dxos/pipeline pipeline: one named stage per step (Stage.filter,
+           Stage.map, Stage.batch), then \`Stream.grouped(PAGE)\`, drained by Pipeline.run with a sink that takes a
+           page: it writes what the page asks for, if the stages did not, then calls
+           \`Cursor.advance(position, Feed.getCursor(lastItemOfPage))\`, so a run that fails keeps the pages it
+           finished. A pipeline never loops over the whole feed, and never reads past a Cursor without advancing it.
+           The user sees each stage's counts. Give Pipeline.run a name that says what the sink writes to (the task
+           list's or sheet's name), which the user sees on the sink. A stage or sink that creates objects ends with Stage.created() (or
            Stage.created(count)), which shows the user how many artifacts that stage made.
            Name each stage for what it does ('asks-a-question', not 'step1'). The script runs
            again on every new item, so a second run must give the same result: replace what the last run wrote in one
