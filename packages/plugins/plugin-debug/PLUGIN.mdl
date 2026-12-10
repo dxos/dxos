@@ -159,6 +159,19 @@ feat DeckTemplate
 ```
 
 ```mdl
+feat SampleMail
+  desc: |
+    A Sample mail panel in the Debug companion of every mailbox fills its inbox for testing pipelines: a
+    count (default 10) and a dataset (Inbox triage, Follow-ups, Northwind Sales, Fieldstone), then **Add to
+    feed**. It invokes `DebugOperation.AddSampleMail` (`org.dxos.operation.debug.addSampleMail`), which agents
+    and tests call directly. Each call appends `count` received messages from the dataset to the mailbox's feed
+    and tags them `inbox`, the way the sample spaces seed their own mail, so a pipeline or trigger watching the
+    feed sees new items. The messages are dated over the last hours or days, have fresh ids and one thread
+    each, start at a random seed, and cycle through the dataset with the pass number suffixed to repeated
+    subjects. The datasets read the sample spaces' own seeds; mail the mailbox owner sent is left out.
+```
+
+```mdl
 feat StatsPanel
   desc: |
     The shared telemetry store (`AppCapabilities.StatsPanel`) as one `StatCard` per plugin
@@ -616,4 +629,46 @@ decision D-9: The merged template is `org.dxos.plugin-debug.template.architectur
   for: user:richburdon
   affects: [DeckTemplate]
   why: The architecture partial builds its own collection and is shared with the Alien Labs template, so the deck keeps the collection it already had rather than being inserted into that one.
+```
+
+```mdl
+decision D-10: A debug control adds N sample emails, from a chosen sample space's dataset, to a mailbox's feed, so an inbox can be filled quickly to test pipelines.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [SampleMail]
+```
+
+```mdl
+decision D-11: The control is a panel on the `DebugSurface.ObjectPanel` role, shown in the Debug companion of a mailbox, and it invokes the `AddSampleMail` operation. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: The object panel is how this plugin already adds tools about one object type (access tokens, triggers); it keeps a debug tool out of plugin-inbox's user-facing toolbar, and the operation lets agents and tests do what the button does.
+  rejected:
+    - A button in the mailbox toolbar, which plugin-inbox owns and every user sees.
+    - A page of the debug panel, which would need its own mailbox picker.
+```
+
+```mdl
+decision D-12: The datasets are the sample spaces' own seeds (Inbox triage, Follow-ups, Northwind Sales, the Fieldstone threads), read in place, and only received mail is used. Messages are tagged `inbox` and appended to the feed in one call, as the samples' seeding does. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: One source per dataset keeps the generator and the templates from drifting; a pipeline test wants mail that arrived, not the owner's replies.
+  rejected:
+    - Copies of the seeds in the generator.
+    - Fieldstone's generated notifications, which are built from the space's live people and clock.
+```
+
+```mdl
+decision D-13: Each call starts at a random seed and suffixes repeated subjects with the pass number; messages are spread over half an hour each, between two hours and seven days back, and each is its own thread. Fills in [D-10].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SampleMail]
+  why: Re-runs and counts past the dataset then add no exact duplicates, and a new message never joins an older thread a pipeline has already handled.
+  rejected:
+    - Rotating senders across repeats, which would sign one person's mail with another's name.
 ```
