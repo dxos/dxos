@@ -42,7 +42,7 @@ const TIMESTAMP_FORMAT = 'HH:mm:ss';
 
 const hasShimmerEffect = (commit: Commit): boolean => commit.tags?.includes(SHIMMER_EFFECT_TAG) ?? false;
 
-/** Timeline tag on a commit an EDGE runtime produced, marked with a dim cloud beside its message. */
+/** Timeline tag on a commit an EDGE runtime produced, marked with a dim cloud at the end of its row. */
 export const REMOTE_RUNTIME_TAG = 'origin:edge';
 
 const isRemote = (commit: Commit): boolean => commit.tags?.includes(REMOTE_RUNTIME_TAG) ?? false;
@@ -429,7 +429,7 @@ const TimelineRowView = memo(
         <div className='flex items-center gap-1 min-w-0'>
           <div
             className={mx(
-              'text-sm truncate cursor-pointer group-aria-current/row:text-current-fg hover:text-current-fg',
+              'flex-1 min-w-0 text-sm truncate cursor-pointer group-aria-current/row:text-current-fg hover:text-current-fg',
               hasLink && 'underline decoration-dotted underline-offset-2',
             )}
           >
