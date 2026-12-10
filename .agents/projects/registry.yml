@@ -941,6 +941,16 @@ projects:
     design: packages/plugins/plugin-agent/docs/DESIGN.md
     prs: [13590]
     resume: 'PR #13590 OPEN (dxos/dxos), edge PR dxos/edge#1226 OPEN. CI green except Model Fixture (failing on main too) and the advisory agentic review. NEXT: fire watches on every fact (readSource record), re-register plugin-agent on EDGE once a dxos build carries both main and this branch, DESIGN.md draft 5.'
+  - name: meetings
+    status: active
+    user: mykola-vrmchk
+    host: mac
+    created: 2026-12-09
+    summary: 'Meetings on Cloudflare RealtimeKit (spec org.dxos.meetings.architecture): CallsService and MediaService over one RealtimeKit session, and a Meeting Participant Process that writes the call transcript, run on EDGE through an agent participant (Kai) or in the tab over the device session.'
+    tasks: .agents/projects/meetings/TASKS.md
+    design: .agents/superpowers/specs/2026-12-09-meetings-architecture.mdl
+    prs: [14813, 14818]
+    resume: 'Milestone 1 (#14813) MERGED 2026-12-09. Milestone 2 (#14818, branch claude/meeting-participant-process-f507cd) has auto-merge on; companion dxos/edge#1633 (branch claude/meeting-participant-edge) waits for a dxos build with #14818 to pin its catalog. Dev EDGE runs calls-service 5aa1df97 and compute-service 0a052613, but answers the participant spawn with HTTP 500 (cause not found; dev compute logs are not readable), so the stories fall back to the tab. Prod hosts no participant process until its RealtimeKit app has the dxos_call_agent preset. Open items in TASKS.md.'
 ended:
   - name: task-planning-skill
     user: burdon

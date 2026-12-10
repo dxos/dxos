@@ -136,14 +136,26 @@ export const ResearchOrganization = Operation.make({
     icon: 'ph--buildings--regular',
     description: trim`
       Creates (or refreshes) the Profile document for an Organization and links it via a ProfileOf
-      relation. The document is a structured skeleton pre-filled from known data; extend its
-      sections with researched content rather than creating a separate document.
+      relation. The document is a structured skeleton pre-filled from known data. Pass researched
+      text as sections to write it into the document, on creation or on a later run, rather than
+      creating a separate document.
     `,
   },
   input: Schema.Struct({
     subject: Ref.Ref(Organization.Organization).annotate({
       description: 'The Organization to profile.',
     }),
+    sections: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          heading: Schema.String,
+          body: Schema.String,
+        }),
+      ).annotate({
+        description:
+          "Researched text for the document's sections, by heading. Each replaces that section's body; a heading the document lacks is added. An Overview section also sets the summary.",
+      }),
+    ),
   }),
   output: Schema.Struct({
     profile: Ref.Ref(Markdown.Document).annotate({

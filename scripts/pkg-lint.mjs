@@ -29,7 +29,8 @@ const isBuildToolExport = (exportPath, moonYml) =>
   BUILD_TOOL_EXPORT.test(exportPath) ||
   (exportPath === './plugin' && (moonYml?.tags?.includes('vite-plugin') ?? false));
 
-const packages = await $`pnpm -r ls --depth=-1 --json`.json();
+// zx's `.json()` parses stdout and stderr together, so a pnpm warning on stderr would corrupt the JSON.
+const packages = JSON.parse((await $`pnpm -r ls --depth=-1 --json`).stdout);
 
 const repoRoot = await $`git rev-parse --show-toplevel`.text().then((text) => text.trim());
 

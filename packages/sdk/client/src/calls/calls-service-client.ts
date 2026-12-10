@@ -72,6 +72,12 @@ export class CallsServiceClient {
     return { meetingId, authToken: await this.#mintParticipantToken(ctx, meetingId, identityDid) };
   }
 
+  /** The room's meeting, the oldest active one titled after the room, without creating one or adding a participant. */
+  async findCallRoomMeeting(ctx: Context, roomId: string): Promise<string | undefined> {
+    const [oldest] = await this.#listMeetings(ctx, roomId);
+    return oldest?.id;
+  }
+
   /** The active meetings titled exactly `title`, oldest first; RealtimeKit's search also matches longer titles. */
   async #listMeetings(ctx: Context, title: string): Promise<readonly Meeting[]> {
     const query = new URLSearchParams({ search: title, status: 'ACTIVE', per_page: '50' });

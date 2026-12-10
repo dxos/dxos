@@ -84,10 +84,21 @@ export const make = (): Skill.Skill =>
         pipeline and delete the old routine.
 
         When the user asks for a change to a pipeline, rewrite its script with WriteScript and call TestPipeline
-        again, then say what changed in the result. An enabled pipeline, in the app or on EDGE, reads its script
-        on every run, so the change takes effect from its next run with nothing to deploy again. DeployPipeline
-        only switches a pipeline on or off where its trigger runs: call it only when the user asks you to enable
-        or disable one.
-      `,
+        again, then say what changed in the result. When the change is another stage, add it to the pipeline's one
+        chain rather than a second Pipeline.run: the user sees the chain as the pipeline. A stage that does its own
+        work on the way (saves a contact, writes a summary) is a Stage.map that does it, ends with Stage.created(), and
+        passes the item on. Place it by the items it acts on: work for every item (a contact, a summary) goes before
+        the filters that narrow them; work for the items a filter keeps (a reply to an email that asks something) goes
+        right after that filter, rather than repeating its test. A stage sees its items before the sink does, so a
+        stage that makes one object per key (a document per organization) keeps its own record of the keys it has
+        made, filled as it makes them, rather than reading what the sink writes. When another skill has instructions
+        or a resource for the stage's work (the Inbox skill's for saving contacts, writing summaries or drafting
+        replies; the CRM skill's for research documents or a sales funnel), read them and use the prompts and
+        operations they give rather than writing your own rules.
+
+        An enabled pipeline, in the app or on EDGE, reads its script on every run, so the change takes effect from its
+        next run with nothing to deploy again. DeployPipeline only switches a pipeline on or off where its trigger
+        runs: call it only when the user asks you to enable or disable one.
+`,
     }),
   });

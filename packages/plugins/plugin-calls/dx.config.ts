@@ -75,10 +75,32 @@ const config: Plugin.PluginConfig = Plugin.config({
     // Browser-only, with the transport below: the manager drives a WebRTC session against the edge
     // calling service and reads `runtime.services.edge.url` in its constructor, so activating it
     // anywhere that config is absent fails the module and auto-disables the whole plugin.
+    // The device's one RealtimeKit session, MediaService and local CallsService; CallManager joins through them.
+    Capability.lazyModule(
+      'CallsService',
+      {
+        requires: [ClientCapabilities.Client, Capabilities.AtomRegistry],
+        provides: [
+          CallsCapabilities.Session,
+          CallsCapabilities.MediaService,
+          CallsCapabilities.Calls,
+          Capabilities.ServiceProvider,
+        ],
+        activatesOn: ClientEvents.Initialized,
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/calls-service.ts', { with: { type: 'module-url' } }),
+    ),
     Capability.lazyModule(
       'CallManager',
       {
-        requires: [ClientCapabilities.Client, Capabilities.AtomRegistry, ClientCapabilities.IdentityService],
+        requires: [
+          ClientCapabilities.Client,
+          Capabilities.AtomRegistry,
+          ClientCapabilities.IdentityService,
+          CallsCapabilities.Session,
+          CallsCapabilities.MediaService,
+        ],
         provides: [CallsCapabilities.Manager],
         activatesOn: ClientEvents.Initialized,
         environments: ['browser', 'tauri'],
