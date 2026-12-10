@@ -54,10 +54,15 @@ const joinedMeeting = (session: RealtimeKitSessionApi, meetingId: string): Realt
 export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOptions): CallsService.Client => ({
   joinRoom: ({ roomId, deviceKey }) =>
     callEdge((ctx) => client().joinCallRoom(ctx, { roomId, deviceKey })).pipe(
-      Effect.map(({ meetingId, authToken }) => ({ roomId, meetingId, authToken })),
+      Effect.map(({ meetingId, authToken }) => ({
+        roomId,
+        meetingId: CallsService.MeetingId.make(meetingId),
+        authToken,
+      })),
     ),
 
-  findMeeting: ({ roomId }) => callEdge((ctx) => client().findCallRoomMeeting(ctx, roomId)),
+  findMeeting: ({ roomId }) =>
+    callEdge((ctx) => client().findCallRoomMeeting(ctx, roomId)).pipe(Effect.map(CallsService.toMeetingId)),
 
   participants: ({ meetingId }) =>
     Effect.suspend(() => {

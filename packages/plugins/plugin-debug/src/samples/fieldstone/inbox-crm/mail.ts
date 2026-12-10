@@ -47,11 +47,11 @@ export type ThreadKey =
 
 export type Threads = Record<ThreadKey, Message.Message[]>;
 
-type Who = PersonKey | ContactKey;
+export type Who = PersonKey | ContactKey;
 
 export type Directory = Record<Who, Person.Person>;
 
-type Mail = {
+export type Mail = {
   readonly from: Who | 'scribe';
   readonly to: ReadonlyArray<Who | 'scribe'>;
   readonly cc?: ReadonlyArray<Who>;
@@ -63,7 +63,7 @@ type Mail = {
   readonly attachment?: { readonly name: string; readonly type: string; readonly text: string };
 };
 
-type Thread = {
+export type Thread = {
   readonly key?: ThreadKey;
   readonly subject: string;
   readonly customer?: boolean;
@@ -2281,6 +2281,15 @@ Tomás`,
   },
 ];
 
+/** Every hand-written thread, in the order the inbox is built from; the automated mail below is generated. */
+export const THREADS: ReadonlyArray<Thread> = [
+  ...CUSTOMER_THREADS,
+  ...PIPELINE_THREADS,
+  ...VENDOR_THREADS,
+  ...INTERNAL_THREADS,
+  ...BACKGROUND_THREADS,
+];
+
 //
 // Automated mail.
 //
@@ -2891,13 +2900,7 @@ export const makeMail = (
     };
 
     const covered = new Set<number>();
-    for (const thread of [
-      ...CUSTOMER_THREADS,
-      ...PIPELINE_THREADS,
-      ...VENDOR_THREADS,
-      ...INTERNAL_THREADS,
-      ...BACKGROUND_THREADS,
-    ]) {
+    for (const thread of THREADS) {
       const threadId = threadIdFor(thread.subject);
       let parent: Message.Message | undefined;
       for (const mail of thread.mail) {

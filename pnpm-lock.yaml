@@ -19350,6 +19350,12 @@ importers:
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant
+      '@dxos/plugin-crm':
+        specifier: workspace:*
+        version: link:../plugin-crm
+      '@dxos/plugin-inbox':
+        specifier: workspace:*
+        version: link:../plugin-inbox
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing

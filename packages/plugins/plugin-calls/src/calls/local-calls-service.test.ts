@@ -98,7 +98,7 @@ describe('local CallsService', () => {
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
     const error = await EffectEx.runPromise(
-      Effect.flip(Stream.runCollect(service.transcript({ meetingId: 'meeting-2' }))),
+      Effect.flip(Stream.runCollect(service.transcript({ meetingId: CallsService.MeetingId.make('meeting-2') }))),
     );
 
     expect(error).toBeInstanceOf(Service.CallError);
@@ -112,7 +112,9 @@ describe('local CallsService', () => {
     const segments = await EffectEx.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(
-          Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(2))),
+          Stream.runCollect(
+            service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(2)),
+          ),
         );
         yield* untilListening(listening);
         say({ id: 's1', transcript: 'hel', isPartialTranscript: true });
@@ -135,7 +137,9 @@ describe('local CallsService', () => {
 
     const segments = await EffectEx.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(Stream.runCollect(service.transcript({ meetingId: 'meeting-1' })));
+        const fiber = yield* Effect.forkChild(
+          Stream.runCollect(service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') })),
+        );
         yield* untilListening(listening);
         say({ id: 's1', transcript: 'before leaving' });
         yield* Effect.promise(() => session.leave());
@@ -154,7 +158,9 @@ describe('local CallsService', () => {
     const edge = fakeEdge({});
     const service = makeLocalCallsService({ client: () => edge.client, session });
 
-    const participants = await EffectEx.runPromise(service.participants({ meetingId: 'meeting-1' }));
+    const participants = await EffectEx.runPromise(
+      service.participants({ meetingId: CallsService.MeetingId.make('meeting-1') }),
+    );
 
     expect(participants).toEqual([
       {
@@ -184,7 +190,9 @@ describe('local CallsService', () => {
     const { session } = await setup('meeting-1');
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const error = await EffectEx.runPromise(Effect.flip(service.participants({ meetingId: 'meeting-2' })));
+    const error = await EffectEx.runPromise(
+      Effect.flip(service.participants({ meetingId: CallsService.MeetingId.make('meeting-2') })),
+    );
 
     expect(error.cause).toBeInstanceOf(CallsService.NotJoinedError);
   });
@@ -198,9 +206,15 @@ describe('local CallsService', () => {
     });
     const service = makeLocalCallsService({ client: () => client, session });
 
-    const ticket = await EffectEx.runPromise(service.joinRoom({ roomId: 'echo:/room', deviceKey: 'device' }));
+    const ticket = await EffectEx.runPromise(
+      service.joinRoom({ roomId: CallsService.RoomId.make('echo:/room'), deviceKey: 'device' }),
+    );
 
-    expect(ticket).toEqual({ roomId: 'echo:/room', meetingId: 'meeting-1', authToken: 'auth-token' });
+    expect(ticket).toEqual({
+      roomId: CallsService.RoomId.make('echo:/room'),
+      meetingId: CallsService.MeetingId.make('meeting-1'),
+      authToken: 'auth-token',
+    });
   });
 
   test('findMeeting returns the room meeting', async ({ expect }) => {
@@ -210,14 +224,18 @@ describe('local CallsService', () => {
     });
     const service = makeLocalCallsService({ client: () => client, session });
 
-    expect(await EffectEx.runPromise(service.findMeeting({ roomId: 'echo:/room' }))).toBe('meeting-1');
+    expect(await EffectEx.runPromise(service.findMeeting({ roomId: CallsService.RoomId.make('echo:/room') }))).toBe(
+      'meeting-1',
+    );
   });
 
   test('a calls-service failure is a CallsError', async ({ expect }) => {
     const { session } = await setup();
     const service = makeLocalCallsService({ client: () => fakeEdge({}).client, session });
 
-    const error = await EffectEx.runPromise(Effect.flip(service.findMeeting({ roomId: 'echo:/room' })));
+    const error = await EffectEx.runPromise(
+      Effect.flip(service.findMeeting({ roomId: CallsService.RoomId.make('echo:/room') })),
+    );
 
     expect(error.cause).toBeInstanceOf(CallsService.CallsError);
   });

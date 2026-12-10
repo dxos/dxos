@@ -8,6 +8,8 @@ import { describe, test, vi } from 'vitest';
 import { Trigger, waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 
+import { CallsService } from '#types';
+
 import { FakeMeeting, fakeSession } from '../testing/fake-meeting.ts';
 import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
 import { remoteTrackKey } from './types.ts';
@@ -38,7 +40,11 @@ vi.mock('./util/index.ts', async (importActual) => {
   };
 });
 
-const ticket = (meetingId = 'meeting-1') => ({ roomId: 'echo:/room', meetingId, authToken: meetingId });
+const ticket = (meetingId = 'meeting-1'): CallsService.RoomTicket => ({
+  roomId: CallsService.RoomId.make('echo:/room'),
+  meetingId: CallsService.MeetingId.make(meetingId),
+  authToken: meetingId,
+});
 
 /** A MediaService over a session that joins `meeting`, opened and joined to it. */
 const setup = async (meeting = new FakeMeeting('meeting-1')) => {

@@ -406,8 +406,16 @@ feat F-7: Pipeline State
              items; outputs is the sum, over the runs, of the items the sink committed; a stage's created
              count is what its `pipeline.stage` event carries.
   req F-7.6:
-    when: the pipeline's trigger is a feed trigger
-    then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
+    when: the pipeline has a feed trigger
+    then: a Reset action clears every trigger's cursor and the pipeline's own position in its source, so the
+          pipeline runs over the feed from the beginning (not built yet: Reset rewinds only the routine's first
+          trigger)
+  req F-7.9: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
+             cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
+             pipeline may have more than one trigger. Two pipelines over one feed keep separate positions only with
+             distinct `Source.feed` names; the API does not enforce it.
+  req F-7.8: Reset rewinds only this pipeline's position, by its name, and leaves the positions other pipelines
+             hold in the same feed (not built yet: Reset clears every position kept in the feed).
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
@@ -420,16 +428,17 @@ feat F-8: Article Tabs
   uses: [PipelinePanel, PipelineItems]
 
   req F-8.1: The routine article's toolbar leads with its tabs, and its actions follow at the far end. Overview,
-             the routine's form, is always there; Pipeline and Items are there when the routine is a pipeline (F-7.1);
-             Script is there when the routine's action is a script.
+             the routine's form, is always there; Pipeline is there when the routine is a pipeline (F-7.1); Items is
+             hidden while its per-item view is broken (F-8.4); Script is there when the routine's action is a script.
   req F-8.2:
     when: the Script tab is selected
     then: the script's editor shows in the tab as a section, without the script's own toolbar, so the script
           can be read and edited without leaving the routine
   req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
-             Pipeline or Items after the routine stops being a pipeline, reads as Overview.
+             Pipeline or Items after the routine stops being a pipeline, or Items while that tab is hidden, reads as
+             Overview.
   req F-8.4:
-    when: the Items tab is selected
+    when: the Items tab is selected, once it shows again; it is hidden while its per-item view is broken
     then: the tab shows PipelineItems, one card per item the runs reported on, or a line saying there are none yet;
           the Pipeline tab shows only the chain of stages
 ```
@@ -696,6 +705,48 @@ decision D-14: The per-item cards move out from under the Pipeline tab's chain o
   by: user:dmaretskyi
   affects: [F-8.1, F-8.3, F-8.4, PipelineItems, PipelinePanel]
   why: The user wanted the cards in a separate tab, so the chain and the cards each get the full height.
+```
+
+```mdl
+decision D-15: A pipeline may have more than one trigger, and its position in its source is separate from its triggers' cursors; the two are not unified into one.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.9]
+```
+
+```mdl
+decision D-16: Resetting a pipeline resets both its triggers' cursors and its own position. Revises [D-4].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.6]
+```
+
+```mdl
+decision D-17: Reset rewinds the pipeline's position by the pipeline's name, not every position kept in the feed. Fills in [D-16].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.8]
+  why: Positions are keyed by pipeline name on the feed so that two pipelines over one mailbox keep their own; rewinding all of them would make a reset of one pipeline reprocess the other's items too.
+  rejected: Clearing every position on the feed, which is what resetting with no name does.
+```
+
+```mdl
+decision D-18: The routine's Items tab is hidden, since it appears to be broken. Revises [D-14].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-8.1, F-8.4, PipelineItems]
+```
+
+```mdl
+decision D-19: The Items tab is hidden behind a flag in the article rather than removed, and a kept Items tab reads as Overview while it is hidden. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, PipelineItems]
+  why: The per-item view is meant to come back once it works, and a viewer who last left a routine on Items must still land on a tab that exists.
+  rejected:
+    - Deleting the Items tab and PipelineItems, which would drop the view the fix needs.
 ```
 
 ## Appendix: Extension Definitions

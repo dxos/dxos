@@ -20,7 +20,7 @@ Design: [`2026-12-09-meetings-architecture.mdl`](../../superpowers/specs/2026-12
 
 ## Follow-ups
 
-- [x] Kai's tile in the call grid: RealtimeKit participants with no swarm presence (`dxos-agent-` ids) (D-69, D-70).
+- [x] Kai's tile in the call grid: RealtimeKit participants with no swarm presence (`dxos-agent-` ids) (D-72, D-73).
 - [ ] Atomic get-or-start per room on EDGE, so two devices cannot each spawn a listener (D-65).
 - [ ] Turn the transcription item off when the process ends on its own.
 - [ ] Guests' bylines: a display name with the speaker DID.
