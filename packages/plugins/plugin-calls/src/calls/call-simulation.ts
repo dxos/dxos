@@ -263,7 +263,7 @@ export class CallSimulation extends Resource {
             avatarOptions === true ? DEFAULT_AVATAR : avatarOptions,
           )
         : undefined;
-    const stream = avatar?.stream ?? new MediaStream([videoTrack]);
+    const stream = avatar?.stream ?? new MediaStream(videoTrack ? [videoTrack] : []);
 
     const monitor = new SpeakingMonitor(audioTrack);
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
@@ -287,7 +287,7 @@ export class CallSimulation extends Resource {
       ...(await loadMediaFile(this.#audioContext, share.src).then(
         ({ video: screen, videoTrack: screenTrack }) => {
           holdLastFrame(screen);
-          return { video: screen, stream: new MediaStream([screenTrack]) };
+          return { video: screen, stream: new MediaStream(screenTrack ? [screenTrack] : []) };
         },
         async (err) => {
           // This participant is not in the list yet, so the open's rollback would miss its camera and monitor.
@@ -332,7 +332,7 @@ export const holdLastFrame = (video: HTMLVideoElement) =>
 export const loadMediaFile = async (
   audioContext: AudioContext,
   src: string,
-): Promise<{ video: HTMLVideoElement; videoTrack: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
+): Promise<{ video: HTMLVideoElement; videoTrack?: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
   const video = document.createElement('video');
   video.src = src;
   video.playsInline = true;

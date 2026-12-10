@@ -6,7 +6,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 
-import { DeferredTask, Event, synchronized } from '@dxos/async';
+import { DeferredTask, Event, sleep, synchronized } from '@dxos/async';
 import { type RealtimeKitMeeting, type RealtimeKitSessionApi, type RealtimeKitStore, SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
@@ -49,6 +49,11 @@ export type LocalMediaState = {
   /** The device of the remote participant RealtimeKit hears loudest. */
   activeSpeaker?: string;
 };
+
+/** Tries at opening the session store before its presence and activities are given up for this meeting. */
+const STORE_OPEN_ATTEMPTS = 4;
+/** The first wait before retrying the store; it doubles with each attempt. */
+const STORE_OPEN_RETRY_MS = 1_000;
 
 /** The RealtimeKit session store that carries presence and activities. */
 export const SESSION_STORE = 'dxos-call';
@@ -263,9 +268,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
 
   /** Opens the meeting's session store, shares this device's presence and pending activities, and follows it. */
   async #openStore(meeting: RealtimeKitMeeting): Promise<void> {
-    const store = await meeting.openStore(SESSION_STORE);
+    const store = await this.#openStoreWithRetry(meeting);
     // A leave or rejoin swapped the meeting while the store opened.
-    if (this.#meeting !== meeting) {
+    if (!store || this.#meeting !== meeting) {
       return;
     }
     this.#store = store;
@@ -280,6 +285,24 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
         .filter(([key]) => !(activityKey(key) in existing))
         .map(([key, payload]) => store.set(activityKey(key), payload)),
     ]);
+  }
+
+  /** RealtimeKit fails a store whose first read takes over 3 s, so a slow connection gets a few more tries. */
+  async #openStoreWithRetry(meeting: RealtimeKitMeeting): Promise<RealtimeKitStore | undefined> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await meeting.openStore(SESSION_STORE);
+      } catch (err) {
+        if (attempt >= STORE_OPEN_ATTEMPTS) {
+          throw err;
+        }
+        log.info('session store did not open; retrying', { attempt, err });
+      }
+      await sleep(STORE_OPEN_RETRY_MS * 2 ** (attempt - 1));
+      if (this.#meeting !== meeting || this._ctx.disposed) {
+        return undefined;
+      }
+    }
   }
 
   async #writePresence(): Promise<void> {

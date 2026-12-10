@@ -423,9 +423,11 @@ export class CallManager extends Resource {
     try {
       await this.#connect(generation, roomId, oldest);
     } catch (error) {
-      // The room's meeting is unreachable from here, so the call stays in the one it had.
       log.catch(error);
-      await this.#connect(generation, roomId, current);
+      // The room's meeting is unreachable from here, so the call stays in the one it had, unless it has ended since.
+      if (generation === this.#joinGeneration) {
+        await this.#connect(generation, roomId, current);
+      }
     }
   }
 

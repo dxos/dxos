@@ -107,7 +107,14 @@ export class FakeMeeting implements RealtimeKitMeeting {
     return () => this.#activeSpeaker.delete(callback);
   }
 
+  /** Opens of the session store to fail before one succeeds, as RealtimeKit fails a slow first read. */
+  public failStoreOpens = 0;
+
   async openStore(name: string): Promise<RealtimeKitStore> {
+    if (this.failStoreOpens > 0) {
+      this.failStoreOpens--;
+      throw new Error('store read timed out');
+    }
     return this.store(name);
   }
 

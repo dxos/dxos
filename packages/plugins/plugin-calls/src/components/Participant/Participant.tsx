@@ -29,7 +29,8 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
   const deviceKey = isScreenshare ? user.id.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
-  const agent = CallsService.isAgentParticipant(deviceKey);
+  // An agent's camera tile shows the logo; a screen it shares is still video.
+  const agent = !isScreenshare && CallsService.isAgentParticipant(deviceKey);
   const pulledVideoStream = useAtomValue(
     call.videoStreamAtom(
       !isSelf && remoteVideoEnabled ? deviceKey : undefined,

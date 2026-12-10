@@ -146,7 +146,8 @@ export const connectRealtimeKit: ConnectRealtimeKit = async (authToken) => {
       const store = await meeting.stores.create(name);
       return {
         getAll: () => store.getAll(),
-        set: (key, value) => store.set(key, value),
+        // Synced to the session and, unlike the SDK's default, notified locally too, so this device's view follows its own writes.
+        set: (key, value) => store.set(key, value, true, true),
         onChanged: (callback) => {
           const listener = () => callback();
           store.subscribe('*', listener);

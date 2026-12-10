@@ -169,6 +169,24 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('retries opening the session store after a failed first read', async ({ expect }) => {
+    const meeting = new FakeMeeting('meeting-1', 'self-peer', 'self-device');
+    meeting.failStoreOpens = 1;
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({ session: fakeSession(() => meeting), registry });
+    await media.open();
+    await media.setPresence({ name: 'Alice' });
+    await media.join(ticket('meeting-1'));
+
+    await waitForCondition({
+      condition: () => registry.get(media.presence)['self-device'] !== undefined,
+      timeout: 5_000,
+    });
+    expect(meeting.failStoreOpens).toBe(0);
+
+    await media.close();
+  });
+
   test('shares activities through the session store, last write wins', async ({ expect }) => {
     const { media, meeting, registry } = await setup();
     const activities = () => registry.get(media.activities);

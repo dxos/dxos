@@ -57,6 +57,16 @@ describe('toCallUsers', () => {
     ]);
   });
 
+  test('a muted active speaker is not shown speaking', ({ expect }) => {
+    const [user] = toCallUsers({
+      participants: [participant('bob', { audio: false })],
+      presence: {},
+      activeSpeaker: 'bob',
+    });
+
+    expect(user.speaking).toBe(false);
+  });
+
   test('ignores presence of a device that is not in the meeting', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('bob')],

@@ -285,9 +285,9 @@ feat F-1: MediaService
           `leftReason` says why, and on `lost` `MediaService` rejoins the same meeting with its ticket
   req F-1.6:
     when: a remote participant joins, leaves, changes a track, speaks or raises a hand
-    then: `participants`, `remoteTracks` and `activeSpeaker` follow the SDK, keyed by identity DID;
-          raised hands live in the meeting's session store, so a late joiner sees them; hidden
-          participants are left out
+    then: `remoteParticipants`, the remote tracks and `activeSpeaker` follow the SDK, keyed by device
+          (`customParticipantId`); names, raised hands and activities live in the meeting's session
+          store, so a late joiner sees them; hidden participants are left out
   req F-1.7:
     when: any code uses the RealtimeKit client SDK
     then: it goes through `@dxos/av`, whose types derive from the SDK's own, and the SDK loads on the first
@@ -404,9 +404,9 @@ feat F-4: Transcript pipeline
 feat F-5: Client state
   req F-5.1:
     when: a client renders the call's transcription indicator or the call menu's transcription item
-    then: it reads `MediaService.state.transcribing`, which is true while a hidden agent participant is
-          in the call, so every participant sees it, members of the space or not; a locally spawned
-          process has no agent, so the device that spawned it also shows its own process's state
+    then: it reads `MeetingActivity.isTranscribing`, which is true while the agent is in the call's
+          roster, so every participant sees it, members of the space or not; a process running in its
+          starter's tab has no agent, so it is also true while the device that started it is in the call
   req F-5.2:
     when: a client joins a room
     then: it learns the room's meeting from `CallsService.joinRoom` or `findMeeting`, not from the call swarm
@@ -1226,7 +1226,9 @@ decision D-71: `MediaService` is an exception to [D-45]: its tag is a `Context.S
   supersedes: D-45
   affects: [CallsService, MediaService, RealtimeKitSession]
   source: https://github.com/dxos/dxos/pull/14823
+```
 
+```mdl
 decision D-72: The call grid takes its participants from RealtimeKit rather than the swarm, and shows the agent as a tile named Kai with the DXOS logo as its picture and no video.
   date: 2026-12-10
   by: user:mykola-vrmchk

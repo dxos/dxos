@@ -61,7 +61,8 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
         ? AGENT_NAME
         : (shared?.name ?? nameFromIdentity(participant.identity)),
       raisedHand: shared?.raisedHand ?? false,
-      speaking: device === activeSpeaker,
+      // RealtimeKit keeps the last speaker active after they mute; a muted tile is not speaking.
+      speaking: participant.audio && device === activeSpeaker,
       tracks: {
         audioEnabled: participant.audio,
         videoEnabled: participant.video,
