@@ -427,6 +427,13 @@ describe('describe', () => {
     ),
   );
 
+  it('prints a type as its DXN and fields, refs and optional fields marked', () => {
+    const printed = formatValue(Task);
+    expect(printed).toContain('object type dxn:com.example.type.task:0.1.0');
+    expect(printed).toContain('  title: string');
+    expect(printed).toContain('  owner?: Ref<com.example.type.person>');
+  });
+
   it('cuts long arrays and strings inside JSON with a marker', () => {
     const printed = formatValue({ items: Array.from({ length: 15 }, (_, index) => index), text: 'y'.repeat(250) });
     expect(printed).toContain('"… 5 more items"');

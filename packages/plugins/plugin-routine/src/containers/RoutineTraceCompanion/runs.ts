@@ -7,7 +7,11 @@ import * as Trace from '@dxos/compute/Trace';
 import { type Obj, type Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
-export type RunStatus = 'success' | 'failure' | 'incomplete' | 'pending';
+/**
+ * Where a run stands. `lost` is a run that never recorded an end, has no live process, and has been silent for
+ * longer than the routine's runs take (see {@link reconcileRuns}).
+ */
+export type RunStatus = 'success' | 'failure' | 'incomplete' | 'pending' | 'lost';
 
 export type RunEvent = {
   type: string;
@@ -250,3 +254,50 @@ const itemsOf = (events: readonly Trace.PayloadType<typeof Trace.PipelineItem>[]
     stages: [...stages.values()],
   }));
 };
+
+/** The least silence after which a running run can be lost, however quick the routine's runs are. */
+export const STALE_RUN_FLOOR_MS = 5 * 60_000;
+
+/** How many of the routine's typical runs a running run may go silent for before it is lost. */
+export const STALE_RUN_FACTOR = 3;
+
+/**
+ * How long a running run may go silent before it is lost: {@link STALE_RUN_FACTOR} times the median
+ * duration of the routine's finished runs, and never less than {@link STALE_RUN_FLOOR_MS}.
+ */
+export const staleRunTolerance = (runs: readonly RoutineRun[]): number => {
+  const durations = runs
+    .filter((run) => run.status === 'success' || run.status === 'failure')
+    .map((run) => run.duration)
+    .sort((left, right) => left - right);
+  const median = durations.length > 0 ? durations[Math.floor(durations.length / 2)] : 0;
+  return Math.max(STALE_RUN_FLOOR_MS, STALE_RUN_FACTOR * median);
+};
+
+export type ReconcileRunsOptions = {
+  /** Pids of the processes still live on any runtime this client can see. */
+  livePids: ReadonlySet<string>;
+  now: number;
+  /** Defaults to {@link staleRunTolerance} of the runs themselves. */
+  tolerance?: number;
+};
+
+/**
+ * Joins the runs read from the trace with the live process tree. A run still `pending` whose processes
+ * are all gone, and that has been silent for longer than `tolerance`, is `lost`: whatever ran it died
+ * before it wrote its end. The run stays in the list, since its events are the only record of what
+ * happened; it just stops claiming to run.
+ */
+export const reconcileRuns = (
+  runs: readonly RoutineRun[],
+  { livePids, now, tolerance = staleRunTolerance(runs) }: ReconcileRunsOptions,
+): RoutineRun[] =>
+  runs.map((run) => {
+    if (run.status !== 'pending') {
+      return run;
+    }
+    const live =
+      livePids.has(run.pid) || run.events.some((event) => event.pid !== undefined && livePids.has(event.pid));
+    const lastActivity = run.startedAt + run.duration;
+    return live || now - lastActivity <= tolerance ? run : { ...run, status: 'lost' };
+  });

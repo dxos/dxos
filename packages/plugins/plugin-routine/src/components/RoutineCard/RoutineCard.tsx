@@ -27,7 +27,7 @@ export type RoutineCardProps = AppSurface.ObjectCardProps<Routine.Routine>;
 export const RoutineCard = ({ subject }: RoutineCardProps) => {
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
   const [routine] = useObject(subject);
-  // MVP enforces at most one trigger; the summary describes it.
+  // The summary describes the first trigger.
   const [trigger] = useObject(routine.triggers.at(0));
 
   // Active means the same thing as in the routines list: a trigger exists and is switched on.

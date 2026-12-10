@@ -276,6 +276,52 @@ Savings are per finished run (about 40 calls today). They overlap, so they do no
 Fixes 1 to 3 are mostly text, and together they should bring a finished run from about 40 calls to about 15 to 20.
 Getting below that needs fix 6.
 
+## After the fixes
+
+Fixes 1 to 5 landed, and a sixth fix followed from a user's report:
+
+1. The inbox recipes work on an inbound-only inbox, and the gate says why it rejected a sender.
+2. The Pipeline skill carries a reference, and the Inbox skill gains a `tasks` resource.
+3. Bound skills' instructions are in the prompt, and the `spec` resource is fixed.
+4. Types print with their fields, and search ranks a named type first.
+5. WriteScript takes `edits`. TestPipeline's dry run is not done: ECHO cannot roll back feed appends.
+6. Per-item work reads through `Source.feed`. `@dxos/pipeline-email`'s `InboxStage` provides contacts,
+   summaries and tasks, and an `inbox-digest` example uses it. TestPipeline takes `fromStart`.
+
+The user's pipeline read the whole mailbox with `Feed.query` on every run. It called the model on every message
+and deduplicated only afterwards. On local EDGE, that came to about 550 Haiku calls in 9 minutes.
+
+**One run is measured, after fixes 1 to 5.** The three runs planned after fix 6 could not reach the model.
+Node's `fetch` to `api.anthropic.com` failed with `EADDRNOTAVAIL`. Two local EDGE `workerd` processes (from the
+edge checkout's router service) held about 32,000 open TCP connections, which used up the host's ephemeral ports.
+Those processes belong to another session, so they were left running. Re-run the eval once they are gone.
+
+| Category | Before, runs 4–5 | Before, all six runs | After fixes 1–5 (one run) |
+| --- | --- | --- | --- |
+| Docs | 4.0 | 4.2 | 4 |
+| API and types | 6.5 | 7.7 | 1 |
+| Data | 3.5 | 3.2 | 3 |
+| Trial and error | 3.5 | 3.2 | 1 |
+| Work | 6.5 | 5.7 | 3 |
+| Debug output | 11.5 | 7.2 | 0 |
+| Verify or reset | 4.0 | 1.8 | 2 |
+| **Total eval calls** | **39.5** | **32.8** | **14** |
+| Calls to first test | 18.5 | 20 | 11 |
+| Wall clock | 17–21 min | 10–21 min | 2 min |
+| Script reads through `Source.feed` | no (every run) | no (every run) | no |
+| Model calls per run of the script | 1–2 per message in the whole feed, every run | same | 2 per new message, plus 1 per older email with no task, every run |
+
+The run after fixes 1 to 5 finished cleanly, with a summary reply. It met every pipeline check: 9 messages, 0
+contacts with the reasons reported (7 not a correspondent, 2 automated), 7 summaries, and 7 tasks. A second test
+created nothing. Its only failed test was a script that threw on load. It used an output schema of
+`Schema.Record({ key, value })`, and one `edits` call fixed it.
+
+Its script still read the whole feed with `Feed.query` and asked the model again about every email in which it had
+found no task. That run came before fix 6, which is the change that teaches `Source.feed` and `InboxStage`. The
+`inbox-digest` example built from them calls the model at most twice per new message (once for the summary and
+once for tasks), and calls it for no earlier message. Its test in `ModuleRunner.test.ts` checks this by counting
+model calls over two runs.
+
 ## Running it
 
 ```bash

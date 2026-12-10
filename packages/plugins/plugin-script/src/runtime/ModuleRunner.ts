@@ -241,9 +241,13 @@ const runModule = Effect.fnUntraced(function* (
   }
 
   const decode = Schema.decodeUnknownEffect(exported.input);
+  // A trigger passes its input as stored, with live refs (a pipeline's `cursor`), which only the type side admits.
+  const accept = Schema.decodeUnknownEffect(Schema.toType(exported.input));
   // "Run once" passes no input, which a struct of optional fields reads as `{}`.
   const decoded = yield* decode(input).pipe(
-    Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
+    Effect.catch((error) =>
+      input === undefined ? decode({}) : accept(input).pipe(Effect.catch(() => Effect.fail(error))),
+    ),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
   // The services the script declares beyond those its process already supplies come from the process's broker, as an

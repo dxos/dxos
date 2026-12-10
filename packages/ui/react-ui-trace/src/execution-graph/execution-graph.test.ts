@@ -13,7 +13,7 @@ import { Annotation } from '@dxos/echo';
 import { EntityId, URI } from '@dxos/keys';
 import { LogLevel } from '@dxos/log';
 
-import { type Commit, renderTimelineAscii } from '../components/Timeline/index.ts';
+import { type Commit, REMOTE_RUNTIME_TAG, renderTimelineAscii } from '../components/Timeline/index.ts';
 import { CommitSelector, buildExecutionGraph } from './execution-graph.ts';
 import { collectTraceEvents, withMeta } from './testing/index.ts';
 
@@ -248,6 +248,25 @@ describe('buildExecutionGraph (span-tree based)', () => {
     expect(commits).toHaveLength(1);
     expect(commits[0].message).toBe('Crawl');
     expect(commits[0].icon).toBe('ph--robot--regular');
+  });
+
+  test('resolveOperation sees the trace meta, so a run is resolved by where it came from', ({ expect }) => {
+    const run = (pid: string) =>
+      withMeta(
+        { pid },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'com.example.extract', name: 'Extract' });
+          yield* Trace.write(Trace.OperationEnd, { key: 'com.example.extract', name: 'Extract', outcome: 'success' });
+        }),
+      );
+    const { commits } = buildExecutionGraph({
+      traceMessages: [...collectTraceEvents(run('script-run')), ...collectTraceEvents(run('other-run'))],
+      resolveOperation: (_key, meta) => (meta.pid === 'script-run' ? { icon: 'ph--code--regular' } : undefined),
+    });
+    expect(commits.map(({ message, icon }) => [message, icon])).toEqual([
+      ['Extract', 'ph--code--regular'],
+      ['Extract', 'ph--function--regular'],
+    ]);
   });
 
   test('nested operation under an agent → collapsed to a single end commit', ({ expect }) => {
@@ -1212,6 +1231,29 @@ describe('buildExecutionGraph collapseCompletedSpans', () => {
     expect(commits).toHaveLength(2);
     expect(commits[0].message).toBe('Agent processing request...');
     expect(commits[1].message).toBe('hello');
+  });
+});
+
+describe('buildExecutionGraph runtime origin', () => {
+  test('marks commits from an EDGE runtime, and only those', ({ expect }) => {
+    const run = (pid: string, runtimeName?: Trace.RuntimeName) =>
+      withMeta(
+        { pid, ...(runtimeName && { runtimeName }) },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: pid, name: pid });
+          yield* Trace.write(Trace.OperationEnd, { key: pid, name: pid, outcome: 'success' });
+        }),
+      );
+    const messages = [
+      ...collectTraceEvents(run('edge', Trace.CommonRuntimeName.edgeWorkerLoader)),
+      ...collectTraceEvents(run('local')),
+    ];
+
+    const { commits } = buildExecutionGraph({ traceMessages: messages });
+    expect(commits.map(({ message, tags }) => [message, tags?.includes(REMOTE_RUNTIME_TAG) ?? false])).toEqual([
+      ['edge', true],
+      ['local', false],
+    ]);
   });
 });
 

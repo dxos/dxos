@@ -1,0 +1,517 @@
+diff --git a/packages/e2e/compute-e2e/test/script-runtime-sources.node.test.ts b/packages/e2e/compute-e2e/test/script-runtime-sources.node.test.ts
+index b4fbfdd26..b4482664c 100644
+--- a/packages/e2e/compute-e2e/test/script-runtime-sources.node.test.ts
++++ b/packages/e2e/compute-e2e/test/script-runtime-sources.node.test.ts
+@@ -105,6 +105,53 @@ export default SaveContacts.pipe(
+ );
+ `;
+ 
++/**
++ * A pipeline over the mailbox's new mail through `InboxStage` from `@dxos/pipeline-email`, the stage the Pipeline skill
++ * points mail pipelines at: it saves the senders the user corresponds with, and counts why the others were turned down.
++ */
++const INBOX_STAGE_CONTACTS = `
++import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
++import * as Effect from 'effect/Effect';
++import * as Schema from 'effect/Schema';
++import * as Operation from '@dxos/compute/Operation';
++import { Database, DXN, Filter } from '@dxos/echo';
++import { Pipeline, Source } from '@dxos/pipeline';
++import { InboxStage } from '@dxos/pipeline-email';
++import { Message, Organization, Person } from '@dxos/types';
++
++const InboxContacts = Operation.make({
++  meta: { key: DXN.make('com.example.operation.inboxContacts'), name: 'Inbox contacts' },
++  input: Source.Input,
++  output: Schema.Struct({
++    read: Schema.Number,
++    contacts: Schema.Array(Schema.String),
++    rejected: Schema.Record(Schema.String, Schema.Number),
++  }),
++  services: [Database.Service],
++  types: [Organization.Organization, Person.Person],
++});
++
++export default InboxContacts.pipe(
++  Operation.withHandler(({ cursor }) =>
++    Effect.gen(function* () {
++      const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
++      const feed = yield* Database.load(mailbox.feed);
++      const correspondents = yield* InboxStage.correspondents(feed, [mailbox.name]);
++      const rejected = {};
++      const { read } = yield* Source.feed(feed, { name: 'inbox-contacts', cursor, filter: Filter.type(Message.Message) }, (messages) =>
++        messages.pipe(InboxStage.contacts({ correspondents, rejected }), Pipeline.run({ name: 'Inbox' })),
++      );
++      const people = yield* Database.query(Filter.type(Person.Person)).run;
++      return {
++        read,
++        contacts: people.flatMap((person) => person.emails?.map(({ value }) => value) ?? []).sort(),
++        rejected,
++      };
++    }),
++  ),
++);
++`;
++
+ const ME = 'me@example.com';
+ 
+ /** The user writes to Alice, who replies; a stranger pitches, and a newsletter arrives. Only Alice becomes a contact. */
+@@ -206,6 +253,7 @@ const SHIPPED = [
+   ...skillSnippets('Support pipeline skill', SupportPipelineSkill.make()),
+   ...skillSnippets('Inbox skill', InboxSkill.make()),
+   { name: 'save-contacts regression', source: SAVE_CONTACTS },
++  { name: 'InboxStage contacts', source: INBOX_STAGE_CONTACTS },
+ ].filter(({ source }) => importsOnly(source).specifiers.length > 0);
+ 
+ /**
+@@ -264,6 +312,39 @@ describe('Script runtime serves shipped scripts', () => {
+     expect(bound.length).toBeGreaterThan(0);
+   });
+ 
++  /** Seeds {@link MAIL} into a new mailbox of the peer's space, and syncs it to EDGE. */
++  const seedMailbox = async (peer: Awaited<ReturnType<typeof withScript>>['peer']) => {
++    const mailbox = peer.db.add(Mailbox.make({ name: ME }));
++    await EffectEx.runAndForwardErrors(
++      Feed.append(
++        await mailbox.feed.load(),
++        MAIL.map(({ name, email, to, text, noReply }) =>
++          Message.make({
++            created: '2026-11-02T09:00:00.000Z',
++            sender: { name, email },
++            blocks: [{ _tag: 'text', text }],
++            properties: { ...(to ? { to } : {}), ...(noReply ? { noReply } : {}) },
++          }),
++        ),
++      ).pipe(Effect.provide(peer.layer)),
++    );
++    await peer.syncFeeds(Context.default());
++  };
++
++  test('an InboxStage pipeline saves the contacts of a seeded mailbox', { timeout: 120_000 }, async ({ expect }) => {
++    const { peer, spaceId, script } = await withScript(INBOX_STAGE_CONTACTS);
++    await using _ = peer;
++    await seedMailbox(peer);
++    await harness.syncToEdge(peer);
++
++    // No Cursor: a run outside a routine reads the whole feed. Bob is a stranger and the newsletter a machine.
++    expect(await harness.invokeScript(spaceId, script.id, {})).toEqual({
++      read: MAIL.length,
++      contacts: ['alice@lumenlabs.example'],
++      rejected: expect.objectContaining({ automated: 1, 'not-a-correspondent': expect.any(Number) }),
++    });
++  });
++
+   test(
+     'the extractor-lib pipeline saves the contacts of a seeded mailbox',
+     { timeout: 120_000 },
+diff --git a/packages/e2e/compute-e2e/test/support-pipeline.node.test.ts b/packages/e2e/compute-e2e/test/support-pipeline.node.test.ts
+index 1d67be98a..357dddf7e 100644
+--- a/packages/e2e/compute-e2e/test/support-pipeline.node.test.ts
++++ b/packages/e2e/compute-e2e/test/support-pipeline.node.test.ts
+@@ -13,6 +13,7 @@ import * as Trigger from '@dxos/compute/Trigger';
+ import { Context } from '@dxos/context';
+ import { Database, Feed, Filter, Obj, Query, Ref, Scope } from '@dxos/echo';
+ import { invariant } from '@dxos/invariant';
++import { Cursor } from '@dxos/link';
+ import { Source } from '@dxos/pipeline';
+ import { SupportStage } from '@dxos/pipeline-support';
+ import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+@@ -34,14 +35,12 @@ import { CORPUS, LATER, type SupportMail } from './data/support-mail.ts';
+  * script is `SUPPORT_INBOX`, the pipeline the demo grows into, as it would be pasted into the editor. Nothing is
+  * published: the trigger runs the Script, whose source EDGE reads from the space on every run.
+  *
+- * The script reads the mailbox's feed through `Source.feed`, which keeps its own position on the feed under
+- * {@link PIPELINE}; the feed trigger that runs it keeps another, which EDGE holds for a remote trigger. Mail arrives in
++ * The script reads the mailbox's feed through `Source.feed`, past the routine's own position, a Cursor the routine owns
++ * and binds as every trigger's `cursor` input; the feed trigger that runs it keeps another, which EDGE holds for a remote
++ * trigger. Mail arrives in
+  * the demo's batches, and after each the test checks that only the new mail ran, once, and where the script stands.
+  */
+ 
+-/** The name `SUPPORT_INBOX` keeps its position under, in `Source.CursorsAnnotation` on the feed. */
+-const PIPELINE = 'support-inbox';
+-
+ /**
+  * The finished support pipeline, as Composer ships it. It declares no types: EDGE gives a script's database the types of
+  * the `@dxos` packages it imports, which is how the stages write a Person, an Organization and a Task.
+@@ -58,6 +57,7 @@ const BATCHES = [3, 2, 2] as const;
+ const RUN_TIMEOUT = 60_000;
+ 
+ const TYPES = [
++  Cursor.Cursor,
+   Feed.Feed,
+   Mailbox.Mailbox,
+   Message.Message,
+@@ -146,10 +146,19 @@ describe('support pipeline on EDGE', () => {
+     return read();
+   };
+ 
++  /** The routine's position: the `max` of the Cursor it owns. */
++  const pipelineCursor = () =>
++    composer.run(
++      Effect.gen(function* () {
++        invariant(routine.cursor, 'The pipeline routine has no Cursor.');
++        return Source.cursor(yield* Database.load(routine.cursor));
++      }),
++    );
++
+   /** Waits for the script's own position to reach the last of `sent` messages. */
+   const expectPipelineAt = async (feed: Feed.Feed, sent: number) => {
+     const last = (await cursors(feed, sent)).at(-1);
+-    await expect.poll(() => Source.cursor(feed, PIPELINE), { timeout: RUN_TIMEOUT, interval: 500 }).toBe(last);
++    await expect.poll(pipelineCursor, { timeout: RUN_TIMEOUT, interval: 500 }).toBe(last);
+   };
+ 
+   /** How many tasks triage filed for each message, in feed order. */
+@@ -282,7 +291,7 @@ describe('support pipeline on EDGE', () => {
+ 
+   test('a Script that does not compile fails the run, and its message waits', { timeout: 240_000 }, async () => {
+     await writeScript(`${SCRIPT}\nexport const broken = (;\n`);
+-    const pipelineBefore = Source.cursor(feed, PIPELINE);
++    const pipelineBefore = await pipelineCursor();
+     await composer.run(send(feed, [LATER[1]]));
+ 
+     // EDGE records the failed run in the space's trace feed, where the routine panel reads it.
+@@ -296,7 +305,7 @@ describe('support pipeline on EDGE', () => {
+         { timeout: RUN_TIMEOUT, interval: 1_000 },
+       )
+       .toMatchObject({ outcome: 'failure', error: expect.stringMatching(/does not compile/) });
+-    expect(Source.cursor(feed, PIPELINE)).toBe(pipelineBefore);
++    expect(await pipelineCursor()).toBe(pipelineBefore);
+ 
+     // EDGE did not move past the message either. It waits for the next mail, change or Run; with the Script fixed, Run
+     // delivers it.
+@@ -311,36 +320,21 @@ describe('support pipeline on EDGE', () => {
+ 
+   test('Run with nothing new runs no message again', { timeout: 120_000 }, async () => {
+     // The routine panel's Run force-runs the remote trigger; the script reads past its own position and finds nothing.
+-    const before = Source.cursor(feed, PIPELINE);
++    const before = await pipelineCursor();
+     await composer.run(
+       Operation.invoke(RoutineOperation.RunRoutine, { routine: Ref.make(routine) }, { spaceId: composer.space.id }),
+     );
+     expect(await after(15_000, () => tasksPerMessage(feed))).toEqual([...Array(CORPUS.length).fill(1), 0, 1]);
+-    expect(Source.cursor(feed, PIPELINE)).toBe(before);
++    expect(await pipelineCursor()).toBe(before);
+   });
+ 
+   test('Reset replays the whole feed, once', { timeout: 180_000 }, async () => {
+-    // Both positions back to the start of the feed: the script's own, in ECHO, and the trigger's, which EDGE holds. EDGE
+-    // replays every message once, and triage, which does not dedupe across runs, files each message's task again; Eve's,
+-    // which had none, gets its first.
++    // Both positions back to the start of the feed: the routine's Cursor, in ECHO, and the trigger's, which EDGE holds,
++    // through the routine panel's Reset. EDGE replays every message once, and triage, which does not dedupe across runs,
++    // files each message's task again; Eve's, which had none, gets its first.
+     const expected = [...Array(CORPUS.length).fill(2), 1, 2];
+     await composer.run(
+-      Effect.gen(function* () {
+-        yield* Source.reset(feed);
+-        yield* Database.flush();
+-      }),
+-    );
+-    // The replay starts as soon as EDGE rewinds the trigger, so the script's rewound position has to be there first.
+-    await onEdge(feed.id, (json) =>
+-      Object.entries<unknown>(JSON.parse(json)['@meta']?.annotations ?? {}).some(
+-        ([key, value]) => key.endsWith(`/${PIPELINE}`) && value === Feed.START,
+-      ),
+-    );
+-    await composer.run(
+-      Effect.gen(function* () {
+-        const triggers = yield* Trigger.ManagerService;
+-        yield* triggers.resetTrigger({ trigger });
+-      }),
++      Operation.invoke(RoutineOperation.ResetRoutine, { routine: Ref.make(routine) }, { spaceId: composer.space.id }),
+     );
+     await expect.poll(() => tasksPerMessage(feed), { timeout: RUN_TIMEOUT, interval: 500 }).toEqual(expected);
+     await expectPipelineAt(feed, CORPUS.length + LATER.length);
+diff --git a/packages/e2e/compute-e2e/test/pipeline-cursor.node.test.ts b/packages/e2e/compute-e2e/test/pipeline-cursor.node.test.ts
+new file mode 100644
+index 000000000..246dc5dd2
+--- /dev/null
++++ b/packages/e2e/compute-e2e/test/pipeline-cursor.node.test.ts
+@@ -0,0 +1,285 @@
++//
++// Copyright 2026 DXOS.org
++//
++
++import * as Effect from 'effect/Effect';
++import { afterAll, beforeAll, describe, expect, test } from 'vitest';
++
++import * as Operation from '@dxos/compute/Operation';
++import * as Routine from '@dxos/compute/Routine';
++import * as Script from '@dxos/compute/Script';
++import * as Trace from '@dxos/compute/Trace';
++import * as Trigger from '@dxos/compute/Trigger';
++import { Context } from '@dxos/context';
++import { Database, Feed, Filter, Obj, Query, Ref, Scope } from '@dxos/echo';
++import { Cursor } from '@dxos/link';
++import { Source } from '@dxos/pipeline';
++import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
++import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
++import * as PipelineSkill from '@dxos/plugin-script/PipelineSkill';
++import * as ScriptPlugin from '@dxos/plugin-script/ScriptPlugin';
++import { Message, Task } from '@dxos/types';
++
++import { TestHarness } from '@dxos/edge-test-harness/test-harness.ts';
++import { type ComposerEdgeApp, createComposerEdgeApp } from '@dxos/edge-test-harness/composer-harness.ts';
++
++/**
++ * A pipeline routine keeps its position as an `org.dxos.type.cursor` Cursor it owns, and binds it as the `cursor` input of
++ * every trigger (dxos `plugin-routine/PLUGIN.mdl` F-7.9). These runs check, on EDGE, the three ways that could break a
++ * remote feed trigger: the bound input replacing the feed event, EDGE refusing an input field the script does not
++ * declare, and the Cursor's type being unknown to the database EDGE gives a script.
++ */
++
++/** The pipeline as the Pipeline skill teaches it: `Source.Input`, and `Source.feed` past the routine's Cursor. */
++const WITH_CURSOR = `
++import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
++import * as Effect from 'effect/Effect';
++import * as Schema from 'effect/Schema';
++import * as Operation from '@dxos/compute/Operation';
++import { Database, DXN, Filter, Query } from '@dxos/echo';
++import { Pipeline, Source, Stage } from '@dxos/pipeline';
++import { Message, Task } from '@dxos/types';
++
++const Probe = Operation.make({
++  meta: { key: DXN.make('com.example.operation.cursorProbe'), name: 'Cursor probe' },
++  input: Source.Input,
++  output: Schema.Struct({ read: Schema.Number }),
++  services: [Database.Service],
++  types: [Task.Task],
++});
++
++export default Probe.pipe(
++  Operation.withHandler(({ cursor }) =>
++    Effect.gen(function* () {
++      const { read } = yield* Source.feed(
++        Query.type(Mailbox).reference('feed'),
++        { name: 'cursor-probe', cursor, filter: Filter.type(Message.Message) },
++        (messages) =>
++          messages.pipe(
++            Stage.map('title', (message: Message.Message) => Effect.succeed('msg:' + Message.extractText(message))),
++            Pipeline.run({ name: 'probe', sink: (title: string) => Database.add(Task.make({ title })) }),
++          ),
++      );
++      return { read };
++    }),
++  ),
++);
++`;
++
++/** Records the keys of the input EDGE hands the script, undecoded, and whether the feed event's item is among them. */
++const RECORD_INPUT = `
++import * as Effect from 'effect/Effect';
++import * as Schema from 'effect/Schema';
++import * as Operation from '@dxos/compute/Operation';
++import { Database, DXN } from '@dxos/echo';
++import { Task } from '@dxos/types';
++
++const Probe = Operation.make({
++  meta: { key: DXN.make('com.example.operation.cursorProbe'), name: 'Cursor probe' },
++  input: Schema.Any,
++  output: Schema.Void,
++  services: [Database.Service],
++  types: [Task.Task],
++});
++
++export default Probe.pipe(
++  Operation.withHandler((input) =>
++    Database.add(
++      Task.make({
++        title:
++          'input:' +
++          JSON.stringify({ keys: Object.keys(input ?? {}).sort(), item: input?.event?.item?.blocks?.[0]?.text ?? null }),
++      }),
++    ).pipe(Effect.asVoid),
++  ),
++);
++`;
++
++/** A script written before the Cursor: it declares no input fields at all. */
++const NO_INPUT = `
++import * as Effect from 'effect/Effect';
++import * as Schema from 'effect/Schema';
++import * as Operation from '@dxos/compute/Operation';
++import { Database, DXN } from '@dxos/echo';
++import { Task } from '@dxos/types';
++
++const Probe = Operation.make({
++  meta: { key: DXN.make('com.example.operation.cursorProbe'), name: 'Cursor probe' },
++  input: Schema.Struct({}),
++  output: Schema.Void,
++  services: [Database.Service],
++  types: [Task.Task],
++});
++
++export default Probe.pipe(
++  Operation.withHandler(() => Database.add(Task.make({ title: 'no-input ran' })).pipe(Effect.asVoid)),
++);
++`;
++
++const RUN_TIMEOUT = 60_000;
++
++const TYPES = [Cursor.Cursor, Feed.Feed, Mailbox.Mailbox, Message.Message, Routine.Routine, Script.Script, Task.Task];
++
++describe('pipeline Cursor on a remote feed trigger', () => {
++  const harness = new TestHarness({
++    edgeConfig: {
++      subductionReplicator: { noAuth: true },
++      functions: { noAuth: true },
++    },
++  });
++  const ctx = Context.default();
++
++  let composer: ComposerEdgeApp;
++  let feed: Feed.Feed;
++  let routine: Routine.Routine;
++  let trigger: Trigger.Trigger;
++  let sent = 0;
++
++  beforeAll(async () => {
++    await harness.open();
++  }, 180_000);
++
++  afterAll(async () => {
++    await composer?.[Symbol.asyncDispose]();
++    await ctx.dispose();
++    await harness.close();
++  }, 30_000);
++
++  const send = async (text: string) => {
++    sent++;
++    await composer.run(
++      Effect.gen(function* () {
++        yield* Feed.append(feed, [
++          Message.make({
++            created: new Date().toISOString(),
++            sender: { email: 'alice@example.com', name: 'Alice' },
++            blocks: [{ _tag: 'text', text }],
++          }),
++        ]);
++        yield* Database.flush();
++      }),
++    );
++  };
++
++  const titles = () =>
++    composer.run(Database.query(Filter.type(Task.Task)).run.pipe(Effect.map((tasks) => tasks.map(({ title }) => title))));
++
++  /** Replaces the Script's source and waits for EDGE to hold it. */
++  const writeScript = async (content: string) => {
++    const sourceId = await composer.run(
++      Effect.gen(function* () {
++        const script = yield* Database.query(Filter.type(Script.Script)).first.pipe(Effect.flatMap(Effect.fromOption));
++        const source = yield* Database.load(script.source);
++        Obj.update(source, (source) => {
++          source.content = content;
++        });
++        yield* Database.flush();
++        return source.id;
++      }),
++    );
++    await harness.waitForExecQueryResults(
++      composer.space.id,
++      Query.select(Filter.id(sourceId)).from(Scope.space({ id: composer.space.id })),
++      ({ results }) => results.some(({ documentJson }) => documentJson && JSON.parse(documentJson).content === content),
++      { timeout: RUN_TIMEOUT, interval: 500 },
++    );
++  };
++
++  const lastEnd = async () =>
++    (await harness.readTraceFeed(composer.space.id))
++      .flatMap((message) => Trace.flatten(message))
++      .filter((event) => event.type === Trace.OperationEnd.key)
++      .at(-1)?.data;
++
++  const routineCursor = () =>
++    composer.run(
++      Effect.gen(function* () {
++        const ref = routine.cursor;
++        return ref ? Source.cursor(yield* Database.load(ref)) : undefined;
++      }),
++    );
++
++  const lastMessageCursor = () =>
++    composer.run(
++      Feed.query(feed, Query.select(Filter.type(Message.Message))).run.pipe(
++        Effect.map((messages) =>
++          messages
++            .map((message) => Feed.getCursor(message))
++            .filter((cursor): cursor is Feed.Cursor => cursor !== undefined)
++            .toSorted(Feed.compareCursors)
++            .at(-1),
++        ),
++      ),
++    );
++
++  test('CreatePipeline gives the routine a Cursor and binds it into the trigger input', { timeout: 240_000 }, async () => {
++    composer = await createComposerEdgeApp(harness, ctx, {
++      types: TYPES,
++      plugins: [RoutinePlugin.make(), ScriptPlugin.make()],
++    });
++    const spaceId = composer.space.id;
++    ({ feed, routine, trigger } = await composer.run(
++      Effect.gen(function* () {
++        const mailbox = yield* Database.add(Mailbox.make({ name: 'Probe' }));
++        yield* Database.flush({ indexes: true });
++        const feed = yield* Database.load(mailbox.feed);
++        yield* Operation.invoke(PipelineSkill.CreatePipeline, { name: 'Cursor probe', source: Ref.make(mailbox) }, { spaceId });
++        const routine = yield* Database.query(Filter.type(Routine.Routine)).first.pipe(Effect.flatMap(Effect.fromOption));
++        const trigger = yield* Database.load(routine.triggers[0]);
++        return { feed, routine, trigger };
++      }),
++    ));
++    expect(routine.cursor).toBeDefined();
++    expect(trigger.input?.cursor?.uri).toBe(routine.cursor?.uri);
++
++    await writeScript(WITH_CURSOR);
++    await composer.run(
++      Effect.gen(function* () {
++        Obj.update(trigger, (trigger) => {
++          trigger.remote = true;
++          trigger.enabled = true;
++        });
++        yield* Database.flush();
++      }),
++    );
++  });
++
++  // Risk c: EDGE loads the Cursor through the script's database and writes `max` back.
++  test('a remote run reads past the routine Cursor and moves it', { timeout: 180_000 }, async () => {
++    await send('one');
++    await send('two');
++    await expect.poll(titles, { timeout: RUN_TIMEOUT, interval: 500 }).toEqual(expect.arrayContaining(['msg:one', 'msg:two']));
++    const last = await lastMessageCursor();
++    await expect.poll(routineCursor, { timeout: RUN_TIMEOUT, interval: 500 }).toBe(last);
++
++    await send('three');
++    await expect.poll(titles, { timeout: RUN_TIMEOUT, interval: 500 }).toContain('msg:three');
++    await expect.poll(routineCursor, { timeout: RUN_TIMEOUT, interval: 500 }).toBe(await lastMessageCursor());
++    // Each message once: the Cursor kept the second run from reading the first two again.
++    expect((await titles()).filter((title) => title.startsWith('msg:')).toSorted()).toEqual([
++      'msg:one',
++      'msg:three',
++      'msg:two',
++    ]);
++  });
++
++  // Risk a: binding `cursor` replaced the payload, which was the feed event; the routine binds `event` beside it.
++  test('a bound trigger still hands the script the event that fired it', { timeout: 120_000 }, async () => {
++    await writeScript(RECORD_INPUT);
++    await send('four');
++    await expect
++      .poll(async () => (await titles()).filter((title) => title.startsWith('input:')), {
++        timeout: RUN_TIMEOUT,
++        interval: 500,
++      })
++      .toEqual([`input:${JSON.stringify({ keys: ['cursor', 'event'], item: 'four' })}`]);
++  });
++
++  // Risk b: a script that declares no `cursor` is handed one anyway.
++  test('a script that declares no input still runs with the bound cursor', { timeout: 120_000 }, async () => {
++    await writeScript(NO_INPUT);
++    await send('five');
++    await expect.poll(titles, { timeout: RUN_TIMEOUT, interval: 500 }).toContain('no-input ran');
++    expect(await lastEnd()).toMatchObject({ outcome: 'success' });
++  });
++});
