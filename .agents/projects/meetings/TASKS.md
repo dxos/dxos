@@ -32,8 +32,11 @@ transcript feed. Works both locally (in the tab) and on EDGE.
 - [x] Reply operation + meeting skill: appends Kai's line to the meeting's transcript feed.
 - [x] Story: the audio says "Kai, …"; Kai's reply lands in the transcript; trace shows trigger → session → reply.
 - [ ] Land dxos/dxos#14828 (draft).
-- [ ] EDGE: compute-service serves `Agent.Service` to the hosted participant process; plugin-meeting bundle on dev
-      (publishing needs `DX_HUB_API_KEY`).
+- [x] EDGE: compute-service serves `Agent.Service` to the hosted participant process and enables plugin-meeting
+      (dxos/edge#1641); its spawn no longer fails when a `list` reads the pid first. Verified on dev 2026-12-10: the
+      Kai story with `edge: dev`, `processHost: auto` got Kai's reply from an EDGE session.
+- [ ] Land dxos/edge#1641 (draft): needs the catalog bump to dxos with #14828, which also declares
+      `@dxos/extractor-lib` in compute-service and adds `@dxos/plugin-meeting` to registry-service's seeded plugins.
 
 ## Follow-ups
 
@@ -44,3 +47,7 @@ transcript feed. Works both locally (in the tab) and on EDGE.
 - [ ] Entity extraction for live-call lines (dropped in milestone 2).
 - [ ] Store the agent's participant id per meeting instead of scanning (calls-service `findAgent`).
 - [ ] Trace events from the participant process, so the stories' trace panel shows its windows.
+- [ ] The trace panel reads an EDGE process's events from the live end (`cursor=MAX`), so the handoff and the agent's
+      turn do not show for EDGE processes; read from the start, as for local ones.
+- [ ] The Kai story joins the call on only about half its loads against dev: `MediaServiceImpl session store
+      unavailable` (`request timeout for callback`), then no RealtimeKit meeting.
