@@ -20,6 +20,7 @@ import {
   getIdentityIndex,
   isAutomatedSender,
   normalizeEmail,
+  ownerAddresses as deriveOwnerAddresses,
   senderSignals,
 } from '@dxos/extractor-lib';
 import { Stage } from '@dxos/pipeline';
@@ -27,6 +28,13 @@ import { Message, TaskSet } from '@dxos/types';
 import { trim } from '@dxos/util';
 
 import { MODEL_HAIKU } from '../model-policy.ts';
+
+export * from './inbox/counts.ts';
+export * from './inbox/drafts.ts';
+export * from './inbox/organizations.ts';
+import { transcript as messageTranscript } from './inbox/mail.ts';
+
+export { type SenderOrganization, correspondence, organizationOf, transcript } from './inbox/mail.ts';
 
 //
 // Stages a pipeline script runs over the new messages of a mailbox, read through `Source.feed`. Each skips the work an
@@ -72,6 +80,18 @@ export const threads = (
       }
       return (message: Message.Message) => byKey.get(threadKey(message)) ?? [message];
     }),
+  );
+
+/**
+ * The owner's own addresses: the mailbox's name when it is an address, otherwise the address most of its mail is sent
+ * to. It spans the whole feed, so it is read in full; no model is called.
+ */
+export const ownerAddresses = (
+  feed: Feed.Feed,
+  me: readonly string[] = [],
+): Effect.Effect<ReadonlySet<string>, never, Database.Service> =>
+  Feed.query(feed, Filter.type(Message.Message)).run.pipe(
+    Effect.map((messages) => new Set(deriveOwnerAddresses(messages, me))),
   );
 
 /** The ids of the messages a summary in `annotations` (a mailbox's summaries feed) is filed under. */
@@ -194,20 +214,28 @@ export const tasks = ({
   );
 };
 
+/** What a conversation's summary says: the text the mailbox's own summarizer gives the model. */
+export const SUMMARY_PROMPT = trim`
+  Summarize this email conversation in one or two plain sentences for someone triaging their inbox:
+  where the exchange stands now, and any action or deadline it leaves open. Cover the whole thread
+  rather than only its latest message, and prefer the most recent state when messages disagree. No
+  preamble, no greeting, no heading, no bullet points — just the summary.
+`;
+
 /**
  * Summarizes the conversation each new message ends, with one model call per conversation, and hands the text to
  * `save` (which answers whether it stored it). Skips, before calling the model, a message that is not the newest in
  * its thread, one in `summarized`, and a conversation that only machines wrote.
  */
 export const summaries = <E, R>({
-  prompt,
+  prompt = SUMMARY_PROMPT,
   threadOf,
   summarized = new Set(),
   save,
   model = MODEL_HAIKU,
 }: {
-  /** What the model is asked; the subject, message count and transcript follow it. */
-  readonly prompt: string;
+  /** What the model is asked, {@link SUMMARY_PROMPT} by default; the subject, message count and transcript follow it. */
+  readonly prompt?: string;
   /** From {@link threads}. */
   readonly threadOf: (message: Message.Message) => readonly Message.Message[];
   /** The messages that already have a summary. */
@@ -241,6 +269,49 @@ export const summaries = <E, R>({
         Effect.catch(() => Effect.succeed('')),
       );
       if (text.length > 0 && (yield* save(message, text))) {
+        yield* Stage.created();
+      }
+      return message;
+    }),
+  );
+
+/** What one message's summary says; the stage adds the message's sender, date, subject and text. */
+export const MESSAGE_SUMMARY_PROMPT = trim`
+  Summarize this email in one or two plain sentences for someone triaging their inbox: what it says or asks, and any
+  action or deadline it sets. No preamble, no greeting, no heading, no bullet points — just the summary.
+`;
+
+/**
+ * Summarizes every new message on its own, whoever sent it, with one model call per message, and hands the text to
+ * `save` (which answers whether it stored it, e.g. with the inbox's Add summary operation). Skips, before calling the
+ * model, only a message in `summarized`, so each message is summarized once across runs; the stage adds each message
+ * it saves a summary for.
+ */
+export const messageSummaries = <E, R>({
+  summarized = new Set(),
+  save,
+  prompt = MESSAGE_SUMMARY_PROMPT,
+  model = MODEL_HAIKU,
+}: {
+  /** From {@link summarizedMessages}. */
+  readonly summarized?: Set<string>;
+  readonly save: (message: Message.Message, text: string) => Effect.Effect<boolean, E, R>;
+  readonly prompt?: string;
+  readonly model?: string;
+}): Stage.Stage<Message.Message, Message.Message, E, R | AiService.AiService> =>
+  Stage.map('summarize-message', (message: Message.Message) =>
+    Effect.gen(function* () {
+      if (summarized.has(message.id)) {
+        return message;
+      }
+      const text = yield* LanguageModel.generateText({ prompt: `${prompt}\n\n${messageTranscript([message])}` }).pipe(
+        Effect.provide(AiService.languageModel(model).pipe(Layer.orDie)),
+        Effect.map(({ text }) => text.trim()),
+        // One message the model cannot read must not end the run; a run that reads it again tries again.
+        Effect.catch(() => Effect.succeed('')),
+      );
+      if (text.length > 0 && (yield* save(message, text))) {
+        summarized.add(message.id);
         yield* Stage.created();
       }
       return message;
