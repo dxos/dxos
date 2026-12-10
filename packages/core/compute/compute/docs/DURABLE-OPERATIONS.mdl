@@ -51,7 +51,7 @@ type DurableDefinition
     services: ServiceKey[]          # required; the spawn fails if the runtime cannot provide one
     optionalServices?: ServiceKey[] # provided when the runtime has them; read with `serviceOption`
     types?: Type[]                  # schemas registered with the process's database at spawn
-    resumable?: boolean             # false: not persisted, since resuming it could only fail [F-4.3]; default true
+    resumable?: boolean             # runtime-internal; an authored durable operation leaves it unset [F-4.3]
     rpcs?: RpcGroup                 # typed calls a client may make on the live process
 ```
 
@@ -152,19 +152,20 @@ feat F-3: Inputs, outputs and wake-ups
 ```mdl
 feat F-4: Durability
   req F-4.1:
-    when: the runtime restarts while a resumable process is alive
+    when: the runtime restarts, or evicts a waiting process, while the process is alive
     then: the process is revived from its persisted state, without `onSpawn`, and an input whose callback
-          was interrupted is delivered again
+          was interrupted is delivered again; the runtime alone decides when an instance is evicted, and a
+          process ends only by F-2.3 or F-2.4, never because its instance went away
   req F-4.2:
     when: an author relies on F-4.1
     then: `onInput` and `onAlarm` must be safe to run twice; process state that must survive a restart
           lives in `StorageService`, not in the factory's closure
   req F-4.3:
-    when: a process is declared not resumable
-    then: the runtime keeps it in memory only, and it is lost with the runtime unless a persisted parent
-          waits on it; a process declares this only when a restart destroys state it cannot rebuild, so
-          revived it could only fail: a script, whose evaluation state belonged to the runtime that was
-          running it, and a non-idempotent operation run as a process, which refuses to run twice
+    when: the runtime runs something that is not a durable operation as a process
+    then: it may mark the process not resumable and keep it in memory only, so it is lost with the runtime
+          unless a persisted parent waits on it; it does so for a script, which gets a fresh evaluation
+          context each run, and for a plain operation that is not idempotent, which refuses to run twice;
+          an authored durable operation never sets the flag and is always resumable [F-4.1]
 ```
 
 ```mdl
@@ -252,4 +253,20 @@ decision D-4: A process is an actor in that it owns its state, is reached only b
   for: user:dmaretskyi
   affects: [F-4.3]
   why: These are the two definitions that set it today (the script process in `ProcessManager`, and `OperationProcess`, which sets it from `Operation.isIdempotent`).
+```
+
+```mdl
+decision D-5: Durable operations are always resumable: a process ends only through `ctx.succeed` or `ctx.fail` (or termination), and the runtime alone controls when it hibernates. Non-durable operations and scripts get a fresh context every time.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-4.1, F-4.3]
+```
+
+```mdl
+decision D-6: `resumable` leaves the author's contract. It stays a field of the definition only because the runtime's own wrappers set it: the script process and `OperationProcess`, which runs a plain operation as a process. F-4.1 now says eviction is the runtime's choice and never ends a process. Supersedes the author-facing reading of [D-4].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1, F-4.3]
+  why: No authored durable operation sets `resumable`; the only setters are `ProcessManager`'s script definition and `OperationProcess`.
 ```
