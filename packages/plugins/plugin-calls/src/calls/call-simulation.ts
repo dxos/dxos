@@ -8,7 +8,7 @@ import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
 import { type CallState } from './call-swarm-synchronizer.ts';
-import { type MediaState } from './media-manager.ts';
+import { type LocalMediaState } from './media-service.ts';
 import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
@@ -218,11 +218,11 @@ export class CallSimulation extends Resource {
 
   /** Adds the participants to the call (only once the local user has joined) and their media to the pulled tracks. */
   merge(
-    { call, media }: { call: CallState; media: MediaState },
+    { call, media }: { call: CallState; media: LocalMediaState },
     self: UserState | undefined,
   ): {
     call: CallState;
-    media: MediaState;
+    media: LocalMediaState;
   } {
     const users = this.#participants.map(({ user, monitor }) => ({ ...user, speaking: monitor.isSpeaking }));
     const pulledVideoStreams = { ...media.pulledVideoStreams };

@@ -3,6 +3,7 @@
 //
 
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 
 /** The id the app's own enabled-plugin providers are grouped under, beside the contributed registries. */
 export const COMPOSER_REGISTRY_ID = 'composer';
@@ -50,8 +51,12 @@ export type ServiceView = {
   readonly auth?: string;
   /** One line on what a call costs; absent for a listing that states no price. */
   readonly price?: string;
+  /** Whether a call is free or paid; absent for a listing that states no price. */
+  readonly cost?: 'free' | 'paid';
   /** Every pricing field the listing states, as label and value. */
   readonly pricing: readonly (readonly [string, string])[];
+  /** Whether it is one of the page's recommended services. */
+  readonly recommended?: boolean;
 };
 
 /** The listings one source answered with, or why it could not answer. */
@@ -78,6 +83,10 @@ export const credentialSourceOf = (
 ): string | undefined =>
   needsCredential(service) ? registries.find((registry) => registry.id === service.registry)?.credential : undefined;
 
+/** The group a listing belongs to: the registry whose id is its host, or else the Composer Plugin Registry. */
+const registryOf = (info: ServiceBroker.ServiceInfo, ids: ReadonlySet<string>): string =>
+  ids.has(info.host) ? info.host : COMPOSER_REGISTRY_ID;
+
 /**
  * The search result grouped by source, in the order of `registries`: a listing belongs to the registry whose id is its
  * host, and every other listing to the Composer Plugin Registry. A source with neither listings nor an error is left
@@ -88,7 +97,6 @@ export const groupResults = (
   registries: readonly Pick<RegistryRow, 'id' | 'name'>[],
 ): ResultGroup[] => {
   const ids = new Set(registries.map((registry) => registry.id));
-  const groupOf = (info: ServiceBroker.ServiceInfo) => (ids.has(info.host) ? info.host : COMPOSER_REGISTRY_ID);
   const sources = [
     ...registries,
     ...result.errors
@@ -96,7 +104,9 @@ export const groupResults = (
       .map((error) => ({ id: error.registry, name: error.registry })),
   ];
   return sources.flatMap(({ id, name }) => {
-    const services = result.services.filter((info) => groupOf(info) === id).map((info) => toServiceView(info, id));
+    const services = result.services
+      .filter((info) => registryOf(info, ids) === id)
+      .map((info) => toServiceView(info, id));
     const error = result.errors.find((candidate) => candidate.registry === id)?.message;
     return services.length > 0 || error !== undefined
       ? [{ registry: id, name, services, ...(error !== undefined ? { error } : {}) }]
@@ -104,30 +114,62 @@ export const groupResults = (
   });
 };
 
+/** A source that could not answer the last search. */
+export type SourceError = {
+  readonly registry: string;
+  readonly name: string;
+  readonly message: string;
+};
+
+/** The cards the page shows, and the sources that could not answer. */
+export type VisibleServices = {
+  readonly services: readonly ServiceView[];
+  readonly errors: readonly SourceError[];
+};
+
 /**
- * The groups the page shows: what a search found, or with no query the contracts the broker lists on its own (the app's
- * own providers, local and free to list), so the page opens on services rather than an empty grid.
+ * The cards the page shows. With no query, the recommended listings; with one, what the search found across every
+ * registry, the recommended matches first. Absent until there is something to show.
  */
-export const visibleGroups = (
+export const visibleServices = (
   {
     query,
+    recommended,
     result,
-    listed,
   }: {
     query: string;
+    /** The recommended listings the broker found, in the order they are recommended. */
+    recommended?: readonly ServiceBroker.ServiceInfo[];
     result?: ServiceBroker.SearchResult;
-    listed?: readonly ServiceBroker.ServiceInfo[];
   },
   registries: readonly Pick<RegistryRow, 'id' | 'name'>[],
-): ResultGroup[] | undefined =>
-  query.trim().length > 0
-    ? result && groupResults(result, registries)
-    : listed &&
-      groupResults(
-        // Only contracts: the host also lists the tags its runtime is built from, which no script calls.
-        { services: listed.filter((info) => info.kind === 'contract'), errors: [] },
-        registries,
-      );
+): VisibleServices | undefined => {
+  const text = query.trim();
+  const ids = new Set(registries.map((registry) => registry.id));
+  const picked = recommended
+    ?.map((info) => ({ ...toServiceView(info, registryOf(info, ids)), recommended: true }))
+    .filter((service) =>
+      ServiceRegistry.matches(text, [service.key, service.title, service.description, ...service.categories]),
+    );
+  if (text.length === 0) {
+    return picked && { services: picked, errors: [] };
+  }
+
+  const others = result && groupResults(result, registries);
+  if (others === undefined) {
+    return undefined;
+  }
+  const keys = new Set(picked?.map((service) => service.key));
+  return {
+    services: [
+      ...(picked ?? []),
+      ...(others ?? []).flatMap((group) => group.services).filter((service) => !keys.has(service.key)),
+    ],
+    errors: (others ?? []).flatMap(({ registry, name, error }) =>
+      error === undefined ? [] : [{ registry, name, message: error }],
+    ),
+  };
+};
 
 /** A listing as the page shows it. */
 export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string): ServiceView => {
@@ -156,6 +198,7 @@ export const toServiceView = (info: ServiceBroker.ServiceInfo, registry: string)
     }),
     auth: stringOf(metadata.auth),
     price: priceOf(metadata, pricing),
+    cost: costOf(metadata, pricing),
     pricing: pricing === undefined ? [] : pricingRows(pricing),
   };
 };
@@ -194,6 +237,20 @@ const priceOf = (
     return model ? `${formatUsd(price)} · ${humanize(model)}` : formatUsd(price);
   }
   return model ? humanize(model) : undefined;
+};
+
+const costOf = (
+  metadata: Readonly<Record<string, unknown>>,
+  pricing: Readonly<Record<string, unknown>> | undefined,
+): 'free' | 'paid' | undefined => {
+  if (pricing?.free === true) {
+    return 'free';
+  }
+  const price = numberOf(metadata.pricePerSecond) ?? numberOf(metadata.priceUsd);
+  if (price !== undefined) {
+    return price > 0 ? 'paid' : 'free';
+  }
+  return (stringOf(metadata.pricingModel) ?? stringOf(pricing?.model)) !== undefined ? 'paid' : undefined;
 };
 
 /** Each pricing field as a row; a field in US dollars (`…Usd`, or under `events`) is formatted as a price. */
