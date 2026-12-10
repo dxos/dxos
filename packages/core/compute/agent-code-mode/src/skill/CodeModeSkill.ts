@@ -92,7 +92,8 @@ export const API = trim`
   yield* Database.flush();
   \`\`\`
 
-  - \`Filter.type(T, props?)\` takes a type you resolved, never a typename string.
+  - \`Filter.type(T, props?)\` takes a type you resolved, never a typename string; there is no
+    \`Filter.typename\`. \`yield* print(T)\` prints a type's fields (there is no \`Type.toJsonSchema\`).
   - Change a stored object only with \`Obj.update\`. A \`Ref<typename>\` field takes \`Ref.make(obj)\`,
     never an id or a URI string; \`yield* Database.load(ref)\` loads one, and \`ref.uri\` is its URI. An object's id is \`obj.id\`, its
     URI \`Obj.getURI(obj)\`, and an object known by its URI (\`echo://…\`) is \`yield* Database.resolve(uri)\`.

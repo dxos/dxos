@@ -8,13 +8,14 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
+import { Source } from '@dxos/pipeline';
 
 import { runOnce } from '../../runtime/run-once.ts';
 import { TestPipeline } from './definitions.ts';
 
 export default TestPipeline.pipe(
   Operation.withHandler(
-    Effect.fn(function* ({ routine: routineRef }) {
+    Effect.fn(function* ({ routine: routineRef, fromStart }) {
       const routine = yield* Database.load(routineRef);
       if (routine.pipeline !== true) {
         return yield* Effect.die(new Error('This routine is not a pipeline.'));
@@ -27,6 +28,11 @@ export default TestPipeline.pipe(
         );
       }
       const [trigger] = routine.triggers;
+      // The script's position on the feed, which `Source.feed` keeps, rewound so this test reads every item again.
+      const spec = fromStart && trigger ? (yield* Database.load(trigger)).spec : undefined;
+      if (spec?.kind === 'feed' && spec.feed) {
+        yield* Source.reset(yield* Database.load(spec.feed));
+      }
       const operation = Operation.makeScript({
         meta: { key: DXN.make('org.dxos.operation.script.run'), name: script.name },
         source: Operation.scriptRef(Ref.make(script)),

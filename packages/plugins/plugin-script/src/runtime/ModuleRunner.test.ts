@@ -3,6 +3,7 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -10,9 +11,11 @@ import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 import { build } from 'esbuild-wasm';
 import { expect } from 'vitest';
 
+import { AiService } from '@dxos/ai';
 import {
   ProcessManager,
   ProcessOperationInvoker,
@@ -42,6 +45,7 @@ import {
   COUNT_EMAILS_SHEET,
   FILE_FOLLOW_UPS,
   FILE_FOLLOW_UPS_LIST,
+  INBOX_DIGEST,
   SUPPORT_INBOX,
 } from '../skills/examples/index.ts';
 import {
@@ -101,6 +105,49 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
 );
 
+/** Every model call the scripts of a test made, by the prompt's first words. */
+const modelCalls: string[] = [];
+
+/** A model that files one task for each email and summarizes a conversation in one sentence. */
+const fakeAi = Layer.succeed(
+  AiService.AiService,
+  AiService.make({
+    languageModel: () =>
+      Layer.effect(
+        LanguageModel.LanguageModel,
+        LanguageModel.make({
+          generateText: ({ prompt }) =>
+            Effect.sync(() => {
+              const tasks = JSON.stringify(prompt).includes('List the tasks');
+              modelCalls.push(tasks ? 'tasks' : 'summary');
+              return [
+                { type: 'text', text: tasks ? JSON.stringify({ tasks: [{ title: 'Reply' }] }) : 'A short exchange.' },
+              ];
+            }),
+          streamText: () => Stream.empty,
+        }),
+      ),
+  }),
+);
+
+/** The inbox's AddSummary, over a list of the summaries it saved. */
+const addSummaryOperation = (summaries: string[]) =>
+  OperationHandlerSet.make(
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the inbox's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.inbox.addSummary'), name: 'Add summary' },
+      input: Schema.Any,
+      output: Schema.Struct({ added: Schema.Boolean }),
+    }).pipe(
+      Operation.withHandler((input) =>
+        Effect.sync(() => {
+          summaries.push(input.message);
+          return { added: true };
+        }),
+      ),
+    ),
+  );
+
 /** A service no operation wraps: a script reaches it only through its process's broker. */
 const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('com.example/Greeter');
 
@@ -148,10 +195,17 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
     Layer.provide(
-      ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service, Greeter, MemoryService.MemoryService),
+      ServiceBroker.layerRequirements(
+        ScriptRunner.Service,
+        Database.Service,
+        Greeter,
+        MemoryService.MemoryService,
+        AiService.AiService,
+      ),
     ),
     Layer.provide(runnerLayer(modules)),
     Layer.provide(Layer.succeed(Greeter, { greet: (name: string) => `hello ${name}` })),
+    Layer.provide(fakeAi),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provideMerge(MemorySqlite.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
@@ -776,10 +830,11 @@ console.log('unreachable');`),
         const second = yield* run(FILE_FOLLOW_UPS);
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
+        // The second run reads only the message that arrived since the first.
         expect(takeStages()).toEqual([
-          ['asks-a-question', 3, 2],
-          ['title', 2, 2],
-          ['not-filed', 2, 1],
+          ['asks-a-question', 1, 1],
+          ['title', 1, 1],
+          ['not-filed', 1, 1],
           [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
         ]);
         expect(followUps.tasks).toHaveLength(2);
@@ -832,6 +887,48 @@ console.log('unreachable');`),
           [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
           OperationHandlerSet.make(),
           { ...SCRIPT_MODULES, '@dxos/pipeline-support': () => import('@dxos/pipeline-support') },
+        ),
+      ),
+    ),
+  );
+
+  const summaries: string[] = [];
+  it.effect(
+    'files contacts, summaries and tasks for the new mail only, calling the model once per new message',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* registerOperations(addSummaryOperation(summaries));
+        yield* Feed.append(feed, [
+          message('ada@lumen.example', 'Can you send the deck?'),
+          message('ben@lumen.example', 'Are we on for Tuesday?'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        modelCalls.splice(0);
+        const first = yield* run(INBOX_DIGEST);
+        expect(first.error).toBeUndefined();
+        // One summary and one task call per message, each its own conversation.
+        expect(modelCalls.toSorted()).toEqual(['summary', 'summary', 'tasks', 'tasks']);
+        expect(summaries).toHaveLength(2);
+        const [taskSet] = yield* Database.query(Filter.type(TaskSet.TaskSet)).run;
+        expect(taskSet.tasks).toHaveLength(2);
+
+        // A second run reads only the message that arrived since: the model sees nothing twice.
+        yield* Feed.append(feed, [message('cy@lumen.example', 'Please review the contract.')]);
+        yield* Database.flush({ indexes: true });
+        modelCalls.splice(0);
+        const second = yield* run(INBOX_DIGEST);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('read 1 new messages');
+        expect(modelCalls.toSorted()).toEqual(['summary', 'tasks']);
+        expect(taskSet.tasks).toHaveLength(3);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Organization.Organization, Person.Person, Task.Task, TaskSet.TaskSet],
+          addSummaryOperation(summaries),
         ),
       ),
     ),
@@ -980,6 +1077,53 @@ export default Operation.make({
             Operation.PersistentOperation,
           ],
           OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    'a test reads the items past the pipeline position, and one from the start reads them all again',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(TaskSet.make({ name: FILE_FOLLOW_UPS_LIST }));
+        yield* Feed.append(feed, [message('ada@example.com', 'Can you resend the invoice?')]);
+        yield* Database.flush({ indexes: true });
+        yield* Operation.invoke(CreatePipeline, { name: 'Follow-ups', source: Ref.make(mailbox) }, { on: 'local' });
+        const [routine] = yield* Database.query(Filter.type(Routine.Routine)).run;
+        const [script] = yield* Database.query(Filter.type(Script.Script)).run;
+        yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: FILE_FOLLOW_UPS }, { on: 'local' });
+
+        const test = (fromStart?: boolean) =>
+          Operation.invoke(TestPipeline, { routine: Ref.make(routine), fromStart }, { on: 'local' }).pipe(
+            Effect.map(({ stages }) => stages.map(({ id, received }) => [id, received])),
+          );
+        expect((yield* test())[0]).toEqual(['asks-a-question', 1]);
+        expect((yield* test())[0]).toEqual(['asks-a-question', 0]);
+        // From the start the message is read again, and the follow-up it already filed is not filed twice.
+        expect(yield* test(true)).toEqual([
+          ['asks-a-question', 1],
+          ['title', 1],
+          ['not-filed', 1],
+          [FILE_FOLLOW_UPS_LIST, 0],
+        ]);
+      },
+      Effect.provide(
+        testLayer(
+          [
+            Feed.Feed,
+            Mailbox,
+            Message.Message,
+            Task.Task,
+            TaskSet.TaskSet,
+            Routine.Routine,
+            Script.Script,
+            Trigger.Trigger,
+            Text.Text,
+          ],
+          ScriptHandlers,
         ),
       ),
     ),
