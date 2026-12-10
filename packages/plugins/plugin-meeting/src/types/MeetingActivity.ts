@@ -8,6 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import { Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as Meeting from './Meeting.ts';
 
@@ -18,8 +19,11 @@ export const MeetingPayload = Schema.Struct({
 });
 export type MeetingPayload = Schema.Schema.Type<typeof MeetingPayload>;
 
-/** Whether the call's transcript is being kept, shared through the call's session store under {@link TRANSCRIPTION_KEY}. */
-export const TranscriptionPayload = Schema.Struct({ enabled: Schema.Boolean });
+/**
+ * Who started keeping the call's transcript, shared through the call's session store under {@link TRANSCRIPTION_KEY}:
+ * that device, or none once it is stopped. It counts only while that device is in the call, so it cannot outlive it.
+ */
+export const TranscriptionPayload = Schema.Struct({ device: Schema.optional(Schema.String) });
 export type TranscriptionPayload = Schema.Schema.Type<typeof TranscriptionPayload>;
 
 /**
@@ -38,8 +42,13 @@ export const meetingKey = (): string => {
 const isMeetingPayload = Schema.is(MeetingPayload);
 const isTranscriptionPayload = Schema.is(TranscriptionPayload);
 
-/** Reads the transcription flag from its activity; absent means off. */
-export const isTranscriptionEnabled = (payload: unknown): boolean => isTranscriptionPayload(payload) && payload.enabled;
+/**
+ * Whether the call in which `devices` are is transcribed. The agent in the call is the truth where EDGE hosts the
+ * participant process; a process running in its starter's tab has no agent, so the starter still in the call stands in.
+ */
+export const isTranscribing = (devices: readonly string[], payload: unknown): boolean =>
+  devices.some(CallsService.isAgentParticipant) ||
+  (isTranscriptionPayload(payload) && payload.device !== undefined && devices.includes(payload.device));
 
 /** Reads the call's meeting URI from its activity; absent when no meeting is shared. */
 export const getMeetingId = (payload: unknown): string | undefined =>

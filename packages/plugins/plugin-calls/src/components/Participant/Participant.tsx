@@ -9,9 +9,9 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { DXOS } from '@dxos/brand';
 import * as Layout from '@dxos/react-ui/Layout';
 
-import { CallsCapabilities } from '#types';
+import { CallsCapabilities, CallsService } from '#types';
 
-import { type UserState, isAgentParticipant } from '../../calls/index.ts';
+import { type UserState } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 
@@ -23,13 +23,13 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
   const localVideoStream = useAtomValue(call.localVideoStreamAtom);
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
-  const isSelf: boolean = self.id !== undefined && user.id !== undefined && user.id.startsWith(self.id);
-  const isScreenshare = user.id?.endsWith(SCREENSHARE_SUFFIX);
+  const isSelf = self !== undefined && user.id.startsWith(self.id);
+  const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
 
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
-  const deviceKey = isScreenshare ? user.id?.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
-  const agent = isAgentParticipant(deviceKey);
+  const deviceKey = isScreenshare ? user.id.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
+  const agent = CallsService.isAgentParticipant(deviceKey);
   const pulledVideoStream = useAtomValue(
     call.videoStreamAtom(
       !isSelf && remoteVideoEnabled ? deviceKey : undefined,

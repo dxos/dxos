@@ -7,18 +7,12 @@ import { generateName } from '@dxos/display-name';
 import { IdentityDid } from '@dxos/keys';
 import { arrayToHex } from '@dxos/util';
 
-import { type CallsService, type MediaService } from '#types';
+import { CallsService, type MediaService } from '#types';
 
 import { type UserState } from './types.ts';
 
-/** calls-service reserves this `custom_participant_id` prefix for agents and refuses it from clients. */
-export const AGENT_ID_PREFIX = 'dxos-agent-';
-
 /** The name the meeting's agent participant shows under. */
 export const AGENT_NAME = 'Kai';
-
-/** True for the meeting's agent participant, by its device id (`customParticipantId`). */
-export const isAgentParticipant = (device: string | undefined): boolean => device?.startsWith(AGENT_ID_PREFIX) ?? false;
 
 /** One RealtimeKit participant as a `CallsService.Participant`. */
 export const toParticipant = (
@@ -63,8 +57,9 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
     const shared = presence[device];
     users.set(device, {
       id: device,
-      name: isAgentParticipant(device) ? AGENT_NAME : (shared?.name ?? nameFromIdentity(participant.identity)),
-      joined: true,
+      name: CallsService.isAgentParticipant(device)
+        ? AGENT_NAME
+        : (shared?.name ?? nameFromIdentity(participant.identity)),
       raisedHand: shared?.raisedHand ?? false,
       speaking: device === activeSpeaker,
       tracks: {
@@ -74,5 +69,5 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
       },
     });
   }
-  return self ? [...users.values(), { ...self, joined: true }] : [...users.values()];
+  return self ? [...users.values(), self] : [...users.values()];
 };

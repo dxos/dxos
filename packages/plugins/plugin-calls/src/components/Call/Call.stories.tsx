@@ -7,14 +7,16 @@ import React from 'react';
 
 import { withLayout } from '@dxos/react-ui/testing';
 
-import { AGENT_ID_PREFIX, AGENT_NAME, type GlobalState } from '../../calls/index.ts';
+import { CallsService } from '#types';
+
+import { AGENT_NAME, type GlobalState } from '../../calls/index.ts';
 import { makeCallState, makeUser, useSeedCallManager, withCallManager } from '../../testing/index.ts';
 import { Call } from './Call.tsx';
 
 const self = makeUser('self', 'Alice');
 const users = [self, makeUser('bob', 'Bob'), makeUser('carol', 'Carol', { raisedHand: true })];
 /** The meeting's agent, as RealtimeKit lists it: no camera, no microphone, no shared presence. */
-const agent = makeUser(`${AGENT_ID_PREFIX}meeting`, AGENT_NAME, {
+const agent = makeUser(`${CallsService.AGENT_ID_PREFIX}meeting`, AGENT_NAME, {
   tracks: { audioEnabled: false, videoEnabled: false },
 });
 

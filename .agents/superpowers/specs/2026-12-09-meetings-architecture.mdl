@@ -1266,3 +1266,15 @@ decision D-75: One RealtimeKit session store, `dxos-call`, carries each device's
     - Names from the space's members: the call does not know the room's space, and a guest outside it has no member entry.
     - Poll calls-service for the room's meeting during the call: one check after joining converges, and a poll adds load for every participant.
 ```
+
+```mdl
+decision D-76: A call is transcribed while its agent is in the RealtimeKit roster, or while the device that started a transcription with no agent is still in the call. The transcription activity names that device rather than carrying an on/off flag, and Stop clears it. The call's tile record drops its `joined` flag, every tile having a device. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5.1]
+  why: Where EDGE hosts the participant process the agent's presence is the truth and updates on its own when the agent leaves, which a flag written only by Start and Stop does not. Where the process runs in its starter's tab, as on prod until its RealtimeKit app has the agent preset, nothing joins, so the call still needs to see who started it; a device that leaves takes the claim with it. Each participant process dedupes only its own lines, so a second device that saw transcription as off would start a second process and write every line twice.
+  rejected:
+    - Drop the activity and read the agent alone: on prod every transcription runs in a tab, so other participants would see it as off and start duplicates.
+    - Keep the call-wide on/off flag: it stays on after the agent or the starting tab has gone.
+```

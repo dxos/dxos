@@ -9,8 +9,9 @@ import { SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
+import { CallsService } from '#types';
+
 import { type LocalMediaState } from './media-service.ts';
-import { AGENT_ID_PREFIX } from './participants.ts';
 import { type CallState, type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
@@ -240,10 +241,7 @@ export class CallSimulation extends Resource {
     }
 
     return {
-      call:
-        this.#joined && self
-          ? { ...call, joined: true, self: { ...self, joined: true }, users: [...users, { ...self, joined: true }] }
-          : { ...call, users: [] },
+      call: this.#joined && self ? { ...call, joined: true, self, users: [...users, self] } : { ...call, users: [] },
       media: { ...media, pulledVideoStreams, pulledAudioTracks },
     };
   }
@@ -271,7 +269,7 @@ export class CallSimulation extends Resource {
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `${agent ? AGENT_ID_PREFIX : ''}simulated-${index}`;
+    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}simulated-${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
@@ -303,7 +301,7 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks };
+    const user: UserState = { id, name, raisedHand: false, speaking: false, tracks };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }

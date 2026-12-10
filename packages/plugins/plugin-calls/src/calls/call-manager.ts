@@ -92,10 +92,8 @@ export class CallManager extends Resource {
   // Derived atoms for reactive subscriptions.
   private readonly _roomIdAtom = Atom.make((get) => get(this._stateAtom).call.roomId);
   private readonly _raisedHandAtom = Atom.make((get) => get(this._stateAtom).call.raisedHand ?? false);
-  private readonly _speakingAtom = Atom.make((get) => get(this._stateAtom).call.speaking ?? false);
   private readonly _joinedAtom = Atom.make((get) => get(this._stateAtom).call.joined ?? false);
-  private readonly _selfAtom = Atom.make((get) => get(this._stateAtom).call.self ?? {});
-  private readonly _tracksAtom = Atom.make((get) => get(this._stateAtom).call.tracks ?? {});
+  private readonly _selfAtom = Atom.make((get) => get(this._stateAtom).call.self);
   private readonly _usersAtom = Atom.make((get) => get(this._stateAtom).call.users ?? []);
   private readonly _audioEnabledAtom = Atom.make((get) => get(this._stateAtom).media.audioEnabled ?? false);
   private readonly _videoEnabledAtom = Atom.make((get) => get(this._stateAtom).media.videoEnabled ?? false);
@@ -152,12 +150,6 @@ export class CallManager extends Resource {
   get raisedHandAtom(): Atom.Atom<boolean> {
     return this._raisedHandAtom;
   }
-
-  /** Derived atom for speaking. */
-  get speakingAtom(): Atom.Atom<boolean> {
-    return this._speakingAtom;
-  }
-
   /** Derived atom for joined. */
   get joinedAtom(): Atom.Atom<boolean> {
     return this._joinedAtom;
@@ -168,16 +160,10 @@ export class CallManager extends Resource {
     return this._registry.get(this._joinedAtom);
   }
 
-  /** Derived atom for self. */
-  get selfAtom(): Atom.Atom<UserState> {
+  /** This device's tile while it is in the call. */
+  get selfAtom(): Atom.Atom<UserState | undefined> {
     return this._selfAtom;
   }
-
-  /** Derived atom for tracks. */
-  get tracksAtom(): Atom.Atom<NonNullable<UserState['tracks']>> {
-    return this._tracksAtom;
-  }
-
   /** The call's tiles: RealtimeKit's roster with each participant's shared presence, then self (see `toCallUsers`). */
   get usersAtom(): Atom.Atom<UserState[]> {
     return this._usersAtom;
@@ -550,8 +536,6 @@ export class CallManager extends Resource {
       roomId: this.#roomId,
       joined: this.#joined,
       raisedHand: this.#raisedHand,
-      speaking: localUser?.speaking,
-      tracks: localUser?.tracks,
       self,
       users: toCallUsers({
         participants: media.remoteParticipants,
@@ -579,7 +563,6 @@ export class CallManager extends Resource {
     return {
       id: this.#deviceKey,
       name: this.#displayName,
-      joined: true,
       raisedHand: this.#raisedHand,
       speaking: this._media.isSpeaking ?? false,
       tracks: {

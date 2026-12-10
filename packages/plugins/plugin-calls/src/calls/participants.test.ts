@@ -8,7 +8,7 @@ import { IdentityDid } from '@dxos/keys';
 
 import { type CallsService } from '#types';
 
-import { AGENT_NAME, isAgentParticipant, toCallUsers } from './participants.ts';
+import { AGENT_NAME, toCallUsers } from './participants.ts';
 import { type UserState } from './types.ts';
 
 const participant = (device: string, overrides: Partial<CallsService.Participant> = {}): CallsService.Participant => ({
@@ -25,20 +25,10 @@ const participant = (device: string, overrides: Partial<CallsService.Participant
 const self: UserState = {
   id: 'self-device',
   name: 'Alice',
-  joined: true,
   raisedHand: false,
   speaking: true,
   tracks: { audioEnabled: true, videoEnabled: true },
 };
-
-describe('isAgentParticipant', () => {
-  test('matches only the agent id prefix calls-service reserves', ({ expect }) => {
-    expect(isAgentParticipant('dxos-agent-meeting-1')).toBe(true);
-    expect(isAgentParticipant('a1b2c3')).toBe(false);
-    expect(isAgentParticipant('x-dxos-agent-')).toBe(false);
-    expect(isAgentParticipant(undefined)).toBe(false);
-  });
-});
 
 describe('toCallUsers', () => {
   test('takes who is in the call and their tracks from RealtimeKit', ({ expect }) => {
@@ -50,7 +40,6 @@ describe('toCallUsers', () => {
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({
       id: 'bob',
-      joined: true,
       tracks: { audioEnabled: true, videoEnabled: true, screenshareEnabled: true },
     });
   });

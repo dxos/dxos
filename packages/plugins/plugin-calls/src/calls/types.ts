@@ -19,9 +19,8 @@ export type Tracks = Schema.Schema.Type<typeof Tracks>;
 /** One tile of the call grid. */
 export const UserState = Schema.Struct({
   /** The participant's device (`customParticipantId`). */
-  id: Schema.optional(Schema.String),
+  id: Schema.String,
   name: Schema.optional(Schema.String),
-  joined: Schema.optional(Schema.Boolean),
   raisedHand: Schema.optional(Schema.Boolean),
   speaking: Schema.optional(Schema.Boolean),
   tracks: Schema.optional(Tracks),
@@ -34,15 +33,12 @@ export type CallState = {
   /** This device's tiles show; set as soon as a join starts. */
   joined?: boolean;
   raisedHand?: boolean;
-  speaking?: boolean;
   /** This device's tile. */
   self?: UserState;
   /** Every tile: RealtimeKit's roster with each participant's shared presence, then self. */
   users?: UserState[];
   /** Call-wide values by key, from the meeting's session store. */
   activities?: Record<string, ActivityPayload>;
-  /** What this device publishes. */
-  tracks?: Tracks;
 };
 
 /** A kind of media a participant publishes; screenshare is its own kind, separate from the camera's video. */

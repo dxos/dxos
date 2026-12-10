@@ -68,7 +68,6 @@ export const makeUser = (
 ): UserState => ({
   id,
   name,
-  joined: true,
   raisedHand: opts.raisedHand,
   tracks: opts.tracks ?? { audioEnabled: true, videoEnabled: true },
 });

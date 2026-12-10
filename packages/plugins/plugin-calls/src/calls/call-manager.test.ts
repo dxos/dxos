@@ -60,7 +60,7 @@ describe('CallManager', () => {
     meeting.setRemoteParticipants([
       { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: IdentityDid.random(), audioEnabled: true },
     ]);
-    expect(user(REMOTE_DEVICE)).toMatchObject({ joined: true, raisedHand: false, tracks: { audioEnabled: true } });
+    expect(user(REMOTE_DEVICE)).toMatchObject({ raisedHand: false, tracks: { audioEnabled: true } });
 
     // Name and raised hand are what the participant shares through the session store; presence of a device outside
     // the meeting gets no tile.
