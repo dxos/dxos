@@ -19,6 +19,7 @@ import {
   INBOX_DIGEST,
   PER_ITEM_EXAMPLES,
   SUPPORT_INBOX,
+  TEMPLATE_SCRIPTS,
 } from '../skills/examples/index.ts';
 import { Create, Update, WriteScript } from '../skills/functions/index.ts';
 import * as PipelineSkill from '../skills/PipelineSkill.ts';
@@ -97,6 +98,7 @@ const PIPELINE_SOURCES = [
   { name: 'file-follow-ups example', text: FILE_FOLLOW_UPS },
   { name: 'inbox-digest example', text: INBOX_DIGEST },
   { name: 'support-inbox example', text: SUPPORT_INBOX },
+  ...Object.entries(TEMPLATE_SCRIPTS).map(([name, text]) => ({ name: `${name} template script`, text })),
   { name: 'WriteScript description', text: WriteScript.meta.description ?? '' },
   ...skillTexts('Pipeline skill', PipelineSkill.make()),
   ...skillTexts('Script skill', ScriptSkill.make()),

@@ -111,6 +111,16 @@
       "types": "./dist/types/src/skills/PipelineSkill.d.ts",
       "import": "./dist/lib/PipelineSkill.mjs"
     },
+    "./PipelineScripts": {
+      "source": "./src/skills/PipelineScripts.ts",
+      "types": "./dist/types/src/skills/PipelineScripts.d.ts",
+      "import": "./dist/lib/PipelineScripts.mjs"
+    },
+    "./PipelineTesting": {
+      "source": "./src/testing/pipeline.ts",
+      "types": "./dist/types/src/testing/pipeline.d.ts",
+      "import": "./dist/lib/PipelineTesting.mjs"
+    },
     "./SupportPipelineSkill": {
       "source": "./src/skills/SupportPipelineSkill.ts",
       "types": "./dist/types/src/skills/SupportPipelineSkill.d.ts",

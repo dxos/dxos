@@ -4,7 +4,13 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { COUNT_COMPANIES, COUNT_EMAILS, FILE_FOLLOW_UPS, PER_ITEM_EXAMPLES } from '../examples/index.ts';
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS,
+  FILE_FOLLOW_UPS,
+  PER_ITEM_EXAMPLES,
+  TEMPLATE_SCRIPTS,
+} from '../examples/index.ts';
 import { adviseScript } from './advice.ts';
 
 describe('adviseScript', () => {
@@ -14,6 +20,11 @@ describe('adviseScript', () => {
       expect(adviseScript(source)).toBeUndefined();
     },
   );
+
+  // A routine template scaffolds these as written, so they must be what WriteScript would accept without a word.
+  test.each(Object.entries(TEMPLATE_SCRIPTS))('says nothing about the %s template script', (_, source) => {
+    expect(adviseScript(source)).toBeUndefined();
+  });
 
   test('gives no pipeline advice on the count-companies recount, which reads the whole feed and writes once', () => {
     // It still gets the DXN advice: it finds the mailbox and sheet with `Filter.type(DXN.make(...))`.
