@@ -1212,6 +1212,15 @@ decision D-70: `MediaService` is a `Context.Service` class, so its tag is also i
   for: user:mykola-vrmchk
   supersedes: D-46
   affects: [CallsService, MediaService, RealtimeKitSession]
-  why: Review of dxos/dxos#14813: a function-form tag is a `const`, so a caller has no type to name the service by; the class keeps the tag and its type under one name. `RealtimeKitSession` was not part of that review.
+  why: Review of dxos/dxos#14813: the function-form tag is a `const` named apart from its `Service` interface, so code names the tag `MediaService.MediaService` and the type `MediaService.Service`; the class gives the tag and its type one name. `RealtimeKitSession` was not part of that review.
   source: https://github.com/dxos/dxos/pull/14813
+```
+
+```mdl
+decision D-71: `MediaService` is an exception to [D-45]: its tag is a `Context.Service` class. The other services still follow the repo's standard and are not classes. Answers the conflict between [D-45] and [D-70].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  supersedes: D-45
+  affects: [CallsService, MediaService, RealtimeKitSession]
+  source: https://github.com/dxos/dxos/pull/14823
 ```
