@@ -20,7 +20,7 @@
  * ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, which hosts the participant process, or a local stack.
  *
  * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
- * session, which answers in the same transcript. With an audio file that asks Kai a question, the story joins the call,
+ * session, which answers in the same transcript. Its audio file asks Kai a question, and the story joins the call,
  * unmutes and starts transcription by itself, so the loop runs with nobody at the keyboard; the trace panel shows the
  * handoff and the session's turn.
  */
@@ -81,6 +81,8 @@ import * as MeetingPlugin from '#meta';
 import { Meeting, MeetingOperation } from '#types';
 
 import * as ParticipantControl from '../process/ParticipantControl.ts';
+// Google Translate's text-to-speech of the question, padded with silence.
+import KAI_AUDIO_URL from './assets/kai-question.m4a?url';
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
 import { ProcessTracePanel } from './ProcessTracePanel.tsx';
 
@@ -116,9 +118,9 @@ type StoryArgs = {
   processHost?: 'local' | 'auto';
 };
 
-/** The URL the Audio file story's microphone plays: the picked file, else the London recording. */
-const microphoneUrl = ({ audioFile }: StoryArgs): string =>
-  (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || SAMPLE_AUDIO_URL;
+/** The URL a story's microphone plays: the picked file, else `fallback` (the London recording by default). */
+const microphoneUrl = ({ audioFile }: StoryArgs, fallback = SAMPLE_AUDIO_URL): string =>
+  (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || fallback;
 
 /**
  * Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. Reports whether
@@ -444,14 +446,14 @@ export const AudioFile: Story = {
 };
 
 /**
- * Kai in the meeting: pick an audio file that asks Kai something ("Kai, what are the three primary colors?"); the
+ * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
  * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript. The
  * story joins the call, unmutes and starts transcription by itself. `processHost: auto` with `edge: dev` runs the
  * participant process and Kai's session on EDGE; `local` runs both in this tab.
  */
 export const Kai: Story = {
   name: 'Kai',
-  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args)} autoTranscribe />,
+  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} autoTranscribe />,
   args: { kai: true, processHost: 'local' },
   argTypes: {
     ...argTypes,
