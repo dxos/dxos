@@ -2,11 +2,13 @@
 // Copyright 2025 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 
-import { DeferredTask, Event, sleep, synchronized } from '@dxos/async';
+import { DeferredTask, Event, synchronized } from '@dxos/async';
 import { type RealtimeKitMeeting, type RealtimeKitSessionApi, type RealtimeKitStore, SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
@@ -50,10 +52,8 @@ export type LocalMediaState = {
   activeSpeaker?: string;
 };
 
-/** Tries at opening the session store before its presence and activities are given up for this meeting. */
-const STORE_OPEN_ATTEMPTS = 4;
-/** The first wait before retrying the store; it doubles with each attempt. */
-const STORE_OPEN_RETRY_MS = 1_000;
+/** Waits 1, 2 and 4 s between tries at opening the session store before giving up on it for this meeting. */
+const STORE_OPEN_RETRY = Schedule.exponential('1 second').pipe(Schedule.upTo({ times: 3 }));
 
 /** The RealtimeKit session store that carries presence and activities. */
 export const SESSION_STORE = 'dxos-call';
@@ -270,7 +270,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   async #openStore(meeting: RealtimeKitMeeting): Promise<void> {
     const store = await this.#openStoreWithRetry(meeting);
     // A leave or rejoin swapped the meeting while the store opened.
-    if (!store || this.#meeting !== meeting) {
+    if (this.#meeting !== meeting) {
       return;
     }
     this.#store = store;
@@ -287,22 +287,19 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     ]);
   }
 
-  /** RealtimeKit fails a store whose first read takes over 3 s, so a slow connection gets a few more tries. */
-  async #openStoreWithRetry(meeting: RealtimeKitMeeting): Promise<RealtimeKitStore | undefined> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await meeting.openStore(SESSION_STORE);
-      } catch (err) {
-        if (attempt >= STORE_OPEN_ATTEMPTS) {
-          throw err;
-        }
-        log.info('session store did not open; retrying', { attempt, err });
-      }
-      await sleep(STORE_OPEN_RETRY_MS * 2 ** (attempt - 1));
-      if (this.#meeting !== meeting || this._ctx.disposed) {
-        return undefined;
-      }
-    }
+  /**
+   * RealtimeKit's `stores.create` rejects when the store's first read takes over 3 s, which a slow connection recovers
+   * from, so the open is retried while this meeting is still the device's.
+   */
+  #openStoreWithRetry(meeting: RealtimeKitMeeting): Promise<RealtimeKitStore> {
+    return Effect.tryPromise(() => meeting.openStore(SESSION_STORE)).pipe(
+      Effect.tapError((err) => Effect.sync(() => log.info('session store did not open', { err }))),
+      Effect.retry({
+        schedule: STORE_OPEN_RETRY,
+        while: () => this.#meeting === meeting && !this._ctx.disposed,
+      }),
+      Effect.runPromise,
+    );
   }
 
   async #writePresence(): Promise<void> {
