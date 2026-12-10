@@ -1206,7 +1206,7 @@ decision D-69: `RoomId` and `MeetingId` are branded strings in `CallsService`, a
 ```
 
 ```mdl
-decision D-70: `MediaService` is a `Context.Service` class, so its tag is also its type. `CallsService` stays a `Service.make` contract and `RealtimeKitSession` a function-form `Context.Service` tag, as [D-46] had them.
+decision D-70: `MediaService` is a `Context.Service` class, so its tag is also its type. The rest of [D-46] stands: `CallsService` is a `Service.make` contract whose methods take request schemas and stream the transcript, a failure is a `Service.CallError` carrying the calls error as its cause, and `RealtimeKitSession` is a function-form `Context.Service` tag.
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
