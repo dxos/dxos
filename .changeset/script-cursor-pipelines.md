@@ -3,4 +3,4 @@
 '@dxos/plugin-script': minor
 ---
 
-Pipeline scripts read the items past their routine's Cursor and advance it after each page, so a run that fails keeps the pages it finished and the next run resumes there; scripts can import `@dxos/link` and `effect/Cause`, and `Source.feed` is deprecated in favour of the `Cursor.advance` sink.
+Mailbox pipelines can be created as routines from seven templates (sender counts, contacts, message summaries, reply drafts, organization research, a sales funnel and an inbox assistant). Each routine keeps its position in the mailbox as a Cursor that its script advances after each page, so a failed run resumes where it stopped and Reset rewinds it; scripts can import `@dxos/link` and `effect/Cause`, and `Source.feed` is deprecated in favour of the `Cursor.advance` sink.

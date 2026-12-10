@@ -107,17 +107,17 @@ The target shape is DESIGN.md §"The shape every script takes".
 
 Edge consumes dxos through `pnpm link-packages` locally and through a pinned `pkg.pr.new` build in CI.
 
-- [ ] Check out edge#1640's branch `dm/sweet-edison-aznjgq` in edge. Its Check is red on 2026-12-10:
+- [x] Check out edge#1640's branch `dm/sweet-edison-aznjgq` in edge. Its Check is red on 2026-12-10:
       `test-e2e (compute-e2e 1/3)` and `(compute-e2e 2/3)` failed; everything else passed. Read the failure first:
       `gh run view <id> --repo dxos/edge --log-failed`. Fix what this branch broke. A failure that needs the dxos side
       of this project is fixed by the work below, and the green run comes in Phase 7.
 
-- [ ] In edge, link this dxos checkout: `pnpm link-packages` (from the edge checkout, with `../dxos` pointing at
+- [x] In edge, link this dxos checkout: `pnpm link-packages` (from the edge checkout, with `../dxos` pointing at
       this branch).
-- [ ] **compute-service must declare `@dxos/link`** (Phase 1 added it to `SCRIPT_RUNTIME_PACKAGES`): add it to
+- [x] **compute-service must declare `@dxos/link`** (Phase 1 added it to `SCRIPT_RUNTIME_PACKAGES`): add it to
       `packages/services/compute-service/package.json` as `catalog:dxos`, then run compute-service's
       `dependencies.test.ts`.
-- [ ] Apply `.agents/projects/script-cursor-pipelines/edge-tests.patch` (in this dxos repo) to edge:
+- [x] Apply `.agents/projects/script-cursor-pipelines/edge-tests.patch` (in this dxos repo) to edge:
       `git apply <dxos>/.agents/projects/script-cursor-pipelines/edge-tests.patch`. It adds three tests in
       `packages/e2e/compute-e2e/test/`:
   - `script-runtime-sources.node.test.ts`: an `InboxStage` contacts script;
@@ -125,7 +125,7 @@ Edge consumes dxos through `pnpm link-packages` locally and through a pinned `pk
   - `pipeline-cursor.node.test.ts`.
 
   They are written against `Source.feed`. Rewrite each test's script text to the new shape.
-- [ ] Add one EDGE e2e per template shape (put them in `pipeline-cursor.node.test.ts`, or a new
+- [x] Add one EDGE e2e per template shape (put them in `pipeline-cursor.node.test.ts`, or a new
       `pipeline-templates.node.test.ts`). Each test deploys the script, fires its routine's trigger through EDGE, and
       asserts:
   - (a) the first run writes the expected objects;
@@ -137,9 +137,9 @@ Edge consumes dxos through `pnpm link-packages` locally and through a pinned `pk
 
   Cover at least Sender counts (no model), Contacts, Summarize every message and Draft replies. The model templates
   need EDGE's AI service: follow how `pipeline-stages.node.test.ts` provides or records a model.
-- [ ] A failure e2e: a script whose stage fails on its second page. `max` stays after page 1, `lastError` is set on
+- [x] A failure e2e: a script whose stage fails on its second page. `max` stays after page 1, `lastError` is set on
       the Cursor, and the next fire resumes.
-- [ ] Run them: `moon run compute-e2e:test -- test/pipeline-cursor.node.test.ts` (and the others). Set
+- [x] Run them: `moon run compute-e2e:test -- test/pipeline-cursor.node.test.ts` (and the others). Set
       `DX_TEST_FILE=/tmp/edge-test-cursor.log` for the JSONL log. Paste the pass output into the PR.
 
 ## Phase 6: Composer, end to end
