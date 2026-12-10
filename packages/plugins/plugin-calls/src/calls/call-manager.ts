@@ -16,6 +16,8 @@ import { log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 import { isNonNullable } from '@dxos/util';
 
+import { CallsService } from '#types';
+
 import {
   CallSimulation,
   type SimulatedAvatarRenderer,
@@ -412,7 +414,11 @@ export class CallManager extends Resource {
     const deviceKey = this._haloIdentity.getDevicesSnapshot().find((device) => device.current)?.key;
     invariant(deviceKey, 'a call needs the current device');
     const ticket = await this._joinRoom({ roomId, meetingId, deviceKey });
-    await this._media.join({ roomId, ...ticket });
+    await this._media.join({
+      roomId: CallsService.RoomId.make(roomId),
+      meetingId: CallsService.MeetingId.make(ticket.meetingId),
+      authToken: ticket.authToken,
+    });
     // Recorded only once joined, so a failed join is retried rather than taken as already in that meeting.
     this.#meetingId = ticket.meetingId;
 
