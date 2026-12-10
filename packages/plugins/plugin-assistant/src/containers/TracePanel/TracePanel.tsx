@@ -15,7 +15,10 @@ import * as NavigationOperation from '@dxos/app-toolkit/NavigationOperation';
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Process from '@dxos/compute/Process';
-import { Annotation, Filter } from '@dxos/echo';
+import * as Script from '@dxos/compute/Script';
+import type * as Trace from '@dxos/compute/Trace';
+import * as Trigger from '@dxos/compute/Trigger';
+import { Annotation, Filter, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
 import { useAttentionAttributes, useSelection, useSelectionActions } from '@dxos/react-ui-attention';
@@ -66,6 +69,18 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     );
     // What ran on EDGE never passes through this client's process manager; the trace feed reports it.
     const processes = useTracedProcessTree(space, processesAtom);
+    // A script's operation is defined by the script, not by any plugin here, so its run is known by its trigger.
+    const scripts = useQuery(space.db, Filter.type(Script.Script));
+    const triggers = useQuery(space.db, Filter.type(Trigger.Trigger));
+    const scriptTriggers = useMemo(() => {
+      const scriptIds = new Set(scripts.map((script) => script.id));
+      return new Set(
+        triggers
+          .filter((trigger) => trigger.runnable && scriptIds.has(entityKey(trigger.runnable.uri.toString())))
+          .map((trigger) => trigger.id),
+      );
+    }, [scripts, triggers]);
+
     // Operations run elsewhere (e.g. on EDGE) trace only their key; name and icon come from this client's definitions.
     const handlerSets = Hooks.useCapabilities(Capabilities.OperationHandler);
     const resolveOperation = useMemo(() => {
@@ -75,8 +90,12 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
           byKey.set(withoutDxnPrefix(String(meta.key)), { name: meta.name, icon: meta.icon });
         }
       }
-      return (key: string) => byKey.get(withoutDxnPrefix(key));
-    }, [handlerSets]);
+      return (key: string, meta: Trace.Meta) =>
+        byKey.get(withoutDxnPrefix(key)) ??
+        (meta.trigger && scriptTriggers.has(entityKey(meta.trigger.uri.toString()))
+          ? { icon: SCRIPT_ICON }
+          : undefined);
+    }, [handlerSets, scriptTriggers]);
     const graph = useExecutionGraph(space, monitor?.processTreeAtom, { selectedPids, resolveOperation });
 
     // A process only knows the feed it serves, so the chat's name is joined in here rather than
@@ -87,7 +106,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       for (const chat of chats) {
         const name = chat.name?.trim();
         if (name) {
-          names.set(feedKey(chat.feed.uri), name);
+          names.set(entityKey(chat.feed.uri), name);
         }
       }
       return names;
@@ -106,7 +125,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         const target = Annotation.getDictionary(process.params.annotations, Process.TargetAnnotation).pipe(
           Option.getOrUndefined,
         );
-        return target === undefined ? undefined : chatNamesByFeed.get(feedKey(target.toString()));
+        return target === undefined ? undefined : chatNamesByFeed.get(entityKey(target.toString()));
       },
       [chatNamesByFeed, resolveOperation],
     );
@@ -155,7 +174,7 @@ TracePanel.displayName = 'TracePanel';
 const atomEmpty = Atom.make(() => [] as const);
 
 /** Entity id of a feed URI, the join key between a process environment and a chat's feed ref. */
-const feedKey = (uri: string): string => {
+const entityKey = (uri: string): string => {
   const eid = EID.tryParse(uri);
   return (eid && EID.getEntityId(eid)) ?? uri;
 };
@@ -189,4 +208,10 @@ const useTraceDumpHatch: (space: TracePanelProps['space']) => void = import.meta
   : () => {};
 
 /** An operation key without its `dxn:` prefix or `:version` suffix, which trace events and definitions spell differently. */
+/** The Script type's own icon, so a script run reads as the script in the navigator does. */
+const SCRIPT_ICON = Annotation.IconAnnotation.get(Type.getSchema(Script.Script)).pipe(
+  Option.map(({ icon }) => icon),
+  Option.getOrUndefined,
+);
+
 const withoutDxnPrefix = (key: string): string => key.replace(/^dxn:/, '').replace(/:\d+\.\d+\.\d+$/, '');

@@ -250,6 +250,25 @@ describe('buildExecutionGraph (span-tree based)', () => {
     expect(commits[0].icon).toBe('ph--robot--regular');
   });
 
+  test('resolveOperation sees the trace meta, so a run is resolved by where it came from', ({ expect }) => {
+    const run = (pid: string) =>
+      withMeta(
+        { pid },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'com.example.extract', name: 'Extract' });
+          yield* Trace.write(Trace.OperationEnd, { key: 'com.example.extract', name: 'Extract', outcome: 'success' });
+        }),
+      );
+    const { commits } = buildExecutionGraph({
+      traceMessages: [...collectTraceEvents(run('script-run')), ...collectTraceEvents(run('other-run'))],
+      resolveOperation: (_key, meta) => (meta.pid === 'script-run' ? { icon: 'ph--code--regular' } : undefined),
+    });
+    expect(commits.map(({ message, icon }) => [message, icon])).toEqual([
+      ['Extract', 'ph--code--regular'],
+      ['Extract', 'ph--function--regular'],
+    ]);
+  });
+
   test('nested operation under an agent → collapsed to a single end commit', ({ expect }) => {
     const messages = collectTraceEvents(
       Effect.gen(function* () {
