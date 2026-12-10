@@ -220,7 +220,7 @@ Use `src/`, not `lib/` — repo `.gitignore` ignores `lib/`.
 | VFS header | 4096 bytes; SQLite at offset 4096 (`AccessHandlePoolVFS`)      |
 | DB name    | `DXOS`                                                         |
 | Metadata   | `space_metadata.key = 'main'` → `EchoMetadata` protobuf        |
-| Automerge  | `automerge_heads`, `automerge_chunks`                          |
+| Automerge  | `automerge_chunks` (`subduction/...` keys since automerge-repo 3) |
 
 ## Scripts
 

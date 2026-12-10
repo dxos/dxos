@@ -4,19 +4,12 @@
 
 import { getHeads } from '@automerge/automerge';
 import * as Automerge from '@automerge/automerge';
-import {
-  type DocumentId,
-  type Heads,
-  type SubductionPeerBinding,
-  generateAutomergeUrl,
-  parseAutomergeUrl,
-} from '@automerge/automerge-repo';
-import { describe, onTestFinished, test } from 'vitest';
+import { type DocumentId, type Heads, generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
+import { describe, onTestFinished, test, vi } from 'vitest';
 
 import { sleep } from '@dxos/async';
 import { Context } from '@dxos/context';
 import { type CollectionId, createIdFromSpaceKey } from '@dxos/echo-protocol';
-import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
 import { TestBuilder as TeleportBuilder, TestPeer as TeleportPeer } from '@dxos/teleport/testing';
@@ -25,8 +18,6 @@ import { range } from '@dxos/util';
 import { TestReplicationNetwork, createTestSqliteRuntime } from '../testing/index.ts';
 import { AutomergeHost } from './automerge-host.ts';
 import { MeshEchoReplicator } from './mesh-echo-replicator.ts';
-import { SqliteStorageAdapter } from './sqlite-storage-adapter.ts';
-import { deleteSubductionRemoteHeads } from './subduction-migrations/0001_delete_remote_heads.ts';
 import {
   NO_TRAFFIC_WINDOW_MS,
   SYNC_WINDOW_MS,
@@ -233,9 +224,8 @@ describe('AutomergeHost with Subduction', () => {
     },
   );
 
-  test('sync works both ways after the stored remote heads are deleted', async ({ expect }) => {
-    // The recovery page's Repair action deletes these records. They only cache what a peer last reported, so a
-    // host restarted without them must still pull and push, and record the peer's heads again.
+  test('sync works both ways after a host restarts', async ({ expect }) => {
+    // The engine keeps no record of what a peer last reported, so a restarted host must pull and push from scratch.
     const rt1 = createRuntime();
     onTestFinished(() => rt1.dispose());
     const rt2 = createRuntime();
@@ -256,13 +246,9 @@ describe('AutomergeHost with Subduction', () => {
       await host1.flush(Context.default());
       using mirrored = (await host2.loadDoc<any>(Context.default(), documentId))!;
       await expect.poll(() => mirrored.doc()?.text, { timeout: SYNC_WINDOW_MS }).toEqual('first');
-      await expect.poll(() => countStoredRemoteHeads(rt1.runtime), { timeout: SYNC_WINDOW_MS }).toBeGreaterThan(0);
 
       created[Symbol.dispose]();
       await host1.close();
-      const { deleted } = await RuntimeProvider.runPromise(rt1.runtime)(deleteSubductionRemoteHeads());
-      expect(deleted).toBeGreaterThan(0);
-      expect(await countStoredRemoteHeads(rt1.runtime)).toBe(0);
 
       host1 = await connectHost1();
       using reopened = (await host1.loadDoc<any>(Context.default(), documentId))!;
@@ -277,7 +263,6 @@ describe('AutomergeHost with Subduction', () => {
         doc.pushed = true;
       });
       await expect.poll(() => mirrored.doc()?.pushed, { timeout: SYNC_WINDOW_MS }).toBe(true);
-      await expect.poll(() => countStoredRemoteHeads(rt1.runtime), { timeout: SYNC_WINDOW_MS }).toBeGreaterThan(0);
     } finally {
       await host1.close();
       await host2.close();
@@ -482,10 +467,10 @@ describe('AutomergeHost with Subduction', () => {
     }
   });
 
-  describe('subductionPolicy gates host-to-host replication', () => {
+  describe('the sync policy gates host-to-host replication', () => {
     // Two hosts where the holder advertises the doc; the fetcher should receive it.
     // Mirrors the "loads remote document over replication network" baseline but
-    // explicitly exercises `_subductionPolicy.authorizeFetch` via the per-connection
+    // explicitly exercises the sync policy via the per-connection
     // `shouldAdvertise` predicate.
     test('authorized holder allows fetcher', async ({ expect }) => {
       const rt1 = createRuntime();
@@ -512,10 +497,10 @@ describe('AutomergeHost with Subduction', () => {
       }
     });
 
-    // Holder's `shouldAdvertise` returns false → `_subductionPolicy.authorizeFetch`
-    // on the holder rejects the fetcher's request → fetcher's query never reaches
+    // Holder's `shouldAdvertise` returns false → the holder's sync policy denies
+    // the document to the fetcher → fetcher's query never reaches
     // `'ready'` and the local doc stays empty.
-    test('unauthorized holder blocks fetcher (authorizeFetch denial)', async ({ expect }) => {
+    test('unauthorized holder blocks fetcher (sync policy denial)', async ({ expect }) => {
       const gate = createDenyGate();
       const rt1 = createRuntime();
       onTestFinished(() => rt1.dispose());
@@ -535,7 +520,7 @@ describe('AutomergeHost with Subduction', () => {
           await network.createReplicator({ shouldAdvertise: () => gate.refuse() }),
         );
 
-        // Don't await `loadDoc` (it would hang). Probe via findWithProgress and assert no transition to 'ready'.
+        // Don't await `loadDoc` (it would hang). Probe via a lease and assert no transition to 'ready'.
         const progress = host1.acquireDoc<{ text: string }>(handle.documentId);
         // Wait for the holder to actually refuse to advertise, not for a span in which it might.
         await gate.waitForDenial();
@@ -548,11 +533,8 @@ describe('AutomergeHost with Subduction', () => {
       }
     });
 
-    // Flip the holder's `shouldAdvertise` from false to true and kick `shareConfigChanged()`
-    // via the host (e.g. by calling `createDoc` which now schedules the task in both modes).
-    // Per SKILL doc, `shareConfigChanged()` is the documented recovery hatch for
-    // `authorizeFetch`-denied entries.
-    test('shareConfigChanged() recovers after authorizeFetch denial flips to allow', async ({ expect }) => {
+    // A flipped `shouldAdvertise` closure signals nothing, so the denial stands until the host re-runs it.
+    test('kickStalledSync() recovers after a denial flips to allow', async ({ expect }) => {
       const gate = createDenyGate();
       const rt1 = createRuntime();
       onTestFinished(() => rt1.dispose());
@@ -575,12 +557,8 @@ describe('AutomergeHost with Subduction', () => {
         await gate.waitForDenial();
         expect(progress.state).to.not.equal('ready');
 
-        // Flip the holder to allow, then drive a no-op commit on the holder.
-        // Creating a fresh doc on host2 schedules `_sharePolicyChangedTask`, which
-        // calls `_repo.shareConfigChanged()` on host2 — the documented recovery
-        // hatch for `authorizeFetch`-denied entries.
         host2Replicator.shouldAdvertise = () => true;
-        await host2.createDoc({ kick: true });
+        host2.kickStalledSync();
 
         await expect.poll(() => progress.state, { timeout: SYNC_WINDOW_MS }).toEqual('ready');
         expect(progress.doc()?.text).toEqual('recover-me');
@@ -591,13 +569,9 @@ describe('AutomergeHost with Subduction', () => {
       }
     });
 
-    // Regression test for the patched `Repo.on('subduction-peer-bound', ...)` event
-    // (mirrors upstream automerge/automerge-repo#635). Subduction's discovery handshake
-    // produces a verified peer id on the responder side; in our test topology (both
-    // hosts use `role: 'connect'`) at least one side observes the binding. We assert
-    // the binding fields rather than count of events: the responder's binding must
-    // carry the connector's repo PeerId and a distinct subduction PeerId.
-    test('subduction-peer-bound event surfaces verified peer ids', async ({ expect }) => {
+    // The sync policy decides per replicator peer, so each side must bind the other's verified Subduction peer id
+    // (the signer's key) to the replicator peer it arrived over.
+    test('each host binds the verified Subduction peer to its replicator peer', async ({ expect }) => {
       const rt1 = createRuntime();
       onTestFinished(() => rt1.dispose());
       const host1 = await setupAutomergeHost({ runtime: rt1.runtime });
@@ -609,29 +583,24 @@ describe('AutomergeHost with Subduction', () => {
       await host2.createDoc({ text: 'binding-fixture' });
       await host2.flush(Context.default());
 
-      const bindings: Array<{ side: 'host1' | 'host2'; binding: SubductionPeerBinding }> = [];
-      ((host1 as any)._repo as any).on('subduction-peer-bound', (b: SubductionPeerBinding) =>
-        bindings.push({ side: 'host1', binding: b }),
-      );
-      ((host2 as any)._repo as any).on('subduction-peer-bound', (b: SubductionPeerBinding) =>
-        bindings.push({ side: 'host2', binding: b }),
-      );
+      const host1Bind = vi.spyOn(host1['_syncPolicy'], 'bind');
+      const host2Bind = vi.spyOn(host2['_syncPolicy'], 'bind');
 
       const network = await new TestReplicationNetwork().open();
       try {
         await host1.addReplicator(Context.default(), await network.createReplicator());
         await host2.addReplicator(Context.default(), await network.createReplicator());
 
-        await expect.poll(() => bindings.length, { timeout: 3_000 }).toBeGreaterThan(0);
-
-        for (const { side, binding } of bindings) {
-          invariant('repoPeerId' in binding, 'expected adapter binding');
-          // repoPeerId on side X should match the OTHER host's repo peerId.
-          const expectedRemote = side === 'host1' ? host2.peerId : host1.peerId;
-          expect(binding.repoPeerId).toEqual(expectedRemote);
-          // The subduction PeerId is the verified signer Ed25519 pubkey hex — disjoint
-          // from the repo PeerId (which is the `host-<random>` label).
-          expect(binding.subductionPeerId.toString()).not.toEqual(binding.repoPeerId);
+        await expect.poll(() => host1Bind.mock.calls.length, { timeout: 3_000 }).toBeGreaterThan(0);
+        await expect.poll(() => host2Bind.mock.calls.length, { timeout: 3_000 }).toBeGreaterThan(0);
+        for (const [bind, remote] of [
+          [host1Bind, host2],
+          [host2Bind, host1],
+        ] as const) {
+          for (const [{ subductionPeerId, peerId }] of bind.mock.calls) {
+            expect(peerId).toEqual(remote.peerId);
+            expect(subductionPeerId).not.toEqual(peerId);
+          }
         }
       } finally {
         await host1.close();
@@ -641,40 +610,10 @@ describe('AutomergeHost with Subduction', () => {
     });
   });
 
-  // Characterization of `_subductionPolicy` recovery behavior introduced by
-  // PR 11351 — relevant to the production sync-divergence investigation.
-  //
-  // Setup: both hosts have the same documents with DIVERGENT commits (each
-  // side has one local commit the other lacks), mirroring production state
-  // where the sync diagnostic reports `differentDocuments: N` and
-  // `localDocumentCount === remoteDocumentCount`.
-  //
-  // FINDING: with `AutomergeHost.useSubduction: true`, even when one side's
-  // policy denies BOTH `authorizeFetch` and `authorizePut` during the
-  // initial subduction sync round (confirmed via subduction_core WARNs
-  // `policy denied: authorizePut denied by client share policy`), flipping
-  // the policy to allow recovers replication in seconds on `AutomergeHost`'s
-  // own machinery — no fresh commit and no `shareConfigChanged()` from the
-  // test — PROVIDED the scope change is signalled.
-  //
-  // CORRECTION: an earlier reading of this test had recovery needing no
-  // signal at all. It does. `_sharePolicyChangedTask` is scheduled by
-  // `onConnectionOpen`, `onConnectionAuthScopeChanged` and `documentRequested`
-  // only; a policy flip that signals none of them recovers just when a heal
-  // retry happens to request a document, which is why the unsignalled version
-  // failed at every window from 10s to 70s. Production always pairs a policy
-  // change with `onConnectionAuthScopeChanged` (e.g.
-  // `MeshEchoReplicator.authorizeDevice`), so the test now does too.
-  //
-  // This contradicts the raw-Repo F1 test in
-  // `automerge-repo-subduction.test.ts` ("authorizePut deny → allow needs
-  // a fresh holder commit to recover"), suggesting that the
-  // `AutomergeHost` wrapper papers over the raw bridge's recovery gap.
-  //
-  // Implication for the production sync bug: a transient policy denial
-  // during initial sync does NOT explain a persistent multi-second
-  // divergence under `AutomergeHost`. The production bug must have a
-  // different root cause.
+  // Both hosts hold the same documents with divergent commits, as in a space whose sync diagnostic reports
+  // `differentDocuments: N`. A denial stops a document moving in both directions; the policy holds one signal per
+  // (document, peer), so re-running the decision once the scope change is signalled flips the signal and the engine
+  // syncs the open documents on its own, with no fresh commit.
   describe('initial-sync policy denial: recovery characterization', () => {
     const NUM_DOCUMENTS = 5;
 
@@ -737,32 +676,19 @@ describe('AutomergeHost with Subduction', () => {
         await host1.addReplicator(Context.default(), host1Replicator);
         await host2.addReplicator(Context.default(), await network.createReplicator({ shouldAdvertise: () => true }));
 
-        // Hold deny until EVERY document has been refused at least once, so each entry has a
-        // failed round for the scope-change signal below to re-drive. Waiting on the first
-        // refusal alone flips the policy before the later entries have settled, and nothing
-        // then re-drives them; a fixed span was the previous stand-in for this.
+        // Hold deny until every document has been refused, so each has a denial for the signal below to flip.
         await expect.poll(() => refused.size, { timeout: SYNC_WINDOW_MS }).toBeGreaterThanOrEqual(documentIds.length);
-        // `refused` is observed on host1, but host2's round settles failed a moment later, and the
-        // scope-change signal below only re-drives entries that have ALREADY failed. Nothing
-        // reports that transition, so this last hop is a short bounded grace rather than an event.
+        // Nothing reports that a denied document stays apart, so the negative is a bounded window.
         await sleep(NO_TRAFFIC_WINDOW_MS);
         expect(await allConverged(host1, host2, documentIds)).toBe(false);
 
         allowOnHost1 = true;
-        // Signal the scope change the way production does. `_sharePolicyChangedTask` is scheduled
-        // by exactly three things — `onConnectionOpen`, `onConnectionAuthScopeChanged`, and an
-        // incidental `documentRequested` — and flipping a `shouldAdvertise` closure fires none of
-        // them, so without this the test waits on a heal retry happening to ask host1 for a doc.
-        // That is why it failed at windows of 10s, 20s, 35s and 70s alike.
-        for (const connection of host1Replicator.connections) {
-          host1Replicator.context!.onConnectionAuthScopeChanged(connection);
-        }
+        // Signal the scope change as `MeshEchoReplicator.authorizeDevice` does: flipping a `shouldAdvertise` closure
+        // signals nothing, so no decision would be re-run. The test network does not list its connections, so the
+        // signal goes in through the adapter.
+        host1['_echoNetworkAdapter'].onConnectionAuthScopeChanged(host2.peerId);
 
-        // Its own window, and the widest in the suite: recovery here rides `_sharePolicyChangedTask`,
-        // which throttles to `SHARE_POLICY_KICK_MIN_INTERVAL_MS` (1s) before it even fans out, over
-        // five documents. 10s held when the file ran alone but not against the rest of the suite in
-        // parallel; 15s is the value measured green across 20 consecutive full runs.
-        await expect.poll(() => allConverged(host1, host2, documentIds), { timeout: 15_000 }).toBe(true);
+        await expect.poll(() => allConverged(host1, host2, documentIds), { timeout: SYNC_WINDOW_MS }).toBe(true);
       } finally {
         await host1.close();
         await host2.close();
@@ -850,7 +776,7 @@ describe('AutomergeHost with Subduction', () => {
   // `MeshEchoReplicator` over `TeleportBuilder`. The mesh replicator is the
   // production wiring for peer-to-peer DXOS connections; it gates per-space
   // via `authorizeDevice(await createIdFromSpaceKey(spaceKey), deviceKey)`.
-  describe('subductionPolicy + MeshEchoReplicator', () => {
+  describe('the sync policy + MeshEchoReplicator', () => {
     // Two hosts in the same space, both authorized → doc replicates.
     test('authorized peers in same space replicate', async ({ expect }) => {
       const spaceKey = PublicKey.random();
@@ -880,11 +806,83 @@ describe('AutomergeHost with Subduction', () => {
         .toEqual('mesh-authorized');
     });
 
+    // An invitee has no loaded root and no collection naming it: only the root-document lookup places the root in
+    // its space, and a v3 denial blocks both directions, so without the lookup the invitee refuses the holder.
+    test('an invitee receives the space root only when it can place the root by id', async ({ expect }) => {
+      const spaceKey = PublicKey.random();
+      const teleportBuilder = new TeleportBuilder();
+      onTestFinished(() => teleportBuilder.destroy());
+
+      const holderRt = createRuntime();
+      onTestFinished(() => holderRt.dispose());
+      const holder = await setupMeshAutomergeHost({ runtime: holderRt.runtime, spaceKey, teleportBuilder });
+      const root = await holder.host.createDoc({ text: 'space-root' });
+      await holder.host.flush(Context.default());
+
+      const placedRt = createRuntime();
+      onTestFinished(() => placedRt.dispose());
+      const placed = await setupMeshAutomergeHost({
+        runtime: placedRt.runtime,
+        spaceLookup: (documentId) => (documentId === root.documentId ? spaceKey : undefined),
+        teleportBuilder,
+      });
+      const unplacedRt = createRuntime();
+      onTestFinished(() => unplacedRt.dispose());
+      const unplaced = await setupMeshAutomergeHost({
+        runtime: unplacedRt.runtime,
+        spaceLookup: () => undefined,
+        teleportBuilder,
+      });
+
+      await connectMeshPeers(teleportBuilder, holder, placed, spaceKey, /* authorized */ true);
+      await connectMeshPeers(teleportBuilder, holder, unplaced, spaceKey, /* authorized */ true);
+
+      const unplacedLease = unplaced.host.acquireDoc<{ text: string }>(root.documentId);
+      onTestFinished(() => unplacedLease[Symbol.dispose]());
+      const placedDoc = await placed.host.loadDoc<{ text: string }>(Context.default(), root.documentId, {
+        timeout: 3_000,
+      });
+      expect(placedDoc?.doc()?.text).toEqual('space-root');
+
+      await sleep(NO_TRAFFIC_WINDOW_MS);
+      expect(unplacedLease.doc()?.text).to.be.undefined;
+    });
+
+    test('a document placed in a space after a refusal is received from the peer', async ({ expect }) => {
+      const spaceKey = PublicKey.random();
+      const teleportBuilder = new TeleportBuilder();
+      onTestFinished(() => teleportBuilder.destroy());
+
+      const holderRt = createRuntime();
+      onTestFinished(() => holderRt.dispose());
+      const holder = await setupMeshAutomergeHost({ runtime: holderRt.runtime, spaceKey, teleportBuilder });
+      const root = await holder.host.createDoc({ text: 'minted-root' });
+      await holder.host.flush(Context.default());
+
+      const fetcherRt = createRuntime();
+      onTestFinished(() => fetcherRt.dispose());
+      const fetcher = await setupMeshAutomergeHost({
+        runtime: fetcherRt.runtime,
+        spaceLookup: () => undefined,
+        teleportBuilder,
+      });
+      await connectMeshPeers(teleportBuilder, holder, fetcher, spaceKey, /* authorized */ true);
+
+      const lease = fetcher.host.acquireDoc<{ text: string }>(root.documentId);
+      onTestFinished(() => lease[Symbol.dispose]());
+      await sleep(NO_TRAFFIC_WINDOW_MS);
+      expect(lease.doc()?.text).to.be.undefined;
+
+      fetcher.host.assignDocumentToSpace(root.documentId, await createIdFromSpaceKey(spaceKey));
+      await lease.waitUntilReady();
+      expect(lease.doc()?.text).toEqual('minted-root');
+    });
+
     // Two hosts in the same space, but neither side `authorizeDevice`s the other.
     // `MeshReplicatorConnection.shouldAdvertise` consults `_authorizedDevices`, which
-    // is empty → `_subductionPolicy.authorizeFetch` rejects on the holder → fetcher
+    // is empty → the holder's sync policy denies → fetcher
     // never reaches `'ready'`.
-    test('unauthorized peers cannot fetch (authorizeFetch denial)', async ({ expect }) => {
+    test('unauthorized peers cannot fetch (sync policy denial)', async ({ expect }) => {
       const spaceKey = PublicKey.random();
       const teleportBuilder = new TeleportBuilder();
       onTestFinished(() => teleportBuilder.destroy());
@@ -909,11 +907,8 @@ describe('AutomergeHost with Subduction', () => {
       expect(progress.doc()?.text).to.be.undefined;
     });
 
-    // Start unauthorized; the holder's `_subductionPolicy.authorizeFetch` rejects.
-    // Then authorize the device on the holder and drive a fresh commit (which schedules
-    // `_sharePolicyChangedTask` → `_repo.shareConfigChanged()` on the holder — the
-    // documented recovery hatch). The denied entry on the fetcher should clear and
-    // the doc syncs.
+    // Start unauthorized, so the holder denies; `authorizeDevice` signals the scope change, which re-runs the
+    // denial and offers the document, with no fresh commit.
     test('authorizeDevice after denial recovers replication', async ({ expect }) => {
       const spaceKey = PublicKey.random();
       const teleportBuilder = new TeleportBuilder();
@@ -931,19 +926,14 @@ describe('AutomergeHost with Subduction', () => {
 
       await connectMeshPeers(teleportBuilder, host1, host2, spaceKey, /* authorized */ false);
 
-      // Probe but don't wait on `findWithProgress` (the subduction fork transitions
-      // to `'unavailable'` when no peer serves the doc, which is sticky).
-      // As above: nothing crosses an unauthorized connection, so this negative is a bounded window.
+      // Nothing crosses an unauthorized connection, so this negative is a bounded window.
       await sleep(NO_TRAFFIC_WINDOW_MS);
       using probe = host1.host.acquireDoc<{ text: string }>(handle.documentId);
       expect(probe.state).to.not.equal('ready');
 
       await host1.meshReplicator.authorizeDevice(await createIdFromSpaceKey(spaceKey), host2.teleport.peerId);
       await host2.meshReplicator.authorizeDevice(await createIdFromSpaceKey(spaceKey), host1.teleport.peerId);
-      await host2.host.createDoc({ kick: true });
 
-      // Re-probe via a fresh load: the previous `DocumentQuery` may already have
-      // entered `'unavailable'`, which is a terminal state in this fork.
       await expect
         .poll(
           async () =>
@@ -956,7 +946,7 @@ describe('AutomergeHost with Subduction', () => {
 
     // Per-space authorization scoping: a device authorized for space A must not be
     // able to fetch documents that belong to space B, even on the same connection.
-    // Verifies that `_subductionPolicy.authorizeFetch` resolves the doc's
+    // Verifies that the sync policy resolves the doc's
     // `spaceKey` via `getContainingSpaceForDocument` → `_getSpaceKeyByRootDocumentId`
     // and that `MeshReplicatorConnection.shouldAdvertise` rejects when the device
     // is not in `_authorizedDevices[spaceB]`.
@@ -1016,7 +1006,7 @@ describe('AutomergeHost with Subduction', () => {
         )
         .toEqual('space-A-doc');
 
-      // Space B doc does NOT — host2's `_subductionPolicy.authorizeFetch` resolves
+      // Space B doc does NOT — host2's sync policy resolves
       // its space → spaceB, finds no authorized devices for spaceB, rejects.
       // No wait needed: the space-A poll above already observed this connection carrying a doc, so
       // anything space B was going to receive over it would have arrived by now.
@@ -1034,12 +1024,6 @@ const createRuntime = (tmpPath?: string): RuntimeHandle => {
   return createTestSqliteRuntime(tmpPath ? tmpPath + '.db' : ':memory:');
 };
 
-const countStoredRemoteHeads = async (runtime: RuntimeArg): Promise<number> => {
-  const adapter = new SqliteStorageAdapter({ runtime });
-  await adapter.open();
-  return (await adapter.loadRange(['subduction', 'remote-heads'])).length;
-};
-
 const setupAutomergeHost = async ({
   runtime,
   residency,
@@ -1047,11 +1031,7 @@ const setupAutomergeHost = async ({
   runtime: RuntimeArg;
   residency?: ConstructorParameters<typeof AutomergeHost>[0]['residency'];
 }) => {
-  const host = new AutomergeHost({
-    runtime,
-    useSubduction: true,
-    residency,
-  });
+  const host = new AutomergeHost({ runtime, residency });
   await host.open();
   onTestFinished(async () => {
     if (host.isOpen) {
@@ -1071,7 +1051,7 @@ type MeshTestPeer = {
  * Spin up an `AutomergeHost` whose subduction transport carries a
  * `MeshEchoReplicator`, the production p2p wiring. The host's
  * `getSpaceKeyByRootDocumentId` is stubbed to return the test space key for any
- * document id, so `_subductionPolicy.authorizeFetch` → `MeshReplicatorConnection.shouldAdvertise`
+ * document id, so the sync policy → `MeshReplicatorConnection.shouldAdvertise`
  * resolves the space lookup without depending on actual `DatabaseDirectory` docs.
  */
 const setupMeshAutomergeHost = async ({
@@ -1090,7 +1070,6 @@ const setupMeshAutomergeHost = async ({
   invariant(spaceKey || spaceLookup, 'either spaceKey or spaceLookup is required');
   const host = new AutomergeHost({
     runtime,
-    useSubduction: true,
     // Bypass DatabaseDirectory lookup: route every doc through a synthetic
     // `documentId → spaceKey` map so `MeshReplicatorConnection.shouldAdvertise`
     // can look up `_authorizedDevices[space]` without depending on

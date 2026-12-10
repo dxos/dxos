@@ -3,5 +3,4 @@
 //
 
 export * from './sqlite-test-runtime.ts';
-export * from './test-network-adapter.ts';
 export * from './test-replicator.ts';

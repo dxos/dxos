@@ -3,15 +3,15 @@
 //
 
 import { next as A } from '@automerge/automerge';
-import { type DocHandle, Repo, initSubduction } from '@automerge/automerge-repo';
-import { beforeAll, describe, test } from 'vitest';
+import { type DocumentId, generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
+import { describe, test } from 'vitest';
 
 import { Context } from '@dxos/context';
 import { DatabaseDirectory, type EntityStructure } from '@dxos/echo-protocol';
 import { type EntityMeta } from '@dxos/index-core';
 import { EntityId, SpaceId, URI } from '@dxos/keys';
 
-import { ConvergenceKeyMerger, type ConvergenceKeyMergerDeps } from './convergence-key-merge.ts';
+import { ConvergenceKeyMerger, type ConvergenceKeyMergerDeps, type MergeDocumentRef } from './convergence-key-merge.ts';
 
 const KEY = 'example.com/thing/main';
 const SPACE_ID = SpaceId.random();
@@ -27,8 +27,33 @@ const makeEntity = (convergenceKey: string, data: Record<string, unknown>): Enti
   data,
 });
 
+/** A document held in memory, standing in for the lease the host hands the merger. */
+class TestDocument implements MergeDocumentRef {
+  readonly documentId: DocumentId = parseAutomergeUrl(generateAutomergeUrl()).documentId;
+  #doc: A.Doc<DatabaseDirectory>;
+
+  constructor(initial: DatabaseDirectory) {
+    this.#doc = A.change(A.init<DatabaseDirectory>(), (doc) => {
+      Object.assign(doc, initial);
+    });
+  }
+
+  doc(): A.Doc<DatabaseDirectory> {
+    return this.#doc;
+  }
+
+  change(callback: A.ChangeFn<DatabaseDirectory>): void {
+    this.#doc = A.change(this.#doc, callback);
+  }
+
+  /** Applies another replica's state, as replication would. */
+  merge(remote: A.Doc<DatabaseDirectory>): void {
+    this.#doc = A.merge(this.#doc, remote);
+  }
+}
+
 type Fixture = {
-  handles: Map<EntityId, DocHandle<DatabaseDirectory>>;
+  handles: Map<EntityId, TestDocument>;
   group: { objectId: EntityId; documentId: string }[];
   context: ConvergenceKeyMergerDeps;
 };
@@ -37,12 +62,11 @@ type Fixture = {
  * One document per entity, mirroring production layout, in the given group order.
  */
 const setup = (entities: [EntityId, EntityStructure][]): Fixture => {
-  const repo = new Repo({ network: [] });
-  const handles = new Map<EntityId, DocHandle<DatabaseDirectory>>();
-  const byDocumentId = new Map<string, DocHandle<DatabaseDirectory>>();
+  const handles = new Map<EntityId, TestDocument>();
+  const byDocumentId = new Map<string, TestDocument>();
   const group: { objectId: EntityId; documentId: string }[] = [];
   for (const [objectId, entity] of entities) {
-    const handle = repo.create<DatabaseDirectory>(DatabaseDirectory.make({ objects: { [objectId]: entity } }));
+    const handle = new TestDocument(DatabaseDirectory.make({ objects: { [objectId]: entity } }));
     handles.set(objectId, handle);
     byDocumentId.set(handle.documentId, handle);
     group.push({ objectId, documentId: handle.documentId });
@@ -87,12 +111,6 @@ const redirect = (fixture: Fixture, id: EntityId, winner: EntityId): void => {
     }
   });
 };
-
-// Subduction-fork `Repo` constructs a `MemorySigner` internally; WASM must be initialized first
-// or the constructor throws on `memorysigner_new`.
-beforeAll(async () => {
-  await initSubduction();
-});
 
 describe('ConvergenceKeyMerger.mergeGroup', () => {
   test('an edit landing while another document loads is folded and covered by the watermark', async ({ expect }) => {
@@ -391,7 +409,7 @@ describe('ConvergenceKeyMerger.mergeGroup', () => {
 
     // The concurrent states meet; peer 2's fold ('v2') replicated onto the winner too, and a
     // user has since edited the winner to 'v3'.
-    handleB.update((doc) => A.merge(doc, fork));
+    handleB.merge(fork);
     edit(fixture, ID_A, (entity) => {
       entity.data.title = 'v2';
     });

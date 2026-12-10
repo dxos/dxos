@@ -96,18 +96,19 @@ const nodeStdPlugin: BunPlugin = {
 };
 
 /**
- * Bun plugin that swaps `@automerge/automerge-subduction`'s `node` entry for its `web` entry.
+ * Bun plugin that swaps `@automerge/subduction`'s `node` entry for its `web` entry.
  * The node entry `readFileSync`s the WASM module from a directory next to itself, which does not
  * exist inside Bun's embedded filesystem — the client fails to start with `ENOENT ... /$bunfs/
- * wasm_bindgen/automerge_subduction_wasm_bg.wasm`. The web entry inlines the same module as base64.
+ * wasm_bindgen/web/subduction_wasm_bg.wasm`. The web entry inlines the same module as base64.
  */
 const subductionWasmPlugin: BunPlugin = {
   name: 'subduction-wasm',
   setup(build) {
-    build.onResolve({ filter: /^@automerge\/automerge-subduction$/ }, (args) => {
+    build.onResolve({ filter: /^@automerge\/subduction$/ }, (args) => {
       const importerDir = args.importer ? dirname(args.importer) : process.cwd();
-      const base64Entry = Bun.resolveSync(`${args.path}/wasm-base64`, importerDir);
-      return { path: join(dirname(base64Entry), 'web.js') };
+      // Bun matches the `node` condition first, so the `web` entry is found beside the wrapper's `slim` entry.
+      const slimEntry = Bun.resolveSync(`${args.path}/slim`, importerDir);
+      return { path: join(dirname(slimEntry), 'web.js') };
     });
   },
 };

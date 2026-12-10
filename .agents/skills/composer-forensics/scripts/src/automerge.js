@@ -57,6 +57,8 @@ export const collectAutomergeDocumentStats = (db) => {
  * @property {number} bytes
  * @property {number} snapshots
  * @property {number} incrementals
+ * @property {number} fragments
+ * @property {number} commits
  * @property {boolean} hasHeads
  * @property {number | null} headsBytes
  */
@@ -78,6 +80,8 @@ export const listAutomergeDocuments = (db) => {
         bytes: 0,
         snapshots: 0,
         incrementals: 0,
+        fragments: 0,
+        commits: 0,
         hasHeads: true,
         headsBytes: Number(row.heads_bytes ?? 0),
       });
@@ -98,6 +102,8 @@ export const listAutomergeDocuments = (db) => {
         bytes: 0,
         snapshots: 0,
         incrementals: 0,
+        fragments: 0,
+        commits: 0,
         hasHeads: false,
         headsBytes: null,
       };
@@ -109,6 +115,13 @@ export const listAutomergeDocuments = (db) => {
       }
       if (parsed.kind === 'incremental') {
         existing.incrementals += 1;
+      }
+      // A record is a signed half and a blob half; count it once.
+      if (parsed.kind === 'fragment' && parsed.part === 'blob') {
+        existing.fragments += 1;
+      }
+      if (parsed.kind === 'commit' && parsed.part === 'blob') {
+        existing.commits += 1;
       }
       documents.set(parsed.documentId, existing);
     }
@@ -133,10 +146,10 @@ export const printAutomergeDocumentIds = (dbPath, options = {}) => {
   }
 
   console.log(`automerge documents: ${documents.length}`);
-  console.log('document_id                      heads  chunks  snapshots  incrementals  bytes');
+  console.log('document_id                      heads  chunks  snapshots  incrementals  fragments  commits  bytes');
   for (const doc of documents) {
     console.log(
-      `${doc.documentId.padEnd(32)} ${String(doc.hasHeads).padEnd(5)} ${String(doc.chunks).padEnd(6)} ${String(doc.snapshots).padEnd(9)} ${String(doc.incrementals).padEnd(13)} ${doc.bytes}`,
+      `${doc.documentId.padEnd(32)} ${String(doc.hasHeads).padEnd(5)} ${String(doc.chunks).padEnd(6)} ${String(doc.snapshots).padEnd(9)} ${String(doc.incrementals).padEnd(13)} ${String(doc.fragments).padEnd(10)} ${String(doc.commits).padEnd(8)} ${doc.bytes}`,
     );
   }
 };

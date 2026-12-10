@@ -6,6 +6,16 @@
 # status: active | paused | blocked | ended
 
 projects:
+  - name: automerge-repo-v3
+    status: active
+    user: mykola
+    host: cloud
+    created: 2026-12-08
+    summary: 'Move dxos and edge to automerge-repo 3.0.0-beta.1 with the Subduction backend (@automerge/subduction 0.29): Subduction everywhere, local data migrated in place, the v2 patch re-judged rather than rebased, the heads index replaced by Subduction heads; validated by the full suite and bladerunner on a linked local stack.'
+    tasks: .agents/projects/automerge-repo-v3/TASKS.md
+    design: .agents/projects/automerge-repo-v3/DESIGN.md
+    prs: []
+    resume: 'Phase 1 (baseline) running. See TASKS.md.'
   - name: finance
     status: active
     user: dmaretskyi

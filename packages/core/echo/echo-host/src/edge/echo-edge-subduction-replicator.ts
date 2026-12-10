@@ -40,7 +40,7 @@ import {
   MessageSchema as RouterMessageSchema,
 } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import { trace } from '@dxos/tracing';
-import { bufferToArray, compositeKey, markMilestone } from '@dxos/util';
+import { compositeKey, markMilestone } from '@dxos/util';
 
 import {
   type AutomergeReplicatorConnection,
@@ -773,7 +773,7 @@ class EdgeSubductionReplicatorConnection extends Resource implements AutomergeRe
             identityDid: this._edgeConnection.identityDid,
             peerKey: this._edgeConnection.peerKey,
           },
-          payload: { value: bufferToArray(encoded) },
+          payload: { value: encoded },
         }),
       );
     } catch (err) {

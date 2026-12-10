@@ -73,14 +73,7 @@ done < <(node -p "Object.keys(require('./$CLI_DIST/cli/package.json').optionalDe
 
 echo "Found ${#CLI_PACKAGES[@]} generated CLI packages to publish"
 
-# The @dxos packages need these patches at runtime, and pnpm applies patches only inside this workspace,
-# so the patched installs are published beside them and pkg-pr-new points the dependencies at them.
-PATCHED_DIR=$(mktemp -d)
-mapfile -t PATCHED_PACKAGES < <(node .github/workflows/scripts/stage-patched-packages.mjs "$PATCHED_DIR" \
-  @automerge/automerge-repo @automerge/automerge-subduction)
-echo "Staged ${#PATCHED_PACKAGES[@]} patched third-party packages"
-
 # Run pkg-pr-new publish with all public packages. The workspace's pinned, patched pkg-pr-new: the stock one sends every
 # package of 5 MB or less in one request, which outgrew Cloudflare's 100 MB limit (see patches/README.md).
-pnpm exec pkg-pr-new publish --pnpm "${PKG_ARRAY[@]}" "${CLI_PACKAGES[@]}" "${PATCHED_PACKAGES[@]}"
+pnpm exec pkg-pr-new publish --pnpm "${PKG_ARRAY[@]}" "${CLI_PACKAGES[@]}"
 

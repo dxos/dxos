@@ -12,7 +12,7 @@ const storybookDir = dirname(fileURLToPath(import.meta.url));
 /** Set by `storybook-react:bundle-perf`; the published `bundle` is unchanged. */
 export const isPerfBundle = process.env.DX_PERF_BUNDLE === '1';
 
-const SLIM_WASM_PACKAGES = ['@automerge/automerge', '@automerge/automerge-repo', '@automerge/automerge-subduction'];
+const SLIM_WASM_PACKAGES = ['@automerge/automerge', '@automerge/automerge-repo', '@automerge/subduction'];
 
 /**
  * Makes a production build of the stories boot: the automerge packages' `browser` entrypoints instantiate

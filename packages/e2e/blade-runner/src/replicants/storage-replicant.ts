@@ -2,10 +2,10 @@
 // Copyright 2024 DXOS.org
 //
 
-import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-storage-indexeddb';
+import { type SubductionStorageAdapterInterface } from '@automerge/automerge-repo-subduction';
+import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-subduction-storage-indexeddb';
 
 import { Context } from '@dxos/context';
-import { type SqliteStorageAdapter } from '@dxos/echo-host';
 import { createTestSqliteStorageAdapter } from '@dxos/echo-host/testing';
 import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
@@ -48,7 +48,7 @@ export class StorageReplicant {
 
     const filesToSave = range(filesAmount).map((idx) => {
       const batch = batches[Math.floor(idx / batchSize)];
-      const key = ['file', batch, idx.toString()];
+      const key = `file/${batch}/${idx}`;
       const data = Buffer.from(range(fileSize).map(() => Math.floor(Math.random() * 256)));
       return { key, data, batch };
     });
@@ -58,8 +58,8 @@ export class StorageReplicant {
       performance.mark('save:begin');
       const storageAdapter = await this._createStorage(storageAdaptor);
       for (const batch of batches) {
-        await Promise.all(
-          filesToSave.filter((file) => file.batch === batch).map((file) => storageAdapter.save(file.key, file.data)),
+        await storageAdapter.saveBatch(
+          filesToSave.filter((file) => file.batch === batch).map((file): [string, Uint8Array] => [file.key, file.data]),
         );
       }
       performance.mark('save:end');
@@ -76,14 +76,13 @@ export class StorageReplicant {
       this._storageCtx = new Context();
     }
 
-    const loadedFiles: { key: string[]; data: Uint8Array | undefined }[] = [];
+    const loadedFiles: [key: string, data: Uint8Array][] = [];
     {
       // Load.
       performance.mark('load:begin');
       const storageAdapter = await this._createStorage(storageAdaptor);
       for (const batch of batches) {
-        const loadedBatch = await storageAdapter.loadRange(['file', batch]);
-        loadedFiles.push(...loadedBatch);
+        loadedFiles.push(...(await storageAdapter.loadPrefix(`file/${batch}/`)));
       }
       performance.mark('load:end');
       results.loadDuration = performance.measure('load', 'load:begin', 'load:end').duration;
@@ -96,11 +95,8 @@ export class StorageReplicant {
     {
       // Sanity check
       performance.mark('sanity:begin');
-      for (const file of loadedFiles) {
-        invariant(
-          filesToSave.find((f) => f.key.join() === file.key.join())!.data.equals(Buffer.from(file.data!)),
-          `sanity check failed ${file.key.join()}`,
-        );
+      for (const [key, data] of loadedFiles) {
+        invariant(filesToSave.find((file) => file.key === key)?.data.equals(data), `sanity check failed ${key}`);
       }
       performance.mark('sanity:end');
       results.sanityDuration = performance.measure('sanity', 'sanity:begin', 'sanity:end').duration;
@@ -112,10 +108,13 @@ export class StorageReplicant {
     return results;
   }
 
-  private async _createStorage(kind: AdaptorKind): Promise<IndexedDBStorageAdapter | SqliteStorageAdapter> {
+  private async _createStorage(kind: AdaptorKind): Promise<SubductionStorageAdapterInterface> {
     switch (kind) {
-      case 'idb':
-        return new IndexedDBStorageAdapter();
+      case 'idb': {
+        const adapter = new IndexedDBStorageAdapter();
+        this._storageCtx.onDispose(() => adapter.close());
+        return adapter;
+      }
       case 'sqlite': {
         const { adapter, dispose } = await createTestSqliteStorageAdapter(`/tmp/dxos-${this.env.params.testId}.sqlite`);
         this._storageCtx.onDispose(() => dispose());

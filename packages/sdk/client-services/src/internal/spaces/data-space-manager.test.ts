@@ -363,6 +363,10 @@ describe('DataSpaceManager', () => {
       expect(peer2.echoHost.getSpaceRootRefs(space2.id)).to.be.undefined;
 
       const minted = await peer1.dataSpaceManager.migrateSpaceToRootDocument(new Context(), space1.key);
+      // Reopening the space does not reconnect this harness's mesh, so the root must reach peer2 before it closes.
+      await expect
+        .poll(async () => (await peer2.echoHost.exportDoc(minted.spaceRootDocUrl)).byteLength, { timeout: 10_000 })
+        .toBeGreaterThan(0);
       return { edge, peer2, space2, minted };
     };
 

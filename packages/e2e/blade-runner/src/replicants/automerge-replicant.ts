@@ -2,13 +2,17 @@
 // Copyright 2025 DXOS.org
 //
 
+// `SubductionBackend` needs the subduction wasm initialized before construction, which this entry does on import.
+import '@automerge/subduction';
+
 import * as A from '@automerge/automerge';
-import { type DocumentId, type PeerId, Repo } from '@automerge/automerge-repo';
-import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-storage-indexeddb';
+import { type DocumentId, Repo } from '@automerge/automerge-repo';
+import { SubductionBackend, type SubductionStorageAdapterInterface } from '@automerge/automerge-repo-subduction';
+import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-subduction-storage-indexeddb';
 
 import { Context } from '@dxos/context';
-import { type SqliteStorageAdapter } from '@dxos/echo-host';
 import { createTestSqliteStorageAdapter } from '@dxos/echo-host/testing';
+import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import { random } from '@dxos/random';
 import { trace } from '@dxos/tracing';
@@ -48,7 +52,7 @@ export class AutomergeReplicant {
     await this._repoCtx.dispose();
     this._repoCtx = new Context();
     const storage = await this._createStorage(this._repoCtx, storageAdaptor);
-    this._repo = new Repo({ storage, peerId: this.env.params.replicantId as PeerId });
+    this._repo = new Repo({ backend: new SubductionBackend({ storage }) });
     this._repoCtx.onDispose(() => this._repo?.shutdown());
   }
 
@@ -77,14 +81,16 @@ export class AutomergeReplicant {
      */
     maximumDocSize: number;
   }): Promise<DocumentsResult> {
+    invariant(this._repo, 'Repo is not open.');
+    const repo = this._repo;
     performance.mark('create:begin');
-    const handles = range(docsCount).map(() =>
-      this._repo!.create<DocStruct>({ text: random.string.hexadecimal({ length: mutationSize }) }),
+    const handles = await Promise.all(
+      range(docsCount).map(() => repo.create<DocStruct>({ text: random.string.hexadecimal({ length: mutationSize }) })),
     );
     const docsCreated: DocumentsResult['docsCreated'] = {};
     for (const handle of handles) {
       for (let i = 0; i < mutationAmount; i++) {
-        handle.change((doc) => {
+        await handle.change((doc) => {
           const mutation = random.string.hexadecimal({ length: mutationSize });
           let newText: string;
           if (doc.text.length < maximumDocSize) {
@@ -95,9 +101,9 @@ export class AutomergeReplicant {
           A.updateText(doc, ['text'], newText);
         });
       }
-      docsCreated[handle.documentId] = { mutations: mutationAmount, length: handle.doc().text.length };
+      docsCreated[handle.documentId] = { mutations: mutationAmount, length: handle.doc()?.text.length ?? 0 };
     }
-    await this._repo!.flush();
+    await repo.flush();
     performance.mark('create:end');
     return {
       docsCount,
@@ -108,13 +114,15 @@ export class AutomergeReplicant {
 
   @trace.span()
   async loadDocuments({ docIds }: { docIds: DocumentId[] }): Promise<DocumentsResult> {
+    invariant(this._repo, 'Repo is not open.');
+    const repo = this._repo;
     performance.mark('load:begin');
     const docsLoaded: DocumentsResult['docsCreated'] = {};
     await Promise.all(
       docIds.map(async (id) => {
         try {
-          const handle = await this._repo!.find<DocStruct>(id);
-          docsLoaded[id] = { length: handle.doc().text.length };
+          const handle = await repo.find<DocStruct>(id);
+          docsLoaded[id] = { length: handle.doc()?.text.length ?? 0 };
           return handle;
         } catch (error) {
           log.error('error loading document', { error });
@@ -129,13 +137,13 @@ export class AutomergeReplicant {
     };
   }
 
-  private async _createStorage(
-    ctx: Context,
-    kind: StorageAdaptorKind,
-  ): Promise<IndexedDBStorageAdapter | SqliteStorageAdapter> {
+  private async _createStorage(ctx: Context, kind: StorageAdaptorKind): Promise<SubductionStorageAdapterInterface> {
     switch (kind) {
-      case 'idb':
-        return new IndexedDBStorageAdapter();
+      case 'idb': {
+        const adapter = new IndexedDBStorageAdapter();
+        ctx.onDispose(() => adapter.close());
+        return adapter;
+      }
       case 'sqlite': {
         const { adapter, dispose } = await createTestSqliteStorageAdapter(`/tmp/dxos-${this.env.params.testId}.sqlite`);
         ctx.onDispose(() => dispose());

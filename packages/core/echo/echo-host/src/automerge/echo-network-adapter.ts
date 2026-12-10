@@ -2,19 +2,14 @@
 // Copyright 2024 DXOS.org
 //
 
-import {
-  type DocumentId,
-  type Message,
-  NetworkAdapter,
-  type PeerId,
-  type PeerMetadata,
-} from '@automerge/automerge-repo';
+import { type PeerId } from '@automerge/automerge-repo';
 
-import { Event, Trigger, synchronized } from '@dxos/async';
+import { Event, synchronized } from '@dxos/async';
 import { type Context, LifecycleState } from '@dxos/context';
 import { invariant } from '@dxos/invariant';
 import { type PublicKey, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { MESSAGE_TYPE_SUBDUCTION_CONNECTION, type SubductionConnectionMessage } from '@dxos/protocols';
 import { isNonNullable } from '@dxos/util';
 
 import {
@@ -36,10 +31,13 @@ import {
 export interface NetworkDataMonitor {
   recordPeerConnected(peerId: string): void;
   recordPeerDisconnected(peerId: string): void;
-  recordMessageSent(message: Message, duration: number): void;
-  recordMessageReceived(message: Message): void;
-  recordMessageSendingFailed(message: Message): void;
+  recordMessageSent(message: ReplicatorConnectionMessage, duration: number): void;
+  recordMessageReceived(message: ReplicatorConnectionMessage): void;
+  recordMessageSendingFailed(message: ReplicatorConnectionMessage): void;
 }
+
+/** One Subduction transport frame from a connected peer. */
+export type SubductionFrame = { peerId: PeerId; data: Uint8Array };
 
 export type EchoNetworkAdapterProps = {
   getContainingSpaceForDocument: (documentId: string) => Promise<PublicKey | null>;
@@ -49,8 +47,8 @@ export type EchoNetworkAdapterProps = {
   onCollectionStateReceived: (collectionId: string, peerId: PeerId, state: unknown) => void;
   /** Invoked when a replicator connection opens (including after reconnect). */
   onConnectionOpen?: () => void;
-  /** What a connected peer gaining access to more spaces does: re-announce it, or run this handler instead. */
-  onConnectionAuthScopeChanged: 'reannounce-peer' | ((peerId: PeerId) => void);
+  /** A connected peer gained or lost access to spaces, so every document decision for it is stale. */
+  onConnectionAuthScopeChanged: (peerId: PeerId) => void;
   monitor?: NetworkDataMonitor;
 };
 
@@ -59,13 +57,13 @@ type ConnectionEntry = {
   connection: AutomergeReplicatorConnection;
   reader: ReadableStreamDefaultReader<ReplicatorConnectionMessage>;
   writer: WritableStreamDefaultWriter<ReplicatorConnectionMessage>;
-  requestedDocuments: Set<DocumentId>;
 };
 
 /**
- * Manages a set of {@link AutomergeReplicator} instances.
+ * Manages a set of {@link AutomergeReplicator} instances: one connection per remote peer, carrying collection-sync
+ * messages and the Subduction frames {@link EchoSubductionNetwork} turns into transports.
  */
-export class EchoNetworkAdapter extends NetworkAdapter {
+export class EchoNetworkAdapter {
   private readonly _replicators = new Set<AutomergeReplicator>();
   /**
    * Remote peer id -> connection.
@@ -74,44 +72,28 @@ export class EchoNetworkAdapter extends NetworkAdapter {
   /** Peers mid-reset, whose event pair must not read as a peer leaving and rejoining (DX-1277). */
   private readonly _resettingTransports = new Set<PeerId>();
   private _lifecycleState: LifecycleState = LifecycleState.CLOSED;
-  private readonly _connected = new Trigger();
-  private readonly _ready = new Trigger();
+  private _peerId: PeerId | undefined;
 
-  public readonly documentRequested = new Event<{ documentId: DocumentId; peerId: PeerId }>();
+  /** A peer's connection opened, or its transport is being re-run (see {@link isTransportResetting}). */
+  public readonly peerCandidate = new Event<PeerId>();
+  /** A peer's connection closed, or its transport is being re-run (see {@link isTransportResetting}). */
+  public readonly peerDisconnected = new Event<PeerId>();
+  public readonly subductionFrame = new Event<SubductionFrame>();
 
-  constructor(private readonly _params: EchoNetworkAdapterProps) {
-    super();
-  }
+  constructor(private readonly _params: EchoNetworkAdapterProps) {}
 
-  override isReady(): boolean {
-    return this._lifecycleState === LifecycleState.OPEN;
-  }
-
-  override whenReady(): Promise<void> {
-    return this._ready.wait();
-  }
-
-  override connect(peerId: PeerId, peerMetadata?: PeerMetadata | undefined): void {
-    this.peerId = peerId;
-    this.peerMetadata = peerMetadata;
-    this._connected.wake();
-  }
-
-  override send(message: Message): void {
-    this._send(message);
-  }
-
-  override disconnect(): void {
-    // No-op
+  /** This host's id on every replicator connection; set by {@link open}. */
+  get peerId(): PeerId | undefined {
+    return this._peerId;
   }
 
   @synchronized
-  async open(): Promise<void> {
+  async open(peerId: PeerId): Promise<void> {
     if (this._lifecycleState === LifecycleState.OPEN) {
       return;
     }
+    this._peerId = peerId;
     this._lifecycleState = LifecycleState.OPEN;
-    this._ready.wake();
   }
 
   @synchronized
@@ -125,12 +107,14 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     }
     this._replicators.clear();
 
-    this._ready.reset();
     this._lifecycleState = LifecycleState.CLOSED;
   }
 
-  async whenConnected(): Promise<void> {
-    await this._connected.wait({ timeout: 10_000 });
+  /** Peers with an open connection. */
+  get connectedPeers(): PeerId[] {
+    return Array.from(this._connections.entries())
+      .filter(([, entry]) => entry.isOpen)
+      .map(([peerId]) => peerId);
   }
 
   /** True while {@link _onConnectionTransportReset} is emitting for `peerId`; see that method. */
@@ -148,12 +132,12 @@ export class EchoNetworkAdapter extends NetworkAdapter {
   @synchronized
   async addReplicator(ctx: Context, replicator: AutomergeReplicator): Promise<void> {
     invariant(this._lifecycleState === LifecycleState.OPEN);
-    invariant(this.peerId);
+    invariant(this._peerId);
     invariant(!this._replicators.has(replicator));
 
     this._replicators.add(replicator);
     await replicator.connect(ctx, {
-      peerId: this.peerId,
+      peerId: this._peerId,
       onConnectionOpen: this._onConnectionOpen.bind(this),
       onConnectionClosed: this._onConnectionClosed.bind(this),
       onConnectionAuthScopeChanged: this._onConnectionAuthScopeChanged.bind(this),
@@ -192,10 +176,22 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     return connection.connection.shouldSyncCollection(params);
   }
 
+  sendSubductionFrame(targetId: PeerId, data: Uint8Array): void {
+    invariant(this._peerId);
+    const message: SubductionConnectionMessage = {
+      type: MESSAGE_TYPE_SUBDUCTION_CONNECTION,
+      senderId: this._peerId,
+      targetId,
+      data,
+    };
+    this._send(message);
+  }
+
   queryCollectionState(collectionId: string, targetId: PeerId): void {
+    invariant(this._peerId);
     const message: CollectionQueryMessage = {
       type: 'collection-query',
-      senderId: this.peerId as PeerId,
+      senderId: this._peerId,
       targetId,
       collectionId,
     };
@@ -203,9 +199,10 @@ export class EchoNetworkAdapter extends NetworkAdapter {
   }
 
   sendCollectionState(collectionId: string, targetId: PeerId, state: unknown): void {
+    invariant(this._peerId);
     const message: CollectionStateMessage = {
       type: 'collection-state',
-      senderId: this.peerId as PeerId,
+      senderId: this._peerId,
       targetId,
       collectionId,
       state,
@@ -224,16 +221,15 @@ export class EchoNetworkAdapter extends NetworkAdapter {
       .filter(isNonNullable);
   }
 
-  private _send(message: Message): void {
+  private _send(message: CollectionQueryMessage | CollectionStateMessage | SubductionConnectionMessage): void {
     const connectionEntry = this._connections.get(message.targetId);
     if (!connectionEntry) {
       throw new PeerNotFoundError({ context: { peerId: message.targetId } });
     }
 
-    // TODO(dmaretskyi): Find a way to enforce backpressure on AM-repo.
     const start = Date.now();
     connectionEntry.writer
-      .write(message as ReplicatorConnectionMessage)
+      .write(message)
       .then(() => {
         this._params.monitor?.recordMessageSent(message, Date.now() - start);
       })
@@ -254,7 +250,6 @@ export class EchoNetworkAdapter extends NetworkAdapter {
       connection,
       reader: connection.readable.getReader(),
       writer: connection.writable.getWriter(),
-      requestedDocuments: new Set(),
     };
 
     this._connections.set(connection.peerId as PeerId, connectionEntry);
@@ -263,13 +258,12 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     queueMicrotask(async () => {
       try {
         while (true) {
-          // TODO(dmaretskyi): Find a way to enforce backpressure on AM-repo.
           const { done, value } = await connectionEntry.reader.read();
           if (done) {
             break;
           }
 
-          this._onMessage(connectionEntry, value as Message);
+          this._onMessage(connectionEntry, value);
         }
       } catch (err) {
         if (connectionEntry.isOpen) {
@@ -279,26 +273,23 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     });
 
     log('emit peer-candidate', { peerId: connection.peerId });
-    this._emitPeerCandidate(connection);
+    this.peerCandidate.emit(connection.peerId as PeerId);
     this._params.monitor?.recordPeerConnected(connection.peerId);
     this._params.onConnectionOpen?.();
   }
 
-  private _onMessage(connectionEntry: ConnectionEntry, message: Message): void {
-    const amMessage = message as ReplicatorConnectionMessage;
-    if (amMessage.type === 'request') {
-      this.documentRequested.emit({
-        documentId: amMessage.documentId as DocumentId,
-        peerId: connectionEntry.connection.peerId as PeerId,
-      });
-    }
-
+  private _onMessage(connectionEntry: ConnectionEntry, message: ReplicatorConnectionMessage): void {
     if (isCollectionQueryMessage(message)) {
       this._params.onCollectionStateQueried(message.collectionId, message.senderId);
     } else if (isCollectionStateMessage(message)) {
       this._params.onCollectionStateReceived(message.collectionId, message.senderId, message.state);
+    } else if (message.type === MESSAGE_TYPE_SUBDUCTION_CONNECTION) {
+      // The connection is the sender: a frame claiming another peer must not reach that peer's transport.
+      if (message.data?.length > 0 && message.senderId === connectionEntry.connection.peerId) {
+        this.subductionFrame.emit({ peerId: message.senderId, data: message.data });
+      }
     } else {
-      this.emit('message', message);
+      log('dropping a message no subsystem handles', { type: message.type });
     }
     this._params.monitor?.recordMessageReceived(message);
   }
@@ -309,7 +300,7 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     invariant(entry);
 
     entry.isOpen = false;
-    this.emit('peer-disconnected', { peerId: connection.peerId as PeerId });
+    this.peerDisconnected.emit(connection.peerId as PeerId);
     this._params.monitor?.recordPeerDisconnected(connection.peerId);
 
     void entry.writer.abort().catch((err) => log.catch(err));
@@ -318,26 +309,16 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     this._connections.delete(connection.peerId as PeerId);
   }
 
-  /**
-   * Trigger doc-synchronizer shared documents set recalculation. Happens on peer-candidate.
-   * TODO(y): replace with a proper API call when sharePolicy update becomes supported by automerge-repo
-   */
   private _onConnectionAuthScopeChanged(connection: AutomergeReplicatorConnection): void {
     log('Connection auth scope changed', { peerId: connection.peerId });
-    const entry = this._connections.get(connection.peerId as PeerId);
-    invariant(entry);
-    if (this._params.onConnectionAuthScopeChanged !== 'reannounce-peer') {
-      this._params.onConnectionAuthScopeChanged(connection.peerId as PeerId);
-      return;
-    }
-    this.emit('peer-disconnected', { peerId: connection.peerId as PeerId });
-    this._emitPeerCandidate(connection);
+    invariant(this._connections.has(connection.peerId as PeerId));
+    this._params.onConnectionAuthScopeChanged(connection.peerId as PeerId);
   }
 
   /**
    * Re-run the peer's transport handshake without closing the connection (DX-1275). The event pair
-   * is the only thing that drives `AdapterConnections` to rebuild a subduction transport; the mark
-   * covers exactly this pair, since both emissions are synchronous.
+   * is what drives {@link EchoSubductionNetwork} to rebuild the peer's transport; the mark covers
+   * exactly this pair, since both emissions are synchronous.
    */
   private _onConnectionTransportReset(connection: AutomergeReplicatorConnection): boolean {
     const peerId = connection.peerId as PeerId;
@@ -350,27 +331,11 @@ export class EchoNetworkAdapter extends NetworkAdapter {
     log('resetting connection transport', { peerId });
     this._resettingTransports.add(peerId);
     try {
-      this.emit('peer-disconnected', { peerId });
-      this._emitPeerCandidate(connection);
+      this.peerDisconnected.emit(peerId);
+      this.peerCandidate.emit(peerId);
     } finally {
       this._resettingTransports.delete(peerId);
     }
     return true;
   }
-
-  private _emitPeerCandidate(connection: AutomergeReplicatorConnection): void {
-    this.emit('peer-candidate', {
-      peerId: connection.peerId as PeerId,
-      peerMetadata: createEchoPeerMetadata(),
-    });
-  }
 }
-
-export const createEchoPeerMetadata = (): PeerMetadata =>
-  ({
-    // TODO(dmaretskyi): Refactor this.
-    dxos_peerSource: 'EchoNetworkAdapter',
-  }) as any;
-
-export const isEchoPeerMetadata = (metadata: PeerMetadata): boolean =>
-  (metadata as any)?.dxos_peerSource === 'EchoNetworkAdapter';

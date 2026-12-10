@@ -69,7 +69,7 @@ Our app keeps all its records in one space, called Contacts, which step 4 opens.
 
    - `vite-plugin-wasm` in `plugins` and in `worker.plugins`, so both can import WebAssembly.
    - `build.target: 'esnext'`, because the WebAssembly modules load with top-level `await`.
-   - `optimizeDeps.exclude` for `@dxos/wa-sqlite`, `@automerge/automerge` and `@automerge/automerge-subduction`.
+   - `optimizeDeps.exclude` for `@dxos/wa-sqlite`, `@automerge/automerge` and `@automerge/subduction`.
      Vite's pre-bundling would move their WebAssembly files away from the code that loads them.
    - `optimizeDeps.include` for the CommonJS modules that only the database worker imports. Vite's dependency scan
      starts from the page, so it does not find them. The worker cannot import a CommonJS module that Vite has not

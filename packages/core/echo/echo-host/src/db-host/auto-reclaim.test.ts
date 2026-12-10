@@ -15,7 +15,7 @@ import { type DatabaseDirectory, SpaceDocVersion } from '@dxos/echo-protocol';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { SpaceId } from '@dxos/keys';
 
-import { documentIdToSedimentreeIdHex } from '../automerge/index.ts';
+import { documentIdToSedimentreeIdHex, sedimentreeKeyPrefixes } from '../automerge/index.ts';
 import { createTestSqliteRuntime } from '../testing/index.ts';
 import { EchoHost } from './echo-host.ts';
 
@@ -30,26 +30,16 @@ const setup = async () => {
 
   const spaceId = SpaceId.random();
 
-  const countHeads = (documentId: DocumentId) =>
-    RuntimeProvider.runPromise(runtime)(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ n: number }>`
-          SELECT COUNT(*) AS n FROM automerge_heads WHERE document_id = ${documentId}
-        `;
-        return Number(rows[0].n);
-      }),
-    );
+  const countHeads = async (documentId: DocumentId) =>
+    (await host.automergeHost.getStoredHeads([documentId]))[0] === undefined ? 0 : 1;
 
   const countChunks = (documentId: DocumentId) =>
     RuntimeProvider.runPromise(runtime)(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const glob = `${documentId}-*`;
-        const subduction = `subduction-*-${documentIdToSedimentreeIdHex(documentId)}*`;
+        const [records, marker] = sedimentreeKeyPrefixes(documentIdToSedimentreeIdHex(documentId));
         const rows = yield* sql<{ n: number }>`
-          SELECT COUNT(*) AS n FROM automerge_chunks
-          WHERE key = ${documentId} OR key GLOB ${glob} OR key GLOB ${subduction}
+          SELECT COUNT(*) AS n FROM automerge_chunks WHERE key = ${marker} OR key GLOB ${`${records}*`}
         `;
         return Number(rows[0].n);
       }),
@@ -171,8 +161,9 @@ describe('automatic reclamation', () => {
   });
 
   // A wipe interrupted partway is unrecoverable rather than merely incomplete: the orphan scan
-  // enumerates the heads table, so chunks that outlive their heads row can never be found again.
-  // The wipe therefore commits as one transaction, and a failure must leave the document whole.
+  // enumerates the trees the engine lists by their id markers, so records that outlive their marker
+  // can never be found again. The wipe therefore commits as one transaction before the engine forgets
+  // the tree, and a failure must leave the document whole.
   test('a failed wipe leaves the document intact', async () => {
     const { host, spaceId, countChunks, countHeads, createRoot, linkObject } = await setup();
 
@@ -183,8 +174,8 @@ describe('automatic reclamation', () => {
     expect(chunksBefore).toBeGreaterThan(0);
     expect(await countHeads(target)).toEqual(1);
 
-    // Fails after the heads row is deleted but before the chunk ranges are — the window that
-    // strands chunks if the two are not committed together.
+    // Fails on the first range removed — the window that strands records if the marker and the
+    // records are not committed together.
     const { storage } = host.automergeHost;
     const removeRangeEffect = storage.removeRangeEffect.bind(storage);
     storage.removeRangeEffect = () =>

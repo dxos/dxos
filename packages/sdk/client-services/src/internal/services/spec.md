@@ -52,7 +52,7 @@ Status: `done` | `todo`
 | Component                      | Tag                              | Layer                                                                    | Options                  | Requirements                                                                   | Status |
 | ------------------------------ | -------------------------------- | ------------------------------------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------ | ------ |
 | `SpaceManager`                 | `SpaceManagerService`            | `SpaceManagerLayer({ disableP2pReplication? })`                          | `disableP2pReplication?` | `HypercoreStoreService`, `SwarmNetworkManagerService`, `IMetadataStoreService` | done   |
-| `EchoHost`                     | `EchoHostService`                | `EchoHostLayer({ ...callbacks, useSubduction?, assignQueuePositions? })` | callbacks, flags         | `SqlClient`                                                                    | done   |
+| `EchoHost`                     | `EchoHostService`                | `EchoHostLayer({ ...callbacks, assignQueuePositions? })`                 | callbacks, flags         | `SqlClient`                                                                    | done   |
 | `MeshEchoReplicator`           | `AutomergeReplicatorService`     | `MeshEchoReplicatorLayer()`                                              | —                        | —                                                                              | done   |
 | `EchoEdgeSubductionReplicator` | `EdgeAutomergeReplicatorService` | `EchoEdgeSubductionReplicatorLayer({ disableSharePolicy? })`             | `disableSharePolicy?`    | `EdgeConnectionService`, `EdgeHttpClientService`                               | done   |
 
@@ -91,7 +91,7 @@ const ServiceContextLive = Layer.mergeAll(
   HypercoreFactoryLayer({ hypercore: { valueEncoding, stats: true } }),
   HypercoreStoreLayer(),
   SpaceManagerLayer({ disableP2pReplication }),
-  EchoHostLayer({ peerIdProvider, getSpaceKeyByRootDocumentId, syncFeed, useSubduction }),
+  EchoHostLayer({ peerIdProvider, getSpaceKeyByRootDocumentId, syncFeed }),
   // ...identity, invitations, data-space layers
 ).pipe(Layer.provideMerge(sqliteLayer));
 ```

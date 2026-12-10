@@ -22,7 +22,7 @@ import { mergeCandidates } from './merge-core.ts';
 
 /**
  * The document surface a merge needs — structurally satisfied by the host's `DocumentLease`
- * (whose disposal the merge honors) and by a bare `DocHandle` in tests.
+ * (whose disposal the merge honors) and by an in-memory document in tests.
  */
 export type MergeDocumentRef = {
   readonly documentId: DocumentId;

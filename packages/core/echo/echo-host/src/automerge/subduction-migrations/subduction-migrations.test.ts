@@ -3,43 +3,46 @@
 //
 
 import * as A from '@automerge/automerge';
-import { initSubduction } from '@automerge/automerge-repo';
+import { type DocumentId } from '@automerge/automerge-repo';
+import { SubductionBackend } from '@automerge/automerge-repo-subduction';
 import {
-  BlobMeta,
-  CommitId,
-  CommitInput,
-  CommitWithBlob,
-  Fragment,
-  FragmentInput,
-  FragmentWithBlob,
-  LooseCommit,
-  MemorySigner,
-  SedimentreeId,
-  type SedimentreeStorage,
-  SignedFragment,
-  SignedLooseCommit,
+  type AddBatch,
+  type FragmentInput,
   Subduction,
-} from '@automerge/automerge-subduction';
-import bs58check from 'bs58check';
+  createMemorySigner,
+  createMemoryStorage,
+} from '@automerge/subduction';
+import { create, toBinary } from '@bufbuild/protobuf';
 import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, onTestFinished, test } from 'vitest';
+import { describe, onTestFinished, test } from 'vitest';
 
 import { Context } from '@dxos/context';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
+import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
+import { HeadsSchema } from '@dxos/protocols/buf/dxos/echo/query_pb';
 
 import { type TestSqliteRuntime, createTestSqliteRuntime } from '../../testing/index.ts';
 import { AutomergeHost } from '../automerge-host.ts';
-import { SqliteStorageAdapter, SUBDUCTION_PREFIX } from '../sqlite-storage-adapter.ts';
-import { deleteRemoteHeads } from './0001_delete_remote_heads.ts';
+import { documentIdToSedimentreeIdHex, sedimentreeHexToDocumentId } from '../sedimentree-ids.ts';
+import { SqliteStorageAdapter, SUBDUCTION_TREES_PREFIX } from '../sqlite-storage-adapter.ts';
+import { REMOTE_HEADS_PREFIX, deleteRemoteHeads } from './0001_delete_remote_heads.ts';
 import {
   parseSignedFragmentRecord,
+  repairSelfCheckpointedFragments,
   selfCheckpointedFragments,
   selfCheckpointRepair,
 } from './0002_self_checkpointed_fragments.ts';
-import { type Migration, runMigrations } from './index.ts';
+import { importClassicalDocuments } from './0003_import_classical_documents.ts';
+import {
+  type Migration,
+  type MigrationContext,
+  type WithMigrationEngine,
+  migrationEngine,
+  runMigrations,
+} from './index.ts';
 
 /**
  * What a client on `@automerge/automerge` 3.3.2 stored for one synthetic document, produced by that
@@ -61,30 +64,26 @@ const fixture: OldClientFixture = JSON.parse(
   readFileSync(new URL('./fixtures/automerge-3.3.2-fragments.json', import.meta.url), 'utf8'),
 );
 
+/** Checkpoints are stored as 12-byte id prefixes. */
+const checkpointOf = (commitId: string): string => commitId.slice(0, 24);
+
 /**
  * The data migrations `AutomergeHost.open()` runs over the Subduction records in `automerge_chunks`,
  * and the runner that records them in `automerge_subduction_migrations`. Fixtures are synthetic
  * documents and ids.
  */
 describe('subduction migrations', () => {
-  beforeAll(async () => {
-    await initSubduction();
-  });
-
   const setup = async () => {
     const { runtime, dispose } = createTestSqliteRuntime();
     const adapter = new SqliteStorageAdapter({ runtime });
-    await adapter.open();
     await RuntimeProvider.runPromise(runtime)(adapter.migrate);
-    onTestFinished(async () => {
-      await adapter.close();
-      await dispose();
-    });
-    return { runtime, adapter };
+    onTestFinished(() => dispose());
+    const context: MigrationContext = { storage: adapter, withEngine: migrationEngine(adapter, createMemorySigner()) };
+    return { runtime, adapter, context };
   };
 
   const openHost = async (runtime: TestSqliteRuntime['runtime']) => {
-    const host = new AutomergeHost({ runtime, useSubduction: true });
+    const host = new AutomergeHost({ runtime });
     await host.open();
     onTestFinished(async () => {
       if (host.isOpen) {
@@ -92,6 +91,13 @@ describe('subduction migrations', () => {
       }
     });
     return host;
+  };
+
+  const loadText = async (host: AutomergeHost, documentId: DocumentId) => {
+    const lease = await host.loadDoc<{ text: string }>(Context.default(), documentId);
+    invariant(lease);
+    await lease.waitUntilReady();
+    return { text: lease.doc().text, heads: A.getHeads(lease.doc()) };
   };
 
   const applied = (runtime: TestSqliteRuntime['runtime'], name: string) =>
@@ -105,12 +111,12 @@ describe('subduction migrations', () => {
       }),
     );
 
-  /** Empties the ledger, as a profile from before it existed has none. */
-  const forgetMigrations = (runtime: TestSqliteRuntime['runtime']) =>
+  /** Drops a migration's ledger row, as a profile from before that migration existed has none. */
+  const forgetMigration = (runtime: TestSqliteRuntime['runtime'], name: string) =>
     RuntimeProvider.runPromise(runtime)(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM automerge_subduction_migrations`;
+        yield* sql`DELETE FROM automerge_subduction_migrations WHERE name = ${name}`;
       }),
     );
 
@@ -123,10 +129,8 @@ describe('subduction migrations', () => {
       },
     });
 
-    test('runs unrecorded migrations in order, records the complete ones, and stops at a throw', async () => {
-      const { runtime, adapter } = await setup();
-      const subduction = new Subduction({ signer: MemorySigner.generate(), storage: memoryStorage() });
-      const context = { storage: adapter, subduction };
+    test('runs unrecorded migrations in order, records the complete ones, and stops at a throw', async ({ expect }) => {
+      const { runtime, context } = await setup();
       const ran: string[] = [];
       const migrations = [
         migration('0001_first', true, ran),
@@ -148,96 +152,111 @@ describe('subduction migrations', () => {
       await runMigrations(context, migrations.slice(0, 3));
       expect(ran).toEqual(['0002_partial']);
     });
+
+    test('an engine of its own persists what the work wrote before it resolves', async ({ expect }) => {
+      const { adapter, context } = await setup();
+      const doc = A.from({ text: 'written' });
+      const documentId = randomDocumentId();
+
+      await context.withEngine(({ repo }) => repo.import(A.save(doc), { docId: documentId }));
+
+      expect(await headsSeenBy(adapter)).toEqual([
+        { id: documentIdToSedimentreeIdHex(documentId), heads: A.getHeads(doc) },
+      ]);
+      await expect(
+        context.withEngine(async () => {
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
+    });
   });
 
   describe('0001_delete_remote_heads', () => {
     const remoteHeads = ['sid1', 'sid2'].flatMap((sedimentreeId) =>
-      ['peerA', 'peerB'].map((peerId) => [SUBDUCTION_PREFIX, 'remote-heads', sedimentreeId, peerId]),
+      ['peerA', 'peerB'].map((peerId) => `${REMOTE_HEADS_PREFIX}${sedimentreeId}-${peerId}`),
     );
-    const unrelated = [
-      [SUBDUCTION_PREFIX, 'ids', 'sid1'],
-      [SUBDUCTION_PREFIX, 'commits', 'sid1', 'commit1'],
-      ['doc1', 'incremental', 'hash1'],
-    ];
+    const unrelated = ['subduction-remote%2DheadsX-sid1-peerA', 'doc1-incremental-hash1'];
 
-    test('deletes the stored remote heads once, on the first open', async () => {
+    test('deletes the stored remote heads once, on the first open', async ({ expect }) => {
       const { runtime, adapter } = await setup();
       const marker = new Uint8Array([1]);
-      for (const key of [...remoteHeads, ...unrelated]) {
-        await adapter.save(key, marker);
-      }
+      await adapter.saveBatch([...remoteHeads, ...unrelated].map((key) => [key, marker]));
 
       const host = await openHost(runtime);
-      expect(await adapter.loadRange([SUBDUCTION_PREFIX, 'remote-heads'])).toEqual([]);
-      for (const key of unrelated) {
-        expect(await adapter.load(key), key.join('/')).toEqual(marker);
-      }
+      expect(await adapter.list(REMOTE_HEADS_PREFIX)).toEqual([]);
+      expect(await adapter.loadMany(unrelated)).toEqual(unrelated.map(() => marker));
       expect(await applied(runtime, deleteRemoteHeads.name)).toBe(true);
-      expect(await applied(runtime, selfCheckpointedFragments.name)).toBe(true);
       await host.close();
 
-      // Recorded: records written after the first open are the live cache, and stay.
-      for (const key of remoteHeads) {
-        await adapter.save(key, marker);
-      }
+      // Recorded, so a later open does not sweep the table again.
+      await adapter.saveBatch(remoteHeads.map((key) => [key, marker]));
       await openHost(runtime);
-      expect(await adapter.loadRange([SUBDUCTION_PREFIX, 'remote-heads'])).toHaveLength(remoteHeads.length);
+      expect(await adapter.list(REMOTE_HEADS_PREFIX)).toHaveLength(remoteHeads.length);
     });
   });
 
   describe('0002_self_checkpointed_fragments', () => {
-    /** A fragment-only document: its whole history in one blob, the old self-checkpointed shape. */
+    /** A fragment-only document: its whole history in one blob. */
     const syntheticDocument = () => {
       let doc = A.from<{ text: string }>({ text: 'one' });
-      doc = A.change(doc, (draft) => {
-        draft.text = 'two';
-      });
-      doc = A.change(doc, (draft) => {
-        draft.text = 'three';
-      });
+      for (const text of ['two', 'three']) {
+        doc = A.change(doc, (draft) => {
+          draft.text = text;
+        });
+      }
       const [head] = A.getHeads(doc);
-      return { doc, headBytes: hexToBytes(head), blob: A.save(doc) };
+      return { doc, head, blob: A.save(doc) };
     };
 
-    test('rewrites the stored fragment on open; the engine then lists the head and serves the same bytes', async () => {
+    /** The shape every client on `@automerge/automerge` < 3.5 wrote: the head listed as its own checkpoint. */
+    const oldShape = ({ head, blob }: { head: string; blob: Uint8Array }): FragmentInput => ({
+      head,
+      boundary: [],
+      checkpoints: [checkpointOf(head)],
+      blob,
+    });
+
+    test('rewrites the stored fragment on open; the engine then lists the head and serves the same bytes', async ({
+      expect,
+    }) => {
       const { runtime, adapter } = await setup();
-      const { doc, headBytes, blob } = syntheticDocument();
-      const sedimentreeBytes = padTo32(PublicKey.random().asUint8Array().slice(0, 16));
-      const planted = await plantOldShapeFragment(adapter, { sedimentreeBytes, headBytes, blob });
+      const { doc, head, blob } = syntheticDocument();
+      const tree = randomTree();
+      const { signedKey, blobKey } = fragmentKeys(tree, head);
+      await plantRecords(adapter, tree, { fragments: [oldShape({ head, blob })] });
+      const [planted] = await adapter.loadMany([signedKey]);
 
       // Before: the stored records yield no head.
-      expect(await headsSeenBy(adapter)).toEqual([{ id: bytesToHex(sedimentreeBytes), heads: [] }]);
+      expect(await headsSeenBy(adapter)).toEqual([{ id: tree, heads: [] }]);
 
       const host = await openHost(runtime);
 
-      // The record chunk was replaced under its key with the valid shape; the blob chunk is untouched.
-      const rewritten = await adapter.load(planted.fragmentKey);
-      expect(rewritten).toBeDefined();
-      expect(rewritten).not.toEqual(planted.signed);
-      const record = parseSignedFragmentRecord(rewritten!);
-      expect(record?.head).toEqual(headBytes);
+      // The record was replaced under its key with the valid shape; the blob is untouched.
+      const [rewritten, storedBlob] = await adapter.loadMany([signedKey, blobKey]);
+      invariant(rewritten);
+      expect(rewritten).not.toEqual(planted);
+      const record = parseSignedFragmentRecord(rewritten);
+      expect(record?.head).toEqual(hexToBytes(head));
       expect(record?.boundary).toEqual([]);
       expect(record?.checkpoints).toEqual([]);
-      expect(selfCheckpointRepair(rewritten!)).toBeUndefined();
-      expect(await adapter.load(planted.blobKey)).toEqual(blob);
+      expect(selfCheckpointRepair(rewritten)).toBeUndefined();
+      expect(storedBlob).toEqual(blob);
       expect(await applied(runtime, selfCheckpointedFragments.name)).toBe(true);
 
       // After: the host's own engine and a fresh one over the rows both report the head, and the
-      // engine hands out the very blob that was stored — the document it carries is unchanged.
-      const subduction = await host.subduction;
-      const allHeads = await subduction.getAllHeads();
-      expect(allHeads.map((entry) => entry.heads.map((head) => head.toHexString()))).toEqual([[bytesToHex(headBytes)]]);
-      expect(await headsSeenBy(adapter)).toEqual([
-        { id: bytesToHex(sedimentreeBytes), heads: [bytesToHex(headBytes)] },
-      ]);
-      const blobs = await subduction.getBlobs(SedimentreeId.fromBytes(sedimentreeBytes));
+      // engine hands out the very blob that was stored: the document it carries is unchanged.
+      expect(await host.subduction.getAllHeads()).toEqual([{ id: tree, heads: [head] }]);
+      expect(await headsSeenBy(adapter)).toEqual([{ id: tree, heads: [head] }]);
+      const blobs = await host.subduction.getBlobs(tree);
       expect(blobs).toEqual([blob]);
       const loaded = A.load<{ text: string }>(blobs[0]);
       expect(loaded.text).toEqual('three');
       expect(A.getHeads(loaded)).toEqual(A.getHeads(doc));
     });
 
-    test('a document the host wrote reopens unchanged, with the head the old fragment hid restored', async () => {
+    test('a document the host wrote reopens unchanged, with the head the old fragment hid restored', async ({
+      expect,
+    }) => {
       const { runtime, adapter } = await setup();
       const host = await openHost(runtime);
       const created = await host.createDoc<{ text: string }>({ text: 'first' });
@@ -245,77 +264,83 @@ describe('subduction migrations', () => {
         draft.text = 'second';
       });
       await host.flush(Context.default());
-      const url = created.url;
       const documentId = created.documentId;
-      const doc = created.doc()!;
+      const doc = created.doc();
       const [head] = A.getHeads(doc);
-      const sedimentreeBytes = padTo32(bs58check.decode(documentId));
+      const tree = documentIdToSedimentreeIdHex(documentId);
       await host.close();
 
-      // A pre-3.5 client's fragment over the same history, at the document's head: the loose
-      // commits the host stored are valid, but the fragment's own checkpoint hides the head. The
-      // ledger is cleared with it: a profile that build wrote has no ledger yet.
-      await plantOldShapeFragment(adapter, { sedimentreeBytes, headBytes: hexToBytes(head), blob: A.save(doc) });
-      await forgetMigrations(runtime);
+      // A pre-3.5 client's fragment over the same history, at the document's head: the loose commits
+      // the host stored are valid, but the fragment's own checkpoint hides the head.
+      await plantRecords(adapter, tree, { fragments: [oldShape({ head, blob: A.save(doc) })] });
       const [before] = await headsSeenBy(adapter);
       expect(before.heads).not.toContain(head);
 
       const reopened = await openHost(runtime);
-      const lease = await reopened.loadDoc<{ text: string }>(Context.default(), url);
-      expect(lease).not.toBeNull();
-      await lease!.waitUntilReady();
-      expect(lease!.doc()?.text).toEqual('second');
-      expect(A.getHeads(lease!.doc()!)).toEqual([head]);
-      const allHeads = await (await reopened.subduction).getAllHeads();
-      const entry = allHeads.find((candidate) => candidate.id.toString() === bytesToHex(sedimentreeBytes));
-      expect(entry?.heads.map((commitId) => commitId.toHexString())).toEqual([head]);
+      expect(await loadText(reopened, documentId)).toEqual({ text: 'second', heads: [head] });
+      const entry = (await reopened.subduction.getAllHeads()).find(({ id }) => id === tree);
+      expect(entry?.heads).toEqual([head]);
     });
 
-    test('a second open changes nothing', async () => {
+    test('a second open changes nothing', async ({ expect }) => {
       const { runtime, adapter } = await setup();
-      const { headBytes, blob } = syntheticDocument();
-      const sedimentreeBytes = padTo32(PublicKey.random().asUint8Array().slice(0, 16));
-      const planted = await plantOldShapeFragment(adapter, { sedimentreeBytes, headBytes, blob });
+      const { head, blob } = syntheticDocument();
+      const tree = randomTree();
+      const { signedKey, blobKey } = fragmentKeys(tree, head);
+      await plantRecords(adapter, tree, { fragments: [oldShape({ head, blob })] });
 
       const host = await openHost(runtime);
-      const rewritten = await adapter.load(planted.fragmentKey);
+      const [rewritten] = await adapter.loadMany([signedKey]);
       await host.close();
 
       await openHost(runtime);
-      expect(await adapter.load(planted.fragmentKey)).toEqual(rewritten);
-      expect(await adapter.load(planted.blobKey)).toEqual(blob);
+      expect(await adapter.loadMany([signedKey, blobKey])).toEqual([rewritten, blob]);
     });
 
     // The migration is recorded once, but the shape keeps arriving: clients on automerge < 3.5 still write it, and a
     // peer forwards a fragment with the signature it was received with. Stored as received, it would be uploaded to
     // the next empty EDGE store on its own sync, where it hides the document's head again.
-    test('rewrites an old-shape fragment received after the migration was recorded, on the next open', async () => {
+    test('rewrites an old-shape fragment received after the migration was recorded, on the next open', async ({
+      expect,
+    }) => {
       const { runtime, adapter } = await setup();
       const host = await openHost(runtime);
       expect(await applied(runtime, selfCheckpointedFragments.name)).toBe(true);
       await host.close();
 
-      const { headBytes, blob } = syntheticDocument();
-      const sedimentreeBytes = padTo32(PublicKey.random().asUint8Array().slice(0, 16));
-      const planted = await plantOldShapeFragment(adapter, { sedimentreeBytes, headBytes, blob });
+      const { head, blob } = syntheticDocument();
+      const tree = randomTree();
+      await plantRecords(adapter, tree, { fragments: [oldShape({ head, blob })] });
 
       await openHost(runtime);
-      const rewritten = await adapter.load(planted.fragmentKey);
-      expect(selfCheckpointRepair(rewritten!)).toBeUndefined();
-      expect(await headsSeenBy(adapter)).toEqual([
-        { id: bytesToHex(sedimentreeBytes), heads: [bytesToHex(headBytes)] },
-      ]);
+      const [rewritten] = await adapter.loadMany([fragmentKeys(tree, head).signedKey]);
+      invariant(rewritten);
+      expect(selfCheckpointRepair(rewritten)).toBeUndefined();
+      expect(await headsSeenBy(adapter)).toEqual([{ id: tree, heads: [head] }]);
     });
 
     // What a client on @automerge/automerge 3.3.2 stored for a document whose last edit closed a
     // fragment: one fragment at the document's head listing itself as a checkpoint, produced by
     // that version's own `getFragmentMetadata` / `bundleFragmentMetadata` (see the fixture).
-    test('rewrites the fragments a client on automerge 3.3.2 stored, and the document survives', async () => {
+    test('rewrites the fragments a client on automerge 3.3.2 stored, and the document survives', async ({ expect }) => {
       const { runtime, adapter } = await setup();
-      const sedimentreeBytes = padTo32(hexToBytes(fixture.documentIdBytesHex));
+      const tree = bytesToHex(padTo32(hexToBytes(fixture.documentIdBytesHex)));
       const [head] = fixture.heads;
       expect(fixture.fragments.some((fragment) => fragment.checkpoints.includes(fragment.head))).toBe(true);
-      const planted = await plantOldClientRecords(adapter, sedimentreeBytes);
+      const fromBase64 = (encoded: string) => Uint8Array.from(Buffer.from(encoded, 'base64'));
+      await plantRecords(adapter, tree, {
+        commits: fixture.commits.map((commit) => ({
+          head: commit.id,
+          parents: commit.parents,
+          blob: fromBase64(commit.bytes),
+        })),
+        fragments: fixture.fragments.map((fragment) => ({
+          head: fragment.head,
+          boundary: fragment.boundary,
+          checkpoints: fragment.checkpoints.map(checkpointOf),
+          blob: fromBase64(fragment.bytes),
+        })),
+      });
 
       // Before: the document's head is missing, so it would be reported missing on the remote.
       const [before] = await headsSeenBy(adapter);
@@ -323,20 +348,22 @@ describe('subduction migrations', () => {
 
       const host = await openHost(runtime);
 
-      for (const { fragmentKey, blobKey, bytes, checkpoints } of planted.fragments) {
-        const rewritten = await adapter.load(fragmentKey);
-        expect(selfCheckpointRepair(rewritten!)).toBeUndefined();
-        const record = parseSignedFragmentRecord(rewritten!);
-        expect(record?.checkpoints).toEqual(checkpoints.map((id) => hexToBytes(id).slice(0, 12)));
-        expect(await adapter.load(blobKey)).toEqual(bytes);
+      for (const fragment of fixture.fragments) {
+        const { signedKey, blobKey } = fragmentKeys(tree, fragment.head);
+        const [rewritten, blob] = await adapter.loadMany([signedKey, blobKey]);
+        invariant(rewritten);
+        expect(selfCheckpointRepair(rewritten)).toBeUndefined();
+        const kept = fragment.checkpoints.filter((id) => id !== fragment.head && !fragment.boundary.includes(id));
+        expect(parseSignedFragmentRecord(rewritten)?.checkpoints).toEqual(
+          kept.map((id) => hexToBytes(checkpointOf(id))),
+        );
+        expect(blob).toEqual(fromBase64(fragment.bytes));
       }
-      const subduction = await host.subduction;
-      const allHeads = await subduction.getAllHeads();
-      expect(allHeads.map((entry) => entry.heads.map((commitId) => commitId.toHexString()))).toEqual([[head]]);
+      expect(await host.subduction.getAllHeads()).toEqual([{ id: tree, heads: [head] }]);
 
       // The stored history still loads to the document the old client had.
       let loaded = A.init<{ text: string }>();
-      for (const blob of await subduction.getBlobs(SedimentreeId.fromBytes(sedimentreeBytes))) {
+      for (const blob of await host.subduction.getBlobs(tree)) {
         loaded = A.loadIncremental(loaded, blob);
       }
       expect(loaded.text).toEqual(fixture.text);
@@ -344,239 +371,272 @@ describe('subduction migrations', () => {
       expect(A.getAllChanges(loaded)).toHaveLength(fixture.changes);
     });
 
-    // A loaded tree keeps one in-memory fragment per head, the lower digest, and the digest
-    // depends only on the fragment payload — so for about half of all document ids the old
-    // fragment would win over its rewrite for the rest of the session. A document id where it
-    // does is mined here, and the host is then shown to report the head anyway: the rewrite
-    // landed before the engine loaded the tree.
-    test('runs before the engine loads the tree', async () => {
+    // A loaded tree keeps the fragment it holds for a head, so the rewrite is invisible to any engine that read the
+    // tree before it: the repair has to land before the host's engine exists.
+    // Between two fragments with the same head the engine keeps one by a content tie-break, whatever the order they
+    // arrive in, so the test picks content for which it keeps the old one: a serving engine then misses the rewrite.
+    test('an engine that loaded the tree misses the rewrite; the host, whose engine comes after it, does not', async ({
+      expect,
+    }) => {
+      const storage = createMemoryStorage();
+      const tree = randomTree();
+      let candidate: { head: string; blob: Uint8Array } | undefined;
+      for (let attempt = 0; attempt < 64 && !candidate; attempt++) {
+        const { head, blob } = syntheticDocument();
+        const probe = new Subduction({ signer: createMemorySigner(), storage: createMemoryStorage() });
+        await probe.add(tree, { fragments: [oldShape({ head, blob })] }, { sync: 'localOnly' });
+        await probe.add(tree, { fragments: [{ head, boundary: [], checkpoints: [], blob }] }, { sync: 'localOnly' });
+        if (((await probe.getHeads(tree)) ?? []).length === 0) {
+          candidate = { head, blob };
+        }
+      }
+      invariant(candidate, 'no content for which the engine keeps the held fragment');
+      const { head, blob } = candidate;
+
+      const engine = new Subduction({ signer: createMemorySigner(), storage });
+      await engine.add(tree, { fragments: [oldShape({ head, blob })] }, { sync: 'localOnly' });
+      await engine.add(tree, { fragments: [{ head, boundary: [], checkpoints: [], blob }] }, { sync: 'localOnly' });
+      expect(await engine.getAllHeads()).toEqual([{ id: tree, heads: [] }]);
+      // The rewrite shares the old record's key, so storage holds only the repaired fragment.
+      const fresh = new Subduction({ signer: createMemorySigner(), storage });
+      expect(await fresh.getAllHeads()).toEqual([{ id: tree, heads: [head] }]);
+
       const { runtime, adapter } = await setup();
-      const { headBytes, blob } = syntheticDocument();
-      const sedimentreeBytes = await mineSedimentreeWhereOldFragmentWins({ headBytes, blob });
-      await plantOldShapeFragment(adapter, { sedimentreeBytes, headBytes, blob });
+      await plantRecords(adapter, tree, { fragments: [oldShape({ head, blob })] });
+      const host = await openHost(runtime);
+      expect(await host.subduction.getAllHeads()).toEqual([{ id: tree, heads: [head] }]);
+    });
+
+    test('leaves a record whose blob is missing or does not match, and builds no engine for nothing', async ({
+      expect,
+    }) => {
+      const { adapter } = await setup();
+      const { head, blob } = syntheticDocument();
+      const mismatched = randomTree();
+      const missing = randomTree();
+      await plantRecords(adapter, mismatched, { fragments: [oldShape({ head, blob })] });
+      await plantRecords(adapter, missing, { fragments: [oldShape({ head, blob })] });
+      const keys = [mismatched, missing].flatMap((tree) => Object.values(fragmentKeys(tree, head)));
+      await adapter.saveBatch([[fragmentKeys(mismatched, head).blobKey, A.save(A.from({ text: 'other' }))]]);
+      await adapter.removeBatch([fragmentKeys(missing, head).blobKey]);
+      const before = await adapter.loadMany(keys);
+
+      let engines = 0;
+      const withEngine: WithMigrationEngine = (work) => {
+        engines++;
+        return migrationEngine(adapter, createMemorySigner())(work);
+      };
+      expect(await repairSelfCheckpointedFragments(adapter, withEngine)).toEqual({
+        scanned: 2,
+        rewritten: 0,
+        skipped: 2,
+        failed: 0,
+      });
+      expect(engines).toBe(0);
+      expect(await adapter.loadMany(keys)).toEqual(before);
+    });
+  });
+
+  describe('0003_import_classical_documents', () => {
+    /** The key automerge-repo 2.x stored a document chunk under: `[<documentId>, <kind>, <hash>]` joined by `-`. */
+    const chunkKey = (documentId: DocumentId, kind: 'snapshot' | 'incremental', index: number) =>
+      `${documentId}-${kind}-${index.toString(16).padStart(8, '0')}`;
+
+    /** A snapshot of the first change and an incremental per later one, as 2.x saved a document over time. */
+    const classicalChunks = (documentId: DocumentId, texts: string[]) => {
+      let doc = A.from<{ text: string }>({ text: texts[0] });
+      const chunks: [string, Uint8Array][] = [[chunkKey(documentId, 'snapshot', 0), A.save(doc)]];
+      texts.slice(1).forEach((text, index) => {
+        doc = A.change(doc, (draft) => {
+          draft.text = text;
+        });
+        chunks.push([chunkKey(documentId, 'incremental', index + 1), A.saveIncremental(doc)]);
+      });
+      return { doc, chunks };
+    };
+
+    /** Valid chunk magic followed by bytes that fail the checksum. */
+    const corruptChunk = Uint8Array.from([0x85, 0x6f, 0x4a, 0x83, 0, 0, 0, 0, 1, 2, 3]);
+
+    /** What 2.x kept beside the chunks and nothing reads any more. */
+    const obsoleteKeys = (documentId: DocumentId) => [`${documentId}-sync%2Dstate-peer1`, 'storage%2Dadapter%2Did'];
+
+    /** The heads index 2.x kept in its own table, with the heads of each document's last classical save. */
+    const writeHeadsIndex = (runtime: TestSqliteRuntime['runtime'], heads: Record<string, string[]>) =>
+      RuntimeProvider.runPromise(runtime)(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`CREATE TABLE IF NOT EXISTS automerge_heads (document_id TEXT PRIMARY KEY, heads BLOB NOT NULL)`;
+          yield* sql`CREATE TABLE IF NOT EXISTS automerge_heads_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)`;
+          for (const [documentId, hashes] of Object.entries(heads)) {
+            const encoded = toBinary(HeadsSchema, create(HeadsSchema, { hashes }));
+            yield* sql`INSERT OR REPLACE INTO automerge_heads (document_id, heads) VALUES (${documentId}, ${encoded})`;
+          }
+        }),
+      );
+
+    const headsTables = (runtime: TestSqliteRuntime['runtime']) =>
+      RuntimeProvider.runPromise(runtime)(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'automerge_heads*' ORDER BY name
+          `;
+          return rows.map((row) => row.name);
+        }),
+      );
+
+    const nonSubductionKeys = async (adapter: SqliteStorageAdapter) =>
+      (await adapter.list('')).filter((key) => !key.startsWith('subduction/'));
+
+    test('a document held only as classical chunks opens through the host, and the 2.x state is gone', async ({
+      expect,
+    }) => {
+      const { runtime, adapter } = await setup();
+      const documentId = randomDocumentId();
+      const { doc, chunks } = classicalChunks(documentId, ['one', 'two', 'three']);
+      await adapter.saveBatch([
+        ...chunks,
+        ...obsoleteKeys(documentId).map((key): [string, Uint8Array] => [key, new Uint8Array([1])]),
+      ]);
+      await writeHeadsIndex(runtime, { [documentId]: A.getHeads(doc) });
 
       const host = await openHost(runtime);
 
-      const subduction = await host.subduction;
-      const allHeads = await subduction.getAllHeads();
-      expect(allHeads.map((entry) => entry.heads.map((head) => head.toHexString()))).toEqual([[bytesToHex(headBytes)]]);
+      expect(await loadText(host, documentId)).toEqual({ text: 'three', heads: A.getHeads(doc) });
+      expect(await nonSubductionKeys(adapter)).toEqual([]);
+      expect(await headsTables(runtime)).toEqual([]);
+      expect(await applied(runtime, importClassicalDocuments.name)).toBe(true);
+    });
+
+    // 2.x saved every change both ways, so a document whose tree is already at its classical heads needs no import.
+    test('a document whose tree stands at the indexed heads is not read, only its chunks deleted', async ({
+      expect,
+    }) => {
+      const { runtime, adapter } = await setup();
+      const documentId = randomDocumentId();
+      const host = await openHost(runtime);
+      const lease = await host.createDoc(A.from({ text: 'synced' }), { preserveHistory: true, documentId });
+      const heads = A.getHeads(lease.doc());
+      await host.flush(Context.default());
+      await host.close();
+
+      // Unreadable, so an import would fail and keep it: deleting it shows it was skipped unread.
+      await adapter.saveBatch([[chunkKey(documentId, 'incremental', 0), corruptChunk]]);
+      await writeHeadsIndex(runtime, { [documentId]: heads });
+      await forgetMigration(runtime, importClassicalDocuments.name);
+
+      const reopened = await openHost(runtime);
+
+      expect(await nonSubductionKeys(adapter)).toEqual([]);
+      expect(await headsTables(runtime)).toEqual([]);
+      expect(await applied(runtime, importClassicalDocuments.name)).toBe(true);
+      expect(await loadText(reopened, documentId)).toEqual({ text: 'synced', heads });
+    });
+
+    // A save interrupted between the two stores, or a document 2.x never synced through Subduction, leaves the two
+    // histories apart; the import keeps whatever the tree has.
+    test('a document whose tree and chunks diverged keeps both histories', async ({ expect }) => {
+      const { runtime, adapter } = await setup();
+      const documentId = randomDocumentId();
+      const base = A.from<{ items: string[] }>({ items: ['base'] });
+      const host = await openHost(runtime);
+      const lease = await host.createDoc(base, { preserveHistory: true, documentId });
+      lease.change((draft) => {
+        draft.items.push('tree');
+      });
+      await host.flush(Context.default());
+      const treeHeads = A.getHeads(lease.doc());
+      await host.close();
+
+      const classical = A.change(A.load<{ items: string[] }>(A.save(base)), (draft) => {
+        draft.items.push('classical');
+      });
+      await adapter.saveBatch([[chunkKey(documentId, 'snapshot', 0), A.save(classical)]]);
+      await writeHeadsIndex(runtime, { [documentId]: A.getHeads(classical) });
+      await forgetMigration(runtime, importClassicalDocuments.name);
+
+      const reopened = await openHost(runtime);
+
+      const merged = await reopened.loadDoc<{ items: string[] }>(Context.default(), documentId);
+      invariant(merged);
+      await merged.waitUntilReady();
+      expect([...merged.doc().items].sort()).toEqual(['base', 'classical', 'tree']);
+      expect([...A.getHeads(merged.doc())].sort()).toEqual([...treeHeads, ...A.getHeads(classical)].sort());
+      expect(await nonSubductionKeys(adapter)).toEqual([]);
+    });
+
+    test('a failed import keeps that document’s chunks and the heads index, and stays unrecorded', async ({
+      expect,
+    }) => {
+      const { runtime, adapter } = await setup();
+      const broken = randomDocumentId();
+      const healthy = randomDocumentId();
+      const { doc, chunks } = classicalChunks(healthy, ['one', 'two']);
+      const brokenKey = chunkKey(broken, 'snapshot', 0);
+      await adapter.saveBatch([[brokenKey, corruptChunk], ...chunks]);
+      await writeHeadsIndex(runtime, { [healthy]: A.getHeads(doc) });
+
+      const host = await openHost(runtime);
+
+      expect(await nonSubductionKeys(adapter)).toEqual([brokenKey]);
+      expect(await headsTables(runtime)).toEqual(['automerge_heads', 'automerge_heads_migrations']);
+      expect(await applied(runtime, importClassicalDocuments.name)).toBe(false);
+      expect(await loadText(host, healthy)).toEqual({ text: 'two', heads: A.getHeads(doc) });
+    });
+
+    test('a rerun, also after a crash before the chunks were deleted, changes nothing', async ({ expect }) => {
+      const { runtime, adapter, context } = await setup();
+      const documentId = randomDocumentId();
+      const { doc, chunks } = classicalChunks(documentId, ['one', 'two', 'three']);
+      await adapter.saveBatch(chunks);
+      await writeHeadsIndex(runtime, { [documentId]: A.getHeads(doc) });
+
+      expect(await importClassicalDocuments.run(context)).toBe(true);
+      const keys = await adapter.list('');
+      const heads = await headsSeenBy(adapter);
+      expect(heads).toEqual([{ id: documentIdToSedimentreeIdHex(documentId), heads: A.getHeads(doc) }]);
+
+      // The chunks back, as if the delete had not committed; the heads index is gone by now.
+      await adapter.saveBatch(chunks);
+      expect(await importClassicalDocuments.run(context)).toBe(true);
+      expect(await importClassicalDocuments.run(context)).toBe(true);
+      expect(await adapter.list('')).toEqual(keys);
+      expect(await headsSeenBy(adapter)).toEqual(heads);
     });
   });
 });
 
-type OldShapeFragment = { sedimentreeBytes: Uint8Array; headBytes: Uint8Array; blob: Uint8Array };
+const fragmentKeys = (tree: string, head: string) => ({
+  signedKey: `${SUBDUCTION_TREES_PREFIX}${tree}/fragments/signed/${head}`,
+  blobKey: `${SUBDUCTION_TREES_PREFIX}${tree}/fragments/blob/${head}`,
+});
 
-/**
- * Stores `fragment` into `storage` in the old shape — the head listed as its own checkpoint —
- * through a throwaway engine, so the record is byte-for-byte what a pre-3.5 client wrote.
- */
-const storeOldShape = async (storage: SedimentreeStorage, { sedimentreeBytes, headBytes, blob }: OldShapeFragment) => {
-  const engine = new Subduction({ signer: MemorySigner.generate(), storage });
-  await engine.storeFragment(
-    SedimentreeId.fromBytes(sedimentreeBytes),
-    CommitId.fromBytes(headBytes),
-    [],
-    [CommitId.fromBytes(headBytes)],
-    blob,
-  );
-};
-
-/** Writes the old shape into the adapter under the keys `SubductionStorageBridge` uses. */
-const plantOldShapeFragment = async (adapter: SqliteStorageAdapter, fragment: OldShapeFragment) => {
-  const captured = memoryStorage();
-  await storeOldShape(captured, fragment);
-  const [row] = [...captured.fragments.values()];
-  const sedimentreeHex = bytesToHex(fragment.sedimentreeBytes);
-  const headHex = bytesToHex(fragment.headBytes);
-  const fragmentKey = [SUBDUCTION_PREFIX, 'fragments', sedimentreeHex, headHex];
-  const blobKey = [SUBDUCTION_PREFIX, 'fragment-blobs', sedimentreeHex, headHex];
-  await adapter.saveBatch([
-    [[SUBDUCTION_PREFIX, 'ids', sedimentreeHex], new Uint8Array([1])],
-    [fragmentKey, row.signed],
-    [blobKey, fragment.blob],
-  ]);
-  return { fragmentKey, blobKey, signed: row.signed };
-};
-
-/**
- * Stores the fixture into the adapter through a throwaway engine, with the inputs the old client
- * built (a loose commit per level-0 entry with its boundary as parents; a fragment per level-1+
- * entry with its metadata verbatim), under the keys `SubductionStorageBridge` uses.
- */
-const plantOldClientRecords = async (adapter: SqliteStorageAdapter, sedimentreeBytes: Uint8Array) => {
-  const sedimentreeId = SedimentreeId.fromBytes(sedimentreeBytes);
-  const fromBase64 = (encoded: string) => Uint8Array.from(Buffer.from(encoded, 'base64'));
-  const commits = fixture.commits.map((commit) => {
-    const bytes = fromBase64(commit.bytes);
-    const parents = commit.parents.map((id) => CommitId.fromHexString(id));
-    return new CommitInput(
-      new LooseCommit(sedimentreeId, CommitId.fromHexString(commit.id), parents, new BlobMeta(bytes)),
-      bytes,
-    );
-  });
-  const fragments = fixture.fragments.map((fragment) => {
-    const bytes = fromBase64(fragment.bytes);
-    return new FragmentInput(
-      new Fragment(
-        sedimentreeId,
-        CommitId.fromHexString(fragment.head),
-        fragment.boundary.map((id) => CommitId.fromHexString(id)),
-        fragment.checkpoints.map((id) => CommitId.fromHexString(id)),
-        new BlobMeta(bytes),
-      ),
-      bytes,
-    );
-  });
-  const captured = memoryStorage();
-  const engine = new Subduction({ signer: MemorySigner.generate(), storage: captured });
-  await engine.storeBuiltBatch(sedimentreeId, commits, fragments);
-
-  const sedimentreeHex = bytesToHex(sedimentreeBytes);
-  const entries: Array<[string[], Uint8Array]> = [[[SUBDUCTION_PREFIX, 'ids', sedimentreeHex], new Uint8Array([1])]];
-  for (const [rowKey, row] of captured.commits) {
-    const idHex = rowKey.split('/')[1];
-    entries.push([[SUBDUCTION_PREFIX, 'commits', sedimentreeHex, idHex], row.signed]);
-    entries.push([[SUBDUCTION_PREFIX, 'blobs', sedimentreeHex, idHex], row.blob]);
+/** Writes records into the adapter through a throwaway engine, so they are byte for byte what a client stored. */
+const plantRecords = async (adapter: SqliteStorageAdapter, tree: string, batch: AddBatch): Promise<void> => {
+  const backend = new SubductionBackend({ storage: adapter });
+  try {
+    await backend.subduction.add(tree, batch, { sync: 'localOnly' });
+    await backend.flush();
+  } finally {
+    await backend.close();
   }
-  const plantedFragments = fixture.fragments.map((fragment) => {
-    const row = captured.fragments.get(`${sedimentreeHex}/${fragment.head}`)!;
-    const fragmentKey = [SUBDUCTION_PREFIX, 'fragments', sedimentreeHex, fragment.head];
-    const blobKey = [SUBDUCTION_PREFIX, 'fragment-blobs', sedimentreeHex, fragment.head];
-    entries.push([fragmentKey, row.signed], [blobKey, row.blob]);
-    return {
-      fragmentKey,
-      blobKey,
-      bytes: fromBase64(fragment.bytes),
-      checkpoints: fragment.checkpoints.filter((id) => id !== fragment.head && !fragment.boundary.includes(id)),
-    };
-  });
-  await adapter.saveBatch(entries);
-  return { fragments: plantedFragments };
 };
 
 /** Heads per sedimentree as a fresh engine over the adapter's rows reports them. */
 const headsSeenBy = async (adapter: SqliteStorageAdapter) => {
-  const chunks = await adapter.loadRange([SUBDUCTION_PREFIX]);
-  const storage = memoryStorage();
-  for (const { key, data } of chunks) {
-    if (!data) {
-      continue;
-    }
-    if (key[1] === 'ids') {
-      storage.ids.add(key[2]);
-    } else if (key[1] === 'commits') {
-      const blob = chunks.find(
-        (chunk) => chunk.key.join('/') === [SUBDUCTION_PREFIX, 'blobs', key[2], key[3]].join('/'),
-      );
-      storage.commits.set(`${key[2]}/${key[3]}`, { signed: data, blob: blob!.data! });
-    } else if (key[1] === 'fragments') {
-      const blob = chunks.find(
-        (chunk) => chunk.key.join('/') === [SUBDUCTION_PREFIX, 'fragment-blobs', key[2], key[3]].join('/'),
-      );
-      storage.fragments.set(`${key[2]}/${key[3]}`, { signed: data, blob: blob!.data! });
-    }
+  const backend = new SubductionBackend({ storage: adapter });
+  try {
+    return await backend.subduction.getAllHeads();
+  } finally {
+    await backend.close();
   }
-  const engine = new Subduction({ signer: MemorySigner.generate(), storage });
-  const all = await engine.getAllHeads();
-  return all.map((entry) => ({ id: entry.id.toString(), heads: entry.heads.map((head) => head.toHexString()) }));
 };
 
-/**
- * A sedimentree id for which rewriting the old fragment under an already-loaded tree loses the
- * tiebreak — shown directly: the engine still reports no head after the rewrite.
- */
-const mineSedimentreeWhereOldFragmentWins = async ({ headBytes, blob }: Omit<OldShapeFragment, 'sedimentreeBytes'>) => {
-  for (let attempt = 0; attempt < 64; attempt++) {
-    const sedimentreeBytes = padTo32(PublicKey.random().asUint8Array().slice(0, 16));
-    const storage = memoryStorage();
-    await storeOldShape(storage, { sedimentreeBytes, headBytes, blob });
-    const engine = new Subduction({ signer: MemorySigner.generate(), storage });
-    const sedimentreeId = SedimentreeId.fromBytes(sedimentreeBytes);
-    await engine.getAllHeads();
-    const fragment = new Fragment(sedimentreeId, CommitId.fromBytes(headBytes), [], [], new BlobMeta(blob));
-    await engine.storeBuiltBatch(sedimentreeId, [], [new FragmentInput(fragment, blob)]);
-    const [entry] = await engine.getAllHeads();
-    if (entry.heads.length === 0) {
-      return sedimentreeBytes;
-    }
-  }
-  throw new Error('no sedimentree id where the old fragment wins the tiebreak in 64 attempts');
-};
+const randomTree = (): string => bytesToHex(padTo32(PublicKey.random().asUint8Array().slice(0, 16)));
 
-type StoredRow = { signed: Uint8Array; blob: Uint8Array };
-
-type MemoryStorage = SedimentreeStorage & {
-  ids: Set<string>;
-  commits: Map<string, StoredRow>;
-  fragments: Map<string, StoredRow>;
-};
-
-/** An in-memory storage the engine accepts, keeping the signed rows it writes. */
-const memoryStorage = (): MemoryStorage => {
-  const ids = new Set<string>();
-  const commits = new Map<string, StoredRow>();
-  const fragments = new Map<string, StoredRow>();
-  const commitsOf = (sedimentreeId: SedimentreeId) =>
-    [...commits.entries()].filter(([key]) => key.startsWith(`${sedimentreeId.toString()}/`)).map(([, row]) => row);
-  const commitWithBlob = (row: StoredRow): CommitWithBlob =>
-    new CommitWithBlob(SignedLooseCommit.tryDecode(row.signed), row.blob);
-  const rowKey = (sedimentreeId: SedimentreeId, id: CommitId) => `${sedimentreeId.toString()}/${id.toHexString()}`;
-  const rowsOf = (sedimentreeId: SedimentreeId) =>
-    [...fragments.entries()].filter(([key]) => key.startsWith(`${sedimentreeId.toString()}/`)).map(([, row]) => row);
-  const fragmentWithBlob = (row: { signed: Uint8Array; blob: Uint8Array }): FragmentWithBlob =>
-    new FragmentWithBlob(SignedFragment.tryDecode(row.signed), row.blob);
-  return {
-    ids,
-    commits,
-    fragments,
-    saveSedimentreeId: async (sedimentreeId) => void ids.add(sedimentreeId.toString()),
-    deleteSedimentreeId: async (sedimentreeId) => void ids.delete(sedimentreeId.toString()),
-    loadAllSedimentreeIds: async () => [...ids].map((hex) => SedimentreeId.fromBytes(hexToBytes(hex))),
-    saveCommit: async (sedimentreeId, commitId, signedCommit, blob) => {
-      commits.set(rowKey(sedimentreeId, commitId), { signed: new Uint8Array(signedCommit.encode()), blob });
-    },
-    loadCommit: async (sedimentreeId, commitId) => {
-      const row = commits.get(rowKey(sedimentreeId, commitId));
-      return row ? commitWithBlob(row) : null;
-    },
-    listCommitIds: async (sedimentreeId) =>
-      [...commits.keys()]
-        .filter((key) => key.startsWith(`${sedimentreeId.toString()}/`))
-        .map((key) => CommitId.fromHexString(key.split('/')[1])),
-    loadAllCommits: async (sedimentreeId) => commitsOf(sedimentreeId).map(commitWithBlob),
-    deleteCommit: async (sedimentreeId, commitId) => void commits.delete(rowKey(sedimentreeId, commitId)),
-    deleteAllCommits: async () => {},
-    saveFragment: async (sedimentreeId, head, signedFragment, blob) => {
-      fragments.set(rowKey(sedimentreeId, head), { signed: new Uint8Array(signedFragment.encode()), blob });
-    },
-    loadFragment: async (sedimentreeId, head) => {
-      const row = fragments.get(rowKey(sedimentreeId, head));
-      return row ? fragmentWithBlob(row) : null;
-    },
-    listFragmentIds: async (sedimentreeId) =>
-      [...fragments.keys()]
-        .filter((key) => key.startsWith(`${sedimentreeId.toString()}/`))
-        .map((key) => CommitId.fromHexString(key.split('/')[1])),
-    loadAllFragments: async (sedimentreeId) => rowsOf(sedimentreeId).map(fragmentWithBlob),
-    deleteFragment: async (sedimentreeId, head) => void fragments.delete(rowKey(sedimentreeId, head)),
-    deleteAllFragments: async (sedimentreeId) => {
-      for (const key of [...fragments.keys()]) {
-        if (key.startsWith(`${sedimentreeId.toString()}/`)) {
-          fragments.delete(key);
-        }
-      }
-    },
-    saveBatchAll: async (sedimentreeId, commitBatch, fragmentBatch) => {
-      for (const { commitId, signedCommit, blob } of commitBatch) {
-        commits.set(rowKey(sedimentreeId, commitId), { signed: new Uint8Array(signedCommit.encode()), blob });
-      }
-      for (const { fragmentHead, signedFragment, blob } of fragmentBatch) {
-        fragments.set(rowKey(sedimentreeId, fragmentHead), { signed: new Uint8Array(signedFragment.encode()), blob });
-      }
-      return commitBatch.length + fragmentBatch.length;
-    },
-  };
-};
+/** A short-form id, the kind automerge-repo 2.x minted. */
+const randomDocumentId = (): DocumentId => sedimentreeHexToDocumentId(randomTree());
 
 const padTo32 = (bytes: Uint8Array): Uint8Array => {
   const out = new Uint8Array(32);

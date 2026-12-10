@@ -32,7 +32,9 @@
   "dependencies": {
     "@automerge/automerge": "catalog:",
     "@automerge/automerge-repo": "catalog:",
-    "@automerge/automerge-repo-storage-indexeddb": "catalog:",
+    "@automerge/automerge-repo-subduction": "catalog:",
+    "@automerge/automerge-repo-subduction-storage-indexeddb": "catalog:",
+    "@automerge/subduction": "catalog:",
     "@bufbuild/protobuf": "catalog:",
     "@dxos/async": "workspace:*",
     "@dxos/client": "workspace:*",

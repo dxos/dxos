@@ -10,7 +10,7 @@ import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 
-import { SUBDUCTION_PREFIX, descendantRange, encodeKey } from '../sqlite-storage-adapter.ts';
+import { prefixRange } from '../sqlite-storage-adapter.ts';
 import { type Migration } from './index.ts';
 
 /**
@@ -28,6 +28,12 @@ export const deleteRemoteHeads: Migration = {
     return true;
   },
 };
+
+/**
+ * The key prefix automerge-repo 2.x stored remote-heads records under (`-` inside a segment is escaped as `%2D`); 3.x
+ * no longer writes them.
+ */
+export const REMOTE_HEADS_PREFIX = 'subduction-remote%2Dheads-';
 
 export type DeleteSubductionRemoteHeadsOptions = {
   /**
@@ -56,8 +62,8 @@ export type DeleteSubductionRemoteHeadsResult = {
 };
 
 /**
- * Deletes every stored Subduction remote-heads record — `[SUBDUCTION_PREFIX, 'remote-heads', <sedimentreeId>,
- * <peerId>]`, one per document per remote peer it has synced with. A repair for profiles those records have bloated.
+ * Deletes every stored Subduction remote-heads record — keys under {@link REMOTE_HEADS_PREFIX}, one per document per
+ * remote peer it has synced with. A repair for profiles those records have bloated.
  *
  * The records cache what a peer last reported having. `SubductionSource` replays them when a document attaches (into
  * `getSyncInfo` and the handle's `remote-heads` event) and persists one again when a peer next reports heads.
@@ -130,7 +136,7 @@ const deleteRecords = ({
   Effect.gen(function* () {
     invariant(Number.isInteger(batchSize) && batchSize > 0, 'batchSize must be a positive integer');
     const sql = yield* SqlClient.SqlClient;
-    const { lower, upper } = descendantRange(encodeKey([SUBDUCTION_PREFIX, 'remote-heads']));
+    const { lower, upper } = prefixRange(REMOTE_HEADS_PREFIX);
     const count = (rows: Effect.Effect<ReadonlyArray<{ n: number }>, SqlError.SqlError>) =>
       Effect.map(rows, ([row]) => row.n);
     const countRemaining = count(

@@ -2,11 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-import subductionWasmUrl from '@automerge/automerge-subduction/wasm?url';
 import automergeWasmUrl from '@automerge/automerge/automerge.wasm?url';
 import { initializeWasm } from '@automerge/automerge/slim';
+import subductionWasmUrl from '@automerge/subduction/wasm?url';
 
-import initSubductionWasm from './subduction-wasm.js';
+import { initSync as initSubductionSync } from './subduction-wasm.js';
 
 const memoizeInit = (init: () => Promise<unknown>): (() => Promise<void>) => {
   let initialized: Promise<void> | undefined;
@@ -23,7 +23,10 @@ const memoizeInit = (init: () => Promise<unknown>): (() => Promise<void>) => {
 /** Must finish before the realm's first automerge call. */
 export const initAutomergeWasm = memoizeInit(() => initializeWasm(automergeWasmUrl));
 
-const initSubduction = memoizeInit(() => initSubductionWasm({ module_or_path: subductionWasmUrl }));
+// `/slim` exports only the synchronous init, so the module is compiled here, streamed from its URL.
+const initSubduction = memoizeInit(async () =>
+  initSubductionSync({ module: await WebAssembly.compileStreaming(fetch(subductionWasmUrl)) }),
+);
 
 export const initEchoHostWasm = async (): Promise<void> => {
   await Promise.all([initAutomergeWasm(), initSubduction()]);

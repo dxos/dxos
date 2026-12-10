@@ -159,7 +159,7 @@ message Runtime {
       reserved "echo_replicator";
 
       optional bool feed_replicator = 1;
-      /// Enables Subduction sedimentree transport for Automerge document replication.
+      /// Attaches the EDGE Subduction replicator; peers replicate over Subduction either way.
       optional bool subduction_replicator = 5;
       optional bool signaling = 3;
       optional bool agents = 4;

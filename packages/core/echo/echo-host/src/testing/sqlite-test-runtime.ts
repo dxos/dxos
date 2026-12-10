@@ -38,7 +38,7 @@ export type TestSqliteStorageAdapter = {
 
 /**
  * Opens a migrated {@link SqliteStorageAdapter} over a fresh SQLite runtime.
- * `dispose` closes the adapter and tears down the runtime.
+ * `dispose` tears down the runtime.
  *
  * `callbacks` lets a test wait for a write to actually land — `save` no-ops once the adapter is
  * closed, so sleeping and hoping an auto-save fired first silently drops it.
@@ -49,13 +49,6 @@ export const createTestSqliteStorageAdapter = async (
 ): Promise<TestSqliteStorageAdapter> => {
   const { runtime, dispose } = createTestSqliteRuntime(filename);
   const adapter = new SqliteStorageAdapter({ runtime, callbacks });
-  await adapter.open();
   await RuntimeProvider.runPromise(runtime)(adapter.migrate);
-  return {
-    adapter,
-    dispose: async () => {
-      await adapter.close();
-      await dispose();
-    },
-  };
+  return { adapter, dispose };
 };

@@ -57,7 +57,9 @@ export const analyzeChunkGrowth = (db, documentId) => {
   for (const chunk of chunks) {
     const before = doc ? stats(doc) : null;
     const start = performance.now();
-    doc = doc === undefined ? load(chunk.data) : loadIncremental(doc, chunk.data);
+    // A Subduction blob can depend on changes a later blob holds, which `load` refuses and `loadIncremental` queues.
+    doc =
+      doc === undefined && chunk.type === 'snapshot' ? load(chunk.data) : loadIncremental(doc ?? init(), chunk.data);
     const loadMs = performance.now() - start;
     const after = stats(doc);
     rows.push({

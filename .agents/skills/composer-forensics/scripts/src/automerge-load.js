@@ -11,7 +11,7 @@ import { openDatabase, tableExists } from './db.js';
 import { formatBytes, formatMs } from './format.js';
 
 /**
- * Loads a document the same way automerge-repo StorageSubsystem.loadDoc does.
+ * Loads a document the way automerge-repo does: all chunk bytes concatenated into one `loadIncremental`.
  *
  * @param {Array<{ type: string, data: Uint8Array, encodedKey: string }>} chunks
  * @returns {{ doc: import('@automerge/automerge/slim').Doc<unknown>, mergedMs: number, perChunkMs: number, chunkTimings: Array<{ encodedKey: string, type: string, bytes: number, ms: number }> }}
@@ -35,7 +35,9 @@ export const loadDocumentTimed = (chunks) => {
       continue;
     }
     const start = performance.now();
-    doc = doc === undefined ? load(chunk.data) : loadIncremental(doc, chunk.data);
+    // A Subduction blob can depend on changes a later blob holds, which `load` refuses and `loadIncremental` queues.
+    doc =
+      doc === undefined && chunk.type === 'snapshot' ? load(chunk.data) : loadIncremental(doc ?? init(), chunk.data);
     chunkTimings.push({
       encodedKey: chunk.encodedKey,
       type: chunk.type,
@@ -92,6 +94,8 @@ export const benchLoadDocument = (dbPath, documentId) => {
     chunkCount: chunks.length,
     snapshotCount: chunks.filter((c) => c.type === 'snapshot').length,
     incrementalCount: chunks.filter((c) => c.type === 'incremental').length,
+    fragmentCount: chunks.filter((c) => c.type === 'fragment').length,
+    commitCount: chunks.filter((c) => c.type === 'commit').length,
     combinedBytes: result.combinedBytes,
     jsonBytes: result.jsonBytes,
     binToJsonRatio: result.jsonBytes > 0 ? result.combinedBytes / result.jsonBytes : Infinity,
@@ -127,5 +131,8 @@ export const benchLoadDocument = (dbPath, documentId) => {
  */
 export const findLargestDocumentId = (dbPath) => {
   const documents = listAutomergeDocuments(openDatabase(dbPath));
-  return documents.find((doc) => doc.snapshots + doc.incrementals > 0)?.documentId ?? documents[0]?.documentId;
+  return (
+    documents.find((doc) => doc.snapshots + doc.incrementals + doc.fragments + doc.commits > 0)?.documentId ??
+    documents[0]?.documentId
+  );
 };

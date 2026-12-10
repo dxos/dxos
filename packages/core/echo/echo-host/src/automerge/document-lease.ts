@@ -2,33 +2,30 @@
 // Copyright 2026 DXOS.org
 //
 
-import type * as A from '@automerge/automerge';
+import * as A from '@automerge/automerge';
 import {
   type AutomergeUrl,
   type DocHandle,
   type DocHandleChangePayload,
   type DocumentId,
-  type DocumentProgress,
-  type Heads,
+  type DocumentQuery,
   type QueryState,
   type UrlHeads,
+  encodeHeads,
 } from '@automerge/automerge-repo';
 
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 
-import { type HandleQueryState, isLoaded } from './handle-state.ts';
-
-/** One loaded document as the repo holds it now. */
-export type DocumentPair<T> = { query: DocumentProgress<T>; handle: DocHandle<T> };
+import { type HandleQueryState, readyHandle } from './handle-state.ts';
 
 /**
  * How a lease reaches its document: `open` faults it in if it is not loaded, `peek` never does —
  * teardown has to be able to detach a listener without resurrecting an evicted document.
  */
 export type DocumentResolver<T> = {
-  open: () => DocumentPair<T>;
-  peek: () => DocumentPair<T> | undefined;
+  open: () => DocumentQuery<T>;
+  peek: () => DocumentQuery<T> | undefined;
 };
 
 /** What a subscriber learns about a leased document — never the handle. */
@@ -36,18 +33,18 @@ export type DocumentLeaseState = {
   state: HandleQueryState;
 };
 
-/**
- * Events a holder can observe on the leased document.
- */
-export type DocumentLeaseEvents<T> = {
-  'change': DocHandleChangePayload<T>;
-  'heads-changed': { doc: A.Doc<T>; heads: Heads };
-};
+/** The one event a holder can observe on the leased document. */
+export type DocumentLeaseEvent = 'change';
+
+type ChangeListener<T> = (payload: DocHandleChangePayload<T>) => void;
+
+/** Where a listener is attached: on a handle, or waiting for the document to become ready. */
+type Registration<T> = { handle: DocHandle<T> } | { pending: () => void };
 
 /**
  * A borrowed reference to one loaded document, held for as long as the holder needs it.
  *
- * The repo caches a document forever once anything faults it in, so residency has to be decided by
+ * The repo caches a document until it is removed from the cache, so residency has to be decided by
  * the host rather than by the repo: a lease records that decision. The underlying `DocHandle` is
  * never handed out — a holder that captured one would keep reading (and writing) a document the host
  * has since evicted, and no reference count could see it — so every operation goes through the lease
@@ -66,13 +63,13 @@ export class DocumentLease<T = any> implements Disposable {
    */
   readonly #resolve: DocumentResolver<T>;
 
-  /** The handle each listener was registered on, so it is detached from that one — see {@link off}. */
-  readonly #listeners = new Map<(payload: any) => void, DocHandle<T>>();
+  /** Where each listener is registered, so it is detached from that handle — see {@link off}. */
+  readonly #listeners = new Map<ChangeListener<T>, Registration<T>>();
 
   /**
-   * The pair is resolved through the registry rather than captured, because an eviction of the same
-   * document may still be draining: a lease taken during that window must operate on the pair the
-   * repo holds after it, not the pair being torn down.
+   * The query is resolved through the registry rather than captured, because an eviction of the same
+   * document may still be draining: a lease taken during that window must operate on the query the
+   * repo holds after it, not the one being torn down.
    */
   constructor(
     private readonly _documentId: DocumentId,
@@ -93,14 +90,14 @@ export class DocumentLease<T = any> implements Disposable {
     return `automerge:${this._documentId}` as AutomergeUrl;
   }
 
-  /** Readiness of the document — the `DocHandle`'s own predicates lie, see `getHandleState`. */
+  /** Readiness of the document. */
   get state(): HandleQueryState {
-    return this.#query.peek().state;
+    return this.#query.state().status;
   }
 
-  /** Ready with the stored copy merged in — see {@link isLoaded}; what {@link waitUntilReady} waits for. */
+  /** The document's stored history is applied in full; what {@link waitUntilReady} waits for. */
   get loaded(): boolean {
-    return isLoaded(this.#query.peek());
+    return this.state === 'ready';
   }
 
   get disposed(): boolean {
@@ -108,68 +105,81 @@ export class DocumentLease<T = any> implements Disposable {
   }
 
   /**
-   * The document, or the empty initial document while it is still loading — check {@link state}
+   * The document, or an empty document while it is still loading — check {@link state}
    * (or await {@link waitUntilReady}) when the difference matters.
    */
   doc(): A.Doc<T> {
-    return this.#handle.doc();
+    return this.#handle?.doc() ?? A.init<T>();
   }
 
-  /** Heads of the document as loaded now — an empty document while it is still loading. */
+  /** Heads of the document as loaded now — none while it is still loading. */
   heads(): UrlHeads {
-    return this.#handle.heads();
-  }
-
-  /** Mutates the document; the change is saved and synced by the repo's own listeners. */
-  change(callback: A.ChangeFn<T>, options?: A.ChangeOptions<T>): void {
-    this.#handle.change(callback, options);
-  }
-
-  /** Mutates the document as of `heads`, returning the resulting heads, or undefined if none applied. */
-  changeAt(heads: UrlHeads, callback: A.ChangeFn<T>, options?: A.ChangeOptions<T>): UrlHeads | undefined {
-    return this.#handle.changeAt(heads, callback, options);
+    return this.#handle?.heads() ?? encodeHeads([]);
   }
 
   /**
-   * Resolves once the document is loaded, rejects if the query fails.
+   * Mutates the document. Applied at once, so the next read sees it; persisting is the repo's, and a failure to
+   * persist is logged here and fails every later change and `flush` of the document.
+   */
+  change(callback: A.ChangeFn<T>, options?: A.ChangeOptions<T>): void {
+    const handle = this.#handle;
+    invariant(handle, `Document ${this._documentId} is not ready.`);
+    handle.change(callback, options).catch((err) => {
+      log.error('failed to store a change', { documentId: this._documentId, err });
+    });
+  }
+
+  /** Mutates the document as of `heads`, resolving to the resulting heads, or undefined if none applied. */
+  async changeAt(
+    heads: UrlHeads,
+    callback: A.ChangeFn<T>,
+    options?: A.ChangeOptions<T>,
+  ): Promise<UrlHeads | undefined> {
+    const handle = this.#handle;
+    invariant(handle, `Document ${this._documentId} is not ready.`);
+    return handle.changeAt(heads, callback, options);
+  }
+
+  /**
+   * Resolves once the document is loaded, rejects if the query fails or the document is deleted.
    *
-   * `'unavailable'` is transient rather than terminal — the query routinely reports it while no peer
-   * serves the document yet — so this waits through it, unlike `DocumentQuery.whenReady`.
+   * `'unavailable'` is transient rather than terminal — the query reports it while no peer serves the
+   * document yet — so this waits through it.
    */
   async waitUntilReady(): Promise<void> {
+    const query = this.#query;
     await new Promise<void>((resolve, reject) => {
-      let unsubscribe: (() => void) | undefined;
       let settled = false;
+      let unsubscribe: (() => void) | undefined;
       const settle = (state: QueryState<T>) => {
         if (settled) {
           return;
         }
-        if (isLoaded(state)) {
+        if (state.status === 'ready') {
           settled = true;
-          unsubscribe?.();
           resolve();
-        } else if (state.state === 'failed') {
+        } else if (state.status === 'failed') {
           settled = true;
-          unsubscribe?.();
           reject(state.error);
+        } else if (state.status === 'deleted') {
+          settled = true;
+          reject(new Error(`Document ${this._documentId} was deleted.`));
+        }
+        if (settled) {
+          unsubscribe?.();
         }
       };
-      const query = this.#query;
+      // Called synchronously with the current state, so a ready document settles before this returns.
       unsubscribe = query.subscribe(settle);
-      // Re-read after subscribing: the document may have become ready between the two, and the
-      // subscription only reports transitions.
-      settle(query.peek());
       if (settled) {
         unsubscribe();
       }
     });
   }
 
-  /** Registers a listener on the document as loaded now; a later eviction detaches it. */
-  on<K extends keyof DocumentLeaseEvents<T>>(event: K, listener: (payload: DocumentLeaseEvents<T>[K]) => void): void {
-    const handle = this.#handle;
-    this.#listeners.set(listener as (payload: any) => void, handle);
-    handle.on(event as any, listener as any);
+  /** Registers a listener on the document, from the moment it is ready; a later eviction detaches it. */
+  on(event: DocumentLeaseEvent, listener: ChangeListener<T>): void {
+    this.#attach(listener, false);
   }
 
   /**
@@ -178,25 +188,31 @@ export class DocumentLease<T = any> implements Disposable {
    * strip a listener another lease registered. It also never faults a document in, so teardown after
    * an eviction (or after the repo closed) cannot resurrect one.
    */
-  off<K extends keyof DocumentLeaseEvents<T>>(event: K, listener: (payload: DocumentLeaseEvents<T>[K]) => void): void {
-    const registered = this.#listeners.get(listener as (payload: any) => void);
-    this.#listeners.delete(listener as (payload: any) => void);
-    (registered ?? this.#resolve.peek()?.handle)?.off(event as any, listener as any);
+  off(event: DocumentLeaseEvent, listener: ChangeListener<T>): void {
+    const registration = this.#listeners.get(listener);
+    this.#listeners.delete(listener);
+    if (registration && 'pending' in registration) {
+      registration.pending();
+      return;
+    }
+    const peeked = this.#resolve.peek();
+    const handle = registration?.handle ?? (peeked ? readyHandle(peeked.state()) : undefined);
+    handle?.off('change', listener);
   }
 
-  /** Registers a one-shot listener; see {@link on} for what an eviction does to it. */
-  once<K extends keyof DocumentLeaseEvents<T>>(event: K, listener: (payload: DocumentLeaseEvents<T>[K]) => void): void {
-    this.#handle.once(event as any, listener as any);
+  /** Registers a one-shot listener; see {@link on} for when it is attached. */
+  once(event: DocumentLeaseEvent, listener: ChangeListener<T>): void {
+    this.#attach(listener, true);
   }
 
   /**
-   * Observes readiness and sync transitions. Returns an unsubscribe function.
+   * Observes readiness transitions, starting with the current state. Returns an unsubscribe function.
    *
    * Only the state is handed out: the query's own payload carries the `DocHandle`, which a
    * subscriber could keep past disposal.
    */
   subscribe(callback: (state: DocumentLeaseState) => void): () => void {
-    return this.#query.subscribe(({ state }) => callback({ state }));
+    return this.#query.subscribe((state) => callback({ state: state.status }));
   }
 
   [Symbol.dispose](): void {
@@ -205,14 +221,46 @@ export class DocumentLease<T = any> implements Disposable {
     release?.();
   }
 
-  get #handle(): DocHandle<T> {
-    this.#assertLive();
-    return this.#resolve.open().handle;
+  #attach(listener: ChangeListener<T>, once: boolean): void {
+    const register = (handle: DocHandle<T>) => {
+      this.#listeners.set(listener, { handle });
+      if (once) {
+        handle.once('change', listener);
+      } else {
+        handle.on('change', listener);
+      }
+    };
+    const handle = this.#handle;
+    if (handle) {
+      register(handle);
+      return;
+    }
+    let attached = false;
+    let unsubscribe: (() => void) | undefined;
+    unsubscribe = this.#query.subscribe((state) => {
+      const ready = readyHandle(state);
+      if (!ready || attached) {
+        return;
+      }
+      attached = true;
+      unsubscribe?.();
+      register(ready);
+    });
+    if (attached) {
+      unsubscribe();
+    } else {
+      this.#listeners.set(listener, { pending: () => unsubscribe?.() });
+    }
   }
 
-  get #query(): DocumentProgress<T> {
+  /** The document's handle once it is ready. */
+  get #handle(): DocHandle<T> | undefined {
+    return readyHandle(this.#query.state());
+  }
+
+  get #query(): DocumentQuery<T> {
     this.#assertLive();
-    return this.#resolve.open().query;
+    return this.#resolve.open();
   }
 
   #assertLive(): void {
@@ -221,11 +269,8 @@ export class DocumentLease<T = any> implements Disposable {
 }
 
 export type DocumentLeaseRegistryParams = {
-  /**
-   * Opens (or returns the cached) query and its attached handle for a document — the one place the
-   * repo is consulted.
-   */
-  open: (documentId: DocumentId) => DocumentPair<any>;
+  /** Opens (or returns the cached) query for a document — the one place the repo is consulted. */
+  open: (documentId: DocumentId) => DocumentQuery<any>;
 
   /**
    * Drops the document from the repo cache once nothing holds it. Runs after the last lease is
@@ -272,10 +317,10 @@ export class DocumentLeaseRegistry {
   readonly #counts = new Map<DocumentId, number>();
 
   /**
-   * The pair each document currently resolves to. Cached so a lease can detach a listener from the
+   * The query each document currently resolves to. Cached so a lease can detach a listener from the
    * handle it attached to, and dropped whenever the document leaves the repo.
    */
-  readonly #resolved = new Map<DocumentId, DocumentPair<any>>();
+  readonly #resolved = new Map<DocumentId, DocumentQuery<any>>();
 
   /** Released documents by release time, in release order — the eviction queue. */
   readonly #idle = new Map<DocumentId, number>();
@@ -325,7 +370,7 @@ export class DocumentLeaseRegistry {
     this.#deferred.delete(documentId);
     this.#counts.set(documentId, (this.#counts.get(documentId) ?? 0) + 1);
     // Faulted in now so the document starts loading, and re-resolved on each access — see the
-    // lease's constructor for why the pair cannot be captured here.
+    // lease's constructor for why the query cannot be captured here.
     this.#open(documentId);
     return new DocumentLease<T>(
       documentId,
@@ -372,10 +417,21 @@ export class DocumentLeaseRegistry {
     await this.#draining;
   }
 
-  #open(documentId: DocumentId): DocumentPair<any> {
-    const pair = this.#params.open(documentId);
-    this.#resolved.set(documentId, pair);
-    return pair;
+  #open(documentId: DocumentId): DocumentQuery<any> {
+    // Every lease access resolves, and a repo lookup hashes the id twice; until this query settles the repo returns it.
+    const resolved = this.#resolved.get(documentId);
+    const status = resolved?.state().status;
+    if (resolved && status !== 'failed' && status !== 'deleted') {
+      return resolved;
+    }
+    const query = this.#params.open(documentId);
+    this.#resolved.set(documentId, query);
+    return query;
+  }
+
+  /** The query the registry holds for a document, without faulting it in. */
+  peek(documentId: DocumentId): DocumentQuery<any> | undefined {
+    return this.#resolved.get(documentId);
   }
 
   /**
@@ -506,7 +562,7 @@ export class DocumentLeaseRegistry {
         try {
           evicted = await this.#params.evict(documentId, () => this.#closed || this.#counts.has(documentId));
           if (evicted) {
-            // The pair a lease resolves to left the repo with the document.
+            // The query a lease resolves to left the repo with the document.
             this.#resolved.delete(documentId);
           }
           if (!this.#closed && this.#counts.has(documentId)) {

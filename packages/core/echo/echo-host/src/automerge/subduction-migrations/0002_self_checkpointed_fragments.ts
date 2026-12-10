@@ -2,22 +2,22 @@
 // Copyright 2026 DXOS.org
 //
 
-import {
-  BlobMeta,
-  CommitId,
-  Fragment,
-  FragmentInput,
-  SedimentreeId,
-  type Subduction,
-} from '@automerge/automerge-subduction';
+import { type FragmentInput } from '@automerge/subduction';
+import { blake3 } from '@noble/hashes/blake3';
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
+import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { log } from '@dxos/log';
 
-import { type SqliteStorageAdapter, SUBDUCTION_PREFIX } from '../sqlite-storage-adapter.ts';
-import { type Migration } from './index.ts';
+import { type SqliteStorageAdapter, SUBDUCTION_TREES_PREFIX } from '../sqlite-storage-adapter.ts';
+import { type Migration, type WithMigrationEngine } from './index.ts';
 
-const FRAGMENTS_FAMILY = 'fragments';
-const FRAGMENT_BLOBS_FAMILY = 'fragment-blobs';
+/** `subduction/trees/<tree>/fragments/signed/<head>`; the blob is the same key under `fragments/blob/`. */
+const FRAGMENT_RECORD_PATTERN = /^subduction\/trees\/([0-9a-f]{64})\/fragments\/signed\/([0-9a-f]{64})$/;
+
+const fragmentBlobKey = (treeId: string, headHex: string): string =>
+  `${SUBDUCTION_TREES_PREFIX}${treeId}/fragments/blob/${headHex}`;
 
 export type FragmentRepairResult = {
   /** Fragment records inspected. */
@@ -34,83 +34,88 @@ export type FragmentRepairResult = {
  * Rewrites every self-checkpointed fragment in `storage` — what every client on
  * `@automerge/automerge` < 3.5 wrote, and a shape the engine reports no head for — into the valid
  * one: same head, boundary and blob; checkpoints without the head and the boundary ids. Goes
- * through `subduction.storeBuiltBatch`, which signs the new record with the Repo's signer and
- * replaces the two chunks (`[subduction, fragments, <sid>, <head>]` and its `fragment-blobs`
- * twin) under their existing keys. See {@link selfCheckpointRepair} for why.
+ * through `subduction.add`, which signs the new record with the engine's signer and replaces the
+ * two records stored under the fragment's head. See {@link selfCheckpointRepair} for why.
  *
- * Never deletes and never edits stored bytes: a chunk that does not parse is not a fragment of ours
+ * Never deletes and never edits stored bytes: a record that does not parse is not a fragment of ours
  * to touch, and one whose blob is missing or mismatched, or whose rewrite throws, is left exactly
- * as it was. Idempotent — a rewritten record no longer matches. One `storeBuiltBatch` per
- * sedimentree.
- *
- * Runs before the engine loads any tree: a loaded tree keeps one in-memory fragment per head (the
- * lower digest wins), so rewriting under it would fix storage while the live view kept the old
- * copy until the tree was next loaded.
+ * as it was. Idempotent — a rewritten record no longer matches. One `add` per sedimentree, on an
+ * engine of its own (see {@link WithMigrationEngine}), built only when a record needs the rewrite.
  */
 export const repairSelfCheckpointedFragments = async (
-  subduction: Subduction,
   storage: SqliteStorageAdapter,
+  withEngine: WithMigrationEngine,
 ): Promise<FragmentRepairResult> => {
   const result: FragmentRepairResult = { scanned: 0, rewritten: 0, skipped: 0, failed: 0 };
-  const chunks = await storage.loadRange([SUBDUCTION_PREFIX, FRAGMENTS_FAMILY]);
+  const recordKeys = await RuntimeProvider.runPromise(storage.runtime)(listFragmentRecordKeys);
+  const records = await storage.loadMany(recordKeys);
   const bySedimentree = new Map<string, Array<{ headHex: string; repair: SelfCheckpointRepair }>>();
-  for (const { key, data } of chunks) {
-    if (key.length !== 4 || !data) {
-      continue;
+  recordKeys.forEach((key, index) => {
+    const data = records[index];
+    const match = FRAGMENT_RECORD_PATTERN.exec(key);
+    if (!data || !match) {
+      return;
     }
     result.scanned++;
     const repair = selfCheckpointRepair(data);
     if (!repair) {
-      continue;
+      return;
     }
-    const [, , sedimentreeHex, headHex] = key;
-    const group = bySedimentree.get(sedimentreeHex) ?? [];
+    const [, treeId, headHex] = match;
+    const group = bySedimentree.get(treeId) ?? [];
     group.push({ headHex, repair });
-    bySedimentree.set(sedimentreeHex, group);
-  }
+    bySedimentree.set(treeId, group);
+  });
 
-  for (const [sedimentreeHex, group] of bySedimentree) {
-    const sedimentreeId = SedimentreeId.fromBytes(hexToBytes(sedimentreeHex));
+  const rewrites = new Map<string, FragmentInput[]>();
+  for (const [treeId, group] of bySedimentree) {
+    const blobs = await storage.loadMany(group.map(({ headHex }) => fragmentBlobKey(treeId, headHex)));
     const inputs: FragmentInput[] = [];
-    for (const { headHex, repair } of group) {
-      const blob = await storage.load([SUBDUCTION_PREFIX, FRAGMENT_BLOBS_FAMILY, sedimentreeHex, headHex]);
+    group.forEach(({ headHex, repair }, index) => {
+      const blob = blobs[index];
       if (!blob) {
         result.skipped++;
-        continue;
+        return;
       }
-      const blobMeta = new BlobMeta(blob);
-      if (!bytesEqual(blobMeta.digest().toBytes(), repair.blobDigest)) {
+      // The engine derives the digest from the blob it is given, so a mismatch is only caught here.
+      if (!bytesEqual(blake3(blob), repair.blobDigest)) {
         log.warn('subduction fragment migration: stored blob does not match its record; leaving it', {
-          sedimentreeId: sedimentreeHex,
+          sedimentreeId: treeId,
           head: headHex,
         });
         result.skipped++;
-        continue;
+        return;
       }
-      const fragment = new Fragment(
-        sedimentreeId,
-        CommitId.fromBytes(repair.head),
-        repair.boundary.map((id) => CommitId.fromBytes(id)),
-        repair.checkpoints.map((id) => CommitId.fromBytes(id)),
-        blobMeta,
-      );
-      inputs.push(new FragmentInput(fragment, blob));
-    }
-    if (inputs.length === 0) {
-      continue;
-    }
-    try {
-      await subduction.storeBuiltBatch(sedimentreeId, [], inputs);
-      result.rewritten += inputs.length;
-    } catch (err) {
-      result.failed += inputs.length;
-      log.warn('subduction fragment migration: rewrite failed; leaving the stored records', {
-        sedimentreeId: sedimentreeHex,
-        fragments: inputs.length,
-        err,
+      inputs.push({
+        head: headHex,
+        boundary: repair.boundary.map(bytesToHex),
+        checkpoints: repair.checkpoints.map(bytesToHex),
+        blob,
       });
+    });
+    if (inputs.length > 0) {
+      rewrites.set(treeId, inputs);
     }
   }
+  if (rewrites.size === 0) {
+    return result;
+  }
+
+  await withEngine(async ({ subduction }) => {
+    for (const [treeId, inputs] of rewrites) {
+      try {
+        await subduction.add(treeId, { fragments: inputs }, { sync: 'localOnly' });
+        result.rewritten += inputs.length;
+      } catch (err) {
+        result.failed += inputs.length;
+        log.warn('subduction fragment migration: rewrite failed; leaving the stored records', {
+          sedimentreeId: treeId,
+          fragments: inputs.length,
+          err,
+        });
+      }
+    }
+  });
   return result;
 };
 
@@ -120,29 +125,38 @@ export const repairSelfCheckpointedFragments = async (
  */
 export const selfCheckpointedFragments: Migration = {
   name: '0002_self_checkpointed_fragments',
-  run: async ({ subduction, storage }) => {
-    const result = await repairSelfCheckpointedFragments(subduction, storage);
+  run: async ({ storage, withEngine }) => {
+    const result = await repairSelfCheckpointedFragments(storage, withEngine);
     log.info('subduction fragment migration', result);
     return result.failed === 0;
   },
 };
 
+/** Fragment record keys only: the prefix bounds the primary-key range, and the pattern drops commits and blobs. */
+const listFragmentRecordKeys = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    key: string;
+  }>`SELECT key FROM automerge_chunks WHERE key GLOB ${`${SUBDUCTION_TREES_PREFIX}*/fragments/signed/*`}`;
+  return rows.map((row) => row.key);
+});
+
 const bytesEqual = (left: Uint8Array, right: Uint8Array): boolean =>
   left.length === right.length && left.every((byte, index) => right[index] === byte);
 
-const hexToBytes = (hex: string): Uint8Array =>
-  Uint8Array.from({ length: hex.length / 2 }, (_, index) => parseInt(hex.slice(index * 2, index * 2 + 2), 16));
+const bytesToHex = (bytes: Uint8Array): string =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /**
  * Reads the checkpoint list out of a stored, signed sedimentree fragment record.
  *
- * `@automerge/automerge-subduction` 0.17.x does not expose a fragment's checkpoints to JS, so a
- * fragment that lists its own head as a checkpoint (the shape every client on `@automerge/automerge`
+ * Read from the stored bytes, not `subduction.getFragments`, because the scan must not need an engine (see
+ * {@link repairSelfCheckpointedFragments}). A fragment that lists its own head as a checkpoint (the shape every client on `@automerge/automerge`
  * < 3.5 wrote, automerge/automerge#1559) can only be recognized from the record bytes. Such a
  * fragment never contributes a head to `getAllHeads()` (inkandswitch/subduction#306), which is
  * what makes a document look unsynced forever.
  *
- * Record layout, as produced by `SignedFragment.encode()`:
+ * Record layout, unchanged from `@automerge/automerge-subduction` 0.21 to `@automerge/subduction` 0.29:
  *
  * ```
  * "STF\0"[4] issuer[32] sedimentreeId[32] head[32] blobDigest[32]
@@ -224,11 +238,7 @@ export type SelfCheckpointRepair = {
   boundary: Uint8Array[];
   /** Digest of the stored blob, for a caller to check the blob it reuses against. */
   blobDigest: Uint8Array;
-  /**
-   * The checkpoints to store instead: every stored prefix that is neither the head nor a boundary
-   * id, zero-padded to a full id. The engine truncates ids back to the stored prefix width, so the
-   * padding round-trips losslessly.
-   */
+  /** The checkpoints to store instead: every stored prefix that is neither the head nor a boundary id. */
   checkpoints: Uint8Array[];
 };
 
@@ -250,12 +260,6 @@ export const selfCheckpointRepair = (bytes: Uint8Array): SelfCheckpointRepair | 
     return undefined;
   }
   const isBoundary = (prefix: Uint8Array) => record.boundary.some((id) => prefixMatches(prefix, id));
-  const checkpoints = record.checkpoints
-    .filter((prefix) => !isHead(prefix) && !isBoundary(prefix))
-    .map((prefix) => {
-      const id = new Uint8Array(ID_LENGTH);
-      id.set(prefix);
-      return id;
-    });
+  const checkpoints = record.checkpoints.filter((prefix) => !isHead(prefix) && !isBoundary(prefix));
   return { head: record.head, boundary: record.boundary, blobDigest: record.blobDigest, checkpoints };
 };

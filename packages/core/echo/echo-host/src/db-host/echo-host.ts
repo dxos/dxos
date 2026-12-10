@@ -189,12 +189,6 @@ export type EchoHostProps = {
    * @default false
    */
   assignQueuePositions?: boolean;
-
-  /**
-   * Enable Subduction sedimentree transport for Automerge document replication.
-   * @default false
-   */
-  useSubduction?: boolean;
 };
 
 /**
@@ -299,7 +293,6 @@ export class EchoHost extends Resource {
     indexTransactionLimits,
     indexRecountInterval,
     assignQueuePositions = false,
-    useSubduction,
   }: EchoHostProps) {
     super();
     this.#indexTransactionLimits = indexTransactionLimits;
@@ -311,7 +304,6 @@ export class EchoHost extends Resource {
       dataMonitor: this._echoDataMonitor,
       peerIdProvider,
       getSpaceKeyByRootDocumentId,
-      useSubduction,
     });
 
     this._runtime = runtime;
@@ -504,8 +496,7 @@ export class EchoHost extends Resource {
       }),
     );
 
-    // AutomergeHost._open() runs its own migrations (automerge_chunks, heads) before
-    // constructing the Repo, so table creation is handled there.
+    // AutomergeHost._open() runs its own migrations before constructing the Repo, so table creation is handled there.
     log('echo-host: opening automerge host...');
     await this._automergeHost.open(ctx);
     log('echo-host: automerge host opened');
@@ -522,9 +513,15 @@ export class EchoHost extends Resource {
       log.warn('index feed pin read failed', { err });
       return FeedProtocol.FEED_START;
     });
-    await this.indexStatus.opened(() =>
-      RuntimeProvider.runPromise(this._runtime)(countIndexBacklog({ pin, spaceIds: this._spaceStateManager.spaceIds })),
-    );
+    await this.indexStatus.opened(async () => {
+      const documentIds: DocumentId[] = [];
+      for await (const { documentId } of this._automergeHost.listDocumentHeads()) {
+        documentIds.push(documentId);
+      }
+      return RuntimeProvider.runPromise(this._runtime)(
+        countIndexBacklog({ pin, spaceIds: this._spaceStateManager.spaceIds, documentIds }),
+      );
+    });
     // The index holds only some feeds' blocks (main branches of indexed feeds), so a query reading a feed from the
     // store re-runs on the store's own signal.
     this._feedStore.onNewBlocks.on(this._ctx, ({ feedIds }) => {
@@ -839,6 +836,7 @@ export class EchoHost extends Resource {
 
     // Local-only by default: a caller adopting a root it was merely told about must not block on the
     // network. A root edge minted exists nowhere else, so that caller opts in to fetching it.
+    this._automergeHost.assignDocumentToSpace(interpretAsDocumentId(spaceRootUrl), spaceId);
     using rootHandle = await this._automergeHost.loadDoc<SpaceRoot>(ctx, spaceRootUrl, { fetchFromNetwork, timeout });
     const root = rootHandle?.doc();
     invariant(root && isSpaceRoot(root), 'Space root document must load.');
@@ -908,6 +906,7 @@ export class EchoHost extends Resource {
    */
   async #assignRoot(ctx: Context, spaceId: SpaceId, url: AutomergeUrl): Promise<DatabaseRoot> {
     const documentId = interpretAsDocumentId(url);
+    this._automergeHost.assignDocumentToSpace(documentId, spaceId);
     const snapshot = this._spaceStateManager.getRootByDocumentId(documentId)
       ? undefined
       : await this.readDirectorySnapshot(documentId);
@@ -2318,12 +2317,7 @@ export type CreatedSpace = {
 
 export type EchoHostLayerOptions = Pick<
   EchoHostProps,
-  | 'peerIdProvider'
-  | 'getSpaceKeyByRootDocumentId'
-  | 'assignQueuePositions'
-  | 'useSubduction'
-  | 'queryExecutor'
-  | 'queryDebounce'
+  'peerIdProvider' | 'getSpaceKeyByRootDocumentId' | 'assignQueuePositions' | 'queryExecutor' | 'queryDebounce'
 >;
 
 /**

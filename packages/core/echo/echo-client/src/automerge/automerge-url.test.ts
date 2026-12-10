@@ -51,12 +51,13 @@ describe('automerge-url', () => {
     }
   });
 
-  test('interpretAsDocumentId converts a legacy UUID as automerge-repo does', ({ expect }) => {
-    const isLegacyDocumentId = (value: string): value is Repo.LegacyDocumentId => value.includes('-');
+  test('interpretAsDocumentId reads a legacy UUID as the document id of its 16 bytes', ({ expect }) => {
+    const isLegacyDocumentId = (value: string): value is Repo.DocumentId => value.includes('-');
     const uuids = [crypto.randomUUID(), '00000000-0000-0000-0000-000000000000'].filter(isLegacyDocumentId);
     expect(uuids).toHaveLength(2);
     for (const uuid of uuids) {
-      expect(interpretAsDocumentId(uuid)).toBe(Repo.interpretAsDocumentId(uuid));
+      const bytes = Uint8Array.from(uuid.replaceAll('-', '').match(/../g) ?? [], (byte) => parseInt(byte, 16));
+      expect(Repo.documentIdToBinary(interpretAsDocumentId(uuid))?.subarray(0, 16)).toEqual(bytes);
     }
   });
 });

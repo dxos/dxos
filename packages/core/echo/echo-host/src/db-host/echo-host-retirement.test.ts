@@ -22,6 +22,7 @@ import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
 import { SpaceId, URI } from '@dxos/keys';
 
+import { documentIdToSedimentreeIdHex, sedimentreeKeyPrefixes } from '../automerge/index.ts';
 import { createTestSqliteRuntime } from '../testing/index.ts';
 import { EchoHost } from './echo-host.ts';
 import { buildReplacementDocument, replacementDocumentId } from './retirement.ts';
@@ -45,9 +46,9 @@ const setup = async () => {
     RuntimeProvider.runPromise(runtime)(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const glob = `${documentId}-*`;
+        const [records, marker] = sedimentreeKeyPrefixes(documentIdToSedimentreeIdHex(documentId));
         const rows = yield* sql<{ n: number }>`
-          SELECT COUNT(*) AS n FROM automerge_chunks WHERE key = ${documentId} OR key GLOB ${glob}
+          SELECT COUNT(*) AS n FROM automerge_chunks WHERE key = ${marker} OR key GLOB ${`${records}*`}
         `;
         return Number(rows[0].n);
       }),

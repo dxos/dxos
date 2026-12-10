@@ -139,7 +139,7 @@ export const formatEscalationReport = ({ size, mutations, dbPath, binPath }) => 
   nl();
   lines.push('## Notes for maintainers');
   lines.push(
-    '- Binary is concatenated snapshot + incremental chunk bytes exactly as stored in `automerge_chunks` (automerge-repo `StorageSubsystem.loadDoc` order).',
+    '- Binary is the concatenated chunk bytes exactly as stored in `automerge_chunks`: Subduction fragment then commit blobs (automerge-repo 3), or snapshot then incremental chunks (automerge-repo 2).',
   );
   lines.push('- Reified JSON is the current materialized document (`Automerge.toJS`), not the on-disk encoding.');
   lines.push('- This extract is from production DXOS Composer user data; handle as confidential.');

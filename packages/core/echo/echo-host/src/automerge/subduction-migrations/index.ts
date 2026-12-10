@@ -2,7 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Subduction } from '@automerge/automerge-subduction';
+import { Repo } from '@automerge/automerge-repo';
+import { type NativeSigner, SubductionBackend, type SubductionExtensions } from '@automerge/automerge-repo-subduction';
+import { type Subduction } from '@automerge/subduction';
 import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
 
@@ -12,6 +14,7 @@ import { log } from '@dxos/log';
 import { type SqliteStorageAdapter } from '../sqlite-storage-adapter.ts';
 import { deleteRemoteHeads } from './0001_delete_remote_heads.ts';
 import { selfCheckpointedFragments } from './0002_self_checkpointed_fragments.ts';
+import { type ClassicalImportRepo, importClassicalDocuments } from './0003_import_classical_documents.ts';
 
 /**
  * Data migrations over the Subduction records in `automerge_chunks` — rewrites that need the
@@ -26,13 +29,45 @@ import { selfCheckpointedFragments } from './0002_self_checkpointed_fragments.ts
  * sweep of every stored record on every open — never what makes a migration safe: a database must
  * be correct with the migration applied any number of times, with or without its ledger row.
  */
-export const MIGRATIONS: readonly Migration[] = [deleteRemoteHeads, selfCheckpointedFragments];
+export const MIGRATIONS: readonly Migration[] = [
+  deleteRemoteHeads,
+  selfCheckpointedFragments,
+  importClassicalDocuments,
+];
+
+export type MigrationEngine = {
+  subduction: Subduction;
+  /** The Repo over that engine, for migrations that write documents rather than records. */
+  repo: ClassicalImportRepo;
+};
+
+/**
+ * Runs `work` on an engine of its own over the store, flushed and closed once `work` resolves. Never the serving
+ * engine: a loaded tree keeps the fragment it holds for a head, so a record rewritten under an engine that has read
+ * the tree stays invisible to that engine until it loads the tree again.
+ */
+export type WithMigrationEngine = <A>(work: (engine: MigrationEngine) => Promise<A>) => Promise<A>;
 
 export type MigrationContext = {
-  /** The Repo's engine, before any document attached or any sync round ran: no tree is loaded yet. */
-  subduction: Subduction;
   storage: SqliteStorageAdapter;
+  withEngine: WithMigrationEngine;
 };
+
+/** {@link WithMigrationEngine} over `storage`, signing what it writes with `signer`. */
+export const migrationEngine =
+  (storage: SqliteStorageAdapter, signer: NativeSigner): WithMigrationEngine =>
+  async (work) => {
+    const backend = new SubductionBackend({ signer, storage });
+    const repo = new Repo<SubductionExtensions>({ backend });
+    try {
+      const result = await work({ subduction: backend.subduction, repo });
+      // Rejects on a failed store, which `shutdown` would only log.
+      await repo.flush();
+      return result;
+    } finally {
+      await repo.shutdown();
+    }
+  };
 
 export type Migration = {
   /** Ledger key: stable for the migration's lifetime, never reused. */

@@ -217,13 +217,9 @@ export class DataServiceImpl implements DataService.Handlers {
     });
   }
 
-  ['DataService.reIndexHeads'](request: DataService.ReIndexHeadsRequest): Effect.Effect<void, Error> {
-    return Effect.tryPromise({
-      try: async () => {
-        await this._automergeHost.reIndexHeads((request.documentIds ?? []) as DocumentId[]);
-      },
-      catch: toServiceError,
-    });
+  /** Heads are read off the Subduction engine, so there is no index left to rebuild. */
+  ['DataService.reIndexHeads'](_request: DataService.ReIndexHeadsRequest): Effect.Effect<void, Error> {
+    return Effect.void;
   }
 
   ['DataService.updateIndexes'](request: DataService.UpdateIndexesRequest): Effect.Effect<void, Error> {

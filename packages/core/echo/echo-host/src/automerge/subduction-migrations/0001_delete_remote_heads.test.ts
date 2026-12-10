@@ -10,21 +10,18 @@ import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
-import { bufferToArray } from '@dxos/util';
 
 import { type TestSqliteRuntime, createTestSqliteRuntime } from '../../testing/index.ts';
 import { SqliteStorageAdapter } from '../sqlite-storage-adapter.ts';
-import { deleteSubductionRemoteHeads } from './0001_delete_remote_heads.ts';
+import { REMOTE_HEADS_PREFIX, deleteSubductionRemoteHeads } from './0001_delete_remote_heads.ts';
 
 describe('deleteSubductionRemoteHeads', () => {
   const setup = async ({ onDisk = false }: { onDisk?: boolean } = {}) => {
     const directory = onDisk ? mkdtempSync(join(tmpdir(), 'dxos-remote-heads-')) : undefined;
     const { runtime, dispose } = createTestSqliteRuntime(directory ? join(directory, 'chunks.db') : undefined);
     const adapter = new SqliteStorageAdapter({ runtime });
-    await adapter.open?.();
     await RuntimeProvider.runPromise(runtime)(adapter.migrate);
     onTestFinished(async () => {
-      await adapter.close?.();
       await dispose();
       if (directory) {
         rmSync(directory, { recursive: true, force: true });
@@ -33,31 +30,30 @@ describe('deleteSubductionRemoteHeads', () => {
     return { adapter, runtime };
   };
 
+  // automerge-repo 2.x wrote `[subduction, remote-heads, <tree>, <peer>]` segments joined by `-`, a `-` inside one as `%2D`.
   const remoteHeads = ['sid1', 'sid2'].flatMap((sedimentreeId) =>
-    ['peerA', 'peerB', 'peerC'].map((peerId) => ['subduction', 'remote-heads', sedimentreeId, peerId]),
+    ['peerA', 'peerB', 'peerC'].map((peerId) => `${REMOTE_HEADS_PREFIX}${sedimentreeId}-${peerId}`),
   );
 
+  const tree = '1'.repeat(64);
   const unrelated = [
-    ['subduction', 'ids', 'sid1'],
-    ['subduction', 'commits', 'sid1', 'commit1'],
-    ['subduction', 'blobs', 'sid1', 'blob1'],
-    ['subduction', 'remote-headsX', 'sid1', 'peerA'], // Family that merely starts with the same text.
-    ['doc1', 'incremental', 'hash1'],
+    `subduction/ids/${tree}`,
+    `subduction/trees/${tree}/commits/signed/${'2'.repeat(64)}`,
+    `subduction/trees/${tree}/commits/blob/${'2'.repeat(64)}`,
+    'subduction-remote%2DheadsX-sid1-peerA', // Family that merely starts with the same text.
+    'doc1-incremental-hash1',
   ];
 
   // Enough classical chunks that the rows outside the range outnumber the records, which selects in-place deletion.
-  const documentChunks = Array.from({ length: 8 }, (_, index) => ['doc2', 'incremental', `hash${index}`]);
+  const documentChunks = Array.from({ length: 8 }, (_, index) => `doc2-incremental-hash${index}`);
 
-  const seed = async (adapter: SqliteStorageAdapter, keys: string[][]) => {
-    for (const key of keys) {
-      await adapter.save(key, bufferToArray(Buffer.from(key.join('/'))));
-    }
-  };
+  const encode = (key: string) => new TextEncoder().encode(key);
 
-  const expectIntact = async (adapter: SqliteStorageAdapter, keys: string[][]) => {
-    for (const key of keys) {
-      expect(await adapter.load(key), key.join('/')).toEqual(bufferToArray(Buffer.from(key.join('/'))));
-    }
+  const seed = (adapter: SqliteStorageAdapter, keys: string[]) =>
+    adapter.saveBatch(keys.map((key) => [key, encode(key)]));
+
+  const expectIntact = async (adapter: SqliteStorageAdapter, keys: string[]) => {
+    expect(await adapter.loadMany(keys)).toEqual(keys.map(encode));
   };
 
   const deleteWithProgress = async (runtime: TestSqliteRuntime['runtime'], options: { batchSize?: number } = {}) => {
@@ -86,7 +82,7 @@ describe('deleteSubductionRemoteHeads', () => {
       { deleted: 0, total: 6 },
       { deleted: 6, total: 6 },
     ]);
-    expect(await adapter.loadRange(['subduction', 'remote-heads'])).toEqual([]);
+    expect(await adapter.list(REMOTE_HEADS_PREFIX)).toEqual([]);
     await expectIntact(adapter, unrelated);
     const [leftovers] = await RuntimeProvider.runPromise(runtime)(
       Effect.gen(function* () {
@@ -113,7 +109,7 @@ describe('deleteSubductionRemoteHeads', () => {
       { deleted: 4, total: 6 },
       { deleted: 6, total: 6 },
     ]);
-    expect(await adapter.loadRange(['subduction', 'remote-heads'])).toEqual([]);
+    expect(await adapter.list(REMOTE_HEADS_PREFIX)).toEqual([]);
     await expectIntact(adapter, [...unrelated, ...documentChunks]);
   });
 
@@ -129,10 +125,10 @@ describe('deleteSubductionRemoteHeads', () => {
       { deleted: 3, total: 6 },
       { deleted: 6, total: 6 },
     ]);
-    expect(await adapter.loadRange(['subduction', 'remote-heads'])).toEqual([]);
+    expect(await adapter.list(REMOTE_HEADS_PREFIX)).toEqual([]);
   });
 
-  const bulky = Array.from({ length: 300 }, (_, index) => ['subduction', 'remote-heads', `sid${index}`, 'peer']);
+  const bulky = Array.from({ length: 300 }, (_, index) => `${REMOTE_HEADS_PREFIX}sid${index}-peer`);
 
   const fileBytes = (runtime: TestSqliteRuntime['runtime']) =>
     RuntimeProvider.runPromise(runtime)(
@@ -148,13 +144,11 @@ describe('deleteSubductionRemoteHeads', () => {
 
   // Both strategies leave the freed pages on SQLite's freelist, so without the vacuum a 700 MB profile stays 700 MB.
   test.each([
-    { strategy: 'rebuild', others: [] as string[][] },
-    { strategy: 'in place', others: Array.from({ length: 400 }, (_, index) => ['doc3', 'incremental', `h${index}`]) },
+    { strategy: 'rebuild', others: [] as string[] },
+    { strategy: 'in place', others: Array.from({ length: 400 }, (_, index) => `doc3-incremental-h${index}`) },
   ])('shrinks the file after deleting ($strategy)', async ({ others }) => {
     const { adapter, runtime } = await setup({ onDisk: true });
-    for (const key of bulky) {
-      await adapter.save(key, new Uint8Array(4_096));
-    }
+    await adapter.saveBatch(bulky.map((key) => [key, new Uint8Array(4_096)]));
     await seed(adapter, [...unrelated, ...others]);
     const before = await fileBytes(runtime);
 
@@ -174,9 +168,7 @@ describe('deleteSubductionRemoteHeads', () => {
   // reclaim; the rerun must not take its own empty delete as a reason to skip the vacuum.
   test('a rerun after an interrupted vacuum still reclaims the space', async () => {
     const { adapter, runtime } = await setup({ onDisk: true });
-    for (const key of bulky) {
-      await adapter.save(key, new Uint8Array(4_096));
-    }
+    await adapter.saveBatch(bulky.map((key) => [key, new Uint8Array(4_096)]));
     await seed(adapter, unrelated);
     const first = await RuntimeProvider.runPromise(runtime)(deleteSubductionRemoteHeads({ vacuum: false }));
     expect(first).toEqual({ deleted: bulky.length, reclaimedBytes: 0 });

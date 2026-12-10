@@ -3,10 +3,11 @@
 //
 
 export * from './automerge-host.ts';
+export * from './change-chunks.ts';
 export * from './document-lease.ts';
 export * from './handle-state.ts';
 export * from './sqlite-storage-adapter.ts';
-export * from './sqlite-heads-store.ts';
+export * from './sedimentree-ids.ts';
 export * from './mesh-echo-replicator.ts';
 export * from './echo-replicator.ts';
 export { diffCollectionState } from './collection-synchronizer.ts';

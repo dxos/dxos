@@ -55,7 +55,7 @@ export const createRedisReadableStream = ({ client, queue }: { client: Redis; qu
 export const createRedisWritableStream = ({ client, queue }: { client: Redis; queue: string }) => {
   const writeStream = new WritableStream({
     write: async (message) => {
-      await client.rpush(queue, cbor.encode(message));
+      await client.rpush(queue, Buffer.from(cbor.encode(message)));
     },
   });
 

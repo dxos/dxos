@@ -133,7 +133,7 @@ const boot = bootChunking({
 // activation: https://bugs.webkit.org/show_bug.cgi?id=242740, fixed by the module-loader rewrite
 // in https://github.com/WebKit/WebKit/pull/57827). Resolving to `slim` and initializing explicitly
 // per realm (`util/automerge-wasm.ts`) before the client boots avoids both.
-const SLIM_WASM_PACKAGES = ['@automerge/automerge', '@automerge/automerge-repo', '@automerge/automerge-subduction'];
+const SLIM_WASM_PACKAGES = ['@automerge/automerge', '@automerge/automerge-repo', '@automerge/subduction'];
 
 /**
  * Resolves {@link SLIM_WASM_PACKAGES} to `slim`, and their subpaths without the `browser`
@@ -504,7 +504,7 @@ export default defineConfig((env) => ({
     // is deliberately NOT excluded: it has CJS deps (`debug`, …) that need the prebundle's ESM
     // interop, and its prebundled chunk's externalized automerge/subduction imports still resolve
     // through `slimWasm` at serve time.
-    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/automerge-subduction'],
+    exclude: ['@dxos/wa-sqlite', '@automerge/automerge', '@automerge/subduction'],
     // The full set of dep entrypoints the app reaches, so vite's optimize-deps phase pre-bundles
     // them up front rather than discovering them mid-load (when a dynamic import unwraps a new
     // subpath), which forces a full page reload with the "Discovered new dependencies" banner —

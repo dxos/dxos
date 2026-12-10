@@ -322,10 +322,8 @@ Current risk and known limitations in the echo core layers (`echo`, `echo-host`,
 - **Branch-doc lifecycle completeness.** Branch docs live outside `links`, so every path that
   enumerates a space's documents must also walk the registry. Done: host `getAllLinkedDocuments`
   (replication/export) and `DatabaseRoot.mapLinks` (import remap). Deferred:
-  `EntityManager.getDocumentHeads`/`reIndexHeads` still enumerate only `links`, so `flush()` may
-  return before a freshly created branch doc has replicated (no data loss — the host still replicates
-  it), and `reIndexHeads` intentionally omits branch docs (indexing them would surface phantom,
-  duplicate-id objects — the reason branch docs sit outside `links`).
+  `EntityManager.getDocumentHeads` still enumerates only `links`, so `flush()` may return before a
+  freshly created branch doc has replicated (no data loss — the host still replicates it).
 - **Merged-branch head reachability.** After `mergeBranch`, a checkpoint taken on the merged branch
   is read back against the root document, relying on `A.merge` keeping the branch's historical heads
   reachable in main. This holds for shared-ancestry CRDT merges but is an implicit dependency on

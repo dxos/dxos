@@ -511,9 +511,8 @@ export const wipeSqliteStorage: Effect.Effect<void, SqlError.SqlError, SqlClient
   yield* sql`DELETE FROM space_large`;
   // Keyring.
   yield* sql`DELETE FROM keyring`;
-  // Automerge chunks + heads.
+  // Automerge chunks.
   yield* sql`DELETE FROM automerge_chunks`;
-  yield* sql`DELETE FROM automerge_heads`;
   // Hypercore feed files.
   yield* sql`DELETE FROM hypercore_files`;
   // Feed store (queue feeds, blocks, etc.).

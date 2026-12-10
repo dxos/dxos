@@ -520,9 +520,7 @@ export class DataSpace {
    *
    * `loadDoc` waits on the network with no deadline of its own, so a space whose root never
    * arrives would wait forever. The retry bounds each attempt and re-drives the document between
-   * them: the repo-wide kick only revives `all-failed`/`no-peers` entries, and a root that stalls
-   * after its first bytes land leaves a settled entry that neither the kick nor a fresh
-   * `findWithProgress` re-issues.
+   * them, because the backend does not retry a sync that failed or stalled on its own.
    */
   async #loadRootDoc(rootUrl: AutomergeUrl): Promise<DocumentLease<DatabaseDirectory> | null> {
     for (let attempt = 0, delay = ROOT_DOC_LOAD_RETRY_INITIAL_DELAY; !this._ctx.disposed; attempt++) {

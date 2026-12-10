@@ -57,6 +57,8 @@ export const analyzeDocumentSizes = (dbPath, documentId) => {
     chunkCount: chunks.length,
     snapshotCount: chunks.filter((chunk) => chunk.type === 'snapshot').length,
     incrementalCount: chunks.filter((chunk) => chunk.type === 'incremental').length,
+    fragmentCount: chunks.filter((chunk) => chunk.type === 'fragment').length,
+    commitCount: chunks.filter((chunk) => chunk.type === 'commit').length,
     combinedBytes,
     jsonBytes,
     binToJsonRatio,
@@ -81,13 +83,11 @@ export const printSizeComparison = (analysis) => {
   console.log(`document_id:       ${analysis.documentId}`);
   console.log(`objectMeta rows:   ${analysis.objectMetaRows}`);
   console.log(
-    `chunks:            ${analysis.chunkCount} (${analysis.snapshotCount} snapshots, ${analysis.incrementalCount} incrementals)`,
+    `chunks:            ${analysis.chunkCount} (${analysis.snapshotCount} snapshots, ${analysis.incrementalCount} incrementals, ${analysis.fragmentCount} fragments, ${analysis.commitCount} commits)`,
   );
   console.log('');
   console.log('Storage size (what loadIncremental reads)');
-  console.log(
-    `  combined binary: ${formatBytes(analysis.combinedBytes).padStart(10)}  merged snapshot + incremental bytes`,
-  );
+  console.log(`  combined binary: ${formatBytes(analysis.combinedBytes).padStart(10)}  merged chunk bytes`);
   console.log('Reified size (what the app sees after toJS + JSON.stringify)');
   console.log(`  JSON:            ${formatBytes(analysis.jsonBytes).padStart(10)}  compact JSON of materialized doc`);
   console.log('');

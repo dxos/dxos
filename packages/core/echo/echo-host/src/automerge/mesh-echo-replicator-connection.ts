@@ -22,6 +22,18 @@ import type {
 
 const DEFAULT_FACTORY: AutomergeReplicatorFactory = (params) => new AutomergeReplicator(...params);
 
+/**
+ * Sync messages in flight per connection: a round trip per frame would put the hundreds of frames a join replays ahead
+ * of a live edit, and the bound caps what a slow peer makes this side hold.
+ */
+const MAX_SENDS_IN_FLIGHT = 32;
+
+/**
+ * A retried frame would land after the frames sent behind it, so a failed send closes the connection instead and the
+ * next connection re-syncs.
+ */
+const NO_RETRY = { retriesBeforeBackoff: 1, retryBackoff: 0, maxRetries: 1 };
+
 export type MeshReplicatorConnectionProps = {
   ownPeerId: string;
   onRemoteConnected: () => void;
@@ -42,6 +54,8 @@ export class MeshReplicatorConnection extends Resource implements AutomergeRepli
   private _isEnabled = false;
   /** Set once the teleport extension is destroyed, after which no write can reach the remote. */
   #closed = false;
+  /** Sends issued and not yet acknowledged, in issue order. */
+  readonly #inFlight = new Set<Promise<void>>();
 
   constructor(private readonly _params: MeshReplicatorConnectionProps) {
     super();
@@ -63,13 +77,23 @@ export class MeshReplicatorConnection extends Resource implements AutomergeRepli
           return;
         }
 
-        try {
-          logSendSync(message);
-          await this.replicatorExtension.sendSyncMessage(create(SyncMessageSchema, { payload: cbor.encode(message) }));
-        } catch (err) {
-          controller.error(err);
-          this._disconnectIfEnabled();
+        logSendSync(message);
+        // The RPC layer delivers requests in the order they are issued, so later frames need not wait for earlier
+        // acknowledgements.
+        const send: Promise<void> = this.replicatorExtension
+          .sendSyncMessage(create(SyncMessageSchema, { payload: cbor.encode(message) }))
+          .catch((err) => {
+            controller.error(err);
+            this._disconnectIfEnabled();
+          })
+          .finally(() => this.#inFlight.delete(send));
+        this.#inFlight.add(send);
+        while (this.#inFlight.size >= MAX_SENDS_IN_FLIGHT) {
+          await Promise.race(this.#inFlight);
         }
+      },
+      close: async () => {
+        await Promise.all(this.#inFlight);
       },
     });
 
@@ -77,6 +101,7 @@ export class MeshReplicatorConnection extends Resource implements AutomergeRepli
     this.replicatorExtension = createAutomergeReplicator([
       {
         peerId: this._params.ownPeerId,
+        sendSyncRetryPolicy: NO_RETRY,
       },
       {
         onStartReplication: async (info, remotePeerId /** Teleport ID */) => {

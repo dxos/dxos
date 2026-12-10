@@ -460,6 +460,8 @@ export class TestPeer {
   get echoHost() {
     return (this._props.echoHost ??= new EchoHost({
       runtime: this._runtime.contextEffect,
+      // An invitee places its space root by the epoch credential until the root arrives, as the service stack does.
+      getSpaceKeyByRootDocumentId: (documentId) => this.spaceManager.findSpaceByRootDocumentId(documentId)?.key,
     }));
   }
 

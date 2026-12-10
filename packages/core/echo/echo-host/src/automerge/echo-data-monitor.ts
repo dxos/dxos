@@ -2,14 +2,15 @@
 // Copyright 2024 DXOS.org
 //
 
-import { type Message } from '@automerge/automerge-repo';
-
 import { trace } from '@dxos/tracing';
 import { CircularBuffer, SlidingWindowSummary, type SlidingWindowSummaryConfig, mapValues } from '@dxos/util';
 
 import { type NetworkDataMonitor } from './echo-network-adapter.ts';
 import { isCollectionQueryMessage, isCollectionStateMessage } from './network-protocol.ts';
 import { type StorageAdapterDataMonitor } from './sqlite-storage-adapter.ts';
+
+/** The fields of a replicator message the monitor reads; every message on a replicator connection has them. */
+type Message = { type: string; senderId?: string; targetId?: string; data?: Uint8Array; documentId?: string };
 
 const PER_SECOND_RATE_AVG_WINDOW_SIZE = 5;
 const DEFAULT_AVG_WINDOW_SIZE = 25;
@@ -193,7 +194,7 @@ export class EchoDataMonitor implements StorageAdapterDataMonitor, NetworkDataMo
     const { messageSize, messageCounts } = this._getStatsForType(message);
     messageSize.record(bytes);
     messageCounts.sent++;
-    this._lastSentMessages.push({ type: message.type, peerId: message.targetId });
+    this._lastSentMessages.push({ type: message.type, peerId: message.targetId ?? '' });
   }
 
   public recordMessageReceived(message: Message): void {
@@ -209,7 +210,7 @@ export class EchoDataMonitor implements StorageAdapterDataMonitor, NetworkDataMo
     const { messageSize, messageCounts } = this._getStatsForType(message);
     messageSize.record(bytes);
     messageCounts.received++;
-    this._lastReceivedMessages.push({ type: message.type, peerId: message.senderId });
+    this._lastReceivedMessages.push({ type: message.type, peerId: message.senderId ?? '' });
   }
 
   public recordMessageSendingFailed(message: Message): void {
@@ -367,8 +368,8 @@ const createStorageAverages = (): StorageAverages => ({
 const getByteCount = (message: Message): number => {
   return (
     message.type.length +
-    message.senderId.length +
-    message.targetId.length +
+    (message.senderId?.length ?? 0) +
+    (message.targetId?.length ?? 0) +
     (message.data?.byteLength ?? 0) +
     (message.documentId?.length ?? 0)
   );
