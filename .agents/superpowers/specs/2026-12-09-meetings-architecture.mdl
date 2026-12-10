@@ -321,17 +321,22 @@ feat F-2: CallsService
           human is in the call it closes the socket at once and completes, because a connected agent keeps
           a session open and billed; otherwise it yields the socket's final segments
   req F-2.7:
-    when: the process closes its stream, the last human leaves, RealtimeKit reports `session.ended`, the stream is
-          cancelled, or a step fails that a reconnect cannot repair, including the initial roster read; a drop of
-          the agent WebSocket is not such a failure, and F-2.8 recovers it
+    when: the last human leaves, RealtimeKit reports `session.ended`, or a step fails that a reconnect cannot repair,
+          including the initial roster read; a drop of the agent WebSocket is not such a failure, and F-2.8
+          recovers it
     then: the implementation closes the agent WebSocket with code 1000, so the agent leaves at once and
           its billed minutes stop, and the stream completes
+  req F-2.11:
+    when: the consumer stops reading the stream, as a process does when its listening window ends or it is stopped
+    then: the implementation closes the agent WebSocket with code 4000 and keeps its connection for the meeting, so
+          the meeting's next `transcript` resumes it within the grace period; when none comes, RealtimeKit removes the
+          agent as the grace period ends [D-63]
   req F-2.8:
     when: the agent WebSocket drops
     then: the implementation reconnects within RealtimeKit's 5 s resume grace period with the stored
-          `connection_id`; it pings every 20 s and reconnects when a ping goes unanswered for 10 s; when the
-          grace period has passed, it connects afresh while a human remains in the call and yields a
-          `TranscriptGap` in arrival order, so readers see where speech may be missing, and otherwise completes;
+          `connection_id`; it pings every 3 s and reconnects when a ping goes unanswered for 2 s, inside the grace
+          period; when the grace period has passed, it connects afresh while a human remains in the call and yields
+          a `TranscriptGap` from the last signal received, in arrival order, so readers see where speech may be missing, and otherwise completes;
           a reconnect attempt that fails closes its own socket with code 1000 before the next attempt
   req F-2.9:
     when: the EDGE implementation's `joinRoom` is called
@@ -1002,4 +1007,189 @@ decision D-50: The EDGE `transcript` completes only on cancellation or a failure
   affects: [F-2.7, F-2.8]
   why: D-47 made every failure after connecting terminal, which also covered a transport drop that F-2.8 must reconnect, and a terminal stream ends the process under F-3.4.
   source: https://github.com/dxos/dxos/pull/14811
+```
+
+```mdl
+decision D-51: The EDGE `CallsService` takes calls-service as a narrow port (`EdgeCallsBackend`: `findMeeting`, the live roster, and `grantAgent`, which checks the room's space and adds the hidden agent) and opens the socket through an injected `AgentSocketConnect`; on workerd that is `fetch` with `Upgrade`, because the `WebSocket` constructor cannot send `Authorization`. Fills in [D-29].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-2.8]
+  why: calls-service has no agent-token route, no live-roster route, no membership check and no WorkerEntrypoint for compute-service yet; a port lets the implementation and its tests land first and the binding follow in dxos/edge.
+```
+
+```mdl
+decision D-52: The EDGE `transcript` attributes a segment to the socket's `speaker.display_name`, tracks humans by identity and device, and applies presence events that arrive while the roster is read after the roster, so a leave in that window ends the stream. A server close 1000 or `session.ended` completes it; 4403 and 4409 fail it; a `queue_overflow` close or a second `session.started` reconnects afresh with a gap; any other close resumes. Fills in [D-40], [D-50].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, F-2.7, F-2.8]
+  why: The agent socket carries no `name`; its `display_name` is the participant's `name`, which calls-service sets to the verified DID. RealtimeKit documents 4403 as a bad token or participant and 4409 as a replaced connection, neither of which a reconnect repairs.
+  source: https://developers.cloudflare.com/realtime/realtimekit/agents/
+```
+
+```mdl
+decision D-53: The Meeting Participant Process lives in plugin-meeting, dedupes on speaker, start and text, appends a gap as a `status` message, and listens in a fiber forked into its process scope; when the stream ends it arms `setAlarm(0)` and `onAlarm` ends the process. Fills in [D-42], [D-48].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2, F-3.3, F-3.4]
+  why: A core package cannot depend on plugin-calls' contract. `started_at` is to the second, so speaker and start alone merge two short lines. A durable handler must return quickly, and the runtime applies `succeed` and `fail` only when a handler returns.
+```
+
+```mdl
+question Q-9: How does compute-service give the Meeting Participant Process its EDGE `CallsService` and run the process?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5]
+  context: EDGE's plugin host serves only `call`-lifecycle contracts, built per call, so none can hold the agent socket for the process's life, and a plugin bundle cannot publish a durable process definition to EDGE.
+  options:
+    - compute-service registers the process by key and provides `CallsService` from its process Durable Object, built with `makeEdgeCallsService` over a calls-service binding. Recommended, because the socket then lives exactly as long as the process.
+    - A `HostServiceAdapter` in plugin-calls over a compute-service wire service, as plugin-agent's `BrainService` does.
+```
+
+```mdl
+decision D-54: The EDGE `CallsService` is not served as a `call`-lifecycle plugin contract; it is exported as `@dxos/plugin-calls/EdgeCallsService` for compute-service to build inside the process's Durable Object. Fills in [Q-9].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5]
+  why: EDGE's plugin host collects a stream member whole before it replies (`PluginService.serve`), so a transcript would arrive only when the meeting ends; a process on EDGE resolves no plugin contract (its broker holds the SQL and function services only); and compute-service spawns only the keys in its own `PROCESSES` table.
+  rejected:
+    - A `call`-lifecycle provider in plugin-calls' workerd bundle: it would build, but no process could reach it and its stream would not be live.
+```
+
+```mdl
+decision D-55: While it listens, the Meeting Participant Process keeps an alarm 30 s ahead, so a host that evicts it restarts it from the alarm; the restart appends what was stored and listens again. Fills in [F-3.5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.5]
+  why: On EDGE a fiber that outlives its handler is dropped with the Durable Object, and only an alarm or an input wakes an evicted process.
+```
+
+```mdl
+decision D-56: The Meeting story spawns the process through the app's `Process.ManagerService`, in the tab or on EDGE as its `processHost` arg says, and loads the routine plugin, which supplies EDGE process control as Composer does. On preview EDGE the spawn is refused with `Unknown process key`, which is the first compute-service change [Q-9] needs; the story needs no change once compute-service registers the key. Fills in [T-3].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1, T-1, T-3]
+  why: A story that already asks EDGE shows where the remaining work is, and proves the spawn's target, space and input are what compute-service will receive.
+```
+
+```mdl
+decision D-57: compute-service hosts the Meeting Participant Process: its key is in compute-service's process table, and the process's Durable Object adds a broker that provides `CallsService` built with `EdgeCallsService.make` over a `CALLS_SERVICE` binding to calls-service's `CallsServiceEntrypoint`. plugin-meeting is published to pkg.pr.new only, as plugin-host-cloudflare is, so edge can import the process. Answers [Q-9].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, F-2.6, F-3.5, F-3.6]
+  why: The socket then lives exactly as long as the process, and the process needs nothing EDGE-specific; a `HostServiceAdapter` would add a wire service whose only caller is this process.
+```
+
+```mdl
+decision D-58: calls-service's entrypoint takes the caller's space with every call and refuses a meeting whose title, the room id, is not an object of that space. It adds the agent once per meeting under a fixed `custom_participant_id` with the `CF_REALTIME_KIT_AGENT_PRESET` preset (`dxos_call_agent`, hidden), refreshes its token after that, and reads the live roster from the meeting's active session, dropping participants that have left and marking the agent hidden. Fills in [D-40], [D-51].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.2, F-2.6, F-2.7]
+  why: A binding carries no user, and compute-service checked the spawner's membership of the process's space, so the space is what a meeting is checked against. RealtimeKit's meeting participants list everyone ever added; only the active session says who is in the call.
+  source: https://developers.cloudflare.com/api/realtime/kit/sessions/participants/methods/list/
+```
+
+```mdl
+decision D-59: The Meeting Participant Process listens inside its alarm: `listen` arms an alarm now, and each alarm reads the transcript for a 10-minute window, keeping a watchdog alarm one minute past it, then arms the next alarm. The process ends from the alarm that saw the stream end. Fills in [F-3.5].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-55
+  affects: [F-3.4, F-3.5]
+  why: On dev EDGE, a listener forked from the spawn's input died with that invocation and the agent left after two seconds; compute-service holds an alarm open for up to 14 minutes and keeps the socket an alarm opened alive until it returns. Each window's end closes the socket with 1000 and the next alarm connects afresh, so up to a few seconds of speech per window can be missed.
+```
+
+```mdl
+question Q-10: Who creates the hidden `dxos_call_agent` preset in the dev and production RealtimeKit apps?
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, D-58]
+  context: Neither app has a hidden preset with that name; until one exists, calls-service cannot add the agent. The dev verification ran with `CF_REALTIME_KIT_AGENT_PRESET` pointed at `dxos_call_participant`, so the agent showed as a visible "Transcription" participant.
+  options:
+    - Create it through RealtimeKit's preset API with `permissions.hidden_participant` set, once per app. Recommended.
+    - Create it in the Cloudflare dashboard.
+```
+
+```mdl
+decision D-60: The transcription agent is a visible participant: the `dxos_call_agent` preset does not hide it, produces no media and does not transcribe the agent itself. The roster still marks it `hidden` by its fixed `custom_participant_id`, so no listener counts it as a human. The dev RealtimeKit app has the preset; the production app does not yet. Answers [Q-10] for dev.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  supersedes: D-58
+  affects: [F-2.6, F-5.1, D-58]
+```
+
+```mdl
+decision D-61: The agent's lifecycle follows the call menu's transcription item: Start transcription starts the Meeting Participant Process and its agent joins; Stop transcription stops the process and the agent leaves at once. A local process uses the local `CallsService`, which reads the device's SDK session, so no agent joins; on EDGE the `CallsService` listens through the agent WebSocket. The agent also leaves when the last human leaves or the session ends.
+  date: 2026-12-09
+  by: user:mykola-vrmchk
+  affects: [F-2.7, F-3.1, F-3.4]
+```
+
+```mdl
+decision D-62: Start transcription spawns the process on EDGE through the app's process manager (`Capabilities.ProcessManager`), detached, and starts it in this tab when EDGE cannot host it; Stop transcription sends it `stop`. Browsers no longer write a live call's transcript. `listen` and each window's end arm the next alarm 1 s ahead, `stop` only signals the alarm's listener, and the app reuses only the process it started, not one the manager lists. Fills in [D-57], [D-59], [D-61].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-53
+  affects: [F-3.1, F-3.4, F-3.5, F-3.6]
+  why: An operation runs as a process whose own manager spawns only local children. compute-service runs an alarm due within 500 ms inside the request that set it, which it holds for at most 10 s, so a zero-delay alarm dropped the agent socket; `stop` awaiting the alarm's fiber held its request open and stalled the client's command queue; and the manager's listing of a process on EDGE lags, so a restart reused the stopped one. Two devices can still each start a process for one room; an EDGE spawn idempotency key per room would stop that.
+```
+
+```mdl
+decision D-63: A listening window's end no longer drops the agent. When its consumer stops reading, the EDGE `CallsService` closes the socket with 4000 and parks its connection id, grant and peers for the meeting; the next window's `transcript` resumes it within RealtimeKit's 5 s grace, and otherwise connects afresh and yields a `TranscriptGap` from the last signal received. Pings run every 3 s with a 2 s timeout, so a silent drop is noticed inside the grace period. A Stop parks the socket too, so the agent leaves when the grace period ends. Revises [D-59], [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.7, F-2.8, F-2.11, F-3.5]
+  why: Review of dxos/dxos#14818: closing every window with 1000 made the visible agent leave and rejoin every 10 minutes and lost the speech in between with no gap marker.
+```
+
+```mdl
+decision D-64: `stop` sets a flag that the listening alarm polls every 200 ms, and a stored flag, so the alarm closes the socket and ends the process from its own invocation. The process removes a pending event only after `Database.flush` confirms the feed has it, keeps it when an append fails, and appends what is pending before it ends. A speaker that is not an identity DID keeps the name RealtimeKit has. Revises [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.2, F-3.4, F-3.5]
+  why: Review of dxos/dxos#14818: edge resolves no promise across requests, an append can return before the write lands, and ending a process clears its storage.
+```
+
+```mdl
+decision D-65: The app tracks the listener it started by the call's room, so Stop reaches it whatever meeting is selected; a Stop during a pending start makes the start stop what it spawned. Start reuses any running participant process the manager lists for the meeting, listing by the meeting's space so EDGE is re-read, and Stop reaches all of them. A queued EDGE spawn is trusted only once EDGE accepts it; a refusal within 5 s starts the process in the tab instead. Revises [D-62].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.1, F-3.6]
+  why: Review of dxos/dxos#14818: the queued spawn returns before EDGE answers, and the app's own map missed another device's process. Two devices that press Start at the same moment can still each spawn one; an EDGE spawn keyed by room would close that.
+```
+
+```mdl
+decision D-66: The agent's `custom_participant_id` is under a reserved `dxos-agent-` prefix that calls-service's proxy drops from client requests, and calls-service takes a participant for the agent only by its id and the agent preset together, which no client can set. A grant carries the agent's custom id, so a listener never counts a join under it as a human. compute-service hosts the participant process only where it binds `CALLS_SERVICE`, every mode but prod until prod's RealtimeKit app has the agent preset; elsewhere a spawn is refused and the app transcribes from the tab. Revises [D-58], [D-60]; its name follows [D-68].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-2.6, F-3.1]
+  why: Review of dxos/edge#1633: any account could add a participant under the agent's id. Prod has no agent preset yet, so an EDGE process there would fail where the tab's would work.
+```
+
+```mdl
+decision D-67: The Meeting stories show the space's processes and trace beside the meeting, from the app's process tree with the space re-listed every 2 s, so the participant process on EDGE is visible while it transcribes. The Audio file story plays the London recording into the call and aloud, and muting stops it.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [T-3]
+```
+
+```mdl
+decision D-68: The transcription agent is named Kai.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-2.6, D-66]
 ```

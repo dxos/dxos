@@ -41,6 +41,9 @@
       "path": "../../core/compute/compute"
     },
     {
+      "path": "../../core/compute/compute-runtime"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -80,6 +83,9 @@
       "path": "../../ui/react-ui-attention"
     },
     {
+      "path": "../../ui/react-ui-trace"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {
@@ -102,6 +108,9 @@
     },
     {
       "path": "../plugin-preview"
+    },
+    {
+      "path": "../plugin-routine"
     },
     {
       "path": "../plugin-space"
