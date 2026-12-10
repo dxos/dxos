@@ -30,7 +30,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
 import { Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   EdgeFrame,
   createDecorators,
@@ -60,6 +60,13 @@ const meta: Meta<typeof ModuleContainer.Root> = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+/** The requests that build the pipeline a stage at a time, offered above the prompt one after another. */
+const BUILD_STEPS = [
+  'Build a pipeline over the support inbox that matches each sender to a person and an organization.',
+  'Add the facts stage.',
+  'Add the triage stage, filing a task for each message that needs an answer.',
+];
 
 /**
  * The support mailbox and its task list, with the chat bound to both; `remote` runs every trigger on the EDGE
@@ -96,7 +103,7 @@ const decorators = ({ remote }: { remote?: boolean } = {}) =>
       }
       await seed(space.db);
       return [
-        [StoryRole.Chat],
+        [{ type: StoryRole.Chat, data: { suggestions: BUILD_STEPS } satisfies ChatModuleData }],
         [SupportRole.Messages],
         [SupportRole.Routine],
         [SupportRole.Objects, SupportRole.Facts, SupportRole.Tasks],
@@ -115,10 +122,10 @@ const decorators = ({ remote }: { remote?: boolean } = {}) =>
 /**
  * The support mailbox and its task list, with the chat bound to both and no pipeline.
  *
- * 1. Send a few messages, then ask: "Build a pipeline over the support inbox that matches each sender to a person
- *    and an organization." The agent writes ingest and entities, and tests it: each message's card shows both stages.
- * 2. Send more, then ask it to add the facts stage, then triage: each test reads only the mail since the last run,
- *    and the facts and tasks fill.
+ * 1. Send a few messages, then pick the first suggestion above the prompt: the agent writes ingest and entities, and
+ *    tests it, and each message's card shows both stages.
+ * 2. Send more, then pick the next suggestions, the facts stage and then triage: each test reads only the mail since the
+ *    last run, and the facts and tasks fill.
  */
 export const Default: Story = {
   decorators: decorators(),

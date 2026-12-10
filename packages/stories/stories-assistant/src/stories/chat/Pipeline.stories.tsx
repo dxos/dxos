@@ -163,6 +163,12 @@ const AGENT_SKILLS = [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY];
 const BUILD_REQUEST =
   'Build a pipeline that counts the support mail from each company into the Email counts sheet, skipping personal addresses.';
 
+/** {@link Default}'s two requests: a pipeline per sender, then the change to per company. */
+const DEFAULT_REQUESTS = [
+  'Build a pipeline that counts the support mail from each sender into the Email counts sheet.',
+  'Group by company instead, and skip personal addresses.',
+];
+
 /** The chat, with `suggestions` offered one at a time above its prompt, beside the inbox, the sheet and the pipeline. */
 const agentLayout =
   (suggestions: readonly string[] = []) =>
@@ -175,16 +181,16 @@ const agentLayout =
 /**
  * An inbox, an empty sheet and no pipeline, with the chat bound to both.
  *
- * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each sender into
- *    the Email counts sheet." The agent creates the pipeline, writes its script and tests it over the mail so far:
- *    the pipeline's article shows it tested, with each stage's counts, and the sheet fills.
- * 2. Ask for a change: "Group by company instead, and skip personal addresses." The agent rewrites the script and
- *    tests again: the stages, their counts and the sheet change.
+ * 1. Send a few messages, then pick the suggestion above the prompt (a pipeline per sender): the agent creates the
+ *    pipeline, writes its script and tests it over the mail so far, the pipeline's article shows it tested, with each
+ *    stage's counts, and the sheet fills.
+ * 2. Pick the next suggestion (group by company, skip personal addresses): the agent rewrites the script and tests
+ *    again, and the stages, their counts and the sheet change.
  * 3. Click Enable in the pipeline's toolbar: it reads live.
  * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
  */
 export const Default: Story = {
-  decorators: decorators({}, agentLayout(), AGENT_SKILLS),
+  decorators: decorators({}, agentLayout(DEFAULT_REQUESTS), AGENT_SKILLS),
   args: {
     columns: 'minmax(20rem,28rem)_1fr_1fr',
   },
