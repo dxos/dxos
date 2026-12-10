@@ -79,7 +79,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const setTab = useCallback((tab: RoutineTab) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // A tab whose content went away (no longer a pipeline, an action that is no longer a script) reads as Overview.
   const tab: RoutineTab =
-    ((storedTab === 'pipeline' || storedTab === 'items') && !pipeline) || (storedTab === 'script' && !script)
+    ((storedTab === 'pipeline' || storedTab === 'items') && !pipeline) ||
+    (storedTab === 'items' && !ITEMS_TAB) ||
+    (storedTab === 'script' && !script)
       ? 'overview'
       : storedTab;
 
@@ -265,6 +267,9 @@ const RoutineItems = ({ db, routine }: { db: Database.Database; routine: Routine
 // Hooks
 //
 
+/** Whether the Items tab shows; off while its per-item view is broken, so a stored Items tab reads as Overview. */
+const ITEMS_TAB = false;
+
 /** The view tabs: Overview always, Pipeline and Items for a pipeline, Script for a routine whose action is a script. */
 const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boolean }) => {
   const { t } = UiHooks.useTranslation(RoutineNamespace.key);
@@ -279,7 +284,7 @@ const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boole
             {t('tab.pipeline.label')}
           </Tabs.Trigger>
         )}
-        {pipeline && (
+        {pipeline && ITEMS_TAB && (
           <Tabs.Trigger value='items' data-testid='routine.tab.items'>
             {t('tab.items.label')}
           </Tabs.Trigger>
