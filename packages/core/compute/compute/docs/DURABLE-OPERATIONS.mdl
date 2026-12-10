@@ -1,0 +1,239 @@
+---
+id: org.dxos.compute.durable-operations
+name: DurableOperations
+version: 0.1.0
+---
+
+A **durable operation** is an operation that outlives one call. It is declared once
+(`Operation.makeDurable`) and run any number of times; each run is a **process**: it has a pid, a
+state, inputs and outputs, children, and storage that survives the runtime restarting. A plain operation
+answers one input and is gone; a durable operation keeps running between inputs and can sleep until an
+alarm or a child wakes it.
+
+This document is the contract every runtime keeps, wherever a process runs. It is written for two
+readers: the author of a durable operation, who may rely on what it says and nothing else, and the author
+of a runtime, who must provide all of it. What a particular runtime adds (where it stores state, how it
+wakes a sleeping process, how a plugin's process reaches it) belongs in that runtime's own spec; EDGE's is
+`org.dxos.edge.plugin-processes`.
+
+| Runtime                           | Where processes run                             | Location     |
+| --------------------------------- | ----------------------------------------------- | ------------ |
+| Local (`ProcessManager`)          | In the client's isolate (browser, desktop, CLI) | `local`      |
+| EDGE (compute-service)            | One Durable Object per process, in the space    | `edge` space |
+
+A client reaches both through one `Process.Manager`; a call names the location, and a process is the same
+thing in either [F-5].
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.machine-service: A process reaches machines through `MachineService`, one of the services it may declare.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Types
+
+```mdl
+type DurableDefinition
+  desc: The declaration a runtime spawns by key. It holds no code; the handler is attached to it.
+  fields:
+    key: string                     # reverse-DNS; the only part that crosses to a remote runtime
+    name?: string                   # label; the spawned process is named after it
+    input: Schema                   # codec of each input
+    output: Schema                  # codec of each output
+    services: ServiceKey[]          # required; the spawn fails if the runtime cannot provide one
+    optionalServices?: ServiceKey[] # provided when the runtime has them; read with `serviceOption`
+    types?: Type[]                  # schemas registered with the process's database at spawn
+    resumable?: boolean             # false: cannot survive a restart, so it is not persisted; default true
+    rpcs?: RpcGroup                 # typed calls a client may make on the live process
+```
+
+```mdl
+type DurableHandler
+  desc: The callbacks of one process instance, returned by the handler factory. Each may be omitted.
+  fields:
+    onSpawn: () => Effect           # once, at spawn; not on resume
+    onInput: (input) => Effect      # per input; may run concurrently with another input
+    onAlarm: () => Effect           # when the alarm the process set comes due
+    onChildEvent: (event) => Effect # a child produced output or exited
+    rpcHandlers: Context            # handlers of the definition's `rpcs`
+```
+
+```mdl
+type DurableContext
+  desc: What the handler factory receives; the process's only way to report and to schedule itself.
+  fields:
+    id: ProcessId
+    params: { name, annotations }   # fixed at spawn
+    submitOutput: (output) => void
+    succeed: () => void             # final; no further callback runs
+    fail: (error) => void           # final; no further callback runs
+    setAlarm: (timeout?) => Effect  # one pending alarm; `onAlarm` runs in the process's own context
+```
+
+```mdl
+type ProcessState
+  desc: Where a process is in its life. SUCCEEDED, FAILED and TERMINATED are final.
+  fields:
+    STARTING: queued by a client for a remote runtime that has not yet acknowledged it
+    RUNNING: a callback is running
+    IDLE: waiting for input
+    HYBERNATING: waiting for an alarm or a child
+    TERMINATING: being stopped
+    TERMINATED: stopped from outside
+    SUCCEEDED: called `succeed`
+    FAILED: called `fail`, or a callback died
+```
+
+## Features
+
+```mdl
+feat F-1: Declaring a durable operation
+  req F-1.1:
+    when: an author declares a durable operation
+    then: it gives a key, input and output codecs, and the services it needs; the definition carries no
+          code, so a runtime that holds only the key can still resolve and run it
+  req F-1.2:
+    when: an author attaches a handler
+    then: the factory receives a `DurableContext`, may keep state in its own closure for the instance's
+          life, and returns the callbacks it implements; a missing callback does nothing
+  req F-1.3:
+    when: a plugin contributes a durable operation
+    then: it does so through the `DurableOperation` capability, and every runtime that loads the plugin
+          can spawn it by key
+```
+
+```mdl
+feat F-2: Lifecycle
+  req F-2.1:
+    when: a process is spawned
+    then: the runtime resolves its services, registers its types, creates the instance and runs `onSpawn`
+          once
+  req F-2.2:
+    when: a callback returns without calling `succeed` or `fail`
+    then: the process waits: HYBERNATING when an alarm or a child is pending, otherwise IDLE
+  req F-2.3:
+    when: a process calls `succeed` or `fail`, or a callback dies
+    then: it reaches its final state and no callback runs again; a dying callback fails the process
+  req F-2.4:
+    when: a client terminates a process
+    then: it reaches TERMINATED; its children are terminated with it
+  req F-2.5:
+    when: a final process is read
+    then: its state, exit and outputs stay readable
+```
+
+```mdl
+feat F-3: Inputs, outputs and wake-ups
+  req F-3.1:
+    when: a client submits an input
+    then: the runtime decodes it with the definition's codec, and `onInput` receives it; inputs are not
+          serialized for the handler, which must not assume one input finished before the next began
+  req F-3.2:
+    when: a process submits an output
+    then: every subscriber to the process's outputs receives it, encoded with the definition's codec when
+          it crosses a runtime boundary
+  req F-3.3:
+    when: a process sets an alarm
+    then: `onAlarm` runs once the alarm is due, even if the runtime was suspended or restarted meanwhile;
+          a new alarm replaces the pending one
+  req F-3.4:
+    when: a child of the process produces output or exits
+    then: the parent's `onChildEvent` receives it, so a parent may sleep while a long child runs
+```
+
+```mdl
+feat F-4: Durability
+  req F-4.1:
+    when: the runtime restarts while a resumable process is alive
+    then: the process is revived from its persisted state, without `onSpawn`, and an input whose callback
+          was interrupted is delivered again
+  req F-4.2:
+    when: an author relies on F-4.1
+    then: `onInput` and `onAlarm` must be safe to run twice; process state that must survive a restart
+          lives in `StorageService`, not in the factory's closure
+  req F-4.3:
+    when: a process is declared not resumable
+    then: the runtime keeps it in memory only, and it is lost with the runtime unless a persisted parent
+          waits on it
+```
+
+```mdl
+feat F-5: Services and location
+  req F-5.1:
+    when: a process runs
+    then: `TraceService` and `StorageService` are always present, undeclared; any other service is present
+          only if declared
+  req F-5.2:
+    when: a process invokes an operation (`Operation.Service`)
+    then: the runtime runs it as a child of the process, wherever the operation's handler lives, with the
+          process's space and authority
+  req F-5.3:
+    when: a client spawns or controls a process through `Process.Manager`
+    then: it names the location (`local`, or `edge` with a space); only the key crosses to a remote
+          runtime, and the local definition types the handle
+  req F-5.4:
+    when: the same durable operation runs at either location
+    then: it sees the same lifecycle, delivery and durability (F-2 to F-4); only the set of services the
+          runtime can provide differs
+```
+
+## Changelog
+
+```mdl
+decision D-1: The durable-operation contract is specified apart from any runtime: one document states what every runtime keeps for a durable operation, local and EDGE alike, and each runtime's spec adds only its implementation.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-1, F-2, F-3, F-4, F-5]
+```
+
+```mdl
+decision D-2: The contract is the one the code keeps today: `Operation.makeDurable`, `DurableHandler`, `DurableContext` and `Process.State` as `@dxos/compute` defines them, and `Process.Manager` naming a location. Inputs may run concurrently and are re-delivered after a restart, so handlers must be idempotent. Fills in [D-1].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-4.1, F-4.2, F-5.3]
+  why: Stating what the local `ProcessManager` and EDGE's `ProcessObject` already share makes the spec checkable against both, rather than a target neither meets.
+```
+
+```mdl
+question Q-1: Are inputs to one process serialized?
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  options:
+    - Concurrent: as today, `onInput` may overlap; a handler that needs order takes its own lock.
+    - Serialized: the runtime runs one `onInput` at a time per process, so handlers need no lock.
+```
+
+```mdl
+question Q-2: Which services must every runtime provide, beyond trace and storage?
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-5.4]
+  options:
+    - None: a process declares what it needs and a runtime without it refuses the spawn.
+    - A space profile: every runtime serving a space also provides `Database.Service` and `Operation.Service`.
+```
+
+```mdl
+question Q-3: Are session behaviours (staying idle between turns, refusing a space) part of the contract?
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  options:
+    - Process code: they stay options and wrappers of the process itself, as `SessionProcess({ resident })` is.
+    - Definition flags: `DurableProps` gains them, and every runtime honours them.
+```
