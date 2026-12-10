@@ -59,6 +59,7 @@ Existing types used by this plugin (defined in `@dxos/compute` and `@dxos/functi
 | `Script`             | `@dxos/compute`           | Source script that produces one or more `PersistentOperation`s    |
 | `Feed`               | `@dxos/echo`              | Feed object that a `feed`-spec trigger listens to                 |
 | `ComputeGraph`       | `@dxos/conductor`         | Visual workflow graph selectable as a trigger function            |
+| `Cursor`             | `@dxos/link`              | A pipeline routine's position in its feed (`Routine.cursor`)      |
 
 New types defined by this plugin:
 
@@ -402,18 +403,21 @@ feat F-7: Pipeline State
              or live when the trigger is enabled.
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
              trace, and its error, read from the operation that failed.
-  req F-7.5: Processed is the feed's items at or before the trigger's cursor, shown out of all the feed's
-             items; outputs is the sum, over the runs, of the items the sink committed; a stage's created
-             count is what its `pipeline.stage` event carries.
+  req F-7.5: Processed is the feed's items at or before the pipeline's position, the `max` of the routine's
+             Cursor, shown out of all the feed's items; outputs is the sum, over the runs, of the items the sink
+             committed; a stage's created count is what its `pipeline.stage` event carries.
   req F-7.6:
     when: the pipeline has a feed trigger
-    then: a Reset action clears every trigger's cursor and the pipeline's own position in its source, so the
+    then: a Reset action clears the cursor of every trigger the routine has and the routine's Cursor, so the
           pipeline runs over the feed from the beginning
   req F-7.7: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
              cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
-             pipeline may have more than one trigger.
-  req F-7.8: Reset rewinds only this pipeline's position, by its name, and leaves the positions other pipelines
-             hold in the same feed.
+             pipeline may have more than one trigger. The position is an `org.dxos.type.cursor` Cursor the routine
+             owns in its `cursor` field; every trigger passes it to the script as the `cursor` input, and the
+             script's `Source.feed` reads past its `max`, then writes `max` and `lastTick` when the run succeeds and
+             `lastError` when it fails. A run with no Cursor, such as a dry run, reads from the start and keeps no
+             position.
+  req F-7.8: Reset rewinds only this routine's Cursor and leaves the Cursors of other pipelines over the same feed.
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
@@ -726,6 +730,70 @@ decision D-17: Reset rewinds the pipeline's position by the pipeline's name, not
   affects: [F-7.8]
   why: Positions are keyed by pipeline name on the feed so that two pipelines over one mailbox keep their own; rewinding all of them would make a reset of one pipeline reprocess the other's items too.
   rejected: Clearing every position on the feed, which is what resetting with no name does.
+```
+
+```mdl
+decision D-18: A pipeline keeps its position as an `org.dxos.type.cursor` Cursor, the type connector syncers use. Revises [D-17].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.5, F-7.7, F-7.8]
+```
+
+```mdl
+decision D-19: The Cursor is attached to the routine, and the routine passes it to its script as a reference in the script's input. Fills in [D-18].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.7]
+```
+
+```mdl
+decision D-20: The routine holds its Cursor in an owned `cursor` field. The Cursor is a feed Cursor whose `source` is the feed of the routine's feed trigger and whose `target` is the routine, and every trigger of the routine binds the `cursor` input to it. A pipeline routine gets its Cursor when it is created, converted, deployed, run or reset. Fills in [D-19].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: Reset and Processed know the routine, so a field finds the Cursor with no query; a reference survives a rename of the routine or of the name in its script; one Cursor shared by every trigger is what keeps the position apart from the triggers' cursors (D-15).
+  rejected: A new owner field on the Cursor's feed spec that a query matches against the routine, since `target` already names the consumer and a query is slower than a field; keying the Cursor by the name the script passes, which reset does not know.
+```
+
+```mdl
+decision D-21: The script declares the `cursor` input with `Source.Input` of `@dxos/pipeline` and passes it to `Source.feed`. A run reads the items past the Cursor's `max`; a run that succeeds moves `max` past the last item read, writes `lastTick` and clears `lastError`; a run that fails writes `lastError` and leaves `max` where it was. A run with no Cursor, such as TestPipeline's dry run or a script run outside a routine, reads from the start and writes nothing. Fills in [D-19].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: `max`, `lastTick` and `lastError` are the fields connector syncers already write, so a pipeline's Cursor reads the same as theirs; a dry run that moved the position would hide items from the pipeline it tests.
+  rejected: Reading the routine from the trigger event or the invocation context, which the script cannot see the same way locally and on EDGE; a `Source.Input` that refers to the Cursor type itself, since `@dxos/link` depends on `@dxos/pipeline`.
+```
+
+```mdl
+decision D-22: A position a pipeline already keeps in the feed's `CursorsAnnotation`, under the name its script passes, moves into its Cursor on the first run that has both, and the annotation's entry is removed, so it moves once. A run with no Cursor whose name still has an entry in the annotation keeps advancing that entry, until the script declares the `cursor` input. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: No pipeline reprocesses its feed when it changes over, and a deployed script written before the Cursor, which takes no `cursor` input, does not reread the whole feed on every run.
+  rejected: Dropping the annotation's positions, which makes every pipeline reprocess its feed; keeping the entry after the move, which would let a later run move an old position over a reset.
+```
+
+```mdl
+decision D-23: Processed reads the routine's Cursor, not the trigger's cursor. Revises [D-6], [D-8].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.5]
+  why: The Cursor decides which items the pipeline reads, so it is what says how many it has processed; a trigger's cursor says only how far the trigger has fired.
+  rejected: The trigger's cursor, which a pipeline with several triggers does not have one of.
+```
+
+```mdl
+decision D-24: Reset rewinds every trigger of the routine through the trigger manager, and sets this routine's Cursor's `max` to the start of the feed, flushed before any trigger is rewound. A routine may have any number of triggers, and a trigger with no cursor to rewind is passed over. Revises [D-17].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, F-7.8]
+  why: The Cursor is this routine's alone, so rewinding it leaves other pipelines over the feed where they are; `max` is set to the start rather than cleared so that a reset Cursor never takes an old position from the annotation (D-22); EDGE replays a remote trigger as soon as it is rewound, so the Cursor must already be at the start.
+  rejected: Clearing every position on the feed; rewinding only the first trigger.
 ```
 
 ## Appendix: Extension Definitions
