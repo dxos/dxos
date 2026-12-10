@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { SCRIPT_RUNTIME_EXCLUDED, SCRIPT_RUNTIME_PACKAGES } from '@dxos/edge-compute/script-runtime';
 
+import { SCRIPT_MODULES } from '../runtime/modules.ts';
 import { COUNT_COMPANIES, COUNT_EMAILS, FILE_FOLLOW_UPS, SUPPORT_INBOX } from '../skills/examples/index.ts';
 import { templates } from './index.ts';
 
@@ -28,6 +29,11 @@ describe('script runtime', () => {
       expect(missing).toEqual([]);
     },
   );
+
+  // A script that passes its test in the app must also run once deployed, so the app offers no module EDGE lacks.
+  test('serves every module the app runs scripts with', () => {
+    expect(Object.keys(SCRIPT_MODULES).filter((specifier) => !isServed(specifier))).toEqual([]);
+  });
 
   // A pipeline the agent writes from an example deploys to EDGE only if EDGE serves what the example imports. A `dxn:`
   // import names a type or operation the bundler resolves, not a package.
