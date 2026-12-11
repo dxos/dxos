@@ -87,7 +87,6 @@ export const make = (stage: Stage) =>
     input: Input,
     output: Output,
     services: [Scope.Scope],
-    resumable: false,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {

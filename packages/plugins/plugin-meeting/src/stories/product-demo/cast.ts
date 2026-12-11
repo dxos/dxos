@@ -14,8 +14,9 @@ import { type Scene, type SpeakerState, type SpeakerStatus } from './call.ts';
 import * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
 import { SPEAKERS } from './script.ts';
 
-/** How long a speaker may take to enter the call, and to leave it, before the cast goes on without it. */
+/** How long a speaker may take to enter the call before the start fails, and to leave it before the cast goes on. */
 const JOIN_TIMEOUT = 45_000;
+const JOIN_TIMED_OUT = 'did not join in time';
 const LEAVE_TIMEOUT = 5_000;
 
 /** What a speaker with no track says about itself. */
@@ -71,21 +72,21 @@ export const makeCast = ({ processManager, stage, withoutTrack }: CastOptions): 
     }
   };
 
-  /** Resolves once the speaker's status passes `test`, or `timeout` has gone by. */
+  /** Resolves true once the speaker's status passes `test`, false when `timeout` goes by first. */
   const until = (id: string, test: (status: SpeakerStatus) => boolean, timeout: number) =>
-    new Promise<void>((resolve) => {
-      const done = () => {
+    new Promise<boolean>((resolve) => {
+      const done = (passed: boolean) => {
         clearTimeout(timer);
         listeners.delete(check);
-        resolve();
+        resolve(passed);
       };
       const check = () => {
         const status = members.get(id)?.state.status;
         if (!status || test(status)) {
-          done();
+          done(true);
         }
       };
-      const timer = setTimeout(done, timeout);
+      const timer = setTimeout(() => done(false), timeout);
       listeners.add(check);
       check();
     });
@@ -142,8 +143,13 @@ export const makeCast = ({ processManager, stage, withoutTrack }: CastOptions): 
         [...members.entries()].map(async ([id, member]) => {
           const speaker = { roomId, id, name: member.state.name, ...(media ? { src: `${media}/${id}.webm` } : {}) };
           await submit(member, { _tag: 'join', speaker });
-          if (member.process) {
-            await until(id, settled, JOIN_TIMEOUT);
+          if (member.process && !(await until(id, settled, JOIN_TIMEOUT))) {
+            // A speaker still joining would drop its cue to play and sit in the call silent.
+            await submit(member, { _tag: 'stop' }).catch((error) =>
+              log.warn('fake speaker not stopped', { id, error }),
+            );
+            update(id, { status: 'failed', detail: JOIN_TIMED_OUT });
+            throw new Error(`${member.state.name} did not join the call within ${JOIN_TIMEOUT / 1000} s`);
           }
         }),
       );
