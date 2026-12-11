@@ -2,14 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Types from 'effect/Types';
+
 import { Event } from '@dxos/async';
 import { SpeakingMonitor } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 
-import { type CallState } from './call-swarm-synchronizer.ts';
-import { type LocalMediaState } from './media-service.ts';
-import { type RemoteTrackKey, type UserState, remoteTrackKey } from './types.ts';
+import { CallsService } from '#types';
+
+import { type GlobalState } from './call-manager.ts';
+import { type RemoteTrackKey, type Tracks, type UserState, remoteTrackKey } from './types.ts';
 
 export type SimulatedParticipantProps = {
   /** Display name on the participant's tile. */
@@ -23,6 +26,8 @@ export type SimulatedParticipantProps = {
    * agent's synthesized voice): `true` for the default look, or a visualization id and config overrides.
    */
   avatar?: boolean | SimulatedAvatar;
+  /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
+  agent?: boolean;
 };
 
 /** An agent visualization (by id, from react-ui-experimental's `Avatar`) and overrides of its defaults. */
@@ -37,6 +42,17 @@ export type SimulatedAvatarRenderer = (
   track: MediaStreamTrack,
   avatar: SimulatedAvatar,
 ) => Promise<{ stream: MediaStream; close: () => void }>;
+
+/** The simulation at one moment: an immutable value the call state is computed from. */
+export type SimulatedCall = {
+  /** Whether the local user has joined; until then no simulated tile shows. */
+  joined: boolean;
+  /** The participants' tiles, each speaking as its file sounds now. */
+  users: readonly UserState[];
+  /** Their cameras and screen shares, keyed as a transport keys pulled tracks. */
+  pulledVideoStreams: Readonly<Record<RemoteTrackKey, MediaStream>>;
+  pulledAudioTracks: Readonly<Record<RemoteTrackKey, MediaStreamTrack>>;
+};
 
 /** One spoken line of a scripted conversation, timed in seconds from the top of the participants' files. */
 export type SimulatedUtterance = {
@@ -62,7 +78,7 @@ type SimulatedParticipant = {
     stream: MediaStream;
     on: boolean;
     /** The participant's own track record, whose `screenshareEnabled` the call reads. */
-    tracks: NonNullable<UserState['tracks']>;
+    tracks: Types.Mutable<Tracks>;
   };
 };
 
@@ -70,11 +86,11 @@ const CLOCK_INTERVAL = 100;
 
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
- * Stands in for the swarm and the SFU in stories, tests and demo recordings, where no EDGE is reachable:
- * the manager merges them into its call and media state as if their tracks had been pulled.
+ * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
+ * the manager merges each {@link CallSimulation.snapshot} into its call state as if their tracks had been pulled.
  */
 export class CallSimulation extends Resource {
-  /** Fires when a participant starts or stops speaking. */
+  /** Fires when {@link snapshot} would change: the local user joins or leaves, or a participant starts or stops speaking or sharing. */
   public readonly changed = new Event<void>();
   /** Fires as each scripted line starts playing, standing in for live transcription. */
   public readonly spoke = new Event<SimulatedUtterance>();
@@ -84,7 +100,7 @@ export class CallSimulation extends Resource {
   readonly #renderAvatar?: SimulatedAvatarRenderer;
   readonly #participants: SimulatedParticipant[] = [];
   readonly #audioContext = new AudioContext();
-  /** Kept here rather than in the swarm synchronizer, whose joined state would announce this device to EDGE. */
+  /** Kept here rather than in the manager, whose joined state would open a RealtimeKit session. */
   #joined = false;
   #clock?: ReturnType<typeof setInterval>;
 
@@ -143,6 +159,7 @@ export class CallSimulation extends Resource {
       }),
     );
     this.#startClock();
+    this.changed.emit();
   }
 
   leave(): void {
@@ -153,6 +170,7 @@ export class CallSimulation extends Resource {
         this.#share(screenshare, false);
       }
     }
+    this.changed.emit();
   }
 
   /** Starts or stops a participant's screenshare; the grid shows its tile while `screenshareEnabled` is set. */
@@ -216,17 +234,10 @@ export class CallSimulation extends Resource {
     this.#clock = undefined;
   }
 
-  /** Adds the participants to the call (only once the local user has joined) and their media to the pulled tracks. */
-  merge(
-    { call, media }: { call: CallState; media: LocalMediaState },
-    self: UserState | undefined,
-  ): {
-    call: CallState;
-    media: LocalMediaState;
-  } {
-    const users = this.#participants.map(({ user, monitor }) => ({ ...user, speaking: monitor.isSpeaking }));
-    const pulledVideoStreams = { ...media.pulledVideoStreams };
-    const pulledAudioTracks = { ...media.pulledAudioTracks };
+  /** What the simulation shows now, copied out of the participants it changes in place. */
+  snapshot(): SimulatedCall {
+    const pulledVideoStreams: Record<RemoteTrackKey, MediaStream> = {};
+    const pulledAudioTracks: Record<RemoteTrackKey, MediaStreamTrack> = {};
     for (const { videoTrackName, audioTrackName, stream, audioTrack, screenshare } of this.#participants) {
       pulledVideoStreams[videoTrackName] = stream;
       pulledAudioTracks[audioTrackName] = audioTrack;
@@ -234,19 +245,21 @@ export class CallSimulation extends Resource {
         pulledVideoStreams[screenshare.trackName] = screenshare.stream;
       }
     }
-
     return {
-      call:
-        this.#joined && self
-          ? { ...call, joined: true, self: { ...self, joined: true }, users: [...users, { ...self, joined: true }] }
-          : { ...call, users: [] },
-      media: { ...media, pulledVideoStreams, pulledAudioTracks },
+      joined: this.#joined,
+      users: this.#participants.map(({ user, monitor }) => ({
+        ...user,
+        speaking: monitor.isSpeaking,
+        tracks: user.tracks && { ...user.tracks },
+      })),
+      pulledVideoStreams,
+      pulledAudioTracks,
     };
   }
 
   async #load(
     index: number,
-    { name, src, screenshare: share, avatar: avatarOptions }: SimulatedParticipantProps,
+    { name, src, screenshare: share, avatar: avatarOptions, agent }: SimulatedParticipantProps,
   ): Promise<SimulatedParticipant> {
     const { video, videoTrack, audioTrack } = await loadMediaFile(this.#audioContext, src);
     holdLastFrame(video);
@@ -261,19 +274,19 @@ export class CallSimulation extends Resource {
             avatarOptions === true ? DEFAULT_AVATAR : avatarOptions,
           )
         : undefined;
-    const stream = avatar?.stream ?? new MediaStream([videoTrack]);
+    const stream = avatar?.stream ?? new MediaStream(videoTrack ? [videoTrack] : []);
 
     const monitor = new SpeakingMonitor(audioTrack);
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `simulated-${index}`;
+    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}simulated-${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
     const screenshareTrackName = remoteTrackKey(id, 'screenshare');
-    const tracks: NonNullable<UserState['tracks']> = {
-      videoEnabled: true,
+    const tracks: Types.Mutable<Tracks> = {
+      videoEnabled: !agent,
       audioEnabled: true,
       ...(share ? { screenshareEnabled: false } : {}),
     };
@@ -285,7 +298,7 @@ export class CallSimulation extends Resource {
       ...(await loadMediaFile(this.#audioContext, share.src).then(
         ({ video: screen, videoTrack: screenTrack }) => {
           holdLastFrame(screen);
-          return { video: screen, stream: new MediaStream([screenTrack]) };
+          return { video: screen, stream: new MediaStream(screenTrack ? [screenTrack] : []) };
         },
         async (err) => {
           // This participant is not in the list yet, so the open's rollback would miss its camera and monitor.
@@ -299,11 +312,32 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, joined: true, raisedHand: false, speaking: false, tracks, activities: {} };
+    const user: UserState = { id, name, raisedHand: false, speaking: false, tracks };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }
 }
+
+/**
+ * Adds a simulation's participants to the call (only once the local user has joined) and their media to the pulled
+ * tracks.
+ */
+export const mergeSimulation = (
+  state: GlobalState,
+  simulated: SimulatedCall,
+  self: UserState | undefined,
+): GlobalState => ({
+  ...state,
+  call:
+    simulated.joined && self
+      ? { ...state.call, joined: true, self, users: [...simulated.users, self] }
+      : { ...state.call, users: [] },
+  tracks: {
+    ...state.tracks,
+    pulledVideoStreams: { ...state.tracks.pulledVideoStreams, ...simulated.pulledVideoStreams },
+    pulledAudioTracks: { ...state.tracks.pulledAudioTracks, ...simulated.pulledAudioTracks },
+  },
+});
 
 const DEFAULT_AVATAR: SimulatedAvatar = { visualization: 'orb' };
 
@@ -330,7 +364,7 @@ export const holdLastFrame = (video: HTMLVideoElement) =>
 export const loadMediaFile = async (
   audioContext: AudioContext,
   src: string,
-): Promise<{ video: HTMLVideoElement; videoTrack: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
+): Promise<{ video: HTMLVideoElement; videoTrack?: MediaStreamTrack; audioTrack: MediaStreamTrack }> => {
   const video = document.createElement('video');
   video.src = src;
   video.playsInline = true;

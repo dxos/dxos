@@ -10,9 +10,10 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type MenuActionProperties } from '@dxos/ui-types';
 
-import { type CallManager as CallManagerImpl, type MediaServiceImpl } from '../calls/index.ts';
+import { type CallManager as CallManagerImpl } from '../calls/index.ts';
 import { CallsNamespace } from '../namespace.ts';
 import type * as CallsService from './CallsService.ts';
+import type * as MediaServiceModule from './MediaService.ts';
 
 /** The call manager; plugins that react to a call subscribe to its events (`roomJoined`, `left`, `transcript`, …). */
 export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNamespace.key}.capability.callManager`);
@@ -21,7 +22,7 @@ export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNames
 export const Session = Capability.makeSingleton<RealtimeKitSessionApi>()(`${CallsNamespace.key}.capability.session`);
 
 /** The device's media: capture, published and remote tracks, over the shared SDK session. */
-export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(
+export const MediaService = Capability.makeSingleton<MediaServiceModule.Service>()(
   `${CallsNamespace.key}.capability.mediaService`,
 );
 

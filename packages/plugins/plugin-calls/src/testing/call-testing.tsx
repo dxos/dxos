@@ -6,24 +6,19 @@ import * as Effect from 'effect/Effect';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import type * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { Config } from '@dxos/react-client';
 
 import * as CallsPlugin from '#meta';
-import { CallsCapabilities } from '#types';
+import { CallsCapabilities, type MediaService } from '#types';
 
-import {
-  type CallManager,
-  type GlobalState,
-  type LocalMediaState,
-  type UserState,
-  remoteTrackKey,
-} from '../calls/index.ts';
+import { type CallManager, type GlobalState, type UserState, remoteTrackKey } from '../calls/index.ts';
 
 // CallManager reads the edge service config on construction and throws without it; the URL is never
-// dialed because stories seed state directly rather than joining a swarm.
+// dialed because stories seed state directly rather than joining a meeting.
 const storyConfig = new Config({
   runtime: {
     services: {
@@ -35,9 +30,13 @@ const storyConfig = new Config({
 
 /**
  * Story decorator providing a live (but unconnected) `CallManager` via the real `CallsPlugin`.
- * Pair with `useSeedCallManager` to present deterministic participants without a swarm.
+ * Pair with `useSeedCallManager` to present deterministic participants without a meeting.
+ * `plugins` adds contributors to the call (e.g. a `CallMenu`).
  */
-export const withCallManager = ({ displayName }: { displayName?: string } = {}) =>
+export const withCallManager = ({
+  displayName,
+  plugins = [],
+}: { displayName?: string; plugins?: Plugin.Plugin[] } = {}) =>
   withPluginManager({
     plugins: [
       ...CorePlugins.make(),
@@ -49,10 +48,18 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
           }),
       }),
       CallsPlugin.make(),
+      ...plugins,
     ],
   });
 
-const emptyMedia: LocalMediaState = { pulledAudioTracks: {}, pulledVideoStreams: {} };
+/** A seeded call has no SDK session, so it is idle, whatever its tiles show. */
+const seededMedia: MediaService.MediaState = {
+  connection: 'idle',
+  audio: true,
+  video: true,
+  screenshare: false,
+  speaking: false,
+};
 
 /** Builds a mock participant. */
 export const makeUser = (
@@ -62,15 +69,19 @@ export const makeUser = (
 ): UserState => ({
   id,
   name,
-  joined: true,
   raisedHand: opts.raisedHand,
   tracks: opts.tracks ?? { audioEnabled: true, videoEnabled: true },
 });
 
 /** Builds deterministic call/media state for stories. */
-export const makeCallState = (self: UserState, users: UserState[], media?: Partial<LocalMediaState>): GlobalState => ({
+export const makeCallState = (
+  self: UserState,
+  users: UserState[],
+  media?: Partial<MediaService.MediaState>,
+): GlobalState => ({
   call: { roomId: 'story-room', joined: true, self, users },
-  media: { ...emptyMedia, audioEnabled: true, videoEnabled: true, ...media },
+  media: { ...seededMedia, ...media },
+  tracks: { pulledAudioTracks: {}, pulledVideoStreams: {} },
 });
 
 /**
@@ -117,12 +128,12 @@ const withVideo = (state: GlobalState, stream: MediaStream | undefined): GlobalS
   );
   return {
     ...state,
-    media: {
-      ...state.media,
-      videoStream: state.media.videoEnabled ? stream : undefined,
+    tracks: {
+      ...state.tracks,
+      videoStream: state.media.video ? stream : undefined,
       pulledVideoStreams: {
         ...Object.fromEntries(remoteKeys.map((key) => [key, stream])),
-        ...state.media.pulledVideoStreams,
+        ...state.tracks.pulledVideoStreams,
       },
     },
   };

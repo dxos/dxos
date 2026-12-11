@@ -24,6 +24,12 @@ export class NotSupportedError extends BaseError.extend(
   'Not supported in this environment.',
 ) {}
 
+/** calls-service reserves this `custom_participant_id` prefix for agents and refuses it from clients. */
+export const AGENT_ID_PREFIX = 'dxos-agent-';
+
+/** True for a meeting's agent participant, by its device id (`customParticipantId`). */
+export const isAgentParticipant = (device: string | undefined): boolean => device?.startsWith(AGENT_ID_PREFIX) ?? false;
+
 /** What a failed call carries as its `cause`. */
 export type Failure = CallsError | NotAllowedError | NotJoinedError | NotSupportedError;
 
@@ -58,7 +64,6 @@ export const Participant = Schema.Struct({
   identity: Schema.String,
   /** `customParticipantId`; client-supplied, so never used to attribute speech. */
   device: Schema.String,
-  host: Schema.Boolean,
   /** A hidden participant, such as the agent; never shown in the roster. */
   hidden: Schema.Boolean,
   audio: Schema.Boolean,

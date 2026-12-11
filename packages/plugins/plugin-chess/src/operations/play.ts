@@ -22,9 +22,11 @@ const handler: Operation.WithHandler<typeof ChessOperation.Play> = ChessOperatio
         chess.load(variant.fen);
       }
 
-      if (
-        !(side === 'any' || (chess.turn() === 'w' && side === 'white') || (chess.turn() === 'b' && side === 'black'))
-      ) {
+      if (!(
+        side === 'any' ||
+        (chess.turn() === 'w' && side === 'white') ||
+        (chess.turn() === 'b' && side === 'black')
+      )) {
         return { move: undefined, pgn: variant.pgn ?? '' };
       }
 

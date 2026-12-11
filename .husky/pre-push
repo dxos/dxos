@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# husky 9 runs hooks with `sh`, ignoring the shebang, and the checks below need bash.
+[ -z "${BASH_VERSION:-}" ] && exec bash "$0" "$@"
 set -euo pipefail
 
 # We're consuming stdin to be able to pass it to git lfs later

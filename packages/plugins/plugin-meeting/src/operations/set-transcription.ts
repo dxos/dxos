@@ -74,17 +74,18 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
   Operation.withHandler(
     Effect.fnUntraced(function* ({ enabled, roomId }) {
       const callManager = yield* Capability.get(CallsCapabilities.Manager);
-      // Shared with the call, so every participant keeps or stops keeping their own speech together.
-      const setActivity = () =>
-        callManager.setActivity(MeetingActivity.TRANSCRIPTION_KEY, {
-          enabled,
-        } satisfies MeetingActivity.TranscriptionPayload);
+      const registry = yield* Capability.get(Capabilities.AtomRegistry);
+      // Names this device as the starter, so the rest of the call sees the transcription for as long as it is in it.
+      const setActivity = () => {
+        const device = enabled ? registry.get(callManager.selfAtom)?.id : undefined;
+        const payload: MeetingActivity.TranscriptionPayload = device ? { device } : {};
+        callManager.setActivity(MeetingActivity.TRANSCRIPTION_KEY, payload);
+      };
       if (roomId === undefined) {
         setActivity();
         return;
       }
 
-      const registry = yield* Capability.get(Capabilities.AtomRegistry);
       const media = yield* Capability.get(CallsCapabilities.MediaService);
       // The app's process manager, not this operation's own: an operation runs as a process, whose manager spawns only
       // local children, and the participant process belongs on EDGE and must outlive this operation.
