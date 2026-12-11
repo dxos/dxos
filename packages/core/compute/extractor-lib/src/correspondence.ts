@@ -68,6 +68,35 @@ export const isReplyMessage = (message: Message.Message): boolean => {
 };
 
 /**
+ * The user's own addresses: the entries of `me` that are email addresses or, when none is (a mailbox
+ * named "Inbox"), the address most messages are sent to, provided more than half the messages name it.
+ * Without the fallback a mailbox whose name is not an address had no owner, so no correspondent and no
+ * contact could ever qualify.
+ */
+export const ownerAddresses = (messages: readonly Message.Message[], me: readonly string[] = []): string[] => {
+  const given = [
+    ...new Set(me.map((email) => normalizeEmail(email)).filter((email): email is string => !!email?.includes('@'))),
+  ];
+  if (given.length > 0) {
+    return given;
+  }
+
+  const counts = new Map<string, number>();
+  for (const message of messages) {
+    const recipients = new Set(
+      [...parseAddressList(message.properties?.to), ...parseAddressList(message.properties?.cc)]
+        .map((entry) => normalizeEmail(entry.email))
+        .filter((email): email is string => !!email),
+    );
+    for (const email of recipients) {
+      counts.set(email, (counts.get(email) ?? 0) + 1);
+    }
+  }
+  const [top] = [...counts.entries()].sort(([, left], [, right]) => right - left);
+  return top && top[1] * 2 > messages.length ? [top[0]] : [];
+};
+
+/**
  * Derives the user's correspondents — "anyone I have sent or replied to" — from a mailbox feed:
  *
  *  1. recipients (`to`/`cc`) of messages the user sent, and
@@ -75,12 +104,13 @@ export const isReplyMessage = (message: Message.Message): boolean => {
  *     the user's addresses — an inbound reply implies prior outbound mail, which is the only way to
  *     recover the outbound signal from an inbox-only corpus.
  *
+ * `me` is resolved by {@link ownerAddresses}, so a mailbox name that is not an address still works.
  * Pure. Automated-sender signals (`noReply`, `listUnsubscribe`) are carried per correspondent so the
  * contact gate (`shouldExtractContact`) keeps deny-beats-allow; a correspondent is only `automated`
  * when EVERY qualifying message was automated (one clean personal reply outweighs list mail).
  */
 export const deriveCorrespondents = (messages: readonly Message.Message[], me: readonly string[]): Correspondent[] => {
-  const mine = new Set(me.map((email) => normalizeEmail(email)).filter((email): email is string => !!email));
+  const mine = new Set(ownerAddresses(messages, me));
   if (mine.size === 0) {
     return [];
   }

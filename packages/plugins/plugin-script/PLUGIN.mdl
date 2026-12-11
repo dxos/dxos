@@ -204,10 +204,13 @@ op update
 ```mdl
 op writeScript
   key: org.dxos.operation.script.write
-  desc: Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect.
+  desc: |
+    Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect;
+    or, given `edits` instead of `source`, replaces each exact passage named, which must occur once, in order.
   input:
     script: Ref<Script>
-    source: string
+    source?: string
+    edits?: { oldText: string, newText: string }[]
     name?: string
   output: { script: string }
   effects: [echo:read, echo:write]
@@ -279,11 +282,14 @@ op convertToPipeline
 op testPipeline
   key: org.dxos.operation.script.runPipelineTest
   desc: |
-    Runs a pipeline's script once over everything its feed holds now, attributed to the pipeline's
-    trigger so the run joins its history, and returns what the script printed and what each stage
-    did. The stages are in pipeline order, the sink last, and empty when the script ran no stage.
+    Runs a pipeline's script once, attributed to the pipeline's trigger so the run joins its history,
+    and returns what the script printed and what each stage did. A script that reads past
+    the routine's Cursor reads the items past its own position; `fromStart` moves that position back to the
+    start of the feed first. The stages are in pipeline order, the sink last, and empty when the
+    script ran no stage.
   input:
     routine: Ref<Routine>
+    fromStart?: boolean
   output: { output: string, error?: string, stages: { id: string, kind: string, received: number, passed: number, created?: number }[] }
   effects: [echo:read, echo:write]
 ```
@@ -507,7 +513,11 @@ feat F-10: Pipelines
   req F-10.1: A pipeline is a Routine marked by its `pipeline` field; it adds no type. The pipelines this
               plugin makes have a Script as their action and one feed trigger, which keeps a cursor in the
               feed. createPipeline makes one with an empty
-              script and the trigger disabled.
+              script and the trigger disabled, and with the routine's position Cursor
+              (org.dxos.plugin.routine#F-7.7); convertToPipeline and deployPipeline give a pipeline its Cursor
+              when it has none. A pipeline script declares the `cursor` input as a ref to the
+              `@dxos/link` Cursor, reads the feed's items past its `max`, and advances it with `Cursor.advance`
+              in the sink of `Pipeline.run`, page by page, as the Pipeline skill and the example scripts show.
   req F-10.2: While a script runs, each `@dxos/pipeline` stage it starts (`Stage.map`, `Stage.filter`,
               `Stage.batch`, `Stage.window`) and the sink of `Pipeline.run` writes a `pipeline.stage` event
               to the run's trace when it ends: its id, its kind, the items it received, the items it
@@ -531,6 +541,48 @@ feat F-10: Pipelines
   req F-10.8: The Pipeline skill has a `script-format.md` resource, which its instructions name where they
               say to follow the script format. Its text is the script format in writeScript's description,
               from one constant.
+  req F-10.9: The Pipeline skill's instructions end with a reference: each pipeline operation's key and
+              input, and the fields of Message, Person, Organization, Task, TaskSet and Mailbox, read from
+              the operation definitions and the schemas, plus how to make a task list.
+  req F-10.10: A pipeline's per-item work reads only the feed's items past the routine's Cursor
+               (`Filter.feedCursor`), and its sink advances the Cursor per page (`Stream.grouped`, then
+               `Cursor.advance` of `@dxos/link`), so a run that fails keeps the pages it finished; a whole-feed read is only for an aggregate each run rewrites (which
+               advances the Cursor to the last item read, after its write) or for context read without a model call. The Pipeline skill's instructions and reference,
+               writeScript's and createPipeline's descriptions and the script format state this, and
+               every per-item example script follows it.
+  req F-10.11: The Pipeline skill points a mail pipeline at `@dxos/pipeline-email`'s `InboxStage`
+               stages (contacts, summaries, tasks), and its reference carries the `inbox-digest` example
+               built from them. A good pipeline skips earlier work before any model call and calls the
+               model at most once per new item.
+```
+
+```mdl
+feat F-11: Mailbox Pipeline Templates
+  uses: [createPipeline, Script]
+
+  req F-11.1: The plugin contributes routine templates that each scaffold a pipeline over a chosen
+              mailbox's feed: a Script holding one of the example scripts, one disabled feed trigger whose
+              input names the mailbox and the objects the script writes, and, once the create flow saves it,
+              the routine's position Cursor. The templates are Sender counts, Contacts from mail, Summarize
+              every message, Draft replies, Organization research, Sales funnel and Inbox assistant.
+  req F-11.2: Sender counts keeps the number of messages per sender in a sheet, the chosen one or a new
+              "Sender counts" sheet, and calls no model.
+  req F-11.3: Summarize every message saves one summary of every message, whoever sent it, where the
+              mailbox shows a message's summary.
+  req F-11.4: Draft replies saves one reply draft, where the inbox shows drafts, for each message a person
+              would reply to; it skips no-reply, automated, bulk and list mail, the owner's own mail, and mail
+              the owner already answered, and its description says so.
+  req F-11.5: Organization research keeps one research document per organization a contact belongs to;
+              Sales funnel keeps one card per such organization on the chosen board, or on a new "Sales
+              funnel" board with the columns Lead, Contacted, Qualified, Proposal, Won and Lost, and moves a
+              card only forward, or to Lost.
+  req F-11.6: Inbox assistant runs the contacts, per-message summary, research, funnel, draft and sender
+              count stages in one pipeline.
+  req F-11.7: Each template's pipeline does nothing new when it runs again over the same mail, and a run
+              after new mail reads only that mail; every stage skips its earlier work before it calls the
+              model.
+  req F-11.8: writeScript's advice says nothing about any template script, and the Pipeline skill's
+              reference carries the Inbox assistant script and the stages it uses.
 ```
 
 ```mdl
@@ -1105,7 +1157,7 @@ test QA-10: Grow a support pipeline from its stages, one at a time, in the suppo
       expect: the prompt in the chat
     - name: The agent builds it and tests it
       do: Wait for the agent to finish.
-      expect: the routine is tested; its script uses `Source.feed` with the ingest and entities stages; a card
+      expect: the routine is tested; its script reads past the routine's Cursor, advances it in the sink, and runs the ingest and entities stages; a card
         per message shows both stages done; the people and organizations are in the Objects cell
     - name: Add the facts stage
       do: Send two more messages, then ask the chat to add the facts stage.
@@ -1894,6 +1946,213 @@ decision D-84: [script-imports-operations] applies to the repository's `*.script
   why: The example scripts are what the Pipeline skill teaches from, so one that resolves an operation in its body teaches the agent to do the same. A `dxn:` import fails at link time and is typed by the module declaration.
   rejected: [also flagging `Database.query` by a type DXN — not what [D-83] covers, and the examples still query types that way]
 ```
+
+```mdl
+decision D-85: Implement the fixes the inbox-pipeline eval's findings rank, so a code-mode agent builds the pipeline in fewer steps.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-86: The Pipeline skill's instructions carry a reference generated from the pipeline operations' definitions and the mail and task schemas, with how to make a TaskSet. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.9]
+  why: Every eval run spent 6 to 11 calls searching for operation keys and inspecting types, and 4 of 6 failed once making a TaskSet without `milestones`.
+  rejected: [a hand-written reference — it drifts from the schemas; a separate resource — the agent then spends a call reading it]
+```
+
+```mdl
+decision D-87: writeScript takes `edits` (exact passages, each occurring once, applied in order) instead of `source` to change part of an existing script, and the Pipeline skill's instructions have the agent change a pipeline's script that way. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript]
+  why: Each fix in an eval run resent a 200-line script, 4 to 5 times per run at 40 to 70 seconds of model output each.
+  rejected: [a unified diff — models write them wrong and a misapplied hunk lands silently; line numbers — they shift after the first edit]
+```
+
+```mdl
+decision D-88: testPipeline gains no dry-run mode yet; a run still writes what the script writes. Fills in [D-85].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Rolling back a run needs every write it made, including feed appends such as summaries, which ECHO cannot undo; deleting only the objects a run created would leave the annotations it appended. The `tasks` recipe's keys make a rerun write nothing twice, which removes most of the reset calls the eval counted.
+  rejected: [deleting the objects created during the run — misses feed appends and objects the script changed]
+```
+
+```mdl
+decision D-89: Update the Pipeline skill's instructions so agents build pipelines from the shipped helpers and build good ones; a user's pipeline re-read the whole mailbox and called the model on every message, every run.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-90: Per-item pipeline work reads through `Source.feed` with a stable name, stated in the Pipeline skill, the script format and the operation descriptions; `file-follow-ups` moves to it, the count examples say they are aggregates, and a static test holds every per-item example to it. testPipeline gains `fromStart`, so a test after a fix reads every item again. Fills in [D-89].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript, createPipeline, testPipeline]
+  why: The user's agent copied `count-emails`, which reads the whole feed; the feed trigger's cursor only decides when a run fires, so 19 runs over ~29 messages made ~550 model calls. Once a script keeps its own position, a second test reads nothing, so a fix could not be checked without a way to start over.
+  rejected: [having testPipeline always read from the start — a test after the pipeline is enabled would redo the live pipeline's work; renaming the count examples — they are right for an aggregate, and a note says when to copy them]
+```
+
+```mdl
+decision D-91: The Pipeline skill points mail pipelines at `@dxos/pipeline-email`'s new `InboxStage` (contacts, summaries, tasks, and the context they read), and its reference carries an `inbox-digest` example built from them for "orgs, contacts, tasks and summaries from my inbox". Fills in [D-89].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: No existing stage fit a script: `extractContactsStage` saves every sender, `summarizeStage` saves nowhere the mailbox shows, and the Inbox recipes were code to paste, which agents rewrote with the dedupe after the model call.
+  rejected: [`@dxos/pipeline-support`'s stages — the app does not serve that package to scripts; keeping the recipes as code to paste — each copy drifts and loses the rules]
+```
+
+```mdl
+decision D-92: A pipeline the agent writes must use stages, not do its work in the sink.
+  date: 2026-12-10
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-93: writeScript's advice (`adviseScript`) gains two pipeline cases, returned beside the saved script as before: per-item work (a write, an operation call, a model call, `buildContactGraph`) inside the arguments of a `Pipeline.run` that is the first step of its chain, so no stage comes before it; and a stream built with `Stream.fromIterable` over a whole-feed `Feed.query` read whose chain does per-item work. A whole-feed read used only for context, or a recount whose chain writes nothing per item, gets no advice. Fills in [D-92].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript]
+  why: A chat agent asked to extract contacts and orgs streamed the whole feed into a `Pipeline.run` whose sink did all the work, which `loopsOverFeed` let through because the script does call `Pipeline.run`.
+  rejected: [refusing to save the script — the advice design leaves the user free to ask for another shape; a TypeScript parser — the package ships none and `typescript` is too large to load in the app, so the check matches parentheses over the text and a narrow set of calls]
+```
+
+```mdl
+decision D-94: A chat agent (not code mode) already gets the Source.feed rule and the InboxStage example: an enabled skill's instructions reach its system prompt through `formatSkills`, which renders them with Handlebars, and writeScript's description carries the script format. A test renders the Pipeline skill's instructions as that path does. Fills in [D-92].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The user's pasted script came from the chat agent, and the code-mode prompt change did not cover that path.
+```
+
+```mdl
+decision D-95: A pipeline script takes its position as the `cursor` input, declared with `Source.Input` of `@dxos/pipeline` and passed to `Source.feed`, and the pipeline operations give the routine its Cursor (org.dxos.plugin.routine#D-27). The Pipeline skill and the example scripts declare the input.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: The routine passes its Cursor to its script as an input (org.dxos.plugin.routine#D-26), and a script that does not declare the input never receives it, since an operation's input is decoded against its schema.
+  rejected: Leaving the examples on the name alone, which the agent copies, so every new pipeline would keep its position in the feed's annotation.
+```
+
+```mdl
+decision D-96: A script run in the app accepts an input that holds live references, as a trigger's stored input does, when the input does not decode as encoded data. Fills in [D-95].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: A trigger hands the script its `cursor` input as the reference it stores, and the encoded side of a reference schema admits only the `{"/": uri}` form.
+  rejected: Encoding the trigger's input to JSON before the run, which leaves the reference with nothing to load it through.
+```
+
+```mdl
+decision D-97: The Source.feed rule of [D-90] reads past the routine's Cursor: the Pipeline skill, the script format, writeScript's advice, the `file-follow-ups` and `inbox-digest` examples and the Inbox skill's recipes declare `input: Source.Input` and pass `cursor` to `Source.feed`, and the static test holds every per-item example to it. testPipeline runs the script with the routine's Cursor as its `cursor` input, and `fromStart` rewinds that Cursor. Fills in [D-90], [D-95].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript, testPipeline]
+  why: A script that passes no Cursor reads the whole feed on every run (org.dxos.plugin.routine#D-28), so guidance written against the name-keyed position would teach the re-reading [D-89] set out to stop; a test with no Cursor would call the model on every message again, which [D-90] rejected.
+  rejected: [a test run with no Cursor, as org.dxos.plugin.routine#D-28 describes a dry run — every test would read and model the whole mailbox]
+```
+
+```mdl
+decision D-98: The mailbox pipeline templates live here, with their scripts among the example scripts, and not in plugin-inbox or plugin-crm. Fills in org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11]
+  why: The scripts share the example scripts' typing, advice test and runtime test here, and this plugin already depends on plugin-inbox and plugin-crm for its tests, so a template in either of them would make a dependency cycle.
+  rejected: [templates in plugin-inbox and plugin-crm importing the scripts from here — a cycle with this plugin's test dependencies]
+```
+
+```mdl
+decision D-99: The work of each stage lives in `@dxos/pipeline-email` beside `InboxStage`: `messageSummaries`, `drafts`, `research`, `funnel` and `senderCounts`, with the context helpers `ownerAddresses`, `draftedMessages` and `correspondence`. Each checks what an earlier run saved before it calls the model, and the scripts read the mail past the routine's Cursor. Fills in [D-97], org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.7]
+  why: An agent that writes its own pipeline uses the same stages, so the dedupe and the rules are written once; the Cursor alone would not stop a reset or an overlapping pipeline from repeating model calls.
+  rejected: [stage code inside each script — the agent copies it and the copies drift]
+```
+
+```mdl
+decision D-100: Draft replies drafts for every message from a person, not only for correspondents and not only the newest message of a thread; the model answers NO_REPLY for a message that needs none, and a message the owner already answered later in its thread is skipped before the call. Fills in org.dxos.plugin.inbox#D-16.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.4]
+  why: The user asked for a draft for every message a person would reply to; the sender rules come from `@dxos/extractor-lib`'s `isAutomatedSender`, which the contacts stage uses too.
+  rejected: [drafting only for correspondents — a first message from a new customer would get none]
+```
+
+```mdl
+decision D-101: Sender counts and Sales funnel make their sheet or board in the scaffold when the user picks none, and the create flow saves it with the routine; a template starts disabled, as createPipeline leaves a pipeline. Fills in org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.2, F-11.5]
+  why: The scaffold must not add objects itself, and a sheet or board referred to by the trigger's input is saved when the routine is.
+  rejected: [the script making the sheet on its first run — a deployed run on EDGE would make one the user never sees picked]
+```
+
+```mdl
+decision D-102: Pipeline scripts use the existing `@dxos/link` Cursor pattern, not a new Source API ("pivot to scripts using existing stuff"). Revises [D-58], [D-90], [D-95], [D-97].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.10]
+```
+
+```mdl
+decision D-103: A pipeline script advances its Cursor per page in the sink of `Pipeline.run`: `Stream.grouped(PAGE)` after the stages, then `Cursor.advance`. Fills in [D-102].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.10]
+```
+
+```mdl
+decision D-104: `@dxos/link` and `effect/Cause` are served to scripts, in the app and in the EDGE script runtime; a script types its `cursor` input as `Ref.Ref(Cursor.Cursor)`, lists `Cursor.Cursor` in its `types`, and flushes after each advance. Fills in [D-103].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1]
+  why: `Cursor.advance` takes the typed Cursor, a deployed function's database knows only the types it declares, and a run that fails after a page must have that page's position stored.
+  rejected: [narrowing an untyped ref with `Cursor.instanceOf` in every script — one more branch per script for the same result]
+```
+
+```mdl
+decision D-105: After the stream, a script advances once more to the last item it read, and a read from the start (no `max`) begins Sender counts from empty totals and blanks the rows of the table it replaces. Fills in [D-103].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.10, F-11.2]
+  why: A stage may drop the last items of a read, so the last page can end before them and they would be read on every run; a reset re-reads every message, so adding to the totals the sheet holds would count each twice.
+  rejected: [advancing only per page — a run whose every item is dropped would never move; clearing the sheet in a separate call before the run — the sheet shows empty in between]
+```
+
+```mdl
+decision D-106: `Source.feed` stays in `@dxos/pipeline`, deprecated, and leaves the skills, the advice, the examples and the templates; writeScript's advice also flags a script that reads past a Cursor and never calls `Cursor.advance`. Fills in [D-102].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [writeScript, F-10.10]
+  why: Scripts users already wrote call it, and Reset still uses `Source.reset`; removing it is a later cleanup.
+  rejected: [removing `Source.feed` now — a script in a space that uses it would stop running]
+
+decision D-107: An aggregate that recounts the whole feed still takes the routine's `cursor` and advances it to the last item it read, once its table is written; the count examples do. Fills in [D-103].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.10]
+  why: The routine shows Processed from its Cursor (F-7.9), so an aggregate that never advanced it read 2 of 2 messages and still showed 0/2.
+  rejected: [having the routine fall back to the trigger's cursor for Processed — two positions for one pipeline, which F-7.9 removed]
+```
+
 
 ---
 
