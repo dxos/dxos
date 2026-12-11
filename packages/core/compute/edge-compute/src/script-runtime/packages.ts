@@ -44,6 +44,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/extractor-lib',
   '@dxos/functions-runtime-cloudflare',
   '@dxos/keys',
+  '@dxos/link',
   '@dxos/log',
   '@dxos/pipeline',
   '@dxos/pipeline-email',

@@ -32,7 +32,9 @@ const handler: Operation.WithHandler<typeof DebugOperation.AddSampleMail> = Debu
       if (gap > 0) {
         yield* Effect.sleep(Duration.millis(gap));
       }
-      const messages = generateMail({ seeds: MAIL_DATASETS[dataset](), count, now: Date.now(), after: newest });
+      // A timer can fire a millisecond before `Date.now()` reaches its target, so the wait alone does not guarantee it.
+      const now = newest === undefined ? Date.now() : Math.max(Date.now(), earliestNowAfter(newest, count));
+      const messages = generateMail({ seeds: MAIL_DATASETS[dataset](), count, now, after: newest });
 
       // The sample spaces' own seeding path: inbox membership in the mailbox's tag index, then one feed append, so a
       // pipeline watching the feed sees each message as a new item.

@@ -17,7 +17,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { defaultOptions } from './timeline-options.ts';
-import { type Commit, Timeline, TimelineProps } from './Timeline.tsx';
+import { type Commit, REMOTE_RUNTIME_TAG, Timeline, TimelineProps } from './Timeline.tsx';
 
 random.seed(1);
 
@@ -244,6 +244,45 @@ export const Linear: Story = {
       { id: 'c3', message: random.lorem.paragraph(), branch: 'main', parents: ['c2'] },
       { id: 'c4', message: random.lorem.paragraph(), branch: 'main', parents: ['c3'] },
     ],
+  },
+};
+
+/** Rows an EDGE runtime produced carry a dim cloud beside their message; local rows carry none. */
+export const Remote: Story = {
+  args: {
+    showIcon: true,
+    showTimestamp: true,
+    branches: ['main'],
+    commits: [
+      {
+        id: 'c1',
+        timestamp: new Date(),
+        icon: 'ph--function--regular',
+        message: 'Extract Contacts',
+        branch: 'main',
+        tags: [REMOTE_RUNTIME_TAG],
+      },
+      {
+        id: 'c2',
+        timestamp: new Date(),
+        icon: 'ph--function--regular',
+        message: 'Extract Contacts',
+        branch: 'main',
+        parents: ['c1'],
+        tags: [REMOTE_RUNTIME_TAG],
+      },
+      {
+        id: 'c3',
+        timestamp: new Date(),
+        icon: 'ph--chat-text--regular',
+        message: 'Ensure Companion Chat',
+        branch: 'main',
+        parents: ['c2'],
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="timeline.remote"]')).toHaveLength(2));
   },
 };
 

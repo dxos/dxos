@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { afterAll, bench, describe, vi } from 'vitest';
+import { afterAll, describe, test, vi } from 'vitest';
 
 import { asyncTimeout, sleep } from '@dxos/async';
 import { type Space } from '@dxos/client-protocol';
@@ -46,6 +46,8 @@ const ANSWER_POLL_MS = 1;
 const RUN_OPTIONS = { time: 1_000, warmupIterations: 3 };
 // Every burst iteration subscribes the whole set; a small fixed sample count keeps the rows bounded.
 const BURST_OPTIONS = { iterations: 10, time: 0, warmupIterations: 2, warmupTime: 0 };
+/** Every burst sample may take its full answer allowance, and the whole run sits under one test timeout. */
+const BURST_TEST = { timeout: (BURST_OPTIONS.warmupIterations + BURST_OPTIONS.iterations) * ANSWER_TIMEOUT_MS };
 
 const type = (typename: string, version: string) => Filter.type(DXN.make(typename, version));
 
@@ -139,15 +141,17 @@ describe.runIf(space)('space archive queries', () => {
   });
 
   for (const { label, query } of queries) {
-    bench(
-      `run: ${label}`,
-      async () => {
+    test(`run: ${label}`, async ({ bench }) => {
+      await bench(`run: ${label}`, async () => {
         await space.db.query(query).run();
-      },
-      RUN_OPTIONS,
-    );
+      }).run(RUN_OPTIONS);
+    });
   }
 
-  bench('burst: cheapest answer', () => burst(space, all, 1), BURST_OPTIONS);
-  bench('burst: every answer', () => burst(space, all, all.length), BURST_OPTIONS);
+  test('burst: cheapest answer', BURST_TEST, async ({ bench }) => {
+    await bench('burst: cheapest answer', () => burst(space, all, 1)).run(BURST_OPTIONS);
+  });
+  test('burst: every answer', BURST_TEST, async ({ bench }) => {
+    await bench('burst: every answer', () => burst(space, all, all.length)).run(BURST_OPTIONS);
+  });
 });

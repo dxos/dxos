@@ -38,6 +38,8 @@ import { Meeting } from '#types';
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
 import * as ParticipantControl from './ParticipantControl.ts';
 
+const RTK_MEETING = CallsService.MeetingId.make('rtk-meeting');
+
 type Events = Queue.Queue<CallsService.TranscriptEvent, Service.Failure | Cause.Done>;
 
 const makeEvents = () => Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
@@ -98,7 +100,7 @@ const spawn = (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Opt
   Effect.gen(function* () {
     const manager = yield* ProcessManager.Service;
     const handle = yield* manager.spawn(MeetingParticipantProcess.make(options), { target: Obj.getURI(meeting) });
-    yield* handle.submitInput({ _tag: 'listen', meetingId: 'rtk-meeting' });
+    yield* handle.submitInput({ _tag: 'listen', meetingId: RTK_MEETING });
     return handle;
   });
 
@@ -265,8 +267,8 @@ describe('ParticipantControl', () => {
           const manager = yield* Process.ManagerService;
 
           // The test host has no EDGE process control, as a client without EDGE has none.
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
           for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
             yield* Effect.sleep('10 millis');
           }
@@ -280,7 +282,7 @@ describe('ParticipantControl', () => {
           expect(calls.record.closed).toBe(1);
 
           // Starting again after a stop spawns a fresh process rather than reusing the stopped one.
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
+          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
           for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
             yield* Effect.sleep('10 millis');
           }
@@ -298,7 +300,7 @@ describe('ParticipantControl', () => {
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const manager = yield* Process.ManagerService;
-        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' });
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
         for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
           yield* Effect.sleep('10 millis');
         }
@@ -306,9 +308,7 @@ describe('ParticipantControl', () => {
 
         // The first process is still ending when the second start arrives.
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
-        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: 'rtk-meeting' })).toBe(
-          true,
-        );
+        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING })).toBe(true);
         for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
           yield* Effect.sleep('10 millis');
         }
@@ -332,7 +332,7 @@ describe('ParticipantControl', () => {
         const starting = yield* ParticipantControl.start(manager, {
           roomId: ROOM,
           meeting,
-          meetingId: 'rtk-meeting',
+          meetingId: RTK_MEETING,
         }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });

@@ -78,7 +78,7 @@ Cloudflare's RealtimeKit documentation, and which part of this design uses it.
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | Devices and a local preview before joining                 | SDK `Client.initMedia`, `self.getAudioDevices` / `getVideoDevices` / `getSpeakerDevices`, `self.setDevice` | `MediaService`                         |
 | Publish and stop audio, video and screen share             | SDK `self.enableAudio` / `disableAudio` and the video and screen-share pairs                               | `MediaService`                         |
-| Roster with track state, host and hidden flags             | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
+| Roster with track state and hidden flags                   | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
 | Active speaker (remote participants only)                  | SDK `participants` `activeSpeaker` event                                                                   | `MediaService`                         |
 | Session key-value store                                    | SDK `stores`                                                                                               | `MediaService` (raised hands)          |
 | Live transcript of every speaker, on every joined client   | SDK `ai` `transcript` event: `id`, `name`, `peerId`, `customParticipantId`, `transcript`, `isPartialTranscript`, `date` | `CallsService`, local, through the SDK session |
@@ -122,8 +122,8 @@ uses org.dxos.plugin.transcription: Owns the `Transcript` type and the one-perso
 type RoomTicket
   desc: What a device needs to join a room's RealtimeKit meeting.
   fields:
-    roomId: string                 # the ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel
-    meetingId: string              # the RealtimeKit meeting the room maps to
+    roomId: RoomId                 # the ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel
+    meetingId: MeetingId           # the RealtimeKit meeting the room maps to
     authToken: string              # a RealtimeKit participant token, minted by calls-service
 ```
 
@@ -133,7 +133,6 @@ type Participant
   fields:
     identity: IdentityDid          # the participant's RealtimeKit `name`, which calls-service sets to the verified DID
     device: string                 # `customParticipantId`; client-supplied, so never used to attribute speech
-    host: boolean
     hidden: boolean                # a hidden participant, such as the agent; never shown in the roster
     audio: boolean
     video: boolean
@@ -162,8 +161,8 @@ type TranscriptGap
 type MediaState
   desc: The device's call, as the UI renders it.
   fields:
-    roomId?: string                # the ECHO URI of the object the call is for
-    meetingId?: string             # the RealtimeKit meeting the session is in
+    roomId?: RoomId                # the ECHO URI of the object the call is for
+    meetingId?: MeetingId          # the RealtimeKit meeting the session is in
     connection: idle | joining | joined | reconnecting | left
     leftReason?: ended | lost      # ended: RealtimeKit ended, kicked or rejected the session; lost: the connection failed
     audio: boolean
@@ -179,8 +178,9 @@ type MediaState
 All three services have the `application` lifecycle: one instance per app, which outlives every plugin
 module that reads it. `CallsService` is a `Service.make` contract (`CallsService.Contract`), since every
 value it passes is a schema. `RealtimeKitSession` and `MediaService` hold SDK objects and
-`MediaStreamTrack`s, which cannot cross a wire, so each is a plain function-form tag
-(`Context.Service<Shape>(key)`), never a class.
+`MediaStreamTrack`s, which cannot cross a wire, so neither is a contract. `RealtimeKitSession` is a
+function-form tag (`Context.Service<Shape>(key)`); `MediaService` is a `Context.Service` class
+(`class MediaService extends Context.Service<MediaService, Service>()(key)`), so its tag also names its type.
 
 ```mdl
 service RealtimeKitSession
@@ -209,11 +209,14 @@ service MediaService
     setAudio(on: boolean) → void                             # [F-1.4]
     setVideo(on: boolean) → void                             # [F-1.4]
     setScreenShare(on: boolean) → void                       # [F-1.4]
-    setHandRaised(on: boolean) → void                        # the meeting's session store [F-1.6]
+    setPresence(presence: Presence) → void                   # name and raised hand, the meeting's session store [F-1.6]
+    setActivity(key: string, payload: object) → void         # a call-wide value, the meeting's session store [F-1.6]
     state → MediaState                                       # an atom [F-1.5]
-    participants → Participant[]                             # an atom, hidden participants left out [F-1.6]
-    remoteTracks(identity: IdentityDid) → MediaStreamTrack[] # [F-1.6]
-    activeSpeaker → IdentityDid?                             # an atom [F-1.6]
+    remoteParticipants → Participant[]                       # an atom, hidden participants left out [F-1.6]
+    presence → Record<device, Presence>                      # an atom, self included [F-1.6]
+    activities → Record<string, object>                      # an atom [F-1.6]
+    remoteTracks(device: string) → MediaStreamTrack[]        # [F-1.6]
+    activeSpeaker → string?                                  # an atom, the speaker's device [F-1.6]
   errors:
     MediaError: a device or the SDK failed
 ```
@@ -225,10 +228,10 @@ service CallsService
     The Meeting Participant Process requires it; the environment supplies the implementation. Only
     the two room operations take a room id; everything else takes the RealtimeKit meeting id.
   ops:
-    joinRoom(roomId: string, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
-    findMeeting(roomId: string) → string?                       # the room's meeting id, never creating one [F-2.10]
-    participants(meetingId: string) → Participant[]             # [F-2.3]
-    transcript(meetingId: string) → Stream<SpeakerSegment | TranscriptGap>  # every speaker's final segments, and each gap [F-2.4, F-2.8]
+    joinRoom(roomId: RoomId, deviceKey: string) → RoomTicket    # local only [F-2.1, F-2.2, F-2.9]
+    findMeeting(roomId: RoomId) → MeetingId?                    # the room's meeting id, never creating one [F-2.10]
+    participants(meetingId: MeetingId) → Participant[]          # [F-2.3]
+    transcript(meetingId: MeetingId) → Stream<SpeakerSegment | TranscriptGap>  # every speaker's final segments, and each gap [F-2.4, F-2.8]
   errors:
     CallsError: calls-service or RealtimeKit refused or failed
     NotAllowed: the caller is not a member of the space of the room's object
@@ -281,9 +284,9 @@ feat F-1: MediaService
           `leftReason` says why, and on `lost` `MediaService` rejoins the same meeting with its ticket
   req F-1.6:
     when: a remote participant joins, leaves, changes a track, speaks or raises a hand
-    then: `participants`, `remoteTracks` and `activeSpeaker` follow the SDK, keyed by identity DID;
-          raised hands live in the meeting's session store, so a late joiner sees them; hidden
-          participants are left out
+    then: `remoteParticipants`, the remote tracks and `activeSpeaker` follow the SDK, keyed by device
+          (`customParticipantId`); names, raised hands and activities live in the meeting's session
+          store, so a late joiner sees them; hidden participants are left out
   req F-1.7:
     when: any code uses the RealtimeKit client SDK
     then: it goes through `@dxos/av`, whose types derive from the SDK's own, and the SDK loads on the first
@@ -400,9 +403,9 @@ feat F-4: Transcript pipeline
 feat F-5: Client state
   req F-5.1:
     when: a client renders the call's transcription indicator or the call menu's transcription item
-    then: it reads `MediaService.state.transcribing`, which is true while a hidden agent participant is
-          in the call, so every participant sees it, members of the space or not; a locally spawned
-          process has no agent, so the device that spawned it also shows its own process's state
+    then: it reads `MeetingActivity.isTranscribing`, which is true while the agent is in the call's
+          roster, so every participant sees it, members of the space or not; a process running in its
+          starter's tab has no agent, so it is also true while the device that started it is in the call
   req F-5.2:
     when: a client joins a room
     then: it learns the room's meeting from `CallsService.joinRoom` or `findMeeting`, not from the call swarm
@@ -1192,4 +1195,137 @@ decision D-68: The transcription agent is named Kai.
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [F-2.6, D-66]
+```
+
+```mdl
+decision D-69: `RoomId` and `MeetingId` are branded strings in `CallsService`, and `MediaState` and the participant process's `listen` input carry them; a raw string becomes one only where it enters from calls-service, the SDK or the swarm. The API keeps both ids: the two room operations resolve a room to its meeting, and everything else takes the meeting. Fills in [D-35], [D-36].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [CallsService, MediaState]
+  why: Review of dxos/dxos#14813: the two ids were both `string`, so one could be passed for the other. A room can map to several meetings over time, and two racing joins can each create one, so a meeting-keyed listener stays on one call where a room-keyed one would follow into the next.
+  source: https://github.com/dxos/dxos/pull/14813
+```
+
+```mdl
+decision D-70: `MediaService` is a `Context.Service` class, so its tag is also its type. The rest of [D-46] stands: `CallsService` is a `Service.make` contract whose methods take request schemas and stream the transcript, a failure is a `Service.CallError` carrying the calls error as its cause, and `RealtimeKitSession` is a function-form `Context.Service` tag.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  supersedes: D-46
+  affects: [CallsService, MediaService, RealtimeKitSession]
+  why: Review of dxos/dxos#14813: the function-form tag is a `const` named apart from its `Service` interface, so code names the tag `MediaService.MediaService` and the type `MediaService.Service`; the class gives the tag and its type one name. `RealtimeKitSession` was not part of that review.
+  source: https://github.com/dxos/dxos/pull/14813
+```
+
+```mdl
+decision D-71: `MediaService` is an exception to [D-45]: its tag is a `Context.Service` class. The other services still follow the repo's standard and are not classes. Answers the conflict between [D-45] and [D-70].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  supersedes: D-45
+  affects: [CallsService, MediaService, RealtimeKitSession]
+  source: https://github.com/dxos/dxos/pull/14823
+```
+
+```mdl
+decision D-72: The call grid takes its participants from RealtimeKit rather than the swarm, and shows the agent as a tile named Kai with the DXOS logo as its picture and no video.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3, D-68]
+```
+
+```mdl
+decision D-73: `MediaService.remoteParticipants` is the roster's one live source: an atom of everyone else in the meeting, hidden participants left out, rebuilt from the SDK on every join, leave and track change together with the remote tracks. The grid's tiles are that roster keyed by device (`customParticipantId`), each merged by device with its swarm presence for name, raised hand, speaking and activities, then self from local state, so self shows as soon as the call is joined. A swarm peer outside the meeting gets no tile; a participant with no swarm presence is named from its identity DID, and the agent, recognized by the `dxos-agent-` prefix alone, is named Kai. The swarm stays for advertising and following the room's meeting under [D-44], for those per-user fields until the meeting's session store carries them, and for the lobby's count, which needs no meeting. Fills in [D-72].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3]
+  why: `MediaService` already owns the live meeting and rebuilds the remote tracks on the SDK's roster events, so the tiles and their tracks change in one update. `CallsService.participants` answers one request and does not update. Tracks are already keyed by device, and calls-service refuses the `dxos-agent-` prefix from clients ([D-66]), so the prefix identifies the agent without a roster round trip.
+  rejected:
+    - Read the roster from `CallsService.participants`: a one-shot request, so join and leave would need polling.
+    - Key tiles by identity DID: one identity on two devices would share one tile and one set of tracks.
+    - Name it `participants` with self included: the self entry would lag the local media state until the SDK reports the publish.
+```
+
+```mdl
+decision D-74: Calls stop using the swarm entirely: who is in the call, names, raised hands, speaking, shared activities, the lobby's count and the room's meeting come from RealtimeKit and calls-service, and no client joins the call swarm. Old clients that still follow the swarm no longer share a room with new ones. Supersedes [D-44].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  supersedes: D-44
+  affects: [F-1.6, F-5.2, F-5.3]
+```
+
+```mdl
+decision D-75: One RealtimeKit session store, `dxos-call`, carries each device's presence (name, raised hand) under `presence:<device>` and each activity under `activity:<key>`; `MediaService` writes its own presence on every join and exposes both as atoms, and an activity set outside a meeting is written on the next join only when that meeting has none. Speaking is RealtimeKit's active speaker, mapped from peer id to device. The room's meeting is calls-service's oldest active meeting titled after the room: a device checks once it is in its own and moves to the oldest if it differs, staying where it is when the oldest cannot be joined. The lobby counts the live participants of the meeting's active session through two new calls-service proxy reads, every 5 s, and shows no count where EDGE does not proxy them yet. Fills in [D-74]; revises [D-73].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.2, F-5.3]
+  why: The store is RealtimeKit's own late-joiner state, so a joiner reads every hand and activity raised before it came, as the swarm's last-write-wins state did. calls-service already resolves a room to its oldest meeting, so one check after joining replaces the swarm's agreement: whichever device created the newer meeting sees both once it is in its own. Each lobby count is three calls-service requests, so it polls five times slower than the swarm query did.
+  rejected:
+    - Broadcast messages for hands and activities: a late joiner would miss everything said before it joined.
+    - Names from the space's members: the call does not know the room's space, and a guest outside it has no member entry.
+    - Poll calls-service for the room's meeting during the call: one check after joining converges, and a poll adds load for every participant.
+```
+
+```mdl
+decision D-76: A call is transcribed while its agent is in the RealtimeKit roster, or while the device that started a transcription with no agent is still in the call. The transcription activity names that device rather than carrying an on/off flag, and Stop clears it. The call's tile record drops its `joined` flag, every tile having a device. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5.1]
+  why: Where EDGE hosts the participant process the agent's presence is the truth and updates on its own when the agent leaves, which a flag written only by Start and Stop does not. Where the process runs in its starter's tab, as on prod until its RealtimeKit app has the agent preset, nothing joins, so the call still needs to see who started it; a device that leaves takes the claim with it. Each participant process dedupes only its own lines, so a second device that saw transcription as off would start a second process and write every line twice.
+  rejected:
+    - Drop the activity and read the agent alone: on prod every transcription runs in a tab, so other participants would see it as off and start duplicates.
+    - Keep the call-wide on/off flag: it stays on after the agent or the starting tab has gone.
+```
+
+```mdl
+decision D-77: Any participant can write any key of the call's session store, so one can rename another device's tile or raise its hand; RealtimeKit's store does not report who wrote a key, and no check here can tell a spoofed name from a real one. Each participant is a member of the room's space or a guest it invited, and the agent's tile is named Kai whatever the store says. A client older than [D-74] builds its tiles and the audio it plays from swarm presence, so it neither shows nor plays a newer client, even in the same meeting, while a newer client shows and plays an older one. Fills in [D-74], [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.3]
+  why: Review of this PR: the swarm let each peer publish only its own state, and the PR's safety notes understated what an older client loses.
+  source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-78: The lobby counts the room's meeting every 15 s, only while the page is visible and at once when it becomes visible again, one count at a time, dropping a count for a room it has since left. calls-service answers null for a meeting with no session, which counts as nobody; any other refusal leaves the count unknown, so the lobby shows none. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-5.3]
+  why: Review of this PR: each count calls RealtimeKit's REST API, whose account-wide limit (1,200 requests in 5 minutes) also serves joins, and about ten lobbies polling every 5 s would spend it. calls-service answers 502 for a rate limit or an outage as well as for an idle meeting, so 502 read as zero showed a live room as empty.
+  source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-79: A device still alone in its meeting asks calls-service for the room's meeting again 5 s and 15 s after joining, so a racer's meeting that the search listed late still brings the two together; a meeting with no creation time sorts last, ties breaking on its id. RealtimeKit's active speaker counts only for a remote device in the roster: this device's own speech or an unknown peer clears it. Revises [D-75].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-1.6, F-5.2]
+  why: Review of this PR: the swarm kept correcting peers toward the advertised meeting for the whole call, where one check after joining does not; and an active speaker kept after self spoke left the last remote speaker ringing while this device talked.
+  source: https://github.com/dxos/dxos/pull/14824
+```
+
+```mdl
+decision D-80: `MediaService`'s atoms are the only copy of the device's media state, the service's own reads included, and nothing else publishes it. `CallManager` derives the call, its tiles and its tracks from those atoms and its own room, joined and raised-hand state, through the `MediaService` interface rather than its implementation. A story seeds the call, and a simulation merges its participants in, at that derivation. Fills in [F-1.5] and [D-73].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaService, MediaState, F-1.5]
+  why: The service kept a mutable record and published it twice, as its atoms and as an event with a getter; `CallManager` copied the event into an atom of its own and put the shared mutable record inside it, so a reader could see a value change with no notification. A derived atom recomputes only from its sources, so the copies cannot drift.
+  rejected:
+    - Keep the event and getter and drop the atoms nothing reads: `CallManager` would stay bound to the implementation's internals, the call would still be copied, and `set-transcription` reads `state` for the meeting id.
+```
+
+```mdl
+decision D-81: `Participant` has no host flag.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [Participant]
+  why: Nothing in plugin-calls, plugin-meeting or EDGE reads it, and EDGE's roster always reports it as false, since RealtimeKit's session listing does not carry it.
 ```

@@ -60,9 +60,9 @@ export const CallDebugPanel = ({ state: stateOverride }: CallDebugPanelProps) =>
   const state = stateOverride ?? liveState;
 
   const [showStats, setShowStats] = useState(false);
-  const stats = useCallStats(showStats && (state?.media.connected ?? false) ? manager : undefined);
+  const stats = useCallStats(showStats && state?.media.connection === 'joined' ? manager : undefined);
 
-  const rows = useMemo(() => getCallStatusRows(state), [state?.call.users, state?.media.pulledAudioTracks]);
+  const rows = useMemo(() => getCallStatusRows(state), [state]);
 
   const handleCopyRaw = async () => {
     await navigator.clipboard.writeText(JSON.stringify({ users: state?.call?.users, stats }, null, 2));
@@ -111,10 +111,10 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
     .map((user) => {
       // The cache holds only live remote tracks (dropped when the peer leaves), so presence means playable.
       const id = user.id ?? '';
-      const audio = user.tracks?.audioEnabled && !!state.media.pulledAudioTracks[remoteTrackKey(id, 'audio')];
-      const video = user.tracks?.videoEnabled && !!state.media.pulledVideoStreams[remoteTrackKey(id, 'video')];
+      const audio = user.tracks?.audioEnabled && !!state.tracks.pulledAudioTracks[remoteTrackKey(id, 'audio')];
+      const video = user.tracks?.videoEnabled && !!state.tracks.pulledVideoStreams[remoteTrackKey(id, 'video')];
       const screenshare =
-        user.tracks?.screenshareEnabled && !!state.media.pulledVideoStreams[remoteTrackKey(id, 'screenshare')];
+        user.tracks?.screenshareEnabled && !!state.tracks.pulledVideoStreams[remoteTrackKey(id, 'screenshare')];
       return {
         label: user.name ?? truncateKey(user.id, 8),
         value: [
@@ -134,11 +134,11 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
           {
             label: `self: ${self.name ?? truncateKey(self.id, 8)}`,
             value: [
-              trackStatus('AUD', self.tracks?.audioEnabled && state.media.audioTrack),
-              trackStatus('VID', self.tracks?.videoEnabled && state.media.videoTrack),
+              trackStatus('AUD', self.tracks?.audioEnabled && state.tracks.audioTrack),
+              trackStatus('VID', self.tracks?.videoEnabled && state.tracks.videoTrack),
               trackStatus(
                 'SCR',
-                self.tracks?.screenshareEnabled && state.media.screenshareTrack,
+                self.tracks?.screenshareEnabled && state.tracks.screenshareTrack,
                 !!self.tracks?.screenshareEnabled,
               ),
             ]
@@ -148,6 +148,6 @@ const getCallStatusRows = (state?: GlobalState): StatusRow[] => {
         ]
       : []),
     ...userRows,
-    { label: 'Media', value: state.media.connected ? 'connected' : 'no connection' },
+    { label: 'Media', value: state.media.connection },
   ];
 };

@@ -206,6 +206,19 @@ describe('script operations', () => {
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });
 
+  it.effect(
+    'a Script object a trigger or routine runs is bounded by the script-object timeout, not the default',
+    () => {
+      const echo = makeEchoRunner();
+      const script = Script.make({ name: 'Pipeline', source: "print('paged')" });
+      return Effect.gen(function* () {
+        // The trigger dispatcher and Run routine both hand the runtime the object's definition.
+        yield* Operation.invoke(Operation.toDefinition(script), undefined, { on: 'local' });
+        expect(echo.requests[0]?.timeoutMs).toBe(Operation.SCRIPT_OBJECT_TIMEOUT);
+      }).pipe(Effect.provide(testLayer(echo.runner)));
+    },
+  );
+
   it.effect("the run is a process in the manager's own tree, under the operation's key", () => {
     const echo = makeEchoRunner();
     return Effect.gen(function* () {

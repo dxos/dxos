@@ -35,8 +35,8 @@ const config: Plugin.PluginConfig = Plugin.config({
       the lifetime of the client: joining a room, publishing local audio, video,
       and screenshare tracks to the Cloudflare Calls SFU, pulling remote tracks,
       and maintaining per-participant state (speaking detection, hand raise, pin).
-      Peer discovery and track negotiation happen over DXOS swarm signalling so
-      calls work without any additional signalling infrastructure.
+      Who is in the call, their names and raised hands come from RealtimeKit:
+      its roster and a session store shared by the meeting's participants.
 
       A pluggable Extension capability lets other plugins react to call lifecycle
       events (join, leave, media state changes) without being coupled to

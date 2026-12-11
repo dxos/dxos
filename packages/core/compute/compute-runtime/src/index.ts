@@ -14,6 +14,7 @@ export * from './protocol.ts';
 export * as ProcessHandle from './ProcessHandle.ts';
 export * as ProcessManager from './ProcessManager.ts';
 export * as ProcessOperationInvoker from './ProcessOperationInvoker.ts';
+export { makeProcessSnapshot } from './process-snapshot.ts';
 export * as QueuedRemoteControl from './QueuedRemoteControl.ts';
 export * from './remote-command-queue.ts';
 export * as RemoteOperationInvoker from './RemoteOperationInvoker.ts';

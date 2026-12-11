@@ -10,10 +10,11 @@ import { type UserState } from '../../calls/index.ts';
 import { ResponsiveGrid } from '../ResponsiveGrid/index.ts';
 import { Participant, SCREENSHARE_SUFFIX } from './Participant.tsx';
 
-const getId = (user: UserState): string => user.id!;
+const getId = (user: UserState): string => user.id;
 
 export type ParticipantGridProps = Util.ThemedClassName<{
-  self: UserState;
+  /** This device's tile; absent while it is not in the call. */
+  self?: UserState;
   users: UserState[];
   fullscreen?: boolean;
   debug?: boolean;
@@ -25,24 +26,12 @@ export const ParticipantGrid = ({ classNames, self, users, fullscreen, debug }: 
   const allUsers = useMemo(() => {
     const allUsers: (UserState & { isSelf?: boolean })[] = [];
     users.forEach((user) => {
-      if (!user.joined) {
-        return;
-      }
-
-      allUsers.push({ ...user, isSelf: user.id === self.id });
+      allUsers.push({ ...user, isSelf: user.id === self?.id });
       if (user.tracks?.screenshareEnabled) {
-        // Built field by field: spreading `user` would carry its message type, which the partial `tracks` breaks.
         const screenshare: UserState = {
+          ...user,
           id: user.id + SCREENSHARE_SUFFIX,
-          name: user.name,
-          joined: user.joined,
-          raisedHand: user.raisedHand,
-          speaking: user.speaking,
-          tracks: {
-            audioEnabled: user.tracks.audioEnabled,
-            videoEnabled: user.tracks.screenshareEnabled,
-            screenshareEnabled: user.tracks.screenshareEnabled,
-          },
+          tracks: { ...user.tracks, videoEnabled: user.tracks.screenshareEnabled },
         };
 
         allUsers.push(screenshare);

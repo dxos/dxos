@@ -24,15 +24,35 @@ export class NotSupportedError extends BaseError.extend(
   'Not supported in this environment.',
 ) {}
 
+/** calls-service reserves this `custom_participant_id` prefix for agents and refuses it from clients. */
+export const AGENT_ID_PREFIX = 'dxos-agent-';
+
+/** True for a meeting's agent participant, by its device id (`customParticipantId`). */
+export const isAgentParticipant = (device: string | undefined): boolean => device?.startsWith(AGENT_ID_PREFIX) ?? false;
+
 /** What a failed call carries as its `cause`. */
 export type Failure = CallsError | NotAllowedError | NotJoinedError | NotSupportedError;
 
+/** The ECHO URI (`echo://<spaceId>/<objectId>`) of the object a call is for: a Meeting or a Channel. */
+export const RoomId = Schema.String.pipe(Schema.brand('@dxos/plugin-calls/RoomId'));
+export type RoomId = Schema.Schema.Type<typeof RoomId>;
+
+/**
+ * A RealtimeKit meeting id. calls-service resolves a room to the oldest active meeting titled with its {@link RoomId},
+ * so the same room can map to different meetings over time.
+ */
+export const MeetingId = Schema.String.pipe(Schema.brand('@dxos/plugin-calls/MeetingId'));
+export type MeetingId = Schema.Schema.Type<typeof MeetingId>;
+
+/** Brands a meeting id read from RealtimeKit or calls-service, which may report none. */
+export const toMeetingId = (meetingId: string | undefined): MeetingId | undefined =>
+  meetingId === undefined ? undefined : MeetingId.make(meetingId);
+
 /** What a device needs to join a room's RealtimeKit meeting. */
 export const RoomTicket = Schema.Struct({
-  /** The ECHO URI (`echo://<spaceId>/<objectId>`) of the object the call is for: a Meeting or a Channel. */
-  roomId: Schema.String,
+  roomId: RoomId,
   /** The RealtimeKit meeting the room maps to. */
-  meetingId: Schema.String,
+  meetingId: MeetingId,
   /** A RealtimeKit participant token, minted by calls-service. */
   authToken: Schema.String,
 });
@@ -44,7 +64,6 @@ export const Participant = Schema.Struct({
   identity: Schema.String,
   /** `customParticipantId`; client-supplied, so never used to attribute speech. */
   device: Schema.String,
-  host: Schema.Boolean,
   /** A hidden participant, such as the agent; never shown in the roster. */
   hidden: Schema.Boolean,
   audio: Schema.Boolean,
@@ -81,14 +100,14 @@ export type TranscriptEvent = Schema.Schema.Type<typeof TranscriptEvent>;
 export const isTranscriptGap = Schema.is(TranscriptGap);
 
 /** Names a room by the ECHO URI of the object the call is for. */
-export const RoomRequest = Schema.Struct({ roomId: Schema.String });
+export const RoomRequest = Schema.Struct({ roomId: RoomId });
 export type RoomRequest = Schema.Schema.Type<typeof RoomRequest>;
 
-export const JoinRoomRequest = Schema.Struct({ roomId: Schema.String, deviceKey: Schema.String });
+export const JoinRoomRequest = Schema.Struct({ roomId: RoomId, deviceKey: Schema.String });
 export type JoinRoomRequest = Schema.Schema.Type<typeof JoinRoomRequest>;
 
 /** Names a meeting by its RealtimeKit meeting id. */
-export const MeetingRequest = Schema.Struct({ meetingId: Schema.String });
+export const MeetingRequest = Schema.Struct({ meetingId: MeetingId });
 export type MeetingRequest = Schema.Schema.Type<typeof MeetingRequest>;
 
 /**
@@ -102,7 +121,7 @@ export const Contract = Service.make('org.dxos.service.calls', {
     /** The room's meeting and a token to join it, creating the meeting if the room has none; local only. */
     joinRoom: { payload: JoinRoomRequest, success: RoomTicket },
     /** The room's meeting id, never creating a meeting or adding a participant. */
-    findMeeting: { payload: RoomRequest, success: Schema.UndefinedOr(Schema.String) },
+    findMeeting: { payload: RoomRequest, success: Schema.UndefinedOr(MeetingId) },
     /** The meeting's current roster, hidden participants marked. */
     participants: { payload: MeetingRequest, success: Schema.Array(Participant) },
     /** Every speaker's final segments, once each, and each gap, in arrival order, until the meeting's session ends. */

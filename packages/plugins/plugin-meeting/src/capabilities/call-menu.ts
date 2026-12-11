@@ -25,7 +25,8 @@ export default Capability.makeModule(
         if (!get(callManager.joinedAtom) || get(callManager.roomIdAtom) !== roomId) {
           return [];
         }
-        const enabled = MeetingActivity.isTranscriptionEnabled(
+        const enabled = MeetingActivity.isTranscribing(
+          get(callManager.usersAtom).map(({ id }) => id),
           get(callManager.activityAtom(MeetingActivity.TRANSCRIPTION_KEY)),
         );
         return [
@@ -34,6 +35,7 @@ export default Capability.makeModule(
             properties: {
               label: [enabled ? 'stop-transcription.label' : 'start-transcription.label', { ns: MeetingNamespace.key }],
               icon: 'ph--subtitles--regular',
+              variant: 'toggle',
               checked: enabled,
               testId: 'call.toolbar.transcription',
             },

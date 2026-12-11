@@ -86,9 +86,6 @@
       "path": "../../sdk/client"
     },
     {
-      "path": "../../sdk/client-protocol"
-    },
-    {
       "path": "../../sdk/config"
     },
     {
@@ -96,6 +93,9 @@
     },
     {
       "path": "../../sdk/types"
+    },
+    {
+      "path": "../../ui/brand"
     },
     {
       "path": "../../ui/react-ui"

@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { Context } from '@dxos/context';
 import { type EdgeRequestArgs } from '@dxos/edge-client/http';
+import { EdgeCallFailedError } from '@dxos/protocols';
 
 import { CallsServiceClient } from './calls-service-client.ts';
 
@@ -21,7 +22,11 @@ const fakeEdge = (answers: Record<string, unknown>) => {
       if (!(route in answers)) {
         throw new Error(`unrouted ${route}`);
       }
-      return answers[route];
+      const answer = answers[route];
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return answer;
     },
   });
   return { client, requests };
@@ -44,6 +49,17 @@ describe('CallsServiceClient', () => {
     });
     expect(requests.find(({ route }) => route === 'POST /meetings')?.body).toEqual({ title: 'echo:/room' });
     expect(requests.at(-1)?.body).toEqual({ custom_participant_id: 'device' });
+  });
+
+  test('a meeting with no creation time is never taken for the oldest', async ({ expect }) => {
+    const { client } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [
+        { id: 'undated', title: 'echo:/room' },
+        { id: 'dated', title: 'echo:/room', created_at: '2026-11-10T10:00:00Z' },
+      ],
+    });
+
+    expect(await client.findCallRoomMeeting(ctx, 'echo:/room')).toBe('dated');
   });
 
   test('joiners without a meeting id converge on the oldest meeting with the title', async ({ expect }) => {
@@ -132,5 +148,41 @@ describe('CallsServiceClient', () => {
   test('an answer of the wrong shape fails the join', async ({ expect }) => {
     const { client } = fakeEdge({ 'GET /meetings?search=room&status=ACTIVE&per_page=50': { not: 'a list' } });
     await expect(client.joinCallRoom(ctx, { roomId: 'room', deviceKey: 'device' })).rejects.toThrow();
+  });
+
+  test('counts who is in a meeting now', async ({ expect }) => {
+    const { client, requests } = fakeEdge({
+      'GET /meetings/meeting-1/active-session': { id: 'session-1' },
+      'GET /sessions/session-1/participants?page_no=1&per_page=100': {
+        participants: [
+          { custom_participant_id: 'a', left_at: null },
+          { custom_participant_id: 'b', left_at: '2026-12-10T10:00:00Z' },
+          { custom_participant_id: 'dxos-agent-transcription' },
+        ],
+      },
+    });
+
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(2);
+    expect(requests).toHaveLength(2);
+  });
+
+  test('a meeting with no session has nobody in it', async ({ expect }) => {
+    const { client } = fakeEdge({ 'GET /meetings/meeting-1/active-session': null });
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(0);
+  });
+
+  test('a refused session read leaves the count unknown rather than zero', async ({ expect }) => {
+    // calls-service answers 502 for any RealtimeKit refusal: a rate limit or an outage, not an empty room.
+    const { client } = fakeEdge({
+      'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'refused', status: 502 }),
+    });
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBeUndefined();
+  });
+
+  test('an EDGE without the session routes cannot count', async ({ expect }) => {
+    const { client } = fakeEdge({
+      'GET /meetings/meeting-1/active-session': new EdgeCallFailedError({ message: 'not allowed', status: 404 }),
+    });
+    expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBeUndefined();
   });
 });

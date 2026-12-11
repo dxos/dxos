@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import { Message } from '@dxos/types';
 
-import { deriveCorrespondents, parseAddressList } from './correspondence.ts';
+import { deriveCorrespondents, ownerAddresses, parseAddressList } from './correspondence.ts';
 
 const ME = ['me@example.com', 'me@alt.example.com'];
 
@@ -76,5 +76,32 @@ describe('correspondence', () => {
     ];
     const correspondents = deriveCorrespondents(messages, ME);
     expect(correspondents).toEqual([{ email: 'jane@example.com', name: undefined, automated: false }]);
+  });
+});
+
+describe('ownerAddresses', () => {
+  const inbound = (email: string, index: number, to = 'sam@fieldnote.example') =>
+    makeMessage({ sender: { email }, subject: `Hello ${index}`, to }, index);
+
+  test('keeps the given addresses that are emails', ({ expect }) => {
+    expect(ownerAddresses([inbound('ada@example.com', 0)], ['Me@Example.com', 'Inbox'])).toEqual(['me@example.com']);
+  });
+
+  test('falls back to the address most messages are sent to when the mailbox name is not one', ({ expect }) => {
+    const messages = [inbound('ada@example.com', 0), inbound('bob@example.com', 1), inbound('cy@example.com', 2)];
+    expect(ownerAddresses(messages, ['Inbox'])).toEqual(['sam@fieldnote.example']);
+  });
+
+  test('infers no owner when no address reaches more than half the messages', ({ expect }) => {
+    const messages = [inbound('ada@example.com', 0, 'x@example.com'), inbound('bob@example.com', 1, 'y@example.com')];
+    expect(ownerAddresses(messages, ['Inbox'])).toEqual([]);
+  });
+
+  test('deriveCorrespondents finds repliers in a mailbox named "Inbox"', ({ expect }) => {
+    const messages = [
+      inbound('ada@example.com', 0),
+      makeMessage({ sender: { email: 'bob@example.com' }, subject: 'Re: Hello', to: 'sam@fieldnote.example' }, 1),
+    ];
+    expect(deriveCorrespondents(messages, ['Inbox']).map(({ email }) => email)).toEqual(['bob@example.com']);
   });
 });

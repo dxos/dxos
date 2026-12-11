@@ -28,7 +28,6 @@ import {
 const ALICE: CallsService.Participant = {
   identity: 'did:halo:alice',
   device: 'alice-device',
-  host: false,
   hidden: false,
   audio: true,
   video: false,
@@ -135,13 +134,15 @@ const backendWith = (overrides: Partial<EdgeCallsBackend> = {}): EdgeCallsBacken
 });
 
 const collect = (service: CallsService.Client) =>
-  Stream.runCollect(service.transcript({ meetingId: 'meeting-1' })).pipe(Effect.forkChild);
+  Stream.runCollect(service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') })).pipe(Effect.forkChild);
 
 describe('EDGE CallsService', () => {
   it.effect('joinRoom fails with NotSupported', () =>
     Effect.gen(function* () {
       const service = makeEdgeCallsService({ backend: backendWith(), connect: fakeRealtimeKit().connect });
-      const error = yield* Effect.flip(service.joinRoom({ roomId: 'echo:/room', deviceKey: 'device' }));
+      const error = yield* Effect.flip(
+        service.joinRoom({ roomId: CallsService.RoomId.make('echo:/room'), deviceKey: 'device' }),
+      );
       expect(error).toBeInstanceOf(Service.CallError);
       expect(error.cause).toBeInstanceOf(CallsService.NotSupportedError);
     }),
@@ -151,9 +152,9 @@ describe('EDGE CallsService', () => {
     Effect.gen(function* () {
       const rtk = fakeRealtimeKit();
       const service = makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect });
-      const fiber = yield* Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(2))).pipe(
-        Effect.forkChild,
-      );
+      const fiber = yield* Stream.runCollect(
+        service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(2)),
+      ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 1);
       yield* rtk.start('conn-1');
       rtk.say('did:halo:alice', 'hel', { final: false });
@@ -187,7 +188,7 @@ describe('EDGE CallsService', () => {
         });
         const service = makeEdgeCallsService({ backend, connect: rtk.connect });
         const first = yield* Stream.runCollect(
-          service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1)),
+          service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(1)),
         ).pipe(Effect.forkChild);
         yield* until(() => rtk.connections.length === 1);
         yield* rtk.start('conn-1');
@@ -195,7 +196,7 @@ describe('EDGE CallsService', () => {
         yield* Fiber.join(first);
 
         const second = yield* Stream.runCollect(
-          service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1)),
+          service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(1)),
         ).pipe(Effect.forkChild);
         yield* until(() => rtk.connections.length === 2);
         rtk.say('did:halo:alice', 'second window');
@@ -210,18 +211,18 @@ describe('EDGE CallsService', () => {
     Effect.gen(function* () {
       const rtk = fakeRealtimeKit();
       const service = makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect });
-      const first = yield* Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(1))).pipe(
-        Effect.forkChild,
-      );
+      const first = yield* Stream.runCollect(
+        service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(1)),
+      ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 1);
       yield* rtk.start('conn-1');
       rtk.say('did:halo:alice', 'first window');
       yield* Fiber.join(first);
       yield* TestClock.adjust('10 seconds');
 
-      const second = yield* Stream.runCollect(service.transcript({ meetingId: 'meeting-1' }).pipe(Stream.take(2))).pipe(
-        Effect.forkChild,
-      );
+      const second = yield* Stream.runCollect(
+        service.transcript({ meetingId: CallsService.MeetingId.make('meeting-1') }).pipe(Stream.take(2)),
+      ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 2);
       expect(rtk.current().url.searchParams.has('connection_id')).toBe(false);
       yield* rtk.start('conn-2');
@@ -311,7 +312,7 @@ describe('EDGE CallsService', () => {
       });
       const fiber = yield* Stream.runCollect(
         makeEdgeCallsService({ backend, connect: rtk.connect })
-          .transcript({ meetingId: 'meeting-1' })
+          .transcript({ meetingId: CallsService.MeetingId.make('meeting-1') })
           .pipe(Stream.take(1)),
       ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 1);
@@ -388,7 +389,7 @@ describe('EDGE CallsService', () => {
       const rtk = fakeRealtimeKit();
       const fiber = yield* Stream.runCollect(
         makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect })
-          .transcript({ meetingId: 'meeting-1' })
+          .transcript({ meetingId: CallsService.MeetingId.make('meeting-1') })
           .pipe(Stream.take(2)),
       ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 1);
@@ -428,7 +429,7 @@ describe('EDGE CallsService', () => {
       const rtk = fakeRealtimeKit();
       const fiber = yield* Stream.runCollect(
         makeEdgeCallsService({ backend: backendWith(), connect: rtk.connect })
-          .transcript({ meetingId: 'meeting-1' })
+          .transcript({ meetingId: CallsService.MeetingId.make('meeting-1') })
           .pipe(Stream.take(3)),
       ).pipe(Effect.forkChild);
       yield* until(() => rtk.connections.length === 1);

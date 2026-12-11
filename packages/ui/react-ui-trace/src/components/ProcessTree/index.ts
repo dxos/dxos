@@ -3,3 +3,4 @@
 //
 
 export { ProcessTree, type ProcessTreeProps } from './ProcessTree.tsx';
+export * from './traced-processes.ts';

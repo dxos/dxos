@@ -11,6 +11,7 @@ import * as Semaphore from 'effect/Semaphore';
 import { log } from '@dxos/log';
 
 import * as ActivationEvent from '../activation-event.ts';
+import * as ModuleImport from '../module-import.ts';
 import * as Plugin from '../plugin.ts';
 import type * as PluginRegistry from '../registry.ts';
 import { type ActivationScheduler } from './activation-scheduler.ts';
@@ -62,11 +63,16 @@ export class PluginCatalog {
    * Fire-and-forget disable of a failed plugin. Forked because a failure can
    * happen mid-activation chain — yielding a `disable` inline would deadlock
    * on the shared semaphores. Core plugins are skipped (the host opted into
-   * them being non-removable; the failure record is enough signal).
+   * them being non-removable; the failure record is enough signal). Import failures
+   * are skipped too: the app offers a reload for them instead (see `ModuleImport`).
    */
-  scheduleAutoDisable(id: string): void {
+  scheduleAutoDisable(id: string, error?: unknown): void {
     if (import.meta.env.DEV && import.meta.env.MODE !== 'test') {
       // Transient HMR failures must not persist; skip auto-disable in dev server.
+      return;
+    }
+    if (ModuleImport.isImportFailure(error)) {
+      // A chunk that failed to fetch says nothing about the plugin: disabling it would outlive the reload that fixes it.
       return;
     }
     if (!this.#state.isCore(id) && this.#state.isEnabled(id)) {
@@ -471,7 +477,7 @@ export class PluginCatalog {
           Effect.gen({ self: this }, function* () {
             yield* PubSub.publish(this.#state.activation, { event: '', state: 'error', module: `lazy:${id}`, error });
             this.#state.recordFailure(id, 'load', error);
-            this.scheduleAutoDisable(id);
+            this.scheduleAutoDisable(id, error);
           }),
         ),
         Effect.tap((value) => Deferred.succeed(deferred, value)),
