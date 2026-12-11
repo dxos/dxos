@@ -2,17 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type FC, type PropsWithChildren, createContext, useContext, useEffect, useMemo, useState } from 'react';
 
-import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
-import * as Call from '@dxos/plugin-calls/Call';
-import type * as CallManager from '@dxos/plugin-calls/CallManager';
-import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import { Listbox } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -123,51 +118,11 @@ const useRoomData = (meeting: Obj.Unknown, target: string) => {
   return useMemo(() => ({ subject: { roomId }, attendableId: `${roomId}#${target}` }), [roomId, target]);
 };
 
-type DemoTilesProps = { scene?: Scene };
-
 /**
- * The call's participants as plugin-calls shows a room's, for a simulated call and a real one alike: its grid alone,
- * with no toolbar. Their sound is not played here; plugin-calls mounts `Call.Audio` once, at the app's root.
+ * The call's simulator: the control that plays the call, each fake speaker's process, and what is faked at which
+ * boundary. The participants themselves are seen where the app shows them, in the meeting's call view.
  */
-const DemoTiles = ({ scene }: DemoTilesProps) => {
-  // Contributed once the client is up, which can be after this first renders.
-  const manager = Hooks.useOptionalCapability(CallsCapabilities.Manager);
-  return (
-    <Layout.Flex column grow data-testid='product-demo.tiles'>
-      {manager && scene ? <JoinedTiles manager={manager} scene={scene} /> : <NoTiles />}
-    </Layout.Flex>
-  );
-};
-
-const JoinedTiles = ({ manager, scene: { meeting } }: { manager: CallManager.CallManager; scene: Scene }) => {
-  const joined = useAtomValue(manager.joinedAtom);
-  const roomId = useAtomValue(manager.roomIdAtom);
-  // The manager holds one call at a time, and its grid is that call's, whichever room it is for.
-  if (!joined || roomId !== Obj.getURI(meeting)) {
-    return <NoTiles />;
-  }
-
-  return (
-    <Call.Root>
-      <Call.Grid />
-    </Call.Root>
-  );
-};
-
-const NoTiles = () => (
-  <Layout.Flex center grow classNames='p-2 text-center text-sm text-description'>
-    No one is in the call yet.
-  </Layout.Flex>
-);
-
-/** The speakers' rows beside the tiles, which get the wider share so a tile has room for its participant's name. */
-const TILES_COLUMNS = [1, 2] as const;
-
-/**
- * The call's simulator: the control that plays the call, each fake speaker's process and tile, and what is faked at
- * which boundary.
- */
-export const CallSimulator = ({ state, boundaries, tiles = true }: CallSimulatorProps) => (
+export const CallSimulator = ({ state, boundaries }: CallSimulatorProps) => (
   <Panel.Root data-testid='product-demo.simulator'>
     <Panel.Header>
       <Toolbar.Root>
@@ -176,14 +131,11 @@ export const CallSimulator = ({ state, boundaries, tiles = true }: CallSimulator
       </Toolbar.Root>
     </Panel.Header>
     <Panel.Body asChild>
-      <Layout.Grid cols={tiles ? TILES_COLUMNS : 1} grow>
-        <ScrollArea.Root orientation='vertical'>
-          <ScrollArea.Viewport>
-            <DemoSpeakers speakers={state.speakers} />
-          </ScrollArea.Viewport>
-        </ScrollArea.Root>
-        {tiles && <DemoTiles scene={state.scene} />}
-      </Layout.Grid>
+      <ScrollArea.Root orientation='vertical'>
+        <ScrollArea.Viewport>
+          <DemoSpeakers speakers={state.speakers} />
+        </ScrollArea.Viewport>
+      </ScrollArea.Root>
     </Panel.Body>
     <Panel.Footer>
       <DemoLegend boundaries={boundaries} classNames='p-1' />
@@ -191,15 +143,10 @@ export const CallSimulator = ({ state, boundaries, tiles = true }: CallSimulator
   </Panel.Root>
 );
 
-export type CallSimulatorProps = {
-  state: DemoState;
-  boundaries: readonly Boundary[];
-  /** Whether the call's participant tiles show beside the speakers' rows; they do by default. */
-  tiles?: boolean;
-};
+export type CallSimulatorProps = { state: DemoState; boundaries: readonly Boundary[] };
 
 /** What the cells of a demo story's grid read: the call's state, and what the simulator shows of it. */
-type DemoContextValue = { state: DemoState; scene: Scene; boundaries: readonly Boundary[]; tiles: boolean };
+type DemoContextValue = { state: DemoState; scene: Scene; boundaries: readonly Boundary[] };
 
 const DemoContext = createContext<DemoContextValue | undefined>(undefined);
 
@@ -303,8 +250,8 @@ const RoomCell = ({ object }: ModuleContainer.ResolvedCellProps) => {
 export const roomCell = (scene: Scene): DemoCellSpec => storyCell(scene, `${Obj.getURI(scene.meeting)}#call`, RoomCell);
 
 const SimulatorCell = () => {
-  const { state, boundaries, tiles } = useDemoContext();
-  return <CallSimulator state={state} boundaries={boundaries} tiles={tiles} />;
+  const { state, boundaries } = useDemoContext();
+  return <CallSimulator state={state} boundaries={boundaries} />;
 };
 
 /** The object a story is about, found in the space once the story's work has made it. */
@@ -332,8 +279,8 @@ const useArtifactCells = ({ space, session }: Scene, artifact: DemoArtifact | un
 /** The simulator belongs to no object's article, so its attention target is its own. */
 const SIMULATOR_ID = 'product-demo.simulator';
 
-/** The meeting's row and the simulator's, in the left column. */
-const LEFT_ROWS = 'minmax(0,3fr)_minmax(0,2fr)';
+/** The meeting's row and the simulator's, in the left column: the simulator holds a few rows and scrolls past them. */
+const LEFT_ROWS = 'minmax(0,3fr)_minmax(0,1fr)';
 
 type DemoGridProps = Pick<DemoPanelsProps, 'artifact' | 'useCells'> & { scene: Scene; chat: boolean };
 
@@ -349,6 +296,27 @@ const DemoGrid = ({ scene, artifact, chat, useCells }: DemoGridProps) => {
   return <ModuleContainer.Root layout={layout} rows={[LEFT_ROWS]} spaceId={scene.space.id} />;
 };
 
+/** A cell of the grid before the space exists, drawn as `ModuleContainer` draws one. */
+const SKELETON_CELL = 'dx-attention-surface relative overflow-hidden rounded-sm border border-separator';
+
+/**
+ * The grid's shape while the space is seeded, so the simulator sits where it stays and nothing moves when the other
+ * cells fill; `ModuleContainer` lays out only cells bound to an object, and there is none yet.
+ */
+const DemoSkeleton = ({ state, boundaries }: Omit<DemoContextValue, 'scene'>) => (
+  <div className='dx-fill dx-cover grid grid-cols-2 gap-2 p-2'>
+    <div className='dx-expand grid gap-2' style={{ gridTemplateRows: LEFT_ROWS.replaceAll('_', ' ') }}>
+      <div className={SKELETON_CELL} />
+      <div className={SKELETON_CELL}>
+        <CallSimulator state={state} boundaries={boundaries} />
+      </div>
+    </div>
+    <div className='dx-expand grid gap-2'>
+      <div className={SKELETON_CELL} />
+    </div>
+  </div>
+);
+
 export type DemoPanelsProps = DemoArgs & {
   demo: Demo;
   /** What the right column shows once it exists; Kai's chat alone until then, or when the story names none. */
@@ -362,14 +330,12 @@ export type DemoPanelsProps = DemoArgs & {
   useCells?: (scene: Scene) => DemoCellSpec[];
   /** The legend's boundaries, for a story that has fewer than the harness names; all of the demo's by default. */
   boundaries?: readonly Boundary[];
-  /** Whether the simulator shows the call's tiles; off for a story whose own cell is the call. */
-  tiles?: boolean;
 };
 
 /**
  * A narrow demo story's whole screen: the grid of `ModuleContainer` (`@dxos/storybook-testing`). Left, the meeting as
  * Composer shows it, and under it the call simulator. Right, Kai's chat or the object the story is about, in equal
- * rows. Until the space is seeded there is nothing to lay out, and the simulator stands alone.
+ * rows. Until the space is seeded the same grid shows, with empty cells around the simulator.
  */
 export const DemoPanels = ({
   demo,
@@ -379,18 +345,17 @@ export const DemoPanels = ({
   chat = true,
   useCells,
   boundaries = demoBoundaries(demo, { call, model }),
-  tiles = true,
 }: DemoPanelsProps) => {
   const state = useDemo(demo, { call, model });
   const { scene } = state;
   return (
     <div className='relative h-dvh w-dvw' data-testid='product-demo.panels'>
       {scene ? (
-        <DemoContext.Provider value={{ state, scene, boundaries, tiles }}>
+        <DemoContext.Provider value={{ state, scene, boundaries }}>
           <DemoGrid scene={scene} artifact={artifact} chat={chat} useCells={useCells} />
         </DemoContext.Provider>
       ) : (
-        <CallSimulator state={state} boundaries={boundaries} tiles={false} />
+        <DemoSkeleton state={state} boundaries={boundaries} />
       )}
     </div>
   );

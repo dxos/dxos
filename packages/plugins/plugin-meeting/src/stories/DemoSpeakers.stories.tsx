@@ -46,8 +46,7 @@ const demo = defineDemo({
 
 const useCells = (scene: Scene) => [roomCell(scene)];
 
-// The call is this story's own cell, so the simulator does not show its tiles a second time.
-const DefaultStory = (args: DemoArgs) => <DemoPanels demo={demo} useCells={useCells} tiles={false} {...args} />;
+const DefaultStory = (args: DemoArgs) => <DemoPanels demo={demo} useCells={useCells} {...args} />;
 
 const meta = {
   title: 'plugins/plugin-meeting/stories/demos/Speakers',

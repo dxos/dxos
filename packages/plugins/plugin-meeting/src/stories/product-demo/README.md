@@ -6,12 +6,12 @@ story's artifact, with the real plugins underneath and no deck or navtree. All o
 (`use-demo.ts`).
 
 The call simulator (`CallSimulator`) holds the Play control and its status, one row per fake speaker from
-`useDemo().speakers` (name, status, the process that plays it, and why it failed), the call's participant tiles as
-plugin-calls shows a room (`Call.Grid` alone, shown once the call is joined), and the legend. The meeting opens on
-its transcript, since that is what the call fills.
+`useDemo().speakers` (name, status, the process that plays it, and why it failed), and the legend. It shows no
+participant tiles: those are in the meeting's own call view, as in the app, and in the Speakers story's call cell. The
+meeting opens on its transcript, since that is what the call fills.
 
 The grid is `ModuleContainer` of `@dxos/storybook-testing`, the layout most multi-panel stories share, given the
-space the demo made (`spaceId`). Until that space is seeded there is nothing to lay out, and the simulator stands alone.
+space the demo made (`spaceId`). Until that space is seeded `DemoPanels` draws the same grid itself, with empty cells around the simulator, so nothing moves when the scene arrives.
 
 ## What may be faked
 
@@ -65,8 +65,7 @@ const meta = {
 - With no `artifact` the right column is Kai's chat. With one, it appears above the chat once the query finds it;
   `chat={false}` then replaces the chat. `useCells` (a hook, called with the scene) replaces both with the story's
   own cells: `artifactCell(object)`, `roomCell(scene)`, or `storyCell(scene, id, Component)` for anything else, whose
-  component wraps its content in `DemoCell` to carry a test id. `boundaries` narrows the legend, and `tiles={false}`
-  drops the simulator's tiles for a story whose own cell is the call.
+  component wraps its content in `DemoCell` to carry a test id. `boundaries` narrows the legend.
 - Tracks: each story commits `tracks.json` (its timeline and the dx.pub address of its tracks), so a call has sound
   and tiles on a fresh checkout. `node autocue/product-demo-tracks.mjs <name>|all` re-renders after a script change
   (HeyGen key; cached per line), uploads, and rewrites the manifest; `--local` renders only into storybook's static
@@ -84,6 +83,6 @@ const meta = {
 `product-demo.legend` (items carry `data-boundary`, `data-kind`, `data-fake`), `product-demo.panels`,
 `product-demo.meeting`, `product-demo.chat`, `product-demo.artifact` (each fills its grid cell).
 The call simulator: `product-demo.simulator`, `product-demo.speaker` (a row; `data-speaker`, `data-status`,
-`data-process`), `product-demo.tiles`. Story-specific: `product-demo.trace` and `product-demo.artifact.label` (Entities;
+`data-process`). Story-specific: `product-demo.trace` and `product-demo.artifact.label` (Entities;
 the label is the trace cell's header), `product-demo.facts` (Facts; `data-count` is the memory's facts and
 `data-linked` those that name an object of the space, since `FactViewer` draws only the rows in view).
