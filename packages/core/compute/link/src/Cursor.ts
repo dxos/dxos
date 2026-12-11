@@ -68,6 +68,8 @@ export const ExternalSpec = Schema.Struct({
    * Messages left in the backward window, as a provider counted them and less those committed since, for the
    * `syncBackDays` and filter the window was resolved with (unset for the defaults). A provider that can only
    * estimate a window's size counts it once; later runs read the count back. See {@link readBacklog}.
+   * The count may overstate what is left, never understate it: it drives a progress total, and an exact count
+   * would repeat every skip rule the fetch pipeline applies. It is cleared when backfill completes.
    */
   backlog: Schema.Struct({
     count: Schema.Number,
