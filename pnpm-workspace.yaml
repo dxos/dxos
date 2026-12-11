@@ -725,6 +725,8 @@ catalog:
   webpack: ^5.104.1
   webrtc-adapter: ^9.0.1
   websocket-stream: ^5.5.2
+  wink-eng-lite-web-model: ^1.8.1
+  wink-nlp: ^2.4.0
   wnfs: 0.2.2
   wordgard: ^0.7.0
   workbox-expiration: ^7.4.1

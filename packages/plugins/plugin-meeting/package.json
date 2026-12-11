@@ -171,6 +171,7 @@
     "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/link": "workspace:*",
+    "@dxos/nlp": "workspace:*",
     "@dxos/pipeline": "workspace:*",
     "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",

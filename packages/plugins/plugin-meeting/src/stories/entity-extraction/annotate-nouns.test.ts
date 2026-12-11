@@ -5,6 +5,7 @@
 import { describe, test } from 'vitest';
 
 import {
+  findNames,
   matchName,
   matchNoun,
   normalizeName,
@@ -174,3 +175,41 @@ const resolveNoun = (quote: string, initial = false): string => {
   const match = matchNoun(aliases, [whole, words], quote, initial);
   return match._tag === 'match' ? match.entity : match._tag;
 };
+
+describe('findNames', () => {
+  const quotes = (text: string) => findNames(text).map(({ quote }) => quote);
+
+  test.for([['Hello.'], ['Hello everyone, thanks for joining.'], ['OK, so the plan is fine.']])(
+    '%s names no one',
+    ([text], { expect }) => {
+      expect(quotes(text)).toEqual([]);
+    },
+  );
+
+  test.for([
+    ['Hello Omar, welcome.', ['Omar']],
+    ['The Okapi fix shipped.', ['Okapi']],
+    ["OK, so MHD's deal with Okapi Payments closed.", ["MHD's", 'Okapi Payments']],
+    ["Lucía's numbers look good, Aisha Bello says.", ["Lucía's", 'Aisha Bello']],
+    ['Kai, can you draw it from Composer down, with what ECHO does?', ['Kai', 'Composer', 'ECHO']],
+  ] as const)('%s names %j', ([text, expected], { expect }) => {
+    expect(quotes(text)).toEqual(expected);
+  });
+
+  test('offsets index the text', ({ expect }) => {
+    const text = 'Hello everyone. Omar and Aisha Bello joined.';
+    for (const { quote, start } of findNames(text)) {
+      expect(text.slice(start, start + quote.length)).toEqual(quote);
+    }
+  });
+
+  test('a greeting that is one edit from a surname is not read as a name', ({ expect }) => {
+    // One edit from "Bello", within the tolerance a misspelt name gets, so only the tagger keeps it from matching.
+    expect(matchName(personAliases('Aisha Bello', 'Aisha Bello'), 'Hello')).toEqual({
+      _tag: 'match',
+      entity: 'Aisha Bello',
+      exact: false,
+    });
+    expect(quotes('Hello. Aisha Bello is here.')).toEqual(['Aisha Bello']);
+  });
+});

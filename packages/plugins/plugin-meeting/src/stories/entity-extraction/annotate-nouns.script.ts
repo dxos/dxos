@@ -16,6 +16,7 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, DXN, EID, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { MemoryService } from '@dxos/echo-memory';
 import { Cursor } from '@dxos/link';
+import { parseTextLocal } from '@dxos/nlp';
 import { Pipeline, Source, Stage } from '@dxos/pipeline';
 import {
   DEFAULT_INDEX_BATCH_SIZE,
@@ -40,30 +41,6 @@ const TITLED = ['org.dxos.type.document', 'org.dxos.type.project', 'org.dxos.typ
 
 // Transcript messages per page: their annotations are appended and the Cursor advanced after each one.
 const PAGE = 10;
-
-// Capitalized words that open a sentence or a clause without naming anything.
-const STOP_WORDS = new Set([
-  'A',
-  'An',
-  'And',
-  'Are',
-  'But',
-  'He',
-  'I',
-  'If',
-  'It',
-  'No',
-  'Or',
-  'She',
-  'So',
-  'That',
-  'The',
-  'They',
-  'This',
-  'We',
-  'Yes',
-  'You',
-]);
 
 // Runs of capitalized words ("Okapi Payments", "Lucía Ferreira"); letters outside ASCII count, so accents do not split a name.
 const PROPER_NOUN = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*/gu;
@@ -245,34 +222,54 @@ export const matchNoun = <T>(
 /** A noun's span; `initial` marks one word opening a sentence, whose capital says nothing about whether it is a name. */
 type Span = Omit<ContentBlock.Annotation, '_tag' | 'reference'> & { initial: boolean };
 
+/** A word written in capitals ("DXOS", "MHD's"), which the tagger often calls a common noun though it names something. */
+const isCapitals = (word: string): boolean => /^\p{Lu}{2,}(?:['’]s)?$/u.test(word);
+
+/**
+ * The capitalized words of `text` that may name something, as runs of neighbours ("Okapi Payments", "Lucía Ferreira"):
+ * a word the tagger calls a proper noun, or one written in capitals that is not an interjection ("OK"). A capital that
+ * only opens a sentence or a greeting ("Hello", "The") names nothing, so it is left out of the run, and splits it where
+ * it stands between names.
+ */
+export const findNames = (text: string): { quote: string; start: number }[] => {
+  const tags = new Map(
+    parseTextLocal(text).sentences.flatMap(({ tokens }) => tokens.map(({ start, upos }) => [start, upos] as const)),
+  );
+  return Array.from(text.matchAll(PROPER_NOUN)).flatMap((match) => {
+    const runs: { quote: string; start: number }[] = [];
+    let run: { start: number; end: number } | undefined;
+    for (const word of match[0].matchAll(/\S+/g)) {
+      const start = (match.index ?? 0) + (word.index ?? 0);
+      const upos = tags.get(start);
+      if (upos === 'PROPN' || (isCapitals(word[0]) && upos !== 'INTJ')) {
+        run = run ? { start: run.start, end: start + word[0].length } : { start, end: start + word[0].length };
+      } else if (run) {
+        runs.push({ quote: text.slice(run.start, run.end), start: run.start });
+        run = undefined;
+      }
+    }
+    if (run) {
+      runs.push({ quote: text.slice(run.start, run.end), start: run.start });
+    }
+    return runs;
+  });
+};
+
 /** The proper nouns of each transcript block of a message, with their offsets in the block's `text`. */
 const extractNouns = (message: Message.Message): Span[] =>
   message.blocks.flatMap((block, index) => {
     if (block._tag !== 'transcript') {
       return [];
     }
-    return Array.from(block.text.matchAll(PROPER_NOUN)).flatMap((match) => {
-      // A sentence-initial stop word ("The Okapi fix") is dropped from the run, not the whole run.
-      const words = match[0].split(/\s+/);
-      const skip = STOP_WORDS.has(words[0]) ? words[0].length + (match[0].length - match[0].trimStart().length) : 0;
-      const quote = match[0].slice(skip).trimStart();
-      if (quote.length === 0 || STOP_WORDS.has(quote)) {
-        return [];
-      }
-      const start = (match.index ?? 0) + match[0].indexOf(quote, skip);
-      const initial = !quote.includes(' ') && /(^|[.!?]\s+)$/.test(block.text.slice(0, start));
-      return [
-        {
-          message: Ref.make(message),
-          block: index,
-          start,
-          end: start + quote.length,
-          quote,
-          kind: 'proper-noun' as const,
-          initial,
-        },
-      ];
-    });
+    return findNames(block.text).map(({ quote, start }) => ({
+      message: Ref.make(message),
+      block: index,
+      start,
+      end: start + quote.length,
+      quote,
+      kind: 'proper-noun' as const,
+      initial: !quote.includes(' ') && /(^|[.!?]\s+)$/.test(block.text.slice(0, start)),
+    }));
   });
 
 /** The transcript text of a message, a block per line. */

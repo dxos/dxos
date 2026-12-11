@@ -728,7 +728,7 @@ test QA-10: The transcript links the people and companies a call names
       expect: every person and organization the space holds is a chip with its type's icon, including a partial name, a first name and a name said without its accent
     - name: Names the space does not hold are not linked
       do: Watch the lines arrive.
-      expect: a person and a company the space does not hold, and other capitalized words, are emphasized but not linked
+      expect: a person and a company the space does not hold, and other proper nouns, are emphasized but not linked; a greeting or another capitalized word that names nothing is not emphasized
     - name: End the call
       do: Wait for the call to end.
       expect: the right panel shows the article of the object linked last above the routine's runs, and the legend lists only the call as fake
@@ -1253,6 +1253,33 @@ decision D-41: The Avatar demo story (QA-15) hears the user through the meeting'
     - Forwarding the microphone into HeyGen's session so it does its own hearing: a second path for the user's audio, and turn-taking the product does not see.
     - Telling the avatar's lines apart by the speaker alone: a calls-service that ignores guest names gives them under the user's identity.
     - A persona stored in HeyGen as a context: HeyGen's API serves a platform key only the session routes, so what the avatar should know is sent with each line.
+```
+
+```mdl
+decision D-42: A greeting such as "Hello" is not linked to a person whose name it resembles ("Aisha Bello"); the names a transcript line says are found by a cheap grammatical analysis of its parts of speech.
+  date: 2026-12-11
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-43: The noun routine takes as a name only a run of capitalized words that a tagger running on the device calls proper nouns (PROPN), or that are written in capitals and are not an interjection ("DXOS", but not "OK"); any other capitalized word is not annotated, and splits a run where it stands ("Hello Omar" names Omar). The tagger is `parseTextLocal` in `@dxos/nlp`, wink-nlp's English model returning the package's UPOS `Document`, and `@dxos/nlp` is a module every script may import, in the app and on EDGE. Fills in [D-42].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1, QA-10]
+  why: "Hello" opened a sentence and was one edit from "Bello", within the misspelling a five-letter name tolerates. The tagger calls it an interjection, and it also replaces the routine's list of capitalized words that open a sentence without naming anything (The, I, Yes), which it tags by part of speech. It tags a line in about 0.05 ms, after loading its model once in about 50 ms, with no model request, so it runs on every line. The tagger often calls a word in capitals a common noun ("ECHO"), so capitals are kept unless it calls them an interjection.
+  rejected:
+    - Holding a word that opens a sentence to an exact match: "Hello" in mid-sentence would still match.
+    - Requiring a misspelling to keep the first letter: still links a capitalized everyday word that shares one with a name.
+    - The model parser `parseText`: a model request per transcript line.
+    - compromise: its own tag set, mapped to UPOS by hand, and lower accuracy.
+```
+
+```mdl
+decision D-44: Approve [D-43].
+  date: 2026-12-11
+  by: user:richburdon
 ```
 
 ## Appendix: Extension Definitions
