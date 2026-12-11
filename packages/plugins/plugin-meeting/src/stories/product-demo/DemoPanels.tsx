@@ -24,7 +24,7 @@ import { MEETING_NAME } from './script.ts';
 import { type DemoState, useDemo } from './use-demo.ts';
 
 /** The control every demo story plays its call from; autocue flows find it and read its status by these ids. */
-export const DemoControl = ({ state: { status, speaking, play }, classNames }: DemoControlProps) => (
+export const DemoControl = ({ state: { status, speaking, play, playLabel }, classNames }: DemoControlProps) => (
   <div
     className={mx('flex min-w-0 items-center gap-3', classNames)}
     data-testid='product-demo.control'
@@ -33,7 +33,7 @@ export const DemoControl = ({ state: { status, speaking, play }, classNames }: D
     <Button.Root
       variant='primary'
       icon='ph--play--fill'
-      label='Play the call'
+      label={playLabel ?? 'Play the call'}
       disabled={status !== 'ready'}
       data-testid='product-demo.play'
       onClick={play}
@@ -146,7 +146,12 @@ export const CallSimulator = ({ state, boundaries }: CallSimulatorProps) => (
 export type CallSimulatorProps = { state: DemoState; boundaries: readonly Boundary[] };
 
 /** What the cells of a demo story's grid read: the call's state, and what the simulator shows of it. */
-type DemoContextValue = { state: DemoState; scene: Scene; boundaries: readonly Boundary[] };
+type DemoContextValue = {
+  state: DemoState;
+  scene: Scene;
+  boundaries: readonly Boundary[];
+  meetingView: MeetingView;
+};
 
 const DemoContext = createContext<DemoContextValue | undefined>(undefined);
 
@@ -188,12 +193,14 @@ const makeArticle = (testId: string): FC<ModuleContainer.ResolvedCellProps> => {
 const ChatArticle = makeArticle('product-demo.chat');
 const ArtifactArticle = makeArticle('product-demo.artifact');
 
-/** The meeting's views in the order its toolbar offers them; the transcript is the second. */
-const TRANSCRIPT_VIEW = 1;
+/** The view a story's meeting opens on, by its place among the views the meeting's toolbar offers. */
+const MEETING_VIEWS = { transcript: 1, call: 3 } as const;
 
-/** Selects the meeting's transcript view, if its toolbar has rendered; says whether it did. */
-const openTranscript = (root: HTMLElement): boolean => {
-  const view = root.querySelectorAll('[role="radio"]').item(TRANSCRIPT_VIEW);
+export type MeetingView = keyof typeof MEETING_VIEWS;
+
+/** Selects a view of the meeting, if its toolbar has rendered; says whether it did. */
+const openView = (root: HTMLElement, name: MeetingView): boolean => {
+  const view = root.querySelectorAll('[role="radio"]').item(MEETING_VIEWS[name]);
   if (!(view instanceof HTMLElement)) {
     return false;
   }
@@ -201,22 +208,23 @@ const openTranscript = (root: HTMLElement): boolean => {
   return true;
 };
 
-/** The meeting's article, opened on its transcript: the call is what a demo story plays, and the notes start empty. */
+/** The meeting's article, opened on the story's view: the call is what a demo story plays, and the notes start empty. */
 const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellProps) => {
+  const { meetingView } = useDemoContext();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   // The article keeps its view in its own state and takes no default, so its toolbar is clicked once it renders.
   useEffect(() => {
-    if (!root || openTranscript(root)) {
+    if (!root || openView(root, meetingView)) {
       return;
     }
     const observer = new MutationObserver(() => {
-      if (openTranscript(root)) {
+      if (openView(root, meetingView)) {
         observer.disconnect();
       }
     });
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [root]);
+  }, [root, meetingView]);
   return (
     <div className='dx-cover' data-testid='product-demo.meeting' ref={setRoot}>
       <Surface.Surface type={AppSurface.Article} data={{ subject: object, attendableId }} limit={1} />
@@ -303,7 +311,7 @@ const SKELETON_CELL = 'dx-attention-surface relative overflow-hidden rounded-sm 
  * The grid's shape while the space is seeded, so the simulator sits where it stays and nothing moves when the other
  * cells fill; `ModuleContainer` lays out only cells bound to an object, and there is none yet.
  */
-const DemoSkeleton = ({ state, boundaries }: Omit<DemoContextValue, 'scene'>) => (
+const DemoSkeleton = ({ state, boundaries }: Pick<DemoContextValue, 'state' | 'boundaries'>) => (
   <div className='dx-fill dx-cover grid grid-cols-2 gap-2 p-2'>
     <div className='dx-expand grid gap-2' style={{ gridTemplateRows: LEFT_ROWS.replaceAll('_', ' ') }}>
       <div className={SKELETON_CELL} />
@@ -330,6 +338,8 @@ export type DemoPanelsProps = DemoArgs & {
   useCells?: (scene: Scene) => DemoCellSpec[];
   /** The legend's boundaries, for a story that has fewer than the harness names; all of the demo's by default. */
   boundaries?: readonly Boundary[];
+  /** The view the meeting opens on: its transcript by default, since that is what a call fills. */
+  meetingView?: MeetingView;
 };
 
 /**
@@ -345,13 +355,14 @@ export const DemoPanels = ({
   chat = true,
   useCells,
   boundaries = demoBoundaries(demo, { call, model }),
+  meetingView = 'transcript',
 }: DemoPanelsProps) => {
   const state = useDemo(demo, { call, model });
   const { scene } = state;
   return (
     <div className='relative h-dvh w-dvw' data-testid='product-demo.panels'>
       {scene ? (
-        <DemoContext.Provider value={{ state, scene, boundaries }}>
+        <DemoContext.Provider value={{ state, scene, boundaries, meetingView }}>
           <DemoGrid scene={scene} artifact={artifact} chat={chat} useCells={useCells} />
         </DemoContext.Provider>
       ) : (

@@ -259,6 +259,19 @@ feat F-3: Real-Time Transcription
     then: this device shows one toast for it, titled with the agent's name, with the reply shortened to a few lines and
       an action that opens the meeting; a speaker's line, a reply already shown, and a reply written before this device
       began to watch the meeting show none
+
+  req F-3.9:
+    when: the meeting's agent session takes a turn the Meeting Participant Process handed to it (the prompt it queues in
+      its feed, which names the meeting's lines it came from), for the meeting of the call this device is joined to
+    then: this device plays a short cue heard over the call's voices, once per turn, and a second cue when the reply
+      of [F-3.8] arrives; a device that is not in the call plays neither, and a turn taken before this device began to
+      watch plays none
+
+  req F-3.10:
+    when: this device is in a call that has the agent's participant
+    then: the agent's tile says Listening, and Working from a turn of [F-3.9] until the reply that answers it, through
+      org.dxos.plugin.calls#CallsCapabilities.ParticipantStatus; a turn with no reply after two minutes, the bound the
+      Meeting Participant Process gives a hand-off, stops counting, and leaving the call resets it to Listening
 ```
 
 ```mdl
@@ -823,6 +836,35 @@ test QA-14: On a call, Kai tracks action items as a checklist in the meeting's n
       expect: the second item reads "(due Tuesday)", and the control reads "The call has ended."
 ```
 
+```mdl
+test QA-15: On a real call, a realtime avatar answers what the user says
+  desc: |
+    The Avatar demo story on EDGE preview. The call has two participants: the user, on their own microphone, and a
+    HeyGen LiveAvatar session that an avatar process in the page joins to the room's RealtimeKit meeting as a guest.
+    The avatar is told each line that reaches the meeting's transcript and its service's own model answers the lines
+    that are not the avatar's. Nothing is scripted; the avatar's model is not Kai and reads nothing of the space.
+  actors: human
+  covers: [F-3.5, F-6.1]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Avatar` `Default` in isolation mode
+    - "`autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
+  steps:
+    - name: Join the call
+      do: Click Join the call and allow the microphone.
+      expect: the meeting's call view shows the user's tile and the avatar's, and the avatar introduces itself
+    - name: Ask the avatar
+      do: Ask aloud which account to call first, Northpine Robotics or Okapi Payments.
+      expect: the avatar answers aloud within a few seconds and names an account
+    - name: Read the transcript
+      do: Read the transcript beside the meeting.
+      expect: the question and the answer are lines of the transcript, the answer under the avatar's name, and the
+        people and companies both name are linked
+    - name: Check the loop
+      do: Stay silent for half a minute.
+      expect: the avatar says nothing more, and the transcript holds each line once
+```
+
 ---
 
 ## Changelog
@@ -1170,6 +1212,41 @@ decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm 
     - The bucket's r2.dev address: it sends no CORS header, and the call layer reads a track through a cross-origin video element. dx.pub serves the same objects with one.
     - Committing the tracks: 30 MB of WebM in git.
     - Replacing Astrid Holm: Astrid asks for every piece of work, owns the inbox and signs the drafted email, so more of the scripts and seeds name Astrid.
+```
+
+```mdl
+decision D-39: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: Between a line addressed to Kai and its reply nothing told the call that Kai had heard it. The session's queued prompt is written once per hand-off by whichever host runs the session, so every device sees it wherever the participant process and the session run, and it is the first thing a hand-off writes to ECHO.
+  rejected:
+    - The call's presence or activity: only a device in the RealtimeKit meeting writes it, and the participant process on EDGE listens to the call's transcript without being such a device.
+    - A marker the participant process writes to the transcript feed: a second record of what the session's feed already holds, and one more item for every reader of the transcript to skip.
+    - A recorded sample: the package's samples are hosted files, and a two-note cue needs none.
+```
+
+```mdl
+decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-39].
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.9, F-3.10]
+  why: The user found the cue too quiet against the speakers and asked for Kai's tile to show that Kai is working. Deriving the status on each device writes nothing new to the space or the call.
+```
+
+```mdl
+decision D-41: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [QA-15]
+  why: The user asked for a story with only themselves and a realtime talking head on a real call, with transcription and entity extraction on both sides. Routing through the transcript exercises both, keeps one microphone path, and measured one to three seconds from a line landing to the avatar speaking.
+  rejected:
+    - Forwarding the microphone into HeyGen's session so it does its own hearing: a second path for the user's audio, and turn-taking the product does not see.
+    - Telling the avatar's lines apart by the speaker alone: a calls-service that ignores guest names gives them under the user's identity.
+    - A persona stored in HeyGen as a context: HeyGen's API serves a platform key only the session routes, so what the avatar should know is sent with each line.
 ```
 
 ## Appendix: Extension Definitions

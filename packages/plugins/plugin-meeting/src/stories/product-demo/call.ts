@@ -65,6 +65,11 @@ export interface DemoCall {
   onSpeakers(listener: (speakers: readonly SpeakerState[]) => void): () => void;
   /** A scripted line has just been said; a call with no transcription of its own delivers the line here. */
   said(line: Line): void;
+  /**
+   * Set by a call that has no script and stays open until the story closes it: what the control that joins it is
+   * called, and what the control says while the call is open.
+   */
+  readonly live?: { readonly join: string; readonly status: string };
   /** Leaves the call and releases what {@link prepare} and {@link start} made. */
   close(): Promise<void>;
 }

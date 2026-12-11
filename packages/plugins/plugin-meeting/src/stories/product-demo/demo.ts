@@ -25,7 +25,9 @@ import { Config } from '@dxos/react-client';
 
 import * as MeetingPlugin from '#meta';
 
+import { type DemoCall } from './call.ts';
 import { type KaiJob, type World, makeKai } from './kai.ts';
+import { type RealCallOptions } from './real-call.ts';
 import { type Script } from './script.ts';
 import { scriptedCallsProvider } from './simulated-call.ts';
 
@@ -98,6 +100,8 @@ export type DemoDefinition = {
   readonly capabilities?: (args: DemoArgs) => Capability.AnyContribution[];
   /** The story's external services, for the legend. */
   readonly services?: (args: DemoArgs) => readonly Boundary[];
+  /** A call of the story's own, in place of the simulated and the real one the `call` option chooses between. */
+  readonly makeCall?: (options: RealCallOptions) => DemoCall;
   /** The story is about its speakers: a missing track shows as a failed speaker, not as a silent call. */
   readonly requireTracks?: boolean;
 };

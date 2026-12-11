@@ -35,6 +35,23 @@ through calls-service as a guest of the user's identity, under a participant id 
 speaker's track as its camera and microphone. `useDemo().speakers` is where each process is, which the call simulator
 shows.
 
+## The Avatar story
+
+`DemoAvatar.stories.tsx` has no script: the call is you, on your own microphone, and one talking head that answers.
+The head is a HeyGen LiveAvatar session (voice, picture and model are HeyGen's), played by an `AvatarProcess`
+(`avatar/`) in the page's process manager, which joins the room's RealtimeKit meeting as a guest and publishes the
+avatar's stream as its camera and microphone (`CallGuest.publish`). The avatar hears you through the product: each new
+line of the meeting's transcript is told to the process, which has the avatar's model answer the lines that are not the
+avatar's own; a line is the avatar's when calls-service names it so, or when it repeats the words HeyGen reported giving
+the avatar (`avatar/forwarding.ts`). A story names such a call with `makeCall` in its definition; the call's `live`
+field renames the Play control and keeps the call open. The meeting opens on its call view (`meetingView='call'` of
+`DemoPanels`), where the avatar is seen, and the right column is the meeting's transcript through the product's own section surface,
+so the routine's links show in it; the avatar's row carries how long its last answer took to start. The page is given session tokens, never the API key:
+`node autocue/avatar-session.mjs` (with `HEYGEN_API_KEY` set) writes them to storybook's gitignored
+`static/product-demo/avatar/session.json`. They are sandbox sessions by default (free, Wayne only, a minute each, so the
+process starts the next when one ends); `--paid` mints an unlimited one, which needs a funded wallet. Without tokens the
+story loads and the avatar's row says what to run. Test id: `product-demo.avatar-transcript`.
+
 ## Writing a narrow story
 
 ```tsx

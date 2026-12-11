@@ -45,6 +45,8 @@ export type DemoState = {
   speakers: readonly SpeakerState[];
   /** Plays the call; called from a click, which is what lets the browser play sound. */
   play: () => Promise<void>;
+  /** What the control that plays the call is called, when the call names it. */
+  playLabel?: string;
 };
 
 export type UseDemoOptions = DemoArgs & {
@@ -83,6 +85,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
   const call = useMemo<DemoCall | undefined>(() => {
     if (!callManager || !calls) {
       return undefined;
+    }
+    if (demo.makeCall) {
+      return demo.makeCall({ callManager, processManager: manager, calls });
     }
     return kind === 'real'
       ? makeRealCall({ callManager, processManager: manager, calls })
@@ -213,6 +218,11 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     try {
       // Called in the click, which is what lets the browser play sound.
       await call.start(scene);
+      if (call.live) {
+        // No script to play: the call stays open until the story closes it.
+        setSpeaking(call.live.status);
+        return;
+      }
       const joined = performance.now();
       /** Waits until the tracks reach `seconds`. */
       const until = (seconds: number) => sleep(Math.max(0, joined + seconds * 1_000 - performance.now()));
@@ -263,5 +273,5 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     [call],
   );
 
-  return { status, scene, speaking, speakers, play };
+  return { status, scene, speaking, speakers, play, playLabel: call?.live?.join };
 };

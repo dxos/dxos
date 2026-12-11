@@ -40,6 +40,15 @@ export type CallGuestOptions = {
   connect?: ConnectRealtimeKit;
 };
 
+export type CallGuestTracks = Omit<CallGuestOptions, 'src'> & {
+  /** Live tracks the guest publishes as its microphone and camera; the caller made them and stops them. */
+  audioTrack: MediaStreamTrack;
+  videoTrack?: MediaStreamTrack;
+};
+
+/** What a guest plays its tracks from, when they are a file's. */
+type GuestFile = { video: HTMLVideoElement; audioContext: AudioContext; tracks: MediaStreamTrack[] };
+
 /**
  * A real participant of a room's call that is not this device's user: a RealtimeKit session of its own beside the
  * device's, which publishes a media file as its camera and microphone. Everyone in the call, RealtimeKit's
@@ -48,21 +57,13 @@ export type CallGuestOptions = {
  */
 export class CallGuest {
   readonly #session: RealtimeKitSessionImpl;
-  readonly #video: HTMLVideoElement;
-  readonly #audioContext: AudioContext;
-  readonly #tracks: MediaStreamTrack[];
+  /** Absent for a guest of live tracks, which has nothing to play or release. */
+  readonly #file?: GuestFile;
   #labelled = false;
 
-  private constructor(
-    session: RealtimeKitSessionImpl,
-    video: HTMLVideoElement,
-    audioContext: AudioContext,
-    tracks: MediaStreamTrack[],
-  ) {
+  private constructor(session: RealtimeKitSessionImpl, file?: GuestFile) {
     this.#session = session;
-    this.#video = video;
-    this.#audioContext = audioContext;
-    this.#tracks = tracks;
+    this.#file = file;
   }
 
   /**
@@ -88,11 +89,26 @@ export class CallGuest {
     });
     holdLastFrame(video);
     const tracks = [audioTrack, ...(videoTrack ? [videoTrack] : [])];
-    const session = new RealtimeKitSessionImpl(connect);
-    const guest = new CallGuest(session, video, audioContext, tracks);
+    const guest = new CallGuest(new RealtimeKitSessionImpl(connect), { video, audioContext, tracks });
+    await guest.#enter({ authToken, participantId, name, audioTrack, videoTrack });
+    return guest;
+  }
+
+  /**
+   * Joins the token's meeting and publishes live tracks, such as a stream from another service, which the caller
+   * keeps: {@link start} and {@link pause} do nothing for such a guest.
+   */
+  static async publish({ connect = connectRealtimeKit, ...tracks }: CallGuestTracks): Promise<CallGuest> {
+    const guest = new CallGuest(new RealtimeKitSessionImpl(connect));
+    await guest.#enter(tracks);
+    return guest;
+  }
+
+  /** Joins the meeting and publishes the tracks; a guest that cannot is out of the meeting again when this rejects. */
+  async #enter({ authToken, participantId, name, audioTrack, videoTrack }: Omit<CallGuestTracks, 'connect'>) {
     try {
-      const meeting = await session.join(authToken);
-      guest.#labelled = CallsService.parseParticipantName(meeting.self.name ?? '').label !== undefined;
+      const meeting = await this.#session.join(authToken);
+      this.#labelled = CallsService.parseParticipantName(meeting.self.name ?? '').label !== undefined;
       await meeting.self.enableAudio(audioTrack);
       if (videoTrack) {
         await meeting.self.enableVideo(videoTrack);
@@ -102,31 +118,35 @@ export class CallGuest {
         .openStore(SESSION_STORE)
         .then((store) => store.set(presenceKey(participantId), { name }))
         .catch((err) => log.warn('guest presence not shared', { err }));
-      return guest;
     } catch (err) {
-      await guest.leave();
+      await this.leave();
       throw err;
     }
   }
 
   /** Plays the file from the top, so several guests of one scripted conversation start on one cue. */
   async start(): Promise<void> {
-    await this.#audioContext.resume();
-    this.#video.currentTime = 0;
-    await this.#video.play();
+    if (!this.#file) {
+      return;
+    }
+    await this.#file.audioContext.resume();
+    this.#file.video.currentTime = 0;
+    await this.#file.video.play();
   }
 
   /** Stops the file where it is: the guest stays in the meeting, silent and on that frame. */
   pause(): void {
-    this.#video.pause();
+    this.#file?.video.pause();
   }
 
   /** Leaves the meeting and releases the file. */
   async leave(): Promise<void> {
     await this.#session.leave();
-    this.#tracks.forEach((track) => track.stop());
-    this.#video.pause();
-    this.#video.remove();
-    await this.#audioContext.close();
+    if (this.#file) {
+      this.#file.tracks.forEach((track) => track.stop());
+      this.#file.video.pause();
+      this.#file.video.remove();
+      await this.#file.audioContext.close();
+    }
   }
 }
