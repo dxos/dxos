@@ -12,6 +12,10 @@ A meeting management plugin for DXOS Composer that captures notes, transcribes a
 uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and activities the transcript follows, and `CallsCapabilities.CallMenu`, which carries the transcription toggle.
 ```
 
+```mdl
+uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (org.dxos.meetings.architecture#F-6), which `op:Reply` serves.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -166,6 +170,21 @@ op Summarize
   effects: [echo:write, ai:inference]
   requires: [AiService, AppCapabilities.TextContent]
   note: Uses claude-3-5-haiku-latest; result is a structured markdown document with key points, quotes, and actionable task checkboxes.
+```
+
+```mdl
+op Reply
+  key: org.dxos.operation.meeting.sendReply
+  desc: Appends the meeting agent's reply to the meeting's transcript feed, as a transcript line whose sender is Kai.
+  input:
+    meeting: Ref<Meeting>
+    text: string
+    replyTo?: string            # the id of the transcript line answered
+  output:
+    line: string                # the id of the line the reply became
+  effects: [echo:write]
+  requires: [Database]
+  note: The Meeting skill's one tool; the Meeting Participant Process hands lines that name Kai to the meeting's agent session, which answers with it (org.dxos.meetings.architecture#F-6).
 ```
 
 ## Features
@@ -872,7 +891,16 @@ decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60
 ```
 
 ```mdl
-decision D-31: Other plugins add tabs to MeetingArticle through `AppCapabilities.ObjectTab` in app-toolkit, keyed by the host's typename, and keep what they make in the meeting's `attachments`, an array of refs each tab finds its own in by `match`.
+decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool it is, so the meeting's agent session answers in the transcript feed (org.dxos.meetings.architecture#F-6). The plugin ships as an EDGE bundle so a session on EDGE reaches it.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [Reply]
+  why: Kai produces no media, so the transcript feed is where the call reads its answer.
+```
+
+```mdl
+decision D-32: Other plugins add tabs to MeetingArticle through `AppCapabilities.ObjectTab` in app-toolkit, keyed by the host's typename, and keep what they make in the meeting's `attachments`, an array of refs each tab finds its own in by `match`.
   date: 2026-12-11
   by: user:wittjosiah
   affects: [Meeting, MeetingArticle, F-8]
@@ -883,7 +911,7 @@ decision D-31: Other plugins add tabs to MeetingArticle through `AppCapabilities
 ```
 
 ```mdl
-decision D-32: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment.
+decision D-33: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment.
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
@@ -892,7 +920,7 @@ decision D-32: op:Create makes new meetings with an empty `attachments`; older m
 ```
 
 ```mdl
-decision D-33: MeetingArticle keeps its selected tab as `MeetingView` view state under the meeting's EID, declared `follow: 'write'`, as plugin-projects keeps a project's tab; it was React state.
+decision D-34: MeetingArticle keeps its selected tab as `MeetingView` view state under the meeting's EID, declared `follow: 'write'`, as plugin-projects keeps a project's tab; it was React state.
   date: 2026-12-11
   by: user:wittjosiah
   affects: [F-8.5]
@@ -900,7 +928,7 @@ decision D-33: MeetingArticle keeps its selected tab as `MeetingView` view state
 ```
 
 ```mdl
-decision D-34: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
+decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
   date: 2026-12-11
   by: user:wittjosiah
   affects: [QA-2]

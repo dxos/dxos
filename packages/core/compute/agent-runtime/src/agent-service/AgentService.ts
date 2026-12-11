@@ -861,11 +861,12 @@ const makeSession = (
         ? resubmit(prompt, options)
         : process
             .submitInput(
-              options?.sender || options?.thread
+              options?.sender || options?.thread || options?.annotations
                 ? {
                     prompt,
                     ...(options.sender ? { sender: options.sender } : {}),
                     ...(options.thread ? { thread: options.thread } : {}),
+                    ...(options.annotations ? { properties: { ...options.annotations } } : {}),
                   }
                 : prompt,
             )

@@ -14,28 +14,38 @@
  *
  * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. The Audio file story makes the microphone an
  * audio file instead (`audioFile`, else the hosted London recording), played aloud too, so one participant produces
- * speech with nobody speaking. Start transcription in
- * the call's menu spawns the Meeting Participant Process on EDGE (in this tab when EDGE cannot host it); its agent joins
- * the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop transcription
- * ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, which hosts the participant process, or a local stack.
+ * speech with nobody speaking. Start transcription in the call's menu spawns the Meeting Participant Process; its
+ * agent joins the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop
+ * transcription ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, or a local
+ * stack. `processHost` picks where the process runs: on that EDGE (the default) or in this tab.
+ *
+ * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
+ * session, which answers in the same transcript. Its audio file asks Kai a question when you unmute; the trace panel
+ * shows the handoff and the session's turn.
  */
+import { useAtomSet } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import { TrajectoryStore } from '@dxos/assistant';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
+import * as Agent from '@dxos/compute/Agent';
+import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
@@ -67,8 +77,10 @@ import { Text } from '@dxos/schema';
 import { Transcript } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
-import { Meeting } from '#types';
+import { Meeting, MeetingCapabilities } from '#types';
 
+// Google Translate's text-to-speech of the question, padded with silence.
+import KAI_AUDIO_URL from './assets/kai-question.m4a?url';
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
 import { ProcessTracePanel } from './ProcessTracePanel.tsx';
 
@@ -95,11 +107,15 @@ type StoryArgs = {
   audioFile?: string | readonly string[];
   /** The EDGE the story runs against; preview by default. */
   edge?: keyof typeof EDGE_URLS;
+  /** Loads the assistant, so lines that name Kai reach the meeting's agent session (the Kai story). */
+  kai?: boolean;
+  /** Where Start transcription runs the participant process: on the EDGE (the default), or in this tab. */
+  processHost?: 'edge' | 'local';
 };
 
-/** The URL the Audio file story's microphone plays: the picked file, else the London recording. */
-const microphoneUrl = ({ audioFile }: StoryArgs): string =>
-  (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || SAMPLE_AUDIO_URL;
+/** The URL a story's microphone plays: the picked file, else `fallback` (the London recording by default). */
+const microphoneUrl = ({ audioFile }: StoryArgs, fallback = SAMPLE_AUDIO_URL): string =>
+  (typeof audioFile === 'string' ? audioFile : audioFile?.[0]) || fallback;
 
 /**
  * Serves the picked audio file as the microphone while the story shows; the real microphone otherwise. Reports whether
@@ -153,6 +169,15 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
     : spaces.find((space) => space.properties.name === MEETING_SPACE_NAME);
 };
 
+/** Writes the story's `processHost` into the meeting setting that Start transcription reads. */
+const ProcessHostSetting = ({ processHost }: { processHost: NonNullable<StoryArgs['processHost']> }) => {
+  const setSettings = useAtomSet(Hooks.useCapability(MeetingCapabilities.SettingsAtom));
+  useEffect(() => {
+    setSettings((settings) => ({ ...settings, processHost }));
+  }, [setSettings, processHost]);
+  return null;
+};
+
 /** The meeting with the device's microphone, or with an audio file as the microphone when `microphone` is set. */
 const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string }) => {
   const { invitation } = args;
@@ -185,6 +210,7 @@ const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string 
       <div className='min-w-0'>
         <ProcessTracePanel space={space} />
       </div>
+      <ProcessHostSetting processHost={args.processHost ?? 'edge'} />
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
       <div className='fixed bottom-2 left-2 z-10'>
         <Toolbar.Root classNames='w-fit rounded-sm bg-modal-surface shadow-md'>
@@ -290,6 +316,10 @@ const meta = {
             Text.Text,
             Trace.Message,
             Transcript.Transcript,
+            // The meeting's agent session, which the participant process makes on the first line that names Kai.
+            Agent.Session,
+            Skill.Skill,
+            ...TrajectoryStore.types,
           ],
           // As Composer sets them: an invited tab receives the space's objects and the transcript feed through the
           // replicators.
@@ -343,9 +373,13 @@ const meta = {
         // The Whiteboard tab.
         IllustratorPlugin.make(),
         TldrawPlugin.make(),
+        // Serves `Agent.Service` and the model, through EDGE's AI service, to the participant process in this tab.
+        ...(args.kai ? [AssistantPlugin.make()] : []),
       ],
     })),
   ],
+  // Shown in the controls, so each starts at the value the story runs with.
+  args: { edge: 'preview', processHost: 'edge', kai: false },
   parameters: {
     layout: 'fullscreen',
   },
@@ -360,6 +394,7 @@ type Story = StoryObj<StoryArgs>;
 const argTypes = {
   invitation: { control: 'text' },
   edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
+  processHost: { control: 'inline-radio', options: ['edge', 'local'] },
 } as const;
 
 /** The meeting with the device's microphone. */
@@ -373,5 +408,20 @@ export const Default: Story = {
 export const AudioFile: Story = {
   name: 'Audio file',
   render: (args) => <MeetingView {...args} microphone={microphoneUrl(args)} />,
+  argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
+};
+
+/**
+ * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
+ * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript.
+ * Join the call, start transcription in the call's menu, and unmute once Kai's tile shows: the agent hears only what is
+ * said after it joins, which takes some seconds, and unmuting again replays the file. The session runs where the
+ * process runs: on the EDGE, which needs one that serves the process `Agent.Service` (dev; preview once dxos/edge#1641
+ * is deployed there), or in this tab with `processHost: local`.
+ */
+export const Kai: Story = {
+  name: 'Kai',
+  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} />,
+  args: { kai: true },
   argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };

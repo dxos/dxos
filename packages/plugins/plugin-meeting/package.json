@@ -97,6 +97,11 @@
       "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
     },
+    "./MeetingView": {
+      "source": "./src/types/MeetingView.ts",
+      "types": "./dist/types/src/types/MeetingView.d.ts",
+      "import": "./dist/lib/MeetingView.mjs"
+    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
@@ -121,6 +126,9 @@
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
       ],
+      "MeetingView": [
+        "dist/types/src/types/MeetingView.d.ts"
+      ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
       ]
@@ -136,6 +144,7 @@
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
@@ -166,6 +175,7 @@
     "@dxos/errors": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/pipeline": "workspace:*",
+    "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-debug": "workspace:*",
     "@dxos/plugin-illustrator": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
