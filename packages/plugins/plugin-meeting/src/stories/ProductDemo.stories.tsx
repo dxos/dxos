@@ -5,17 +5,20 @@
 /**
  * The product demo: a call in Composer where the agent does the work that is asked for.
  *
- * The space is Alien Labs with a quarter of Stripe receipts in its inbox. Play runs a call between Astrid and Lucía:
- * each line is spoken, then delivered as the call's transcription, which the meeting's participant process (running in
- * this tab) appends to the transcript. The Annotate nouns routine links the people and companies each line names. A
+ * The space is Alien Labs with a quarter of Stripe receipts in its inbox. Play joins the meeting's call, where Astrid,
+ * Lucía and Kai are plugin-calls' simulated participants, each played from a track of one scripted conversation. Each
+ * line is delivered as the call's transcription once it has been said, and the meeting's participant process (running
+ * in this tab) appends it to the transcript. The Annotate nouns routine links the people and companies each line names. A
  * line that names Kai is handed by that process to the meeting's agent session: asked for a sales report, Kai files a
  * task in the Revenue review project, builds a sheet from the receipts, closes the task with the sheet attached, and
  * replies in the transcript. A second ask has Kai draft a follow-up email the same way.
  *
- * Two things stand in for what the app has on a real call: the calls service, which here delivers the scripted lines
- * instead of RealtimeKit's transcription, and Kai's model, which is scripted (`product-demo/kai.ts`) so the story runs
- * offline and the same way each time. The process, the hand-off, the session, its tools and everything they write
- * are real.
+ * Three things stand in for what the app has on a real call: the participants, who are files rather than peers; the
+ * calls service, which here delivers the scripted lines instead of RealtimeKit's transcription; and Kai's model,
+ * which is scripted (`product-demo/kai.ts`) so the story runs offline and the same way each time. The process, the
+ * hand-off, the session, its tools and everything they write are real.
+ *
+ * The tracks are made by `autocue/product-demo-tracks.mjs` and served from storybook's static directory.
  */
 
 import { type Decorator, type Meta, type StoryObj } from '@storybook/react-vite';
@@ -43,6 +46,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AttentionPlugin from '@dxos/plugin-attention/AttentionPlugin';
+import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
@@ -71,7 +76,7 @@ import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 import * as ThemePlugin from '@dxos/plugin-theme/ThemePlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
-import { useClient } from '@dxos/react-client';
+import { Config, useClient } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
 import * as Button from '@dxos/react-ui/Button';
@@ -83,9 +88,8 @@ import { Meeting } from '#types';
 import { ensureSession } from '../process/meeting-session.ts';
 import * as ParticipantControl from '../process/ParticipantControl.ts';
 import { type World, findSheet, makeKai } from './product-demo/kai.ts';
-import { AGENT_NAME, CALL, type Job, MEETING_NAME, REPLIES, SPEAKERS } from './product-demo/script.ts';
+import { AGENT_NAME, type Job, MEETING_NAME, REPLIES, type Speaker, SPEAKERS } from './product-demo/script.ts';
 import { TEMPLATE_ID, makeTemplate } from './product-demo/seed.ts';
-import { silence, speak } from './product-demo/speech.ts';
 
 /** Kai's tools for the work the call asks for, bound to the meeting's session beside the meeting skill it comes with. */
 const SKILLS = [ProjectSkill.key, Sheet.SKILL_KEY, Mailbox.SKILL_KEY];
@@ -93,8 +97,15 @@ const SKILLS = [ProjectSkill.key, Sheet.SKILL_KEY, Mailbox.SKILL_KEY];
 /** The call the participant process listens to; no RealtimeKit meeting is behind it. */
 const CALL_ID = CallsService.MeetingId.make('product-demo');
 
-/** A pause between lines, so the call does not sound read out. */
-const BREATH = 450;
+/** Where storybook serves the call's tracks and their timeline from. */
+const MEDIA = '/product-demo';
+
+/** One line of the call on the tracks' clock, in seconds from the moment the call is joined. */
+type Line = { speaker: Speaker; job?: Job; start: number; end: number; text: string };
+type Timeline = { duration: number; lines: Line[] };
+
+// The call manager refuses to start without an EDGE url; `.invalid` never resolves, so nothing is dialed.
+const config = new Config({ runtime: { services: { edge: { url: 'https://edge.invalid/' } } } });
 
 /** How often the transcript is read for Kai's reply, and how long the call waits for one. */
 const REPLY_POLL = 500;
@@ -115,7 +126,7 @@ const scriptedCalls: CallsService.Client = {
 
 type Status = 'seeding' | 'ready' | 'playing' | 'done' | 'failed';
 
-type Scene = { space: Space; meeting: Meeting.Meeting; feed: Feed.Feed };
+type Scene = { space: Space; meeting: Meeting.Meeting; feed: Feed.Feed; timeline: Timeline };
 
 const sleep = (millis: number) => new Promise((resolve) => setTimeout(resolve, millis));
 
@@ -131,24 +142,23 @@ const agentLines = async ({ space, feed }: Scene): Promise<Message.Message[]> =>
  * Creates the demo space, opens its meeting with the participant process listening, and plays the call: a floating
  * control over the app, which is all the story adds to Composer.
  */
-const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: boolean }) => {
+const ProductDemo = ({ world }: { world: World }) => {
   const client = useClient();
   const identity = useIdentity();
   const { invokePromise } = Hooks.useOperationInvoker();
   const registry = Hooks.useCapability(Capabilities.AtomRegistry);
   const manager = Hooks.useCapability(Capabilities.ProcessManager);
+  // Contributed once the client is up, which can be after this first renders.
+  const callManager = Hooks.useOptionalCapability(CallsCapabilities.Manager);
   const [status, setStatus] = useState<Status>('seeding');
   const [scene, setScene] = useState<Scene>();
   const [line, setLine] = useState('');
-  const [muted, setMuted] = useState(initiallyMuted);
-  // Read by the call as each line starts, so the toggle works while it plays.
-  const mutedRef = useRef(muted);
   // Guards against re-entry while the create is in flight across re-renders.
   const started = useRef(false);
   const abort = useRef<AbortController>(undefined);
 
   useEffect(() => {
-    if (!identity || started.current) {
+    if (!identity || !callManager || started.current) {
       return;
     }
     started.current = true;
@@ -191,19 +201,30 @@ const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: bo
           }),
         );
 
+        const response = await fetch(`${MEDIA}/timeline.json`);
+        if (!response.ok) {
+          throw new Error('The call has no tracks: run autocue/product-demo-tracks.mjs.');
+        }
+        const timeline: Timeline = await response.json();
+        await callManager.simulate([
+          ...Object.entries(SPEAKERS).map(([id, name]) => ({ name, src: `${MEDIA}/${id}.webm` })),
+          { name: AGENT_NAME, src: `${MEDIA}/kai.webm`, agent: true },
+        ]);
+        callManager.setRoomId(Obj.getURI(meeting));
+
         await invokePromise(LayoutOperation.SwitchWorkspace, { subject: GraphPath.getSpacePath(space.id) });
         const path = GraphPath.getObjectPathFromObject(meeting);
         await invokePromise(LayoutOperation.Open, { subject: [path] });
         // Kai's session beside the meeting, so its work is on screen while the call goes on.
         await invokePromise(LayoutOperation.UpdateCompanion, { subject: '~assistant-chat', anchor: path });
-        setScene({ space, meeting, feed });
+        setScene({ space, meeting, feed, timeline });
         setStatus('ready');
       } catch (error) {
         log.error('product demo seeding failed', { error });
         setStatus('failed');
       }
     })();
-  }, [client, identity, invokePromise, manager, registry, world]);
+  }, [callManager, client, identity, invokePromise, manager, registry, world]);
 
   /** Waits for Kai's `count`th line, and links what it made where the line mentions it. */
   const awaitReply = useCallback(
@@ -254,7 +275,7 @@ const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: bo
   );
 
   const handlePlay = useCallback(async () => {
-    if (!scene) {
+    if (!scene || !callManager) {
       return;
     }
     const controller = new AbortController();
@@ -263,27 +284,37 @@ const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: bo
     let replies = 0;
     setStatus('playing');
     try {
-      for (const cue of CALL) {
+      // Joining plays every track from the top; called in the click, which is what lets the browser play sound.
+      await callManager.join();
+      const joined = performance.now();
+      /** Waits until the tracks reach `seconds`. */
+      const until = (seconds: number) => sleep(Math.max(0, joined + seconds * 1_000 - performance.now()));
+      for (const line of scene.timeline.lines) {
+        await until(line.start);
         if (signal.aborted) {
           return;
         }
-        if (cue.kind === 'say') {
-          const speaker = SPEAKERS[cue.speaker];
-          setLine(`${speaker} is speaking`);
-          const started = new Date().toISOString();
-          await speak(cue.speaker, cue.text, { muted: () => mutedRef.current, signal });
-          // After the line is said: transcription delivers a segment once its sentence ends.
-          Effect.runSync(Queue.offer(segments, { speaker, text: cue.text, started }));
-        } else {
-          setLine(`${AGENT_NAME} is working`);
-          const reply = await awaitReply(scene, cue.job, ++replies, signal);
-          if (!reply) {
-            throw new Error(`${AGENT_NAME} did not reply to the ${cue.job} request.`);
-          }
+        if (line.speaker === 'kai') {
           setLine(`${AGENT_NAME} is speaking`);
-          await speak('kai', REPLIES[cue.job].text, { muted: () => mutedRef.current, signal });
+          // Kai's line reaches the transcript from its session rather than from transcription.
+          const reply = line.job && (await awaitReply(scene, line.job, ++replies, signal));
+          if (!reply) {
+            throw new Error(`${AGENT_NAME} did not reply to the ${line.job} request.`);
+          }
+        } else {
+          const speaker = SPEAKERS[line.speaker];
+          setLine(`${speaker} is speaking`);
+          await until(line.end);
+          // After the line is said: transcription delivers a segment once its sentence ends.
+          Effect.runSync(
+            Queue.offer(segments, {
+              speaker,
+              text: line.text,
+              started: new Date(Date.now() - (line.end - line.start) * 1_000).toISOString(),
+            }),
+          );
         }
-        await sleep(BREATH);
+        await until(line.end);
       }
       setLine('');
       setStatus('done');
@@ -291,21 +322,20 @@ const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: bo
       log.error('product demo failed', { error });
       setStatus('failed');
     }
-  }, [scene, awaitReply]);
+  }, [scene, callManager, awaitReply]);
 
-  const handleMute = useCallback(() => {
-    mutedRef.current = !mutedRef.current;
-    setMuted(mutedRef.current);
-    if (mutedRef.current) {
-      silence();
-    }
-  }, []);
-
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      void callManager?.simulate(undefined);
+    },
+    [callManager],
+  );
 
   return (
     <div
-      className='fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border border-separator bg-base-surface px-3 py-2 shadow-lg'
+      // Over the sidebar's empty foot, clear of the call's own toolbar.
+      className='fixed bottom-4 left-28 z-50 flex items-center gap-3 rounded-md border border-separator bg-base-surface px-3 py-2 shadow-lg'
       data-testid='product-demo.control'
       data-status={status}
     >
@@ -317,16 +347,9 @@ const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: bo
         data-testid='product-demo.play'
         onClick={handlePlay}
       />
-      <Button.Root
-        icon={muted ? 'ph--speaker-slash--regular' : 'ph--speaker-high--regular'}
-        label={muted ? 'Unmute the voices' : 'Mute the voices'}
-        iconOnly
-        data-testid='product-demo.mute'
-        onClick={handleMute}
-      />
       <span className='text-sm text-description'>
         {status === 'seeding' && 'Setting up Alien Labs…'}
-        {status === 'ready' && `${MEETING_NAME}: Astrid Holm, Lucía Ferreira and ${AGENT_NAME}`}
+        {status === 'ready' && MEETING_NAME}
         {status === 'playing' && line}
         {status === 'done' && 'The call has ended.'}
         {status === 'failed' && 'The demo failed; see the console.'}
@@ -354,25 +377,23 @@ const withIframePath: Decorator = (Story) => {
   return <Story />;
 };
 
-type StoryArgs = { muted: boolean };
-
 /** The model reads the space from it, and the story fills it in once the space is seeded. */
 const world: World = {};
 
-const DefaultStory = ({ muted }: StoryArgs) => <ProductDemo world={world} muted={muted} />;
+const DefaultStory = () => <ProductDemo world={world} />;
 
 const meta = {
   title: 'plugins/plugin-meeting/stories/ProductDemo',
   render: DefaultStory,
   decorators: [
-    withPluginManager<StoryArgs>({
+    withPluginManager({
       capabilities: [
         Capability.contribute(AppCapabilities.SpaceTemplate, makeTemplate()),
-        // In place of plugin-calls' own, which needs a joined RealtimeKit call to have a transcript.
+        // Outranks plugin-calls' own application-wide one, which needs a joined RealtimeKit call to have a transcript.
         Capability.contribute(
           Capabilities.ServiceProvider,
           Service.provide(CallsService.Contract, {
-            lifecycle: 'application',
+            lifecycle: 'process',
             make: () => Layer.succeed(CallsService.Contract, scriptedCalls),
           }),
         ),
@@ -381,6 +402,7 @@ const meta = {
         // Core: what the deck and navtree need, without onboarding, observability or the PWA.
         AttentionPlugin.make(),
         ClientPlugin.make({
+          config,
           onClientInitialized: ({ client }) => initializeIdentity(client),
         }),
         ConnectorPlugin.make(),
@@ -398,6 +420,8 @@ const meta = {
         AssistantPlugin.make({
           aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(makeKai(world)),
         }),
+        // The call itself: its tiles in the meeting's Call tab, and its sound.
+        CallsPlugin.make(),
         CanvasPlugin.make(),
         CrmPlugin.make(),
         InboxPlugin.make(),
@@ -419,10 +443,9 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
   },
-  args: { muted: false },
   // The call takes minutes and speaks aloud, so it is for watching rather than for the test runner.
   tags: ['!test'],
-} satisfies Meta<StoryArgs>;
+} satisfies Meta<typeof DefaultStory>;
 
 export default meta;
 

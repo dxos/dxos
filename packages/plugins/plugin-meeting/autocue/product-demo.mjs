@@ -12,9 +12,9 @@
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-6
  * @app storybook-react via `VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve-nodeps -- --port=9012`
  * @template Alien Labs
- * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-productdemo--default&viewMode=story&args=muted:!true' --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
+ * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-productdemo--default&viewMode=story' --chromium-args --autoplay-policy=no-user-gesture-required --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The recording has no sound: the story holds each line for as long as it would take to say.
+ * The call's tracks come from `product-demo-tracks.mjs`, run once before the take. The recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';

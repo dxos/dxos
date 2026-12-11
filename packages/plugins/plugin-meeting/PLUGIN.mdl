@@ -897,6 +897,15 @@ decision D-32: QA-6 walks the product demo story, where the call's lines reach t
   affects: [QA-6]
 ```
 
+```mdl
+decision D-33: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-32].
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [QA-6]
+  why: The story spoke the lines itself with a mute switch of its own, where the call's own controls should do it.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
