@@ -9,11 +9,14 @@ import { expect } from 'vitest';
 
 import { type AiService } from '@dxos/ai';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { Cursor } from '@dxos/link';
 import { failingAiService, queuedAiService } from '@dxos/pipeline-rdf/testing';
+import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { Text } from '@dxos/schema';
 import { Message, Organization, Person } from '@dxos/types';
 
 import AnnotateNouns from './annotate-nouns.script.ts';
@@ -178,6 +181,59 @@ describe('Annotate nouns: facts', () => {
         expect(cursor.lastError).toBeUndefined();
       },
       Effect.provide(withMemory(failingAiService())),
+    ),
+  );
+});
+
+describe('Annotate nouns: links', () => {
+  /** What each quote of the feed's annotations links to, by object id; nothing for a noun left unlinked. */
+  const linksOf = (feed: Feed.Feed) =>
+    Effect.map(annotationsOf(feed), (annotations) =>
+      Object.fromEntries(
+        annotations.flatMap(({ blocks }) =>
+          blocks.flatMap((block) => (block._tag === 'annotation' ? [[block.quote, block.reference?.target?.id]] : [])),
+        ),
+      ),
+    );
+
+  it.effect(
+    'links the meeting agent and the documents the space holds by title',
+    Effect.fnUntraced(
+      function* () {
+        const [composer, dxos, design] = yield* Effect.forEach(['Composer', 'DXOS', 'ECHO design'], (name) =>
+          Database.add(Markdown.make({ name })),
+        );
+        // A title that is an everyday word: the line below opens a sentence with it.
+        yield* Database.add(Markdown.make({ name: 'Review' }));
+        const session = yield* Database.add(
+          Agent.makeSession({
+            [Obj.Meta]: { keys: [{ source: 'org.dxos.plugin.meeting.session', id: 'meeting' }] },
+            name: 'Kai in Architecture review',
+            feed: Ref.make(yield* Database.add(Feed.make())),
+          }),
+        );
+        // A chat that is not a meeting's: the word its name opens with names no agent.
+        yield* Database.add(
+          Agent.makeSession({ name: 'Friday plans', feed: Ref.make(yield* Database.add(Feed.make())) }),
+        );
+        const feed = yield* Database.add(Feed.make());
+        yield* Feed.append(feed, [
+          line('Astrid Holm', 'I want one picture of how DXOS fits together, by Friday.', 0),
+          line('Astrid Holm', 'Kai, can you draw it from Composer down, with what ECHO does?', 1),
+          line('Astrid Holm', 'Review it with me after.', 2),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        yield* AnnotateNouns.handler({ feed: Ref.make(feed) });
+        expect(yield* linksOf(feed)).toEqual({
+          DXOS: dxos.id,
+          Friday: undefined,
+          Kai: session.id,
+          Composer: composer.id,
+          ECHO: design.id,
+        });
+      },
+      Effect.provide(TestDatabaseLayer({ types: [...TYPES, Agent.Session, Markdown.Document, Text.Text] })),
     ),
   );
 });

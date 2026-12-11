@@ -13,12 +13,13 @@ import { Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import { MEETING_NAME } from '../script.ts';
+import { ANNOTATE_NOUNS_SCHEMAS, addAnnotateNouns } from '../seed.ts';
 
 export const TEMPLATE_ID = 'com.example.template.meetingSpeakers';
 
-/** The meeting the call is for, with an empty transcript. */
+/** The meeting the call is for, with an empty transcript, and the routine that annotates its lines. */
 const Call = SampleSpace.partial('speakersCall', {
-  schemas: [Feed.Feed, Meeting.Meeting, Text.Text, Transcript.Transcript],
+  schemas: [...ANNOTATE_NOUNS_SCHEMAS, Feed.Feed, Meeting.Meeting, Text.Text, Transcript.Transcript],
   run: () =>
     Effect.gen(function* () {
       const feed = yield* Database.add(Feed.make());
@@ -33,12 +34,13 @@ const Call = SampleSpace.partial('speakersCall', {
         }),
       );
       yield* SampleSpace.collection(MEETING_NAME, [Ref.make(meeting)]);
+      yield* addAnnotateNouns(feed);
     }),
 });
 
 /**
- * A space that holds only the meeting: each speaker's peer replicates the whole space before it may join the call, and
- * the story shows nothing else of it.
+ * A space that holds only the meeting and its routine: each speaker's peer replicates the whole space before it may
+ * join the call, and the story shows nothing else of it.
  */
 export const makeTemplate = (): AppCapabilities.SpaceTemplate =>
   SampleSpace.makeTemplate({

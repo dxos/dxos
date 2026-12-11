@@ -9,17 +9,21 @@ import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import * as ArchitectureSpace from '@dxos/plugin-debug/ArchitectureSpace';
 import { Text } from '@dxos/schema';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
 import { MEETING_NAME } from '../script.ts';
+import { ANNOTATE_NOUNS_SCHEMAS, addAnnotateNouns } from '../seed.ts';
 
 export const TEMPLATE_ID = 'com.example.template.meetingDemo.diagram';
 
-/** What the story adds to the DXOS Architecture space: the meeting the call happens in, with an empty transcript. */
+/**
+ * What the story adds to the DXOS Architecture space: the meeting the call happens in, with an empty transcript, and
+ * the routine that annotates its lines, linking the documents and drawings the space holds.
+ */
 const Call: SampleSpace.Partial<void> = SampleSpace.partial('meetingDemoDiagram', {
-  schemas: [Feed.Feed, Meeting.Meeting, Message.Message, Text.Text, Transcript.Transcript],
+  schemas: [...ANNOTATE_NOUNS_SCHEMAS, Feed.Feed, Meeting.Meeting, Text.Text, Transcript.Transcript],
   run: () =>
     Effect.gen(function* () {
       const feed = yield* Database.add(Feed.make());
@@ -35,6 +39,7 @@ const Call: SampleSpace.Partial<void> = SampleSpace.partial('meetingDemoDiagram'
         }),
       );
       yield* SampleSpace.collection('Meetings', [Ref.make(meeting)]);
+      yield* addAnnotateNouns(feed);
     }),
 });
 

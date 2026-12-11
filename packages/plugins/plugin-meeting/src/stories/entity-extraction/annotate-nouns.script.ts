@@ -33,6 +33,11 @@ const MEETING_SESSION_SOURCE = 'org.dxos.plugin.meeting.session';
 // An agent session's type, by name: a script cannot import the schema.
 const AGENT_SESSION = DXN.make('org.dxos.type.assistant.chat');
 
+// The kinds of object a speaker says by title, by name as above; of two kinds that share a title the earlier is meant.
+const TITLED = ['org.dxos.type.document', 'org.dxos.type.project', 'org.dxos.type.drawing', 'org.dxos.type.sheet'].map(
+  (name) => DXN.make(name),
+);
+
 // Transcript messages per page: their annotations are appended and the Cursor advanced after each one.
 const PAGE = 10;
 
@@ -126,8 +131,8 @@ const editDistance = (left: string, right: string): number => {
 /** The misspelling a name of this length tolerates: none for a short one, where one edit makes another word. */
 const tolerance = (alias: string): number => (alias.length < 5 ? 0 : alias.length < 9 ? 1 : 2);
 
-/** One way a transcript may say an entity's name. */
-type Alias<T> = { entity: T; alias: string; acronym: boolean };
+/** One way a transcript may say an entity's name; `strict` is one a misspelling does not reach. */
+type Alias<T> = { entity: T; alias: string; acronym: boolean; strict?: boolean };
 
 /** What a quote names: one entity, several (so none is linked), or nothing the space knows. */
 export type NameMatch<T> =
@@ -161,6 +166,23 @@ export const sessionAliases = <T>(entity: T, name: string): Alias<T>[] => {
 };
 
 /**
+ * The aliases of a titled object, most telling first: its whole title, then each word the title writes in capitals
+ * ("ECHO" of "ECHO design"). Neither is matched by a misspelling, since a title is often an everyday word ("Review").
+ */
+export const titleAliases = <T>(entity: T, title: string): [Alias<T>[], Alias<T>[]] => {
+  const full = normalizeName(title);
+  const capitals = [...new Set(title.split(/[^\p{L}\p{N}]+/u).filter((word) => /^\p{Lu}{2,}$/u.test(word)))]
+    .map(normalizeName)
+    .filter((word) => word !== full);
+  return full.length === 0
+    ? [[], []]
+    : [
+        [{ entity, alias: full, acronym: false, strict: true }],
+        capitals.map((alias) => ({ entity, alias, acronym: true, strict: true })),
+      ];
+};
+
+/**
  * Finds the entity a quote names: an alias spelt the same once accents, case and a possessive are set aside, else the
  * aliases nearest in spelling within {@link tolerance}. Initials match only a quote written in capitals ("MHD").
  */
@@ -185,7 +207,7 @@ export const matchName = <T>(aliases: readonly Alias<T>[], quote: string): NameM
     return exact;
   }
   const scored = candidates
-    .filter(({ acronym }) => !acronym)
+    .filter(({ acronym, strict }) => !acronym && !strict)
     .map((alias) => ({ alias, distance: editDistance(alias.alias, name) }))
     .filter(({ alias, distance }) => distance <= tolerance(alias.alias));
   const nearest = Math.min(...scored.map(({ distance }) => distance));
@@ -195,6 +217,29 @@ export const matchName = <T>(aliases: readonly Alias<T>[], quote: string): NameM
       false,
     ) ?? { _tag: 'none' }
   );
+};
+
+/**
+ * Finds what a noun names: a person, an organization or an agent first, else the one object titled so. `initial` marks
+ * one word opening a sentence, which names a title only when capitals alone do not explain its spelling ("DXOS").
+ */
+export const matchNoun = <T>(
+  names: readonly Alias<T>[],
+  titles: readonly (readonly Alias<T>[])[],
+  quote: string,
+  initial = false,
+): NameMatch<T> => {
+  const named = matchName(names, quote);
+  if (named._tag !== 'none' || (initial && !/\p{Lu}.*\p{Lu}/u.test(quote))) {
+    return named;
+  }
+  for (const tier of titles) {
+    const titled = matchName(tier, quote);
+    if (titled._tag !== 'none') {
+      return titled;
+    }
+  }
+  return named;
 };
 
 /** A noun's span; `initial` marks one word opening a sentence, whose capital says nothing about whether it is a name. */
@@ -319,6 +364,20 @@ export default AnnotateNouns.pipe(
         }),
       ];
 
+      // What the space holds under a title, tried after the names: whole titles a kind at a time, in the order of
+      // `TITLED`, so the document on a subject outranks a drawing of the same name; then the words a title capitalizes.
+      const titled = yield* Effect.forEach(TITLED, (type) => Database.query(Filter.type(type)).run);
+      const kinds = titled.map((objects) =>
+        objects.flatMap((object) => {
+          const title = Obj.getLabel(object);
+          return title ? [titleAliases<Obj.Unknown>(object, title)] : [];
+        }),
+      );
+      const titles = [
+        ...kinds.map((kind) => kind.flatMap(([whole]) => whole)),
+        ...kinds.map((kind) => kind.flatMap(([, words]) => words)),
+      ];
+
       // Not listed in `services`, which would fail the run where the space has no memory or no model.
       const memory = input.facts ? yield* optionalService(MemoryService.MemoryService) : Option.none();
       const ai = input.facts ? yield* optionalService(AiService.AiService) : Option.none();
@@ -392,9 +451,9 @@ export default AnnotateNouns.pipe(
           Effect.succeed({
             message,
             // A sentence's first word is kept only when it may name something the space knows ("Omar, can you…"); a
-            // name that fits several people (a surname two of them share) is annotated but not linked.
+            // name that fits several objects (a surname two people share) is annotated but not linked.
             blocks: spans.flatMap(({ initial, ...span }): ContentBlock.Annotation[] => {
-              const match = matchName(aliases, span.quote);
+              const match = matchNoun(aliases, titles, span.quote, initial);
               if (match._tag === 'none' && initial) {
                 return [];
               }
