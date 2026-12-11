@@ -32,7 +32,7 @@ export class SpaceDatabase extends Context.Service<SpaceDatabase, { readonly db:
   '@dxos/compute-runtime/HostContext/SpaceDatabase',
 ) {}
 
-/** The model provider proxy (`FUNCTIONS_AI_SERVICE`). */
+/** The model provider proxy (`AI_SERVICE`). */
 export class AiProxy extends Context.Service<AiProxy, EdgeFunctionEnv.FunctionsAiService>()(
   '@dxos/compute-runtime/HostContext/AiProxy',
 ) {}

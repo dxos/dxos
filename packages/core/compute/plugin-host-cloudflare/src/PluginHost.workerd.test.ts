@@ -746,7 +746,7 @@ const unserved = async (): Promise<never> => {
 const makeSpaceEnv = (spaceId: SpaceId): PluginProtocol.Env => ({
   DATA_SERVICE: new MemoryDataService(spaceId),
   QUEUE_SERVICE: { queryQueue: unserved, insertIntoQueue: unserved, deleteFromQueue: unserved },
-  FUNCTIONS_AI_SERVICE: { fetch: unserved },
+  AI_SERVICE: { fetch: unserved },
 });
 
 /** An operation whose input schema throws when serialized to JSON Schema, as the host does before running it. */

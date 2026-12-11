@@ -62,9 +62,9 @@ On Error returns `EdgeEnvelope` with error:
 export interface Env {
   QUEUE_SERVICE: QueueService;
   DATA_SERVICE: DataService;
-  FUNCTIONS_AI_SERVICE: FunctionsAiService;
+  AI_SERVICE: FunctionsAiService;
   /** Absent when the function is not invoked in the context of a space. */
-  ACCESS_TOKEN_SERVICE?: AccessTokenService;
+  CREDENTIALS_SERVICE?: AccessTokenService;
 }
 
 /**

@@ -19,7 +19,6 @@ import { type PluginProtocol } from '@dxos/protocols';
 
 import type * as PluginActivation from './PluginActivation.ts';
 import * as RegistrySource from './RegistrySource.ts';
-import * as TypeSource from './TypeSource.ts';
 
 /**
  * The primary's skills, which a skill bound by registry URI resolves through first, and its operation records, which
@@ -33,26 +32,23 @@ export const registryEntities = (activation: PluginActivation.Activation): Entit
 
 /**
  * EDGE's registry as the invocation registry's source, so a registry query or URI reaches whichever enabled plugin
- * publishes the entity; an EDGE that serves only `TYPE_REGISTRY` resolves types alone. The primary's entities, already
- * registered, win for a key both hold.
+ * publishes the entity. The primary's entities, already registered, win for a key both hold.
  */
 export const edgeRegistry = (
   env: PluginProtocol.Env,
   own: readonly Entity.Unknown[],
 ): RegistrySource.Source | undefined => {
-  if (env.REGISTRY !== undefined) {
-    return RegistrySource.fromRegistry(env.REGISTRY, {
-      skills: new Set(
-        own.flatMap((entity) => (Obj.instanceOf(Skill.Skill, entity) ? keyOf(Skill.getKey(entity)) : [])),
-      ),
-      operations: new Set(
-        own.flatMap((entity) =>
-          Obj.instanceOf(Operation.PersistentOperation, entity) ? keyOf(Operation.getKey(entity)) : [],
-        ),
-      ),
-    });
+  if (env.REGISTRY === undefined) {
+    return undefined;
   }
-  return env.TYPE_REGISTRY === undefined ? undefined : { resolve: TypeSource.fromRegistry(env.TYPE_REGISTRY) };
+  return RegistrySource.fromRegistry(env.REGISTRY, {
+    skills: new Set(own.flatMap((entity) => (Obj.instanceOf(Skill.Skill, entity) ? keyOf(Skill.getKey(entity)) : []))),
+    operations: new Set(
+      own.flatMap((entity) =>
+        Obj.instanceOf(Operation.PersistentOperation, entity) ? keyOf(Operation.getKey(entity)) : [],
+      ),
+    ),
+  });
 };
 
 /** A registry key without the `dxn:` prefix, or none. */

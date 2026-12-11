@@ -167,6 +167,18 @@ export const providers = (
   });
 };
 
+/**
+ * The broker's services for one space and conversation, as an invocation's {@link PluginProtocol.HostServices}: what a
+ * process's facet, which holds no invocation, serves its operations.
+ */
+export const bind = async (
+  broker: PluginProtocol.ServiceBrokerHost,
+  options: PluginProtocol.ServiceBrokerOptions,
+): Promise<PluginProtocol.HostServices> => ({
+  descriptors: await broker.services(),
+  host: { call: (service, method, args) => broker.call(service, method, args, options) },
+});
+
 /** The bare key EDGE routes by (`org.example.op`). */
 const bareKey = (key: string): string => (DXN.isDXN(key) ? DXN.getName(key) : key);
 
@@ -404,7 +416,7 @@ const collectEntities = (value: unknown, seen = new WeakSet<object>()): Entity.U
 };
 
 /**
- * A process's handler set: `local` first, then every other key through EDGE's router (`env.OPERATIONS`), as an
+ * A process's handler set: `local` first, then every other key through EDGE's router (`env.COMPUTE`), as an
  * invocation's {@link makeOperations} reaches it. Resolved optimistically, since asking EDGE whether a plugin serves
  * the key would cost an RPC per lookup; a key none serves fails the invocation there.
  */

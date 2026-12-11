@@ -301,16 +301,16 @@ const makeContext = async (
   spaceId: SpaceId | undefined,
   serviceScope: Scope.Scope,
 ): Promise<{ context: FunctionProtocol.Context; serviceContainer?: ServiceContainer }> => {
-  const { DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE } = env;
-  if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || FUNCTIONS_AI_SERVICE === undefined) {
+  const { DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE } = env;
+  if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || AI_SERVICE === undefined) {
     if (spaceId !== undefined) {
       throw new InvalidRequestError({
-        message: 'A space-scoped invocation needs DATA_SERVICE, QUEUE_SERVICE and FUNCTIONS_AI_SERVICE',
+        message: 'A space-scoped invocation needs DATA_SERVICE, QUEUE_SERVICE and AI_SERVICE',
       });
     }
     return { context: { services: { accessTokenService: scope.accessTokenService } } };
   }
-  const serviceContainer = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE);
+  const serviceContainer = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE);
   const context = await createFunctionContext({
     serviceContainer,
     contextSpaceId: spaceId,

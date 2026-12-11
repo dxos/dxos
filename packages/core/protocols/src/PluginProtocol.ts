@@ -46,25 +46,28 @@ export const scopeFor = (version: number, scope: InvocationScope): InvocationSco
  * The bindings EDGE gives a bundle's isolate. They are the same for every space and caller, so one isolate serves them
  * all; each is optional, since an invocation outside a space, or a test, runs without them.
  */
-export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'FUNCTIONS_AI_SERVICE'>> & {
-  /** EDGE's registry of the types every published plugin contributes; resolves a type the bundle does not hold. */
-  readonly TYPE_REGISTRY?: TypeRegistry;
+export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'AI_SERVICE'>> & {
   /**
    * EDGE's registry of what its enabled plugins publish — types, skills and operation records. The host makes it a
-   * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI reaches whichever
-   * plugin contributes the entity. Supersedes {@link TYPE_REGISTRY}, which EDGE keeps for hosts published before it.
+   * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI
+   * reaches whichever plugin contributes the entity.
    */
   readonly REGISTRY?: Registry;
   /**
    * EDGE's router for the operations of every enabled plugin, bound for the isolate's life: a process's facet holds no
    * invocation, so it has no {@link InvocationScope.operations} to reach another plugin's operation through.
    */
-  readonly OPERATIONS?: OperationHost;
+  readonly COMPUTE?: OperationHost;
   /**
    * EDGE's hosted blob store, the default file storage of every bundle: the host registers it as the `edge` blob
    * backend and offers it as a file backend, so no plugin contributes one on EDGE. Without it a bundle stores inline.
    */
   readonly BLOB_SERVICE?: BlobService;
+  /**
+   * EDGE's service broker, bound for the isolate's life: the services only EDGE holds, by key. A process's facet holds
+   * no invocation, so it has no {@link InvocationScope.services}; it binds this one to its process's space instead.
+   */
+  readonly SERVICE_BROKER?: ServiceBrokerHost;
 };
 
 /**
@@ -329,6 +332,24 @@ export type HostServices = {
 /** Calls a method of a service EDGE serves; arguments and the result are JSON (ECHO objects in `Obj.toJSON` form). */
 export interface ServiceHost {
   call(service: string, method: string, args: readonly unknown[]): Promise<ServiceResult>;
+}
+
+/** What a {@link ServiceBrokerHost} call acts in: the space, and the conversation when there is one. */
+export type ServiceBrokerOptions = {
+  readonly spaceId?: string;
+  readonly conversation?: string;
+};
+
+/** {@link ServiceHost} for every space: the caller names the space and conversation each call acts in. */
+export interface ServiceBrokerHost {
+  /** The services the broker serves. */
+  services(): Promise<ServiceDescriptor[]>;
+  call(
+    service: string,
+    method: string,
+    args: readonly unknown[],
+    options: ServiceBrokerOptions,
+  ): Promise<ServiceResult>;
 }
 
 /** A method's result, a stream's items as an array; a failure is data, as for `invoke`. */

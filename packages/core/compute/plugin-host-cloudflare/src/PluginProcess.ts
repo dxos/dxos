@@ -160,15 +160,15 @@ export const make = (
     stored: PluginProtocol.ProcessDescriptor,
     spaceId: SpaceId | undefined,
   ): Promise<ServiceBroker.ServiceBroker> => {
-    const { DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE } = env;
-    if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || FUNCTIONS_AI_SERVICE === undefined) {
+    const { DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE } = env;
+    if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || AI_SERVICE === undefined) {
       throw new Error(
-        `The process ${process.key} declares services, which need DATA_SERVICE, QUEUE_SERVICE and FUNCTIONS_AI_SERVICE.`,
+        `The process ${process.key} declares services, which need DATA_SERVICE, QUEUE_SERVICE and AI_SERVICE.`,
       );
     }
     const scope = await EffectEx.runPromise(Scope.make());
     serviceScope = scope;
-    const container = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE);
+    const container = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE);
     serviceContainer = container;
     const protocolContext = await createFunctionContext({
       serviceContainer: container,
@@ -176,6 +176,14 @@ export const make = (
       serviceScope: scope,
     });
     const entities = InvocationRegistry.registryEntities(activation);
+    const conversation = stored.environment?.conversation;
+    const services =
+      env.SERVICE_BROKER === undefined || spaceId === undefined
+        ? undefined
+        : await HostServices.bind(env.SERVICE_BROKER, {
+            spaceId,
+            ...(conversation === undefined ? {} : { conversation }),
+          });
     const functionContext = await new FunctionContext(protocolContext, {
       // The types each operation the process may invoke declares, which an invocation of it registers too.
       types: [
@@ -191,7 +199,8 @@ export const make = (
       services: ServiceStack.make({
         activation,
         scope: {
-          operations: env.OPERATIONS,
+          operations: env.COMPUTE,
+          ...(services === undefined ? {} : { services }),
           ...(stored.environment?.conversation === undefined ? {} : { conversation: stored.environment.conversation }),
         },
         spaceId,
@@ -495,5 +504,5 @@ const operationHandlers = (
   options: HostServices.OperationHostOptions,
 ): OperationHandlerSet.OperationHandlerSet => {
   const local = OperationHandlerSet.make(...activation.operationHandlers);
-  return env.OPERATIONS === undefined ? local : HostServices.withOperationHost(local, env.OPERATIONS, options);
+  return env.COMPUTE === undefined ? local : HostServices.withOperationHost(local, env.COMPUTE, options);
 };
