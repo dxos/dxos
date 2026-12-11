@@ -182,9 +182,17 @@ describe('MeetingParticipantProcess and the agent', () => {
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
       let subscriptions = 0;
+      const nextWindow = yield* Deferred.make<void>();
       const calls: CallsService.Client = {
         ...fakeCalls(events),
-        transcript: () => Stream.suspend(() => (subscriptions++, Stream.fromQueue(events))),
+        transcript: () =>
+          Stream.suspend(() => {
+            subscriptions++;
+            if (subscriptions === 2) {
+              Deferred.doneUnsafe(nextWindow, Effect.void);
+            }
+            return Stream.fromQueue(events);
+          }),
       };
       // Each hand-off waits on its own gate, so the test decides when it is delivered.
       const gates = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
@@ -217,8 +225,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         // The second hand-off is still running, so the window has not ended and no next window listens yet.
         expect(subscriptions).toBe(1);
         yield* Deferred.succeed(gates[1], undefined);
-        yield* Effect.sleep('300 millis');
-        expect(subscriptions).toBe(2);
+        yield* Deferred.await(nextWindow).pipe(Effect.timeout('5 seconds'));
         yield* handle.submitInput({ _tag: 'stop' });
         expect(succeeded(yield* untilEnded(handle))).toBe(true);
         expect(delivered).toEqual(['Kai, first?', 'Kai, second?']);
