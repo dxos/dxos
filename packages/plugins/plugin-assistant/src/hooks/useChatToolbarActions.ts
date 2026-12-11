@@ -233,8 +233,10 @@ const useCopyTranscript = () => {
       return member?.displayName || t('transcript-user.label');
     };
 
-    void navigator.clipboard
-      .writeText(formatTranscript(messages, { getAuthor }))
-      .catch((err: unknown) => log.catch(err));
+    // Empty until the chat's history loads; copying then would only clear the clipboard.
+    const transcript = formatTranscript(messages, { getAuthor });
+    if (transcript) {
+      void navigator.clipboard.writeText(transcript).catch((err: unknown) => log.catch(err));
+    }
   }, [registry, chatModel, t]);
 };

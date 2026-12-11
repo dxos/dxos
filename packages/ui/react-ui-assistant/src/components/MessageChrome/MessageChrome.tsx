@@ -19,7 +19,14 @@ import { stringToFallback } from '@dxos/util';
 
 import { estimateTokens, formatTokens } from '../../tokens.ts';
 import { translationKey } from '../../translations.ts';
-import { type DeliveryStatus, type ForkMarker, type ThreadLane, getDelivery, isUnread } from '../../types.ts';
+import {
+  type DeliveryStatus,
+  type ForkMarker,
+  type ThreadLane,
+  getDelivery,
+  isLaneRow,
+  isUnread,
+} from '../../types.ts';
 import { TOKENS_GUTTER } from '../../widgets/index.ts';
 import { LaneHeader } from '../ThreadCard/index.ts';
 
@@ -373,10 +380,6 @@ const Row = ({
     {children}
   </div>
 );
-
-/** A row standing for a lane working in the background (its card), which frames itself. */
-const isLaneRow = (message: Message.Message): boolean =>
-  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && /^<lane>/.test(message.blocks[0].text);
 
 const promptReveal = mx('justify-end', reveal);
 

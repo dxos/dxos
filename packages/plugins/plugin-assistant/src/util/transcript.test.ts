@@ -4,6 +4,7 @@
 
 import { describe, test } from 'vitest';
 
+import { laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
 import { formatTranscript } from './transcript.ts';
@@ -39,5 +40,22 @@ describe('formatTranscript', () => {
     ];
 
     expect(formatTranscript(messages, { getAuthor })).toBe('**Alice**\n\nSummarize it.\n\n**Assistant**\n\nDone.');
+  });
+
+  test('leaves out lane cards', ({ expect }) => {
+    const messages = [
+      Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: 'Done.' }] }),
+      Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: laneTag([]) }] }),
+    ];
+
+    expect(formatTranscript(messages, { getAuthor })).toBe('**Assistant**\n\nDone.');
+  });
+
+  test('keeps the indentation a message opens with', ({ expect }) => {
+    const messages = [
+      Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: '    first()\n    second()' }] }),
+    ];
+
+    expect(formatTranscript(messages, { getAuthor })).toBe('**Assistant**\n\n    first()\n    second()');
   });
 });
