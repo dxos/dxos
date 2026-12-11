@@ -6,18 +6,24 @@
  * The product demo: a call in Composer where the agent does the work that is asked for.
  *
  * The space is Alien Labs with a quarter of Stripe receipts in its inbox. Play runs a call between Astrid and Lucía:
- * each line is spoken and lands in the meeting's transcript, where the Annotate nouns routine links the people and
- * companies it names. When Astrid asks Kai for a sales report, Kai files a task in the Revenue review project, builds
- * a sheet from the receipts, closes the task with the sheet attached, and answers on the call with a link to it. A
- * second ask has Kai draft a follow-up email the same way.
+ * each line is spoken, then delivered as the call's transcription, which the meeting's participant process (running in
+ * this tab) appends to the transcript. The Annotate nouns routine links the people and companies each line names. A
+ * line that names Kai is handed by that process to the meeting's agent session: asked for a sales report, Kai files a
+ * task in the Revenue review project, builds a sheet from the receipts, closes the task with the sheet attached, and
+ * replies in the transcript. A second ask has Kai draft a follow-up email the same way.
  *
- * Kai's model is scripted (`product-demo/kai.ts`), so the story runs offline and the same way each time; the chat,
- * its tools and everything they write are real. Handing Kai what was said is the story's doing: in the app that is
- * the meeting agent, which runs on EDGE.
+ * Two things stand in for what the app has on a real call: the calls service, which here delivers the scripted lines
+ * instead of RealtimeKit's transcription, and Kai's model, which is scripted (`product-demo/kai.ts`) so the story runs
+ * offline and the same way each time. The process, the hand-off, the session, its tools and everything they write
+ * are real.
  */
 
 import { type Decorator, type Meta, type StoryObj } from '@storybook/react-vite';
+import type * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
@@ -30,14 +36,14 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { AiContext } from '@dxos/assistant';
+import * as Service from '@dxos/compute/Service';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
-import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AttentionPlugin from '@dxos/plugin-attention/AttentionPlugin';
-import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
@@ -69,72 +75,68 @@ import { useClient } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
 import * as Button from '@dxos/react-ui/Button';
-import { type ContentBlock, Message, Organization } from '@dxos/types';
+import { Message } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
 import { Meeting } from '#types';
 
+import { ensureSession } from '../process/meeting-session.ts';
+import * as ParticipantControl from '../process/ParticipantControl.ts';
 import { type World, findSheet, makeKai } from './product-demo/kai.ts';
-import { AGENT_NAME, CALL, type Cue, MEETING_NAME, type Mention, SPEAKERS } from './product-demo/script.ts';
+import { AGENT_NAME, CALL, type Job, MEETING_NAME, REPLIES, SPEAKERS } from './product-demo/script.ts';
 import { TEMPLATE_ID, makeTemplate } from './product-demo/seed.ts';
 import { speak } from './product-demo/speech.ts';
 
-/** Kai's tools for the call, bound to the meeting's chat on top of the ones every chat has. */
+/** Kai's tools for the work the call asks for, bound to the meeting's session beside the meeting skill it comes with. */
 const SKILLS = [ProjectSkill.key, Sheet.SKILL_KEY, Mailbox.SKILL_KEY];
+
+/** The call the participant process listens to; no RealtimeKit meeting is behind it. */
+const CALL_ID = CallsService.MeetingId.make('product-demo');
 
 /** A pause between lines, so the call does not sound read out. */
 const BREATH = 450;
+
+/** How often the transcript is read for Kai's reply, and how long the call waits for one. */
+const REPLY_POLL = 500;
+const REPLY_TIMEOUT = 120_000;
+
+/**
+ * The call's transcription: what Play says is offered here, and the participant process reads it as it would read
+ * RealtimeKit's segments.
+ */
+const segments = Effect.runSync(Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>());
+
+const scriptedCalls: CallsService.Client = {
+  joinRoom: () => Effect.die('The demo has no room to join.'),
+  findMeeting: () => Effect.succeed(CALL_ID),
+  participants: () => Effect.succeed([]),
+  transcript: () => Stream.fromQueue(segments),
+};
 
 type Status = 'seeding' | 'ready' | 'playing' | 'done' | 'failed';
 
 type Scene = { space: Space; meeting: Meeting.Meeting; feed: Feed.Feed };
 
-const append = (space: Space, feed: Feed.Feed, messages: Message.Message[]) =>
-  EffectEx.runAndForwardErrors(Feed.append(feed, messages).pipe(Effect.provide(Database.layer(space.db))));
+const sleep = (millis: number) => new Promise((resolve) => setTimeout(resolve, millis));
 
-/** A transcript line, with the story's own annotations for the objects it names (as the routine writes its own). */
-const transcriptLine = (
-  name: string,
-  text: string,
-  links: readonly { quote: string; object: Ref.Ref<Obj.Unknown> }[],
-) => {
-  const created = new Date().toISOString();
-  const message = Message.make({
-    sender: { name },
-    created,
-    blocks: [{ _tag: 'transcript', started: created, text }],
-  });
-  const blocks = links.flatMap(({ quote, object }): ContentBlock.Annotation[] => {
-    const start = text.indexOf(quote);
-    return start < 0
-      ? []
-      : [
-          {
-            _tag: 'annotation',
-            message: Ref.make(message),
-            block: 0,
-            start,
-            end: start + quote.length,
-            quote,
-            kind: 'proper-noun',
-            reference: object,
-          },
-        ];
-  });
-  return blocks.length > 0
-    ? [message, Message.make({ parentMessage: message.id, sender: { role: 'assistant', name: AGENT_NAME }, blocks })]
-    : [message];
+/** Kai's lines in the transcript, oldest first: the ones the meeting's reply operation wrote. */
+const agentLines = async ({ space, feed }: Scene): Promise<Message.Message[]> => {
+  const messages = await space.db.query(Query.select(Filter.type(Message.Message)).from(feed)).run();
+  return messages
+    .filter((message) => message.properties?.meeting?.agent === true)
+    .sort((left, right) => left.created.localeCompare(right.created));
 };
 
 /**
- * Creates the demo space, opens its meeting, and plays the call: a floating control over the app, which is all the
- * story adds to Composer.
+ * Creates the demo space, opens its meeting with the participant process listening, and plays the call: a floating
+ * control over the app, which is all the story adds to Composer.
  */
 const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
   const client = useClient();
   const identity = useIdentity();
   const { invokePromise } = Hooks.useOperationInvoker();
   const registry = Hooks.useCapability(Capabilities.AtomRegistry);
+  const manager = Hooks.useCapability(Capabilities.ProcessManager);
   const [status, setStatus] = useState<Status>('seeding');
   const [scene, setScene] = useState<Scene>();
   const [line, setLine] = useState('');
@@ -159,8 +161,38 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
         const transcript = await meeting.transcript.load();
         const feed = await transcript.feed.load();
         world.db = space.db;
+
+        // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the
+        // call's requests need before one arrives.
+        const session = await EffectEx.runAndForwardErrors(
+          ensureSession(meeting).pipe(Effect.provide(Database.layer(space.db))),
+        );
+        const runtime = await EffectEx.runAndForwardErrors(
+          Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
+        );
+        await new AiContext.Binder({ feed: await session.feed.load(), runtime, registry }).use(async (binder) => {
+          const bound = new Set(binder.getSkills().map((skill) => Obj.getMeta(skill).key));
+          const missing = SKILLS.filter((key) => !bound.has(key));
+          if (missing.length > 0) {
+            await binder.bind({ skills: missing.map((key) => Ref.fromURI(Skill.registryURI(key))) });
+          }
+        });
+
+        // In this tab, as the `processHost: local` setting has Start transcription do.
+        await EffectEx.runAndForwardErrors(
+          ParticipantControl.start(manager, {
+            roomId: Obj.getURI(meeting),
+            meeting,
+            meetingId: CALL_ID,
+            location: 'local',
+          }),
+        );
+
         await invokePromise(LayoutOperation.SwitchWorkspace, { subject: GraphPath.getSpacePath(space.id) });
-        await invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(meeting)] });
+        const path = GraphPath.getObjectPathFromObject(meeting);
+        await invokePromise(LayoutOperation.Open, { subject: [path] });
+        // Kai's session beside the meeting, so its work is on screen while the call goes on.
+        await invokePromise(LayoutOperation.UpdateCompanion, { subject: '~assistant-chat', anchor: path });
         setScene({ space, meeting, feed });
         setStatus('ready');
       } catch (error) {
@@ -168,57 +200,52 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
         setStatus('failed');
       }
     })();
-  }, [client, identity, invokePromise, world]);
+  }, [client, identity, invokePromise, manager, registry, world]);
 
-  /** Hands Kai a request in the meeting's own chat, and resolves when Kai's turn has settled. */
-  const ask = useCallback(
-    async ({ space, meeting }: Scene, prompt: string) => {
-      const options = { spaceId: space.id };
-      const ensured = await invokePromise(AssistantOperation.EnsureCompanionChat, { companionTo: meeting }, options);
-      if (!ensured.data) {
-        throw ensured.error ?? new Error('The meeting has no chat.');
-      }
-      const feed = await ensured.data.chat.feed.load();
-      const runtime = await EffectEx.runAndForwardErrors(
-        Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
-      );
-      await new AiContext.Binder({ feed, runtime, registry }).use(async (binder) => {
-        const bound = new Set(binder.getSkills().map((skill) => Obj.getMeta(skill).key));
-        const missing = SKILLS.filter((key) => !bound.has(key));
-        if (missing.length > 0) {
-          await binder.bind({ skills: missing.map((key) => Ref.fromURI(Skill.registryURI(key))) });
+  /** Waits for Kai's `count`th line, and links what it made where the line mentions it. */
+  const awaitReply = useCallback(
+    async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Message.Message | undefined> => {
+      const deadline = Date.now() + REPLY_TIMEOUT;
+      let reply: Message.Message | undefined;
+      while (!reply && !signal.aborted && Date.now() < deadline) {
+        reply = (await agentLines(scene)).at(count - 1);
+        if (!reply) {
+          await sleep(REPLY_POLL);
         }
-      });
-      // The chat beside the meeting, so Kai's work is on screen while the call goes on.
-      await invokePromise(LayoutOperation.UpdateCompanion, {
-        subject: '~assistant-chat',
-        anchor: GraphPath.getObjectPathFromObject(meeting),
-      });
-      const ran = await invokePromise(
-        AssistantOperation.RunPromptInChat,
-        { companionTo: meeting, prompt, wait: true },
-        options,
-      );
-      if (ran.error) {
-        throw ran.error;
       }
-    },
-    [invokePromise, registry],
-  );
+      if (!reply) {
+        return undefined;
+      }
 
-  const resolveMention = useCallback(
-    async ({ space }: Scene, { quote, target }: Mention) => {
-      if (target === 'sheet') {
-        const sheet = findSheet(space.db);
-        return sheet ? [{ quote, object: Ref.make<Obj.Unknown>(sheet) }] : [];
+      const { space, feed } = scene;
+      const sheet = job === 'report' ? findSheet(space.db) : undefined;
+      const made = sheet ? Ref.make<Obj.Unknown>(sheet) : world.draft ? Ref.fromURI(world.draft) : undefined;
+      const text = reply.blocks.find((block) => block._tag === 'transcript')?.text ?? '';
+      const quote = REPLIES[job].mention;
+      const start = text.indexOf(quote);
+      if (made && start >= 0) {
+        // An annotation, as the Annotate nouns routine writes for the people and companies a line names.
+        const annotation = Message.make({
+          parentMessage: reply.id,
+          sender: { role: 'assistant', name: AGENT_NAME },
+          blocks: [
+            {
+              _tag: 'annotation',
+              message: Ref.make(reply),
+              block: 0,
+              start,
+              end: start + quote.length,
+              quote,
+              kind: 'proper-noun',
+              reference: made,
+            },
+          ],
+        });
+        await EffectEx.runAndForwardErrors(
+          Feed.append(feed, [annotation]).pipe(Effect.provide(Database.layer(space.db))),
+        );
       }
-      if (target === 'draft') {
-        return world.draft ? [{ quote, object: Ref.fromURI(world.draft) }] : [];
-      }
-      const [organization] = await space.db
-        .query(Filter.type(Organization.Organization, { name: target.organization }))
-        .run();
-      return organization ? [{ quote, object: Ref.make<Obj.Unknown>(organization) }] : [];
+      return reply;
     },
     [world],
   );
@@ -227,19 +254,33 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
     if (!scene) {
       return;
     }
-    const { space, feed } = scene;
     const controller = new AbortController();
     abort.current = controller;
     const { signal } = controller;
-    const jobs = new Map<string, Promise<void>>();
+    let replies = 0;
     setStatus('playing');
     try {
       for (const cue of CALL) {
         if (signal.aborted) {
           return;
         }
-        await run(cue);
-        await new Promise((resolve) => setTimeout(resolve, BREATH));
+        if (cue.kind === 'say') {
+          const speaker = SPEAKERS[cue.speaker];
+          setLine(`${speaker} is speaking`);
+          const started = new Date().toISOString();
+          await speak(cue.speaker, cue.text, { muted, signal });
+          // After the line is said: transcription delivers a segment once its sentence ends.
+          Effect.runSync(Queue.offer(segments, { speaker, text: cue.text, started }));
+        } else {
+          setLine(`${AGENT_NAME} is working`);
+          const reply = await awaitReply(scene, cue.job, ++replies, signal);
+          if (!reply) {
+            throw new Error(`${AGENT_NAME} did not reply to the ${cue.job} request.`);
+          }
+          setLine(`${AGENT_NAME} is speaking`);
+          await speak('kai', REPLIES[cue.job].text, { muted, signal });
+        }
+        await sleep(BREATH);
       }
       setLine('');
       setStatus('done');
@@ -247,36 +288,7 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
       log.error('product demo failed', { error });
       setStatus('failed');
     }
-
-    async function run(cue: Cue) {
-      switch (cue.kind) {
-        case 'say': {
-          setLine(`${SPEAKERS[cue.speaker]} is speaking`);
-          await append(space, feed, transcriptLine(SPEAKERS[cue.speaker], cue.text, []));
-          await speak(cue.speaker, cue.text, { muted, signal });
-          break;
-        }
-        case 'ask': {
-          // Not awaited: the call goes on while Kai works, and the matching reply waits for it.
-          jobs.set(cue.job, ask(scene!, cue.prompt));
-          break;
-        }
-        case 'reply': {
-          setLine(`${AGENT_NAME} is working`);
-          await jobs.get(cue.job);
-          const links = (await Promise.all(cue.mentions.map((mention) => resolveMention(scene!, mention)))).flat();
-          const sheet = cue.job === 'report' ? findSheet(space.db) : undefined;
-          if (sheet) {
-            await invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(sheet)] });
-          }
-          setLine(`${AGENT_NAME} is speaking`);
-          await append(space, feed, transcriptLine(AGENT_NAME, cue.text, links));
-          await speak('kai', cue.text, { muted, signal });
-          break;
-        }
-      }
-    }
-  }, [scene, ask, resolveMention, invokePromise, muted]);
+  }, [scene, awaitReply, muted]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -326,7 +338,7 @@ const withIframePath: Decorator = (Story) => {
 
 type StoryArgs = { muted: boolean };
 
-/** One per story mount: the model reads the space from it, and the story fills it in once the space is seeded. */
+/** The model reads the space from it, and the story fills it in once the space is seeded. */
 const world: World = {};
 
 const DefaultStory = ({ muted }: StoryArgs) => <ProductDemo world={world} muted={muted} />;
@@ -336,7 +348,17 @@ const meta = {
   render: DefaultStory,
   decorators: [
     withPluginManager<StoryArgs>({
-      capabilities: [Capability.contribute(AppCapabilities.SpaceTemplate, makeTemplate())],
+      capabilities: [
+        Capability.contribute(AppCapabilities.SpaceTemplate, makeTemplate()),
+        // In place of plugin-calls' own, which needs a joined RealtimeKit call to have a transcript.
+        Capability.contribute(
+          Capabilities.ServiceProvider,
+          Service.provide(CallsService.Contract, {
+            lifecycle: 'application',
+            make: () => Layer.succeed(CallsService.Contract, scriptedCalls),
+          }),
+        ),
+      ],
       plugins: [
         // Core: what the deck and navtree need, without onboarding, observability or the PWA.
         AttentionPlugin.make(),
@@ -358,7 +380,6 @@ const meta = {
         AssistantPlugin.make({
           aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(makeKai(world)),
         }),
-        CallsPlugin.make(),
         CanvasPlugin.make(),
         CrmPlugin.make(),
         InboxPlugin.make(),

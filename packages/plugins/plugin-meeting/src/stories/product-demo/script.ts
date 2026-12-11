@@ -55,28 +55,30 @@ export const SALES: readonly { customer: string; plan: string; monthly: readonly
 
 export const usd = (amount: number) => `$${amount.toLocaleString('en-US')}`;
 
-/** A span of a line that names an object in the space, for lines the story annotates itself. */
-export type Mention = {
-  readonly quote: string;
-  readonly target: 'sheet' | 'draft' | { readonly organization: string };
-};
+/** What Kai says on the call when each job is done; the story links `mention` to what the job made. */
+export const REPLIES = {
+  report: {
+    text: 'The report is ready: Q3 sales by customer. Revenue was $173,400. Northpine Robotics leads at $84,000, and Okapi Payments fell 20 percent in September.',
+    mention: REPORT.sheet,
+  },
+  followUp: {
+    text: 'I drafted the note to Nadia Petrov. It offers the September credit and a call with Omar, and it is waiting in your drafts.',
+    mention: 'the note',
+  },
+} as const;
+
+export type Job = keyof typeof REPLIES;
 
 export type Cue =
-  /** A person speaks: the line is voiced and lands in the transcript as it starts. */
+  /** A person speaks: the line is voiced, and the call's transcription delivers it. A line that names Kai addresses it. */
   | { readonly kind: 'say'; readonly speaker: keyof typeof SPEAKERS; readonly text: string }
-  /** Kai is handed what was just asked, and works while the call goes on. */
-  | { readonly kind: 'ask'; readonly job: 'report' | 'followUp'; readonly prompt: string }
-  /** Kai answers on the call once that job is done, naming what it made. */
-  | {
-      readonly kind: 'reply';
-      readonly job: 'report' | 'followUp';
-      readonly text: string;
-      readonly mentions: readonly Mention[];
-    };
+  /** The call waits here for Kai's answer to that job, which is then voiced. */
+  | { readonly kind: 'kai'; readonly job: Job };
 
 /**
  * The call. People name the space's contacts and companies the way they talk (a first name, part of a company's
- * name), which is what the entity extraction links.
+ * name), which is what the entity extraction links. Only the two lines that ask Kai for something name it: any line
+ * that does is handed to the agent.
  */
 export const CALL: readonly Cue[] = [
   {
@@ -105,54 +107,26 @@ export const CALL: readonly Cue[] = [
     text: 'The Stripe receipts are all in my inbox. Kai, can you put together a report of third quarter sales by customer?',
   },
   {
-    kind: 'ask',
-    job: 'report',
-    prompt:
-      'Astrid Holm asked on the call: "Kai, can you put together a report of third quarter sales by customer?" ' +
-      'The Stripe receipts are in the Alien Labs mailbox.',
-  },
-  {
     kind: 'say',
     speaker: 'lucia',
-    text: 'While Kai does that: Meridian is still blocked on the security review. Ted Kowalski owes us the questionnaire.',
+    text: 'While that is running: Meridian is still blocked on the security review. Ted Kowalski owes us the questionnaire.',
   },
   {
     kind: 'say',
     speaker: 'astrid',
     text: 'I will chase Ted today. Vantage Aerospace started paying for the pilot in August, so that one is on track.',
   },
-  {
-    kind: 'reply',
-    job: 'report',
-    text: 'The report is ready: Q3 sales by customer. Revenue was $173,400. Northpine Robotics leads at $84,000, and Okapi Payments fell 20 percent in September.',
-    mentions: [
-      { quote: 'Q3 sales by customer', target: 'sheet' },
-      { quote: 'Northpine Robotics', target: { organization: 'Northpine Robotics' } },
-      { quote: 'Okapi Payments', target: { organization: 'Okapi Payments' } },
-    ],
-  },
+  { kind: 'kai', job: 'report' },
   {
     kind: 'say',
     speaker: 'astrid',
     text: 'Okapi is the one to watch. Kai, draft a note to Nadia about restoring those seats.',
   },
   {
-    kind: 'ask',
-    job: 'followUp',
-    prompt:
-      'Astrid Holm asked on the call: "Kai, draft a note to Nadia about restoring those seats." ' +
-      'Lucía Ferreira added that the September incident credit should be offered.',
-  },
-  {
     kind: 'say',
     speaker: 'lucia',
     text: 'Offer her the incident credit we discussed, and a call with Omar.',
   },
-  {
-    kind: 'reply',
-    job: 'followUp',
-    text: 'I drafted the note to Nadia. It offers the September credit and a call with Omar, and it is waiting in your drafts.',
-    mentions: [{ quote: 'the note to Nadia', target: 'draft' }],
-  },
+  { kind: 'kai', job: 'followUp' },
   { kind: 'say', speaker: 'astrid', text: 'Perfect. That is everything I needed. Thanks, both.' },
 ];

@@ -13,7 +13,9 @@ import * as SheetOperation from '@dxos/plugin-sheet/SheetOperation';
 import * as TaskOperation from '@dxos/plugin-tasks/TaskOperation';
 import { Task } from '@dxos/types';
 
-import { AGENT_NAME, FOLLOW_UP, MEETING_NAME, MONTHS, PROJECT_NAME, REPORT, SALES } from './script.ts';
+import { MeetingOperation } from '#types';
+
+import { FOLLOW_UP, MEETING_NAME, MONTHS, PROJECT_NAME, REPLIES, REPORT, SALES } from './script.ts';
 
 //
 // Kai, scripted: the session, its tools and everything they write are real, and only the model is replaced. Each turn
@@ -31,9 +33,16 @@ const DRAFT_EMAIL = Skill.toolName(InboxOperation.DraftEmail);
 const CREATE_SHEET = Skill.toolName(SheetOperation.Create);
 const SET_VALUES = Skill.toolName(SheetOperation.SetValues);
 const ADD_CHART = Skill.toolName(SheetOperation.AddChart);
+const REPLY = Skill.toolName(MeetingOperation.Reply);
 
-/** Marks a request the story hands Kai, among the notes the harness writes into the same thread. */
-export const REQUEST_MARKER = 'asked on the call';
+/**
+ * The header the participant process puts on a line addressed to Kai (`Addressing.toAgentPrompt`), which names the
+ * meeting to reply in and the line answered.
+ */
+const HEADER =
+  /\[meeting [^\]]*; meeting (?<meeting>[^;\]]+); call [^;\]]+; line (?<line>[^;\]]+);[^\]]*addressed: named\]/;
+
+type Header = { readonly meeting: string; readonly line: string };
 
 const PACE = '1800 millis';
 
@@ -95,7 +104,7 @@ const reportCells = (): Record<string, string | number> => {
 
 type Turn = ScriptedLanguageModel.ScriptedTurn;
 
-const reportTurns = (db: Database.Database): Turn[] => [
+const reportTurns = (db: Database.Database, header: Header): Turn[] => [
   {
     delay: PACE,
     parts: [
@@ -106,7 +115,6 @@ const reportTurns = (db: Database.Database): Turn[] => [
         title: REPORT.task,
         description: `Asked for by Astrid Holm in the ${MEETING_NAME} call.`,
         status: 'started',
-        delegate: { role: 'assistant', name: AGENT_NAME },
       }),
     ],
   },
@@ -152,6 +160,10 @@ const reportTurns = (db: Database.Database): Turn[] => [
   },
   {
     delay: PACE,
+    parts: [toolCall(REPLY, { meeting: header.meeting, replyTo: header.line, text: REPLIES.report.text })],
+  },
+  {
+    delay: PACE,
     parts: [
       text(
         [
@@ -168,7 +180,7 @@ const reportTurns = (db: Database.Database): Turn[] => [
   },
 ];
 
-const followUpTurns = (db: Database.Database, world: World): Turn[] => [
+const followUpTurns = (db: Database.Database, world: World, header: Header): Turn[] => [
   {
     delay: PACE,
     parts: [
@@ -178,7 +190,6 @@ const followUpTurns = (db: Database.Database, world: World): Turn[] => [
         title: FOLLOW_UP.task,
         description: `Asked for by Astrid Holm in the ${MEETING_NAME} call; offer the September incident credit.`,
         status: 'started',
-        delegate: { role: 'assistant', name: AGENT_NAME },
       }),
     ],
   },
@@ -206,6 +217,10 @@ const followUpTurns = (db: Database.Database, world: World): Turn[] => [
   },
   {
     delay: PACE,
+    parts: [toolCall(REPLY, { meeting: header.meeting, replyTo: header.line, text: REPLIES.followUp.text })],
+  },
+  {
+    delay: PACE,
     parts: [
       text(
         [
@@ -218,15 +233,22 @@ const followUpTurns = (db: Database.Database, world: World): Turn[] => [
   },
 ];
 
-/** The text of a prompt message's text parts. */
-const textOf = (message: ScriptedLanguageModel.ScriptedRequest['prompt']['content'][number]): string =>
+type PromptMessage = ScriptedLanguageModel.ScriptedRequest['prompt']['content'][number];
+
+/** A prompt message's text parts, in order. */
+const textsOf = (message: PromptMessage): string[] =>
   typeof message.content === 'string'
-    ? message.content
-    : message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
+    ? [message.content]
+    : message.content.flatMap((part) => (part.type === 'text' ? [part.text] : []));
+
+const headerOf = (message: PromptMessage): Header | undefined => {
+  const groups = message.role === 'user' ? textsOf(message).join('\n').match(HEADER)?.groups : undefined;
+  return groups && { meeting: groups.meeting, line: groups.line };
+};
 
 /**
- * The model behind every chat in the story. A request the story handed Kai is answered a turn at a time, each turn
- * counted from the assistant messages since that request; the harness's own side calls get one line.
+ * The model behind every agent session in the story. A line the meeting handed Kai is answered a turn at a time, each
+ * turn counted from the assistant messages since that line; the harness's own side calls get one line.
  */
 export const makeKai =
   (world: World): ScriptedLanguageModel.ScriptedTurnGenerator =>
@@ -240,11 +262,10 @@ export const makeKai =
     }
 
     const messages = request.prompt.content;
-    const asked = messages.findLastIndex(
-      (message) => message.role === 'user' && textOf(message).includes(REQUEST_MARKER),
-    );
+    const asked = messages.findLastIndex((message) => headerOf(message) !== undefined);
+    const header = asked < 0 ? undefined : headerOf(messages[asked]);
     const { db } = world;
-    if (asked < 0 || !db) {
+    if (!header || !db) {
       return { parts: [text('I am listening to the call. Ask me for something by name.')] };
     }
 
@@ -253,6 +274,8 @@ export const makeKai =
       world.draft = URI.make(draft);
     }
     const step = messages.slice(asked + 1).filter((message) => message.role === 'assistant').length;
-    const turns = textOf(messages[asked]).includes('report') ? reportTurns(db) : followUpTurns(db, world);
+    // What the speaker said is the message's last part; the parts before it quote earlier lines of the call.
+    const said = textsOf(messages[asked]).at(-1) ?? '';
+    const turns = said.includes('report') ? reportTurns(db, header) : followUpTurns(db, world, header);
     return turns[step] ?? { parts: [text('Done.')] };
   };

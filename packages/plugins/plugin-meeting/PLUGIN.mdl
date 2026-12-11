@@ -584,6 +584,36 @@ test QA-5: Two tabs share one meeting through an invitation
       expect: both tabs' call toolbars turn to Stop transcription
 ```
 
+```mdl
+test QA-6: On a call, Kai builds the sales report it is asked for and drafts the follow-up
+  desc: |
+    The product demo story: Composer with the Alien Labs space, whose inbox holds a quarter of Stripe receipts, and a
+    meeting whose participant process runs in the tab. Play speaks a scripted call between two people; the story's
+    calls service delivers each line as transcription, and Kai's model is scripted, so the run needs no network. The
+    process, the hand-off to the meeting's agent session, the tools and what they write are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/ProductDemo` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Click Play the call.
+      expect: each line appears in the meeting's transcript under its speaker, with the people and companies it names as links
+    - name: Ask Kai for the report
+      do: Wait for Astrid to ask Kai for a report of third quarter sales by customer.
+      expect: Kai's session beside the meeting files a task in Revenue review, reads the receipts and builds the sheet
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: the line names the report as a link, and the sheet "Q3 sales by customer" opens with its chart
+    - name: Ask Kai for the follow-up
+      do: Wait for Astrid to ask Kai to draft a note to Nadia.
+      expect: Kai files a second task, drafts the email, and its line in the transcript links the draft
+    - name: End the call
+      do: Wait for the call to end.
+      expect: the control reads "The call has ended.", and Revenue review holds two done tasks, each with its artifact
+```
+
 ---
 
 ## Changelog
@@ -858,6 +888,13 @@ decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool i
   for: user:mykola-vrmchk
   affects: [Reply]
   why: Kai produces no media, so the transcript feed is where the call reads its answer.
+```
+
+```mdl
+decision D-32: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
+  date: 2026-12-11
+  by: agent:claude
+  affects: [QA-6]
 ```
 
 ## Appendix: Extension Definitions
