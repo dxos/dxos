@@ -14,6 +14,7 @@ import {
   STALE_RUN_FACTOR,
   STALE_RUN_FLOOR_MS,
   groupIntoRuns,
+  pipelineStages,
   reconcileRuns,
   sinceReplay,
   staleRunTolerance,
@@ -363,6 +364,15 @@ describe('groupIntoRuns', () => {
       expect(run.status).toBe('incomplete');
     });
 
+    test('is pending while an earlier batch runs beside a later one that said the run continues', ({ expect }) => {
+      const messages = [
+        ...batch({ pid: 'b1', start: 1000, stages: [] }),
+        ...batch({ pid: 'b2', start: 1100, outcome: 'success', more: true, stages: [] }),
+      ];
+      const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+      expect(run.status).toBe('pending');
+    });
+
     test('is pending while a batch beside one that ended is still running', ({ expect }) => {
       const messages = [
         ...batch({ pid: 'b1', start: 1000, outcome: 'success', stages: [] }),
@@ -634,5 +644,35 @@ describe('sinceReplay', () => {
 
   test('is undefined when no run says where its Cursor started', ({ expect }) => {
     expect(sinceReplay([run('r2', undefined, 1), run('r1', undefined, 2)])).toBeUndefined();
+  });
+});
+
+describe('pipelineStages', () => {
+  const run = (pid: string, from: string | undefined, stages?: RoutineRun['stages']) =>
+    ({
+      pid,
+      startedAt: 0,
+      duration: 0,
+      status: 'success',
+      events: [],
+      ...(stages !== undefined ? { stages } : {}),
+      ...(from !== undefined ? { sources: [{ cursor: 'cursor-1', from, to: `after-${pid}` }] } : {}),
+    }) satisfies RoutineRun;
+  const chain = (out: number) => [
+    { id: 'file', kind: 'map', in: out * 2, out },
+    { id: 'Tasks', kind: 'sink', in: out, out },
+  ];
+
+  test('a pass over the feed that reached no stage shows the last chain at zero, not the counts before it', ({
+    expect,
+  }) => {
+    expect(pipelineStages([run('r2', Feed.START), run('r1', Feed.START, chain(9))])).toEqual([
+      { id: 'file', kind: 'map', in: 0, out: 0 },
+      { id: 'Tasks', kind: 'sink', in: 0, out: 0 },
+    ]);
+  });
+
+  test('without a pass over the feed, shows the newest ended run that ran a pipeline', ({ expect }) => {
+    expect(pipelineStages([run('r2', undefined), run('r1', undefined, chain(3))])).toEqual(chain(3));
   });
 });

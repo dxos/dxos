@@ -206,8 +206,9 @@ export const groupIntoRuns = (
         }
       }
     }
-    // An invocation that ended says nothing about one beside it that is still running.
-    if (status === 'success' && open.size > 0) {
+    // An invocation that ended says nothing about one beside it that is still running, whether it ended the run or
+    // said the run continues.
+    if ((status === 'success' || status === 'incomplete') && open.size > 0) {
       status = 'pending';
     }
 
@@ -286,6 +287,23 @@ export const sinceReplay = (runs: readonly RoutineRun[]): readonly RoutineRun[] 
     }
   });
   return anchors.size === 0 ? undefined : runs.slice(0, Math.max(...anchors.values()) + 1);
+};
+
+/**
+ * The stages a pipeline's counts show: summed since its latest pass over the feed (see {@link sinceReplay}), else the
+ * newest ended run's. A pass none of whose runs reached a stage shows the chain the pipeline last ran, at zero, never
+ * counts from before the pass.
+ */
+export const pipelineStages = (runs: readonly RoutineRun[]): readonly RunStage[] | undefined => {
+  // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
+  const staged = runs.find((run) => run.stages !== undefined)?.stages;
+  const window = sinceReplay(runs);
+  if (window === undefined) {
+    const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
+    return last?.stages ?? staged;
+  }
+  const summed = sumStages(window.flatMap((run) => run.stages ?? []));
+  return summed.length > 0 ? summed : staged?.map(({ id, kind }) => ({ id, kind, in: 0, out: 0 }));
 };
 
 /**
