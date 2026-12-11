@@ -30,7 +30,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { Cursor } from '@dxos/link';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -168,17 +168,32 @@ const seedSpace = (space: Space) =>
     yield* SampleSpace.applyTo(FieldstoneSpace.make(), space);
     const feed = space.db.add(Feed.make());
     space.db.add(Transcript.make(Ref.make(feed)));
+    // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
+    // cursor-only feed query, which does not refresh on append in the browser client.
     const routine = space.db.add(
-      Wire.makePipelineRoutine({
+      Wire.makeRoutine({
         name: ROUTINE_NAME,
         description: 'Annotates the proper nouns of each new transcript line, linking those the space knows.',
-        script: Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS }),
-        feed,
-        input: { feed: Ref.make(feed) },
-        enabled: true,
+        pipeline: true,
+        spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
+        trigger: Trigger.make({
+          enabled: true,
+          spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+          input: { feed: Ref.make(feed) },
+          // Two runs at once would read the same new items from the same position.
+          concurrency: 1,
+        }),
       }),
     );
-    yield* Wire.ensurePipelineCursor(routine).pipe(Effect.provide(Database.layer(space.db)));
+    // The routine's position, as `Wire.ensurePipelineCursor` makes one for a feed trigger.
+    const cursor = space.db.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(routine) }));
+    Obj.update(routine, (routine) => {
+      routine.cursor = Ref.make(cursor);
+    });
+    const trigger = yield* Effect.promise(() => routine.triggers[0].load());
+    Obj.update(trigger, (trigger) => {
+      trigger.input = { ...trigger.input, cursor: Ref.make(cursor) };
+    });
     yield* Effect.promise(() => space.db.flush({ indexes: true }));
   });
 
