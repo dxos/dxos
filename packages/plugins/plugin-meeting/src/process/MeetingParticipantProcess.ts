@@ -392,6 +392,9 @@ export const make = ({
          */
         const finish = (ending: { failure?: string } = {}) =>
           Effect.gen(function* () {
+            // A turn carried over from the last window, when Stop arrives between windows, still reaches the agent.
+            yield* flushTurn;
+            yield* awaitHandOffs;
             yield* appendPending;
             if ((yield* PendingCell.get).length > 0) {
               yield* EndingCell.set(ending);
