@@ -145,15 +145,14 @@ const createMeeting = Effect.gen(function* () {
   return { meeting, feed };
 });
 
-const spawn = (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) =>
-  Effect.gen(function* () {
-    const manager = yield* ProcessManager.Service;
-    const handle = yield* manager.spawn(MeetingParticipantProcess.make({ alarmDelayMs: 0, ...options }), {
-      target: Obj.getURI(meeting),
-    });
-    yield* handle.submitInput({ _tag: 'listen', meetingId: RTK_MEETING });
-    return handle;
+const spawn = Effect.fnUntraced(function* (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) {
+  const manager = yield* ProcessManager.Service;
+  const handle = yield* manager.spawn(MeetingParticipantProcess.make({ alarmDelayMs: 0, ...options }), {
+    target: Obj.getURI(meeting),
   });
+  yield* handle.submitInput({ _tag: 'listen', meetingId: RTK_MEETING });
+  return handle;
+});
 
 /** Resolves when the process reaches a terminal state, without polling. */
 const untilEnded = Effect.fnUntraced(function* (handle: Process.Process) {
