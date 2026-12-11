@@ -42,8 +42,9 @@ Use `Effect.exit` around `Operation.invoke`, and `Effect.result` around `Databas
 - Loading a ref as `yield* ref.load` or `yield* Database.get(ref)`: neither exists, and the failure
   reads as `is not iterable`. Use `yield* Database.load(ref)`.
 - Resolving a DXN the system prompt does not list. `Database.resolve` takes a type or operation DXN, an object's
-  id, or its URI (`echo://…`, as `Obj.getURI(obj)` gives it); `dxn:echo://…` is read as that URI. A bare id names an
-  object in the current space; for one in another space use its URI, which names the space (`echo://<space>/<id>`).
+  id, or its URI (`echo://…`, as `Obj.getURI(obj)` gives it); `dxn:echo://…` is read as that URI. Your code opens
+  only the current space's database, so a bare id names an object there and an object in another space cannot be
+  resolved.
 - Guessing the shape of a value: print it first, since `print` shows its real fields (`printing.md`).
 - Printing an object with `JSON.stringify`: it hides the object's relations and referrers. Print the
   object itself.
