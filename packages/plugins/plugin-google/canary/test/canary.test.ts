@@ -18,6 +18,7 @@ import { FullSync } from '../full-sync.ts';
 import { CanaryError, CanaryMailbox, credentialsFromEnv } from '../mailbox.ts';
 import { type CanaryReport, Nightly, type NightlyReport, parsePool, renderEvents, renderSummary } from '../nightly.ts';
 import { PROFILE_EXTENSION, PROFILE_FIXTURE, unpackProfile } from '../profile.ts';
+import { runThenRelease } from '../run.ts';
 import { CanarySpace, previewClientLayer, signIn } from '../space.ts';
 
 const config = loadConfig();
@@ -38,8 +39,10 @@ const couldNotRun = (id: string, name: string, message: string): CheckResult => 
   return check(id, name, [{ class: failureClass === 'UNKNOWN' ? 'SETUP' : failureClass, message }]);
 };
 
-// A run stopped by `runTimeoutMinutes` still waits for its fresh space's deletion before it writes the report.
-const testTimeout = (config.runTimeoutMinutes + config.edge.deleteMinutes + 5) * 60_000;
+/** How long the client may take to shut down after the run before the report is written without it. */
+const TEARDOWN_MINUTES = 2;
+// A run stopped by `runTimeoutMinutes` still waits for its fresh space's deletion and the client's shutdown.
+const testTimeout = (config.runTimeoutMinutes + config.edge.deleteMinutes + TEARDOWN_MINUTES + 3) * 60_000;
 
 /**
  * The nightly canary against preview (README), configured by `canary.yml`. Tagged `sync-e2e`, which `test` excludes;
@@ -54,64 +57,67 @@ describe('mail canary', { tags: ['sync-e2e'], timeout: testTimeout, retry: 0 }, 
     }
     const startedAt = new Date().toISOString();
     const dataRoot = profile ? unpackProfile(profile) : undefined;
-    const result = await EffectEx.runPromise(
-      Effect.gen(function* () {
-        const mailbox = yield* CanaryMailbox.connect(credentials);
-        yield* signIn(phrase, { profile: profile !== undefined, wait: waits.open });
-        // Each stage that cannot run fails its own check, so the next stage still runs.
-        const monitored = yield* CanarySpace.open(config.spaceId, waits).pipe(
-          Effect.flatMap((space) =>
-            new Nightly(mailbox, space).run({
-              seed: pool ? { pool: parsePool(readFileSync(pool, 'latin1')), ...config.seed } : undefined,
-              syncTimeout: Duration.minutes(config.monitor.timeoutMinutes),
-              pollInterval: Duration.seconds(config.monitor.pollSeconds),
-              window: Duration.hours(config.monitor.windowHours),
-              hungAfter,
-            }),
-          ),
-          Effect.result,
-        );
-        const nightly: NightlyReport = Result.isSuccess(monitored)
-          ? monitored.success
-          : {
-              startedAt,
-              spaceId: config.spaceId,
-              checks: [couldNotRun('S2', 'No sync failures', monitored.failure.message)],
-            };
-        // Stage 3 signs in again: the first mailbox's access token, good for an hour, can lapse during stage 2.
-        const fullSync = config.fullSync.enabled
-          ? yield* CanaryMailbox.connect(credentials).pipe(
-              Effect.flatMap((fresh) =>
-                new FullSync(fresh, credentials).run({
-                  days: config.fullSync.days,
-                  syncTimeout: Duration.minutes(config.fullSync.timeoutMinutes),
-                  pollInterval: Duration.seconds(config.fullSync.pollSeconds),
-                  tokenRefresh: Duration.minutes(config.fullSync.tokenRefreshMinutes),
-                  hungAfter,
-                  waits,
-                }),
-              ),
-              Effect.catch((error) =>
-                Effect.succeed({
-                  days: config.fullSync.days,
-                  expected: 0,
-                  checks: [couldNotRun('F1', 'Every Gmail message of the window synced', error.message)],
-                }),
-              ),
-            )
-          : undefined;
-        const noPool =
-          config.seed.count > 0 && !pool
-            ? [couldNotRun('S1', 'Every seeded message synced', 'the enron-pool fixture was not pulled')]
-            : [];
-        return { ...nightly, checks: [...noPool, ...nightly.checks], fullSync } satisfies CanaryReport;
-      }).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.minutes(config.runTimeoutMinutes),
-          orElse: () => Effect.fail(new CanaryError({ message: `the run passed ${config.runTimeoutMinutes} minutes` })),
-        }),
-        Effect.provide(previewClientLayer(dataRoot)),
-        Effect.result,
+    const { result, teardownHung } = await EffectEx.runPromise(
+      runThenRelease(
+        Effect.gen(function* () {
+          const mailbox = yield* CanaryMailbox.connect(credentials);
+          yield* signIn(phrase, { profile: profile !== undefined, wait: waits.open });
+          // Each stage that cannot run fails its own check, so the next stage still runs.
+          const monitored = yield* CanarySpace.open(config.spaceId, waits).pipe(
+            Effect.flatMap((space) =>
+              new Nightly(mailbox, space).run({
+                seed: pool ? { pool: parsePool(readFileSync(pool, 'latin1')), ...config.seed } : undefined,
+                syncTimeout: Duration.minutes(config.monitor.timeoutMinutes),
+                pollInterval: Duration.seconds(config.monitor.pollSeconds),
+                window: Duration.hours(config.monitor.windowHours),
+                hungAfter,
+              }),
+            ),
+            Effect.result,
+          );
+          const nightly: NightlyReport = Result.isSuccess(monitored)
+            ? monitored.success
+            : {
+                startedAt,
+                spaceId: config.spaceId,
+                checks: [couldNotRun('S2', 'No sync failures', monitored.failure.message)],
+              };
+          // Stage 3 signs in again: the first mailbox's access token, good for an hour, can lapse during stage 2.
+          const fullSync = config.fullSync.enabled
+            ? yield* CanaryMailbox.connect(credentials).pipe(
+                Effect.flatMap((fresh) =>
+                  new FullSync(fresh, credentials).run({
+                    days: config.fullSync.days,
+                    syncTimeout: Duration.minutes(config.fullSync.timeoutMinutes),
+                    pollInterval: Duration.seconds(config.fullSync.pollSeconds),
+                    tokenRefresh: Duration.minutes(config.fullSync.tokenRefreshMinutes),
+                    hungAfter,
+                    waits,
+                  }),
+                ),
+                Effect.catch((error) =>
+                  Effect.succeed({
+                    days: config.fullSync.days,
+                    expected: 0,
+                    checks: [couldNotRun('F1', 'Every Gmail message of the window synced', error.message)],
+                  }),
+                ),
+              )
+            : undefined;
+          const noPool =
+            config.seed.count > 0 && !pool
+              ? [couldNotRun('S1', 'Every seeded message synced', 'the enron-pool fixture was not pulled')]
+              : [];
+          return { ...nightly, checks: [...noPool, ...nightly.checks], fullSync } satisfies CanaryReport;
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.minutes(config.runTimeoutMinutes),
+            orElse: () =>
+              Effect.fail(new CanaryError({ message: `the run passed ${config.runTimeoutMinutes} minutes` })),
+          }),
+        ),
+        previewClientLayer(dataRoot),
+        Duration.minutes(TEARDOWN_MINUTES),
       ),
     ).finally(() => {
       // The unpacked copy holds the device's private key, so it goes even when the run throws.
@@ -119,9 +125,15 @@ describe('mail canary', { tags: ['sync-e2e'], timeout: testTimeout, retry: 0 }, 
         rmSync(dataRoot, { recursive: true, force: true });
       }
     });
-    const report: CanaryReport = Result.isSuccess(result)
+    const ran: CanaryReport = Result.isSuccess(result)
       ? result.success
       : { startedAt, spaceId: config.spaceId, checks: [couldNotRun('RUN', 'The canary ran', result.failure.message)] };
+    const report: CanaryReport = teardownHung
+      ? {
+          ...ran,
+          checks: [...ran.checks, check('RUN', 'The client shut down', [{ class: 'STALL', message: teardownHung }])],
+        }
+      : ran;
 
     // Written before asserting, so the workflow can summarize and record a run that failed.
     mkdirSync(REPORT_DIR, { recursive: true });
