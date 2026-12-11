@@ -5,7 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { SessionStore, TrajectoryStore } from '@dxos/assistant';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
@@ -306,6 +306,29 @@ describe('AgentStatus', () => {
     expect(AgentStatus.nextExpiry(expired)).toBeUndefined();
   });
 
+  test('keeps each meeting its own turns, and reports the selected one', ({ expect }) => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const changes: AgentStatus.Status[] = [];
+      const tracker = new AgentStatusTracker({ onChange: (status) => changes.push(status) });
+      tracker.select('b');
+      tracker.handOff('a', turn('Kai, what time is it?').prompt);
+      expect(tracker.status).toBe('listening');
+      tracker.select('a');
+      expect(tracker.status).toBe('working');
+      tracker.select('b');
+      expect(changes).toEqual(['working', 'listening']);
+
+      // The turn of the meeting not selected still ends by its own expiry, and that is not a change to report.
+      vi.advanceTimersByTime(AgentStatus.WORKING_TIMEOUT_MS);
+      tracker.select('a');
+      expect(tracker.status).toBe('listening');
+      expect(changes).toEqual(['working', 'listening']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.effect(
     'follows a watched meeting: listening, working on a hand-off, listening on the reply, and nothing for history',
     Effect.fnUntraced(function* (_) {
@@ -317,9 +340,10 @@ describe('AgentStatus', () => {
       const changes: AgentStatus.Status[] = [];
       const tracker = new AgentStatusTracker({ onChange: (status) => changes.push(status) });
       const watcher = new AgentWatcher({
-        onWorking: (_target, prompt) => tracker.handOff(prompt),
-        onReply: (_target, message) => tracker.reply(message),
+        onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
+        onReply: (target, message) => tracker.reply(target.id, message),
       });
+      tracker.select(meeting.id);
       watcher.setMeetings([meeting]);
       expect(tracker.status).toBe('listening');
 

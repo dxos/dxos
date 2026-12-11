@@ -175,9 +175,15 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
     /** The timers still to fire, so leaving the call clears them. */
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const later = (run: () => void, delay: number) => {
+      // A session that finishes starting after the avatar left would otherwise set a timer nothing clears.
+      if (left) {
+        return;
+      }
       const timer = setTimeout(() => {
         timers.delete(timer);
-        run();
+        if (!left) {
+          run();
+        }
       }, delay);
       timers.add(timer);
     };

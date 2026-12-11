@@ -98,14 +98,14 @@ export default Capability.makeModule(
     // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
     const agent = new AgentWatcher({
       onWorking: (meeting, prompt) => {
+        agentStatus.handOff(meeting.id, prompt);
         if (isCallMeeting(meeting)) {
-          agentStatus.handOff(prompt);
           playCue('AgentWorking');
         }
       },
       onReply: (meeting, message) => {
+        agentStatus.reply(meeting.id, message);
         if (isCallMeeting(meeting)) {
-          agentStatus.reply(message);
           playCue('AgentAnswered');
         }
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
@@ -138,20 +138,14 @@ export default Capability.makeModule(
     const callMeetingId = () =>
       AgentStatus.callMeeting(registry.get(callManager.joinedAtom), roomMeeting, store.state.activeMeeting)?.id;
     const isCallMeeting = (meeting: Meeting.Meeting) => meeting.id === callMeetingId();
-    /** The call's meeting the tracker's turns belong to. */
-    let trackedMeetingId: string | undefined;
     /** Set when this module ends: the room lookup is not in its scope, and may answer after the watcher is disposed. */
     let ended = false;
     const watchMeetings = () => {
       if (ended) {
         return;
       }
-      const meetingId = callMeetingId();
-      if (meetingId !== trackedMeetingId) {
-        // A turn of the meeting the call was for is not this one's, and its reply is no longer watched for.
-        trackedMeetingId = meetingId;
-        agentStatus.reset();
-      }
+      // The tile follows the call's meeting; each watched meeting keeps its own turns meanwhile.
+      agentStatus.select(callMeetingId());
       agent.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
     };
     const watchRoom = () => {

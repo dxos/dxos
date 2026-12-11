@@ -182,10 +182,14 @@ export const makeAvatarCall = ({
       if (!meetingId) {
         throw new Error(`The room ${roomId} has no meeting after the join.`);
       }
+      // Before the start, so a close while it is pending stops the listener it registers.
+      listening = meeting;
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
       );
-      listening = meeting;
+      if (closed) {
+        throw new Error('The call was closed while it started.');
+      }
       await watch(scene);
       // Not awaited: the user is in the call and can speak while the avatar's session starts.
       void submit({
