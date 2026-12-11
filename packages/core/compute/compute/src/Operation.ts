@@ -1070,6 +1070,13 @@ export const Operation = Schema$.Union([Type.getSchema(PersistentOperation), Typ
  */
 export const SCRIPT_OBJECT_KEY = DXN.make('org.dxos.operation.script.run');
 
+/**
+ * Wall-clock bound on one run of a `Script` object, in milliseconds. A trigger or routine runs it unattended over
+ * whatever arrived since the last run (a page of mail can take a model call per message), and a pipeline saves its
+ * progress per page, so the runtime's default bound for a quick run would end the run before its first page saved.
+ */
+export const SCRIPT_OBJECT_TIMEOUT = 10 * 60_000;
+
 /** Whether `value` is an ECHO-storable operation, as {@link Operation} decodes it. */
 export const isStored = (value: unknown): value is PersistentOperation | Script.Script =>
   Obj.instanceOf(PersistentOperation, value) || Obj.instanceOf(Script.Script, value);
@@ -1083,6 +1090,7 @@ export const toDefinition = (operation: Operation): Definition.Any => {
     return makeScript({
       meta: { key: SCRIPT_OBJECT_KEY, name: operation.name },
       source: scriptRef(Ref.make(operation)),
+      timeout: SCRIPT_OBJECT_TIMEOUT,
     });
   }
   if (Obj.instanceOf(PersistentOperation, operation)) {
