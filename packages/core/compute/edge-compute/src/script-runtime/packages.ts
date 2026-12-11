@@ -48,6 +48,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/log',
   '@dxos/pipeline',
   '@dxos/pipeline-email',
+  '@dxos/pipeline-rdf',
   '@dxos/pipeline-support',
   '@dxos/schema',
   '@dxos/types',
@@ -65,9 +66,14 @@ export const SCRIPT_RUNTIME_PACKAGES = [
  * Subpaths of {@link SCRIPT_RUNTIME_PACKAGES} the runtime leaves out, so a script cannot import them.
  * `effect/schema` is a barrel of modules vendored on their own, and its output path differs from `effect/Schema` only
  * in case, which a case-insensitive disk (macOS) cannot hold. `@dxos/pipeline-email/testing` imports `hyparquet`, a
- * devDependency, so it does not resolve outside dxos.
+ * devDependency, so it does not resolve outside dxos. `@dxos/pipeline-rdf/testing` holds model stand-ins and a Node
+ * fact server, which no deployed script may run.
  */
-export const SCRIPT_RUNTIME_EXCLUDED: ReadonlySet<string> = new Set(['effect/schema', '@dxos/pipeline-email/testing']);
+export const SCRIPT_RUNTIME_EXCLUDED: ReadonlySet<string> = new Set([
+  'effect/schema',
+  '@dxos/pipeline-email/testing',
+  '@dxos/pipeline-rdf/testing',
+]);
 
 /** The packages {@link SCRIPT_RUNTIME_PACKAGES} resolves from, each once. */
 export const getScriptRuntimePackageNames = (): string[] => [

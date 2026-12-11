@@ -906,6 +906,15 @@ decision D-33: In the product demo the speakers and Kai are plugin-calls' simula
   why: The story spoke the lines itself with a mute switch of its own, where the call's own controls should do it.
 ```
 
+```mdl
+decision D-34: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-6]
+  why: A meeting's transcript fed the space's links but not its memory, so what was said on a call could not be asked for later.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

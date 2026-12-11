@@ -4,14 +4,27 @@
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
 import * as Cause from 'effect/Cause';
+import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
+import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, DXN, EID, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { MemoryService } from '@dxos/echo-memory';
 import { Cursor } from '@dxos/link';
 import { Pipeline, Source, Stage } from '@dxos/pipeline';
+import {
+  DEFAULT_INDEX_BATCH_SIZE,
+  type ExtractDocument,
+  FactStore,
+  FactStoreMemory,
+  type KnownEntity,
+  indexFactsBatch,
+} from '@dxos/pipeline-rdf';
 import { type ContentBlock, Message, Organization, Person } from '@dxos/types';
 
 // The foreign key plugin-meeting puts on the agent session it makes for a meeting.
@@ -216,6 +229,32 @@ const extractNouns = (message: Message.Message): Span[] =>
     });
   });
 
+/** The transcript text of a message, a block per line. */
+const transcriptText = (message: Message.Message): string =>
+  message.blocks.flatMap((block) => (block._tag === 'transcript' ? [block.text] : [])).join('\n');
+
+/** What the extractor reads of a transcript message; facts cite the message's URI, and the speaker by `agent`. */
+const transcriptDocument = (message: Message.Message, agent?: string): ExtractDocument => ({
+  text: transcriptText(message),
+  source: Obj.getURI(message),
+  ...(message.sender.name && { author: message.sender.name }),
+  ...(agent && { agent }),
+  date: message.created,
+});
+
+/** A service of the run's own context, else of its process's broker; none when neither serves it. */
+const optionalService = <Tag extends Context.Key<any, any>>(tag: Tag) =>
+  Effect.gen(function* () {
+    const own = yield* Effect.serviceOption(tag);
+    const broker = yield* Effect.serviceOption(ServiceBroker.ServiceBroker);
+    return Option.isSome(own) || Option.isNone(broker)
+      ? own
+      : yield* ServiceBroker.get(tag).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, broker.value),
+          Effect.option,
+        );
+  });
+
 const AnnotateNouns = Operation.make({
   meta: { key: DXN.make('com.example.operation.annotateNouns'), name: 'Annotate nouns' },
   // The routine binds its position Cursor as `cursor` and the transcript feed as `feed`.
@@ -223,8 +262,10 @@ const AnnotateNouns = Operation.make({
     ...fields,
     cursor: Schema.optional(Ref.Ref(Cursor.Cursor)),
     feed: Ref.Ref(Feed.Feed),
+    // Opt-in, since each new transcript line then costs a model request.
+    facts: Schema.optional(Schema.Boolean),
   })),
-  output: Schema.Struct({ read: Schema.Number, annotated: Schema.Number }),
+  output: Schema.Struct({ read: Schema.Number, annotated: Schema.Number, extracted: Schema.Number }),
   services: [Database.Service],
   // A deployed function's database knows only the types it declares, and the script writes the Cursor.
   types: [Cursor.Cursor],
@@ -239,6 +280,10 @@ export default AnnotateNouns.pipe(
       // in the browser client. Messages an earlier run annotated are skipped instead, so each block is annotated once.
       const position = cursor ? yield* Database.load(cursor) : undefined;
       const messages = yield* Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
+      // What arrived since the last run; everything when the routine has no Cursor or its position left the feed.
+      const seen =
+        position?.max === undefined ? -1 : messages.findIndex((message) => Feed.getCursor(message) === position.max);
+      const fresh = new Set(messages.slice(seen + 1).map((message) => message.id));
       const annotated = new Set(
         messages.flatMap((message) =>
           message.blocks.flatMap((block) => {
@@ -271,6 +316,65 @@ export default AnnotateNouns.pipe(
         }),
       ];
 
+      // Not listed in `services`, which would fail the run where the space has no memory or no model.
+      const memory = input.facts ? yield* optionalService(MemoryService.MemoryService) : Option.none();
+      const ai = input.facts ? yield* optionalService(AiService.AiService) : Option.none();
+      if (input.facts && (Option.isNone(memory) || Option.isNone(ai))) {
+        console.log('facts skipped: the run has no', Option.isNone(memory) ? 'memory' : 'model');
+      }
+
+      const entities: KnownEntity[] = [
+        ...people.map((person) => ({ entity: person, type: 'person' as const })),
+        ...organizations.map((organization) => ({ entity: organization, type: 'org' as const })),
+      ].flatMap(({ entity, type }) => {
+        const label = Obj.getLabel(entity);
+        return label ? [{ iri: Obj.getURI(entity), label, type }] : [];
+      });
+      const speakers = people.flatMap((person) => {
+        const name = Obj.getLabel(person);
+        return name ? personAliases(Obj.getURI(person), name).slice(0, 1) : [];
+      });
+      /** The speaker's person: the sender's contact, else the one person whose full name the sender carries. */
+      const speakerOf = ({ sender }: Message.Message): string | undefined => {
+        const match = sender.name ? matchName(speakers, sender.name) : undefined;
+        return sender.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
+      };
+
+      let extracted = 0;
+      // The space's memory keeps a content hash per message beside its facts (the FactStore's own cursor), so a
+      // line it has read is never sent to the model again, whatever the routine's position says.
+      const facts: Stage.Stage<Message.Message, Message.Message> =
+        Option.isSome(memory) && Option.isSome(ai)
+          ? Stage.batch(
+              'facts',
+              {
+                size: DEFAULT_INDEX_BATCH_SIZE,
+                weight: (message: Message.Message) => (fresh.has(message.id) ? 1 : 0),
+              },
+              (page: readonly Message.Message[]) =>
+                indexFactsBatch(
+                  page
+                    .filter((message) => fresh.has(message.id))
+                    .map((message) => transcriptDocument(message, speakerOf(message)))
+                    .filter(({ text }) => text.trim().length > 0),
+                  { entities },
+                ).pipe(
+                  Effect.provideService(FactStore, FactStoreMemory.make(memory.value)),
+                  Effect.provideService(AiService.AiService, ai.value),
+                  Effect.tap((indexed) =>
+                    Effect.sync(() => {
+                      extracted += indexed.length;
+                    }),
+                  ),
+                  // Advisory: a line the model or the memory failed on is still annotated, and is not retried.
+                  Effect.catchCause((cause) =>
+                    Effect.sync(() => console.log('facts failed:', Cause.pretty(cause).slice(0, 500))),
+                  ),
+                  Effect.as(page),
+                ),
+            )
+          : (self) => self;
+
       let count = 0;
       yield* Stream.fromIterable(messages).pipe(
         // The annotations this script appends land in the same feed, and fire its trigger again: they are skipped here.
@@ -279,6 +383,7 @@ export default AnnotateNouns.pipe(
           (message: Message.Message) =>
             !annotated.has(message.id) && message.blocks.some((block) => block._tag === 'transcript'),
         ),
+        facts,
         Stage.map('extract', (message: Message.Message) => Effect.succeed({ message, spans: extractNouns(message) })),
         Stage.map('link', ({ message, spans }) =>
           Effect.succeed({
@@ -338,7 +443,7 @@ export default AnnotateNouns.pipe(
       }
 
       console.log('annotated', count, 'of', messages.length, 'new messages');
-      return { read: messages.length, annotated: count };
-    }),
+      return { read: messages.length, annotated: count, extracted };
+    }).pipe(Effect.scoped),
   ),
 );
