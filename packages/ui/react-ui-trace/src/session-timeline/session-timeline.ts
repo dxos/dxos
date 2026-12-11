@@ -521,8 +521,8 @@ export const buildSessionTimeline = ({
     // order, so in a live run the first task still started, and not yet cut, is the one being worked:
     // since the request in flight began, and not before the task was last started. A task started
     // since the previous request began was delegated for this one, so it wins over one left started by
-    // an earlier delegation; with only several of those left, which one is being worked is unknown and
-    // the work stays on the session's lane.
+    // an earlier delegation or with no history to say; with only several of those left, which one is
+    // being worked is unknown and the work stays on the session's lane.
     const lastStart = (task: Task.Task) =>
       taskStatusChanges?.get(task.id)?.findLast((change) => change.status === 'started')?.timestamp;
     const candidates = open
@@ -536,10 +536,12 @@ export const buildSessionTimeline = ({
             ),
         )
       : [];
-    const previousBegin = begins.at(-2)?.timestamp ?? -Infinity;
+    const previousBegin = begins.at(-2)?.timestamp;
     const inFlightTask =
-      candidates.find((task) => (lastStart(task) ?? Infinity) > previousBegin) ??
-      (candidates.length === 1 ? candidates[0] : undefined);
+      candidates.find((task) => {
+        const started = lastStart(task);
+        return previousBegin === undefined || (started !== undefined && started > previousBegin);
+      }) ?? (candidates.length === 1 ? candidates[0] : undefined);
     const inFlight = inFlightTask && {
       taskId: inFlightTask.id,
       after: Math.max(begins.at(-1)?.timestamp ?? -Infinity, lastStart(inFlightTask) ?? -Infinity),

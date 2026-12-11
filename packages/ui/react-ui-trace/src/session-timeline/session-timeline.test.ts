@@ -416,6 +416,28 @@ describe('buildSessionTimeline', () => {
       const lane = (task: Task.Task) => timeline.lanes.find((candidate) => candidate.id === `task:${task.id}`);
       const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
       expect(lanesByLabel.get('Delegated work')).toBe(lane(delegated)?.id);
+
+      // A task with no history is not known to be this request's, so the delegated one still wins.
+      const withoutHistory = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        taskStatusChanges: new Map([[delegated.id, [{ timestamp: 2.5, status: 'started', previousStatus: 'todo' }]]]),
+        now: 20,
+      });
+      const markers = new Map(withoutHistory.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(markers.get('Delegated work')).toBe(`task:${delegated.id}`);
+
+      // With neither known, which task is worked is unknown, so the work stays off both.
+      const unknown = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        now: 20,
+      });
+      const unknownMarkers = new Map(unknown.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(unknownMarkers.get('Delegated work')).not.toBe(`task:${earlier.id}`);
+      expect(unknownMarkers.get('Delegated work')).not.toBe(`task:${delegated.id}`);
     }, Effect.provide(TestTraceService.layer)),
   );
 

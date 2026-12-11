@@ -515,6 +515,14 @@ const gestured = () => {
   lastGesture = Date.now();
 };
 
+/** Input dispatched to the page and not yet done; a `run` waits for it, so an aborted step's last key is not a retry's. */
+const pendingInput = new Set();
+const dispatch = (input) => {
+  pendingInput.add(input);
+  void input.finally(() => pendingInput.delete(input)).catch(() => {});
+  return input;
+};
+
 /**
  * The cursor moves to the target and rests there (`dwell`), then the ripple, then a beat, then the click: the
  * viewer's eye has to reach the target, and see which one it is, before its effect replaces it.
@@ -868,7 +876,9 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'click');
-    await target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' });
+    await dispatch(
+      target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' }),
+    );
     gestured();
     return {};
   },
@@ -891,11 +901,11 @@ const handlers = {
         if (!command.live()) {
           throw new Aborted('aborted');
         }
-        await page.keyboard.type(key);
+        await dispatch(page.keyboard.type(key));
         await page.waitForTimeout(command.delay ?? 60);
       }
     } else {
-      await target.pressSequentially(command.value, { delay: command.delay ?? 60 });
+      await dispatch(target.pressSequentially(command.value, { delay: command.delay ?? 60 }));
     }
     gestured();
     return {};
@@ -906,7 +916,7 @@ const handlers = {
     if (command.hud !== false) {
       await overlay.event({ kind: 'key', label: keyLabel(command.key), keys: true });
     }
-    await page.keyboard.press(command.key);
+    await dispatch(page.keyboard.press(command.key));
     gestured();
     return {};
   },
@@ -1042,6 +1052,7 @@ const handlers = {
     flow.state = 'running';
     flow.result = undefined;
     try {
+      await Promise.allSettled([...pendingInput]);
       const result = await runFlow(command, run);
       if (flow.run === run) {
         flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
