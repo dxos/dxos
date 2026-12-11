@@ -20,8 +20,8 @@
  * stack. `processHost` picks where the process runs: on that EDGE (the default) or in this tab.
  *
  * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
- * session, which answers in the same transcript. Its audio file asks Kai a question once you join, unmute and start
- * transcription; the trace panel shows the handoff and the session's turn.
+ * session, which answers in the same transcript. Its audio file asks Kai a question when you unmute; the trace panel
+ * shows the handoff and the session's turn.
  */
 import { useAtomSet } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
@@ -406,9 +406,10 @@ export const AudioFile: Story = {
 /**
  * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
  * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript.
- * Join the call, unmute and start transcription in the call's menu. The session runs where the process runs: on the
- * EDGE, which needs one that serves the process `Agent.Service` (dev; preview once dxos/edge#1641 is deployed there), or
- * in this tab with `processHost: local`.
+ * Join the call, start transcription in the call's menu, and unmute once Kai's tile shows: the agent hears only what is
+ * said after it joins, which takes some seconds, and unmuting again replays the file. The session runs where the
+ * process runs: on the EDGE, which needs one that serves the process `Agent.Service` (dev; preview once dxos/edge#1641
+ * is deployed there), or in this tab with `processHost: local`.
  */
 export const Kai: Story = {
   name: 'Kai',

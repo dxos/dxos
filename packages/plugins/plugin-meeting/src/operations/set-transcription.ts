@@ -2,7 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -12,6 +14,7 @@ import { Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import type * as CallsService from '@dxos/plugin-calls/CallsService';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { Attention } from '@dxos/react-ui-attention/types';
 import { Channel } from '@dxos/types';
@@ -21,6 +24,12 @@ import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from 
 import * as ParticipantControl from '../process/ParticipantControl.ts';
 import { resolveUri } from './resolve-uri.ts';
 import { TranscriptionRequests } from './transcription-requests.ts';
+
+/**
+ * How long a start waits for the joined call's RealtimeKit meeting: Start transcription is offered as soon as Join is
+ * pressed, a few seconds before the device's session is in a meeting.
+ */
+const CALL_READY_TIMEOUT = Duration.seconds(30);
 
 /** Module state, so a request outlives the surface that issued it and a later Stop supersedes a pending Start. */
 const requests = new TranscriptionRequests();
@@ -87,6 +96,20 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
       }
 
       const media = yield* Capability.get(CallsCapabilities.MediaService);
+      /** The RealtimeKit meeting the device's session is in, once it is in one; nothing if not within the timeout. */
+      const joinedMeetingId = Effect.callback<CallsService.MeetingId>((resume) => {
+        const current = registry.get(media.state).meetingId;
+        if (current) {
+          resume(Effect.succeed(current));
+          return;
+        }
+        const unsubscribe = registry.subscribe(media.state, ({ meetingId }) => {
+          if (meetingId) {
+            resume(Effect.succeed(meetingId));
+          }
+        });
+        return Effect.sync(unsubscribe);
+      }).pipe(Effect.timeoutOption(CALL_READY_TIMEOUT), Effect.map(Option.getOrUndefined));
       const settings = yield* Capability.get(MeetingCapabilities.SettingsAtom);
       // The app's process manager, not this operation's own: an operation runs as a process, whose manager spawns only
       // local children, and the participant process belongs on EDGE and must outlive this operation.
@@ -108,7 +131,7 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
 
             const meeting = yield* activateRoomMeeting(roomId, request.current);
             // The RealtimeKit meeting the device's session is in: the call the process listens to.
-            const { meetingId } = registry.get(media.state);
+            const meetingId = meeting ? yield* joinedMeetingId : undefined;
             if (!meeting || !meetingId) {
               if (request.current()) {
                 log.warn('no meeting or call for the room; transcription left off', { roomId, meetingId });
