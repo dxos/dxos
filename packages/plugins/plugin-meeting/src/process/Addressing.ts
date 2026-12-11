@@ -66,7 +66,8 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 export const namedClassifier = (names: readonly string[]): Classifier => {
   const patterns = names
     .filter((name) => name.length > 0)
-    .map((name) => new RegExp(`(^|\\W)${escapeRegExp(name)}(\\W|$)`, 'i'));
+    // Unicode-aware, so a name inside a word with accented letters ("éKaié") is not a match.
+    .map((name) => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(name)}([^\\p{L}\\p{M}\\p{N}]|$)`, 'iu'));
   return ({ text }) => patterns.some((pattern) => pattern.test(text));
 };
 

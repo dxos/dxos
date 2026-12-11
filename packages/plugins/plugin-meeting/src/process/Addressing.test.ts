@@ -51,6 +51,8 @@ describe('namedClassifier', () => {
     ['The kaiser roll was good.', false],
     ['Hawaiian kailua', false],
     ['Nothing to see here.', false],
+    ['éKaié', false],
+    ['Привіт, Kai!', true],
   ])('%s → %s', (text, expected) => {
     expect(named(line(ALICE, text))).toBe(expected);
   });

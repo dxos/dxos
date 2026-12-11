@@ -27,7 +27,7 @@ export const make = (): Skill.Skill =>
     // Code mode puts only the description in the prompt, so it carries the rule every meeting turn needs.
     description:
       `Acts in a live meeting as ${Addressing.AGENT_NAME}: replies in the meeting's transcript. Text you only write is never ` +
-      `shown to the meeting: answer with \`dxn:${MeetingOperation.Reply.meta.key}\`, setting \`meeting\` to the ` +
+      `shown to the meeting: answer with \`${MeetingOperation.Reply.meta.key}\`, setting \`meeting\` to the ` +
       "header's `meeting` reference, `replyTo` to its `line`, and `text` to a short spoken-style reply.",
     tools: Skill.toolDefinitions({ operations }),
     instructions: Template.make({

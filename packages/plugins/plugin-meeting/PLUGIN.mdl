@@ -13,7 +13,7 @@ uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and ac
 ```
 
 ```mdl
-uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (F-6), which `op:Reply` serves.
+uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (org.dxos.meetings.architecture#F-6), which `op:Reply` serves.
 ```
 
 ## Extensions

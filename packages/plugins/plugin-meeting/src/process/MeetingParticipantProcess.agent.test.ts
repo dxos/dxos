@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import type * as Cause from 'effect/Cause';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
@@ -164,6 +165,10 @@ const untilEnded = Effect.fnUntraced(function* (handle: Process.Process) {
   return handle.status.exit;
 });
 
+/** Whether the process ended, and ended in success. */
+const succeeded = (exit: Option.Option<Exit.Exit<unknown, unknown>>) =>
+  Option.isSome(exit) && Exit.isSuccess(exit.value);
+
 const line = (speaker: string, text: string, second: number): CallsService.SpeakerSegment => ({
   speaker,
   text,
@@ -190,7 +195,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         ]);
         yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
         yield* Queue.end(events);
-        expect((yield* untilEnded(handle))._tag).toBe('Some');
+        expect(succeeded(yield* untilEnded(handle))).toBe(true);
 
         expect(handoffs).toHaveLength(1);
         const [{ session, prompt, options }] = handoffs;
@@ -229,7 +234,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
         expect(textOf(handoffs[0].prompt).at(-1)).toBe('Kai, what is two plus two?');
         yield* handle.submitInput({ _tag: 'stop' });
-        yield* untilEnded(handle);
+        expect(succeeded(yield* untilEnded(handle))).toBe(true);
         expect(handoffs).toHaveLength(1);
       }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
     }),
@@ -249,7 +254,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         yield* Queue.offerAll(events, [line(BOB, 'Kai, second question.', 2), line(ALICE, 'Right.', 3)]);
         yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
         yield* Queue.end(events);
-        yield* untilEnded(handle);
+        expect(succeeded(yield* untilEnded(handle))).toBe(true);
 
         expect(handoffs.map(({ session }) => session.id)).toEqual([handoffs[0].session.id, handoffs[0].session.id]);
         const sessions = yield* Database.query(Filter.type(Agent.Session)).run;
@@ -272,7 +277,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         ]);
         yield* Queue.end(events);
         // The stream's end hands off any open turn before the process ends, so none was ever opened.
-        yield* untilEnded(handle);
+        expect(succeeded(yield* untilEnded(handle))).toBe(true);
         expect(handoffs).toEqual([]);
       }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
     }),

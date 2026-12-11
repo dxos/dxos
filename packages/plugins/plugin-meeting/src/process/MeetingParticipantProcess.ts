@@ -73,6 +73,12 @@ const WATCHDOG_MARGIN_MS = 60_000;
  */
 export const ALARM_DELAY_MS = 1_000;
 
+/**
+ * Longest a window's end waits for its hand-offs: an agent that never answers must not keep the window, and with it the
+ * next window and a Stop, waiting; a hand-off still running then is interrupted and logged.
+ */
+const HANDOFF_WAIT = Duration.minutes(2);
+
 /** How often a listening alarm checks whether `stop` arrived, in another invocation. */
 const STOP_POLL_MS = 200;
 
@@ -248,7 +254,16 @@ export const make = ({
         const awaitHandOffs = Effect.suspend(() => {
           const fibers = [...inFlight];
           inFlight.clear();
-          return Fiber.awaitAll(fibers);
+          return Fiber.awaitAll(fibers).pipe(
+            Effect.timeoutOption(HANDOFF_WAIT),
+            Effect.flatMap((done) =>
+              Option.isSome(done)
+                ? Effect.void
+                : Effect.sync(() =>
+                    log.warn('agent hand-offs still running at the window end; interrupting them'),
+                  ).pipe(Effect.andThen(Effect.forEach(fibers, Fiber.interrupt, { discard: true }))),
+            ),
+          );
         });
 
         /** Hands off the turn being collected, if any, now: its speaker went quiet, or the window is ending. */
@@ -269,6 +284,10 @@ export const make = ({
         const observe = (line: Addressing.Line) =>
           Effect.gen(function* () {
             const { state, flushed } = Addressing.step(addressing, line, classify);
+            // An ignored line (the agent's own) changes nothing, so it must not restart the quiet timer either.
+            if (state === addressing && !flushed) {
+              return;
+            }
             addressing = state;
             if (flushed) {
               yield* startHandOff(flushed);

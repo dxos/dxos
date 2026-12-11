@@ -1356,7 +1356,9 @@ decision D-79: A device still alone in its meeting asks calls-service for the ro
   affects: [F-1.6, F-5.2]
   why: Review of this PR: the swarm kept correcting peers toward the advertised meeting for the whole call, where one check after joining does not; and an active speaker kept after self spoke left the last remote speaker ringing while this device talked.
   source: https://github.com/dxos/dxos/pull/14824
+```
 
+```mdl
 decision D-80: The Meeting Participant Process scans the transcript for an activation trigger, Kai being said, with a text filter or a System One model. It hands the line to an agent session through `Agent.Service`, as the Discord agent receives its events, with metadata of where the line came from, and the session has a skill to reply into the transcript feed.
   date: 2026-12-10
   by: user:mykola-vrmchk
