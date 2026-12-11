@@ -42,6 +42,12 @@ const RATE = 185;
 
 const HEYGEN = 'https://api.heygen.com';
 const GENDER = { astrid: 'female', lucia: 'female', kai: 'male' };
+/** The cast: HeyGen's public British voices Prudence, Joanna and Lewis. A voice that is gone is replaced by the first that fits. */
+const CAST = {
+  astrid: 'f264d09b4320461b9873abbe9283b505',
+  lucia: '776f9d2ff401499a8f1f2bcb4ca46004',
+  kai: '80b17a1be1594e578b92c0ddf4a37fc8',
+};
 const key = process.env.HEYGEN_API_KEY;
 
 const heygen = async (method, route, body) => {
@@ -79,7 +85,8 @@ const castVoices = async () => {
       'GET',
       `/v3/models/audio/voices?type=public&language=en&locale=en-GB&gender=${GENDER[speaker]}&limit=50`,
     );
-    const voice = data.find(({ voice_id: id, status }) => status === 'ACTIVE' && !Object.values(cast).includes(id));
+    const free = data.filter(({ voice_id: id, status }) => status === 'ACTIVE' && !Object.values(cast).includes(id));
+    const voice = free.find(({ voice_id: id }) => id === CAST[speaker]) ?? free[0];
     if (!voice) {
       throw new Error(`no British English ${GENDER[speaker]} voice for ${speaker}`);
     }
@@ -89,16 +96,23 @@ const castVoices = async () => {
   return cast;
 };
 
-/** Writes `text` in a HeyGen voice to a WAV, kept by voice and text so it is paid for once. */
+/**
+ * Writes `text` in a HeyGen voice to an MP3, kept by voice and text so it is paid for once. The streaming endpoint
+ * returns the audio itself; the other returns a link on a host that may refuse the connection.
+ */
 const speak = async (voiceId, text) => {
-  const clip = path.join(CLIPS, `${createHash('sha256').update(`${voiceId}\n${text}`).digest('hex').slice(0, 16)}.wav`);
+  const clip = path.join(CLIPS, `${createHash('sha256').update(`${voiceId}\n${text}`).digest('hex').slice(0, 16)}.mp3`);
   if (!existsSync(clip)) {
-    const { data } = await heygen('POST', '/v3/models/audio/tts', { voice_id: voiceId, text, language: 'en' });
-    const audio = await fetch(data.audio_url);
-    if (!audio.ok) {
-      throw new Error(`audio for "${text.slice(0, 30)}…": ${audio.status}`);
+    const response = await fetch(`${HEYGEN}/v3/models/audio/tts/stream`, {
+      method: 'POST',
+      headers: { 'X-Api-Key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({ voice_id: voiceId, text, language: 'en', output_format: { encoding: 'mp3' } }),
+    });
+    const audio = Buffer.from(await response.arrayBuffer());
+    if (!response.ok) {
+      throw new Error(`speech for "${text.slice(0, 30)}…": ${response.status} ${audio.toString().slice(0, 300)}`);
     }
-    writeFileSync(clip, Buffer.from(await audio.arrayBuffer()));
+    writeFileSync(clip, audio);
   }
   return clip;
 };
