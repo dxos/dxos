@@ -16,7 +16,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
-import { SpaceId } from '@dxos/keys';
+import { SpaceId, URI } from '@dxos/keys';
 
 import * as HostProcessManager from './HostProcessManager.ts';
 
@@ -96,6 +96,8 @@ const makeHost = () => {
   };
   return { host, calls };
 };
+
+const CONVERSATION = URI.make('eid:BA25QRC2FWNUGWENQZ26MK5W6C64ZQPTC:01J00000000000000000000000');
 
 describe('HostProcessManager', () => {
   it.effect('spawns, submits and reads through the host, decoding what it answers', () =>
@@ -197,6 +199,23 @@ describe('HostProcessManager', () => {
         .pipe(Effect.exit);
       expect(exit._tag).toBe('Failure');
       expect(calls).toEqual([]);
+    }),
+  );
+
+  it.effect("passes on the conversation a spawn's environment names", () =>
+    Effect.gen(function* () {
+      const { host, calls } = makeHost();
+      yield* HostProcessManager.makeControl(host).spawn({
+        spaceId,
+        key: 'org.dxos.edge.process.coding-agent',
+        environment: { conversation: CONVERSATION },
+      });
+      expect(calls).toEqual([
+        {
+          method: 'spawn',
+          args: [{ key: 'org.dxos.edge.process.coding-agent', environment: { conversation: CONVERSATION } }],
+        },
+      ]);
     }),
   );
 
