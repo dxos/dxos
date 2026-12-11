@@ -179,6 +179,54 @@ const textOf = (prompt: Handoff['prompt']) =>
   typeof prompt === 'string' ? [prompt] : prompt.map((block) => (block._tag === 'text' ? block.text : ''));
 
 describe('MeetingParticipantProcess and the agent', () => {
+  it.live('a window ends only after a hand-off started during its drain is delivered', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      let subscriptions = 0;
+      const calls: CallsService.Client = {
+        ...fakeCalls(events),
+        transcript: () => Stream.suspend(() => (subscriptions++, Stream.fromQueue(events))),
+      };
+      // Each hand-off waits on its own gate, so the test decides when it is delivered.
+      const gates = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      const entered = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      const delivered: string[] = [];
+      const handoffs: Handoff[] = [];
+      const agent: Agent.ServiceApi = {
+        ...fakeAgent(handoffs, { current: yield* Deferred.make<void>() }),
+        submitPrompt: (_session, prompt) =>
+          Effect.gen(function* () {
+            const index = handoffs.length;
+            handoffs.push({ session: _session, prompt });
+            yield* Deferred.succeed(entered[index], undefined);
+            yield* Deferred.await(gates[index]);
+            delivered.push(textOf(prompt).at(-1) ?? '');
+          }),
+      };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const handle = yield* spawn(meeting, { listenWindowMs: 400 });
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai, first?', 0), line(BOB, 'Hm.', 1)]);
+        yield* Deferred.await(entered[0]).pipe(Effect.timeout('5 seconds'));
+        // Past the window's end: it is draining, waiting on the first hand-off, while the stream still listens.
+        yield* Effect.sleep('600 millis');
+        yield* Queue.offerAll(events, [line(BOB, 'Kai, second?', 2), line(ALICE, 'Ok.', 3)]);
+        yield* Effect.sleep('100 millis');
+        yield* Deferred.succeed(gates[0], undefined);
+        yield* Deferred.await(entered[1]).pipe(Effect.timeout('5 seconds'));
+        yield* Effect.sleep('300 millis');
+        // The second hand-off is still running, so the window has not ended and no next window listens yet.
+        expect(subscriptions).toBe(1);
+        yield* Deferred.succeed(gates[1], undefined);
+        yield* Effect.sleep('300 millis');
+        expect(subscriptions).toBe(2);
+        yield* handle.submitInput({ _tag: 'stop' });
+        expect(succeeded(yield* untilEnded(handle))).toBe(true);
+        expect(delivered).toEqual(['Kai, first?', 'Kai, second?']);
+      }).pipe(Effect.provide(makeLayer(calls, agent)));
+    }),
+  );
+
   it.live("hands a line that names Kai to the meeting's agent session, with where it came from", () =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
