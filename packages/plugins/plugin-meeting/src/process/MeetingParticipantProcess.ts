@@ -11,11 +11,16 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
+import { TrajectoryStore } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
 import * as StorageService from '@dxos/compute/StorageService';
+import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, Feed, Filter, Obj } from '@dxos/echo';
 import { EntityId, IdentityDid } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -23,6 +28,20 @@ import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Message, Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
+
+import * as Addressing from './Addressing.ts';
+import { ensureSession } from './meeting-session.ts';
+
+/**
+ * Records what the process did with a turn addressed to the agent as a status line in its trace, which the trace panel
+ * shows beside the session's own turn.
+ */
+const traceHandoff = (statusText: string) =>
+  Trace.write(Trace.CompleteBlock, {
+    messageId: EntityId.random(),
+    role: 'tool',
+    block: { _tag: 'status', statusText },
+  });
 
 /** One process per room: the app spawns it against the room's `Meeting`, which is also the spawn's target. */
 export const KEY = 'org.dxos.plugin.meeting.process.participant';
@@ -53,6 +72,12 @@ const WATCHDOG_MARGIN_MS = 60_000;
  * the agent socket.
  */
 export const ALARM_DELAY_MS = 1_000;
+
+/**
+ * Longest a window's end waits for its hand-offs: an agent that never answers must not keep the window, and with it the
+ * next window and a Stop, waiting; a hand-off still running then is interrupted and logged.
+ */
+const HANDOFF_WAIT = Duration.minutes(2);
 
 /** How often a listening alarm checks whether `stop` arrived, in another invocation. */
 const STOP_POLL_MS = 200;
@@ -128,20 +153,34 @@ export type Options = {
   alarmDelayMs?: number;
   /** How long an ending process waits to retry a failed append; {@link APPEND_RETRY_MS} unless a test shortens it. */
   appendRetryMs?: number;
+  /** How long an addressing speaker may pause; {@link Addressing.QUIET_MS} unless a test shortens it. */
+  quietMs?: number;
 };
 
 export const make = ({
   listenWindowMs = LISTEN_WINDOW_MS,
   alarmDelayMs = ALARM_DELAY_MS,
   appendRetryMs = APPEND_RETRY_MS,
+  quietMs = Addressing.QUIET_MS,
 }: Options = {}) =>
   Operation.makeDurable({
     key: KEY,
     name: 'Meeting participant',
     input: Input,
     output: Schema.Void,
-    types: [Meeting.Meeting, Transcript.Transcript, Feed.Feed, Message.Message],
+    // The agent session and its bindings are written when a line first addresses the agent.
+    types: [
+      Meeting.Meeting,
+      Transcript.Transcript,
+      Feed.Feed,
+      Message.Message,
+      Agent.Session,
+      Skill.Skill,
+      ...TrajectoryStore.types,
+    ],
     services: [Database.Service, CallsService.Contract],
+    // Lines that address the agent go to its session where the host serves agents; elsewhere the process only transcribes.
+    optionalServices: [Agent.Service],
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -155,6 +194,136 @@ export const make = ({
         const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
         const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
         const calls = yield* CallsService.Contract;
+        const agent = yield* Effect.serviceOption(Agent.Service);
+        const classify = Addressing.namedClassifier([Addressing.AGENT_NAME]);
+        /** One handoff at a time, so the first two turns of a meeting cannot each make a session. */
+        const handoffs = yield* Semaphore.make(1);
+        /** Held in memory: a turn not handed off when the host evicts the process is dropped, its lines kept in the feed. */
+        let addressing = Addressing.initial;
+        let quiet: Fiber.Fiber<void> | undefined;
+        /** The RealtimeKit meeting the current window listens to, which the agent's header names. */
+        let callMeetingId: CallsService.MeetingId | undefined;
+
+        /** Hands an addressed turn to the meeting's agent session, as the Discord intake hands a message to its chat. */
+        const handOff = Effect.fnUntraced(
+          function* (turn: Addressing.Turn) {
+            const said = `${Addressing.AGENT_NAME} addressed by ${turn.speaker}: "${turn.lines.map((line) => line.text).join(' ')}"`;
+            if (Option.isNone(agent) || callMeetingId === undefined) {
+              log.info('line addressed to the agent, but this host serves no agent', { speaker: turn.speaker });
+              yield* traceHandoff(`${said}; this host serves no agent, so it is only transcribed.`);
+              return;
+            }
+            const service = agent.value;
+            const session = yield* ensureSession(meeting);
+            const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
+              spaceId: Obj.getDatabase(meeting)?.spaceId,
+              meeting: Obj.getURI(meeting),
+              name: meeting.name,
+              callMeetingId,
+              agentName: Addressing.AGENT_NAME,
+            });
+            yield* service.open(session);
+            yield* service.submitPrompt(session, prompt, { sender, annotations });
+            yield* traceHandoff(`${said}; handed to session ${Obj.getURI(session)}.`);
+          },
+          (effect, turn) =>
+            effect.pipe(
+              handoffs.withPermits(1),
+              Effect.catchCause((cause) =>
+                Effect.gen(function* () {
+                  log.warn('handing a line to the agent failed', { cause: Cause.pretty(cause) });
+                  yield* traceHandoff(
+                    `Handing a line from ${turn.speaker} to ${Addressing.AGENT_NAME} failed: ${Cause.squash(cause)}`,
+                  );
+                }),
+              ),
+            ),
+        );
+
+        /** Hand-offs started and not yet awaited by a window's end. */
+        const inFlight = new Set<Fiber.Fiber<void>>();
+
+        /**
+         * Starts a hand-off on a fiber of its own, so ingesting the transcript never waits for the agent, and the stream
+         * fiber's interruption at a window's end cannot cut a hand-off short.
+         */
+        const startHandOff = (turn: Addressing.Turn) =>
+          Effect.forkDetach(handOff(turn)).pipe(Effect.tap((fiber) => Effect.sync(() => inFlight.add(fiber))));
+
+        /**
+         * Waits until no hand-off is in flight, including those started while it waits (a turn flushed during the drain):
+         * a window ends only after them, since the host may drop its invocation. One bound covers the whole drain.
+         */
+        const awaitHandOffs = Effect.gen(function* () {
+          const awaited: Fiber.Fiber<void>[] = [];
+          const drained = yield* Effect.gen(function* () {
+            while (inFlight.size > 0) {
+              const fibers = [...inFlight];
+              inFlight.clear();
+              awaited.push(...fibers);
+              yield* Fiber.awaitAll(fibers);
+            }
+          }).pipe(Effect.timeoutOption(HANDOFF_WAIT));
+          if (Option.isNone(drained)) {
+            log.warn('agent hand-offs still running at the window end; interrupting them');
+            const running = [...awaited, ...inFlight];
+            inFlight.clear();
+            yield* Effect.forEach(running, Fiber.interrupt, { discard: true });
+          }
+        });
+
+        /** Hands off the turn being collected, if any, now: its speaker went quiet, or the window is ending. */
+        const flushTurn = Effect.gen(function* () {
+          if (quiet !== undefined) {
+            const fiber = quiet;
+            quiet = undefined;
+            yield* Fiber.interrupt(fiber);
+          }
+          const { state, flushed } = Addressing.flush(addressing);
+          addressing = state;
+          if (flushed) {
+            yield* startHandOff(flushed);
+          }
+        });
+
+        /** Runs a line through the trigger filter; a turn another speaker ends is handed off at once. */
+        const observe = (line: Addressing.Line) =>
+          Effect.gen(function* () {
+            const { state, flushed } = Addressing.step(addressing, line, classify);
+            // An ignored line (the agent's own) changes nothing, so it must not restart the quiet timer either.
+            if (state === addressing && !flushed) {
+              return;
+            }
+            addressing = state;
+            if (flushed) {
+              yield* startHandOff(flushed);
+            }
+            yield* armQuiet;
+          });
+
+        /** (Re)starts the quiet timer for the turn being collected, if any; it hands the turn off when it fires. */
+        const armQuiet = Effect.gen(function* () {
+          if (quiet !== undefined) {
+            yield* Fiber.interrupt(quiet);
+            quiet = undefined;
+          }
+          if (addressing.turn !== undefined) {
+            quiet = yield* Effect.sleep(Duration.millis(quietMs)).pipe(
+              Effect.andThen(
+                // Uninterruptible, so a window ending now cannot drop a turn between taking it and starting its hand-off.
+                Effect.uninterruptible(
+                  Effect.suspend(() => {
+                    quiet = undefined;
+                    const result = Addressing.flush(addressing);
+                    addressing = result.state;
+                    return result.flushed ? startHandOff(result.flushed) : Effect.void;
+                  }),
+                ),
+              ),
+              Effect.forkChild,
+            );
+          }
+        });
 
         /**
          * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably.
@@ -201,6 +370,12 @@ export const make = ({
             yield* PendingCell.set([...(yield* PendingCell.get), accepted]);
             yield* SeenCell.set([...seen, key].slice(-SEEN_LIMIT));
             yield* appendPending;
+            if (CallsService.isTranscriptGap(event)) {
+              // Speech may be missing, so whatever the speaker said to the agent so far goes now.
+              yield* flushTurn;
+            } else {
+              yield* observe({ id: accepted.id, speaker: event.speaker, text: event.text, started: event.started });
+            }
           });
 
         /**
@@ -223,6 +398,9 @@ export const make = ({
          */
         const finish = (ending: { failure?: string } = {}) =>
           Effect.gen(function* () {
+            // A turn carried over from the last window, when Stop arrives between windows, still reaches the agent.
+            yield* flushTurn;
+            yield* awaitHandOffs;
             yield* appendPending;
             if ((yield* PendingCell.get).length > 0) {
               yield* EndingCell.set(ending);
@@ -243,23 +421,37 @@ export const make = ({
         const listenWindow = (meetingId: CallsService.MeetingId) =>
           Effect.gen(function* () {
             yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
+            callMeetingId = meetingId;
             const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
+            // A turn the last window carried over resumes its quiet timer here.
+            yield* armQuiet;
             const outcome = yield* Fiber.await(fiber).pipe(
               Effect.map((exit) => ({ _tag: 'ended' as const, exit })),
               Effect.raceFirst(awaitStop.pipe(Effect.as({ _tag: 'stopped' as const }))),
               Effect.timeoutOption(Duration.millis(listenWindowMs)),
             );
             if (Option.isNone(outcome) || outcome.value._tag === 'stopped') {
+              // The quiet timer dies with this invocation, so an open turn is handed off and its hand-off finishes
+              // while the stream still listens: speech meanwhile is transcribed, not lost to a socket parked too long.
+              yield* flushTurn;
+              yield* awaitHandOffs;
               // Interrupting the stream closes the agent's socket from the invocation that opened it.
               yield* Fiber.interrupt(fiber);
+              quiet = undefined;
               if (stopped) {
+                yield* flushTurn;
+                yield* awaitHandOffs;
                 yield* finish();
               } else {
+                // A turn opened since the drain carries into the next window, which starts at once: waiting on its
+                // hand-off here would keep the parked socket past its resume grace, losing the speech meanwhile.
                 yield* ctx.setAlarm(alarmDelayMs);
               }
               return;
             }
             const { exit } = outcome.value;
+            yield* flushTurn;
+            yield* awaitHandOffs;
             if (stopped || Exit.isSuccess(exit)) {
               yield* finish();
               return;

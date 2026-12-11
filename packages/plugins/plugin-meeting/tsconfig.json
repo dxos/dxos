@@ -38,6 +38,9 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/assistant"
+    },
+    {
       "path": "../../core/compute/compute"
     },
     {
@@ -99,6 +102,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../plugin-assistant"
     },
     {
       "path": "../plugin-calls"

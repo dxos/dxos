@@ -502,6 +502,11 @@ export type SubmitPromptOptions = {
   readonly sender?: PromptSender;
   /** The fork to send the prompt into; main when absent. */
   readonly thread?: Thread;
+  /**
+   * Typed metadata on where the prompt came from, copied into the appended message's `properties`, where tools read
+   * each value with `Annotation.getDictionary`.
+   */
+  readonly annotations?: Annotation.Dictionary;
 };
 
 /** Options for {@link open}: how the session's process is spawned. */

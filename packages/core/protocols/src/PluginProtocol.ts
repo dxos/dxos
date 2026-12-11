@@ -180,7 +180,12 @@ export type AgentVerbs = {
     args: [
       session: Uri,
       prompt: string | ContentJson,
-      options?: { sender?: { name?: string; identityDid?: string; email?: string }; thread?: string },
+      options?: {
+        sender?: { name?: string; identityDid?: string; email?: string };
+        thread?: string;
+        /** The encoded `Agent.SubmitPromptOptions.annotations`, copied into the appended message's `properties`. */
+        annotations?: Record<string, unknown>;
+      },
     ];
     result: null;
   };

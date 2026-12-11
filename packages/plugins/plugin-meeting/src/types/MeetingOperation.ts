@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Ref, Type } from '@dxos/echo';
-import { DXN } from '@dxos/keys';
+import { DXN, EntityId } from '@dxos/keys';
 import { Channel, Event } from '@dxos/types';
 
 import * as Meeting from './Meeting.ts';
@@ -93,3 +93,25 @@ export const Summarize = Operation.make({
   }),
   output: Schema.Void,
 }).pipe(Operation.visible);
+
+/**
+ * The meeting agent's reply: a line in the meeting's transcript feed, attributed to the agent, which every participant
+ * reads in the Transcript tab. The participant process never reads it back, so it cannot address the agent again.
+ */
+export const Reply = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.meeting.sendReply'),
+    name: 'Reply in meeting',
+    description: "Adds the agent's reply to the meeting's transcript, where everyone in the call reads it.",
+    icon: 'ph--chat-circle-text--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    meeting: Ref.Ref(Meeting.Meeting).annotate({ description: "The meeting: the header's `meeting` reference." }),
+    text: Schema.String.annotate({ description: 'The reply, as one or a few short spoken-style sentences.' }),
+    replyTo: Schema.optional(EntityId.annotate({ description: "The line answered: the header's `line`." })),
+  }),
+  output: Schema.Struct({
+    line: EntityId.annotate({ description: 'The id of the transcript line the reply became.' }),
+  }),
+});
