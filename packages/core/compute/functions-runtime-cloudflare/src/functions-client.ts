@@ -94,7 +94,7 @@ export const createClientFromEnv = async (env: any): Promise<FunctionsClient> =>
   const client = new FunctionsClient({
     dataService: env.DATA_SERVICE,
     queueService: env.QUEUE_SERVICE,
-    functionsAiService: env.FUNCTIONS_AI_SERVICE,
+    functionsAiService: env.AI_SERVICE,
   });
   await client.open();
   return client;

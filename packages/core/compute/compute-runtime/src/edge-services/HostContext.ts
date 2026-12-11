@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
 
 import { type OpaqueToolkit } from '@dxos/ai';
 import { type DatabaseImpl, type EchoClient } from '@dxos/echo-client';
@@ -32,7 +33,7 @@ export class SpaceDatabase extends Context.Service<SpaceDatabase, { readonly db:
   '@dxos/compute-runtime/HostContext/SpaceDatabase',
 ) {}
 
-/** The model provider proxy (`FUNCTIONS_AI_SERVICE`). */
+/** The model provider proxy (`AI_SERVICE`). */
 export class AiProxy extends Context.Service<AiProxy, EdgeFunctionEnv.FunctionsAiService>()(
   '@dxos/compute-runtime/HostContext/AiProxy',
 ) {}
@@ -72,9 +73,18 @@ export class Abort extends Context.Service<Abort, { readonly signal: AbortSignal
 ) {}
 
 /** The agent session the call works for, served by the EDGE process that hosts it. */
-export class AgentSession extends Context.Service<AgentSession, PluginProtocol.AgentSession>()(
-  '@dxos/compute-runtime/HostContext/AgentSession',
+export class AgentService extends Context.Service<AgentService, PluginProtocol.AgentService>()(
+  '@dxos/compute-runtime/HostContext/AgentService',
 ) {}
+
+/**
+ * EDGE's process manager in the call's space, as the broker serves it (`Process.ManagerService`'s key), each method one
+ * call to EDGE: what the bundle's `Agent.Service` drives the processes of its sessions through (EDGE spec D-24).
+ */
+export class ProcessManagerHost extends Context.Service<
+  ProcessManagerHost,
+  Readonly<Record<string, (...args: readonly unknown[]) => Effect.Effect<unknown, Error>>>
+>()('@dxos/compute-runtime/HostContext/ProcessManagerHost') {}
 
 /** Brings the call's documents up to date with EDGE, after another call may have written them. */
 export class WorkingSetRefresh extends Context.Service<WorkingSetRefresh, { readonly refresh: () => Promise<void> }>()(
@@ -96,7 +106,7 @@ export type ConnectionTags =
   | TraceWriter
   | Toolkits;
 
-export type CallTags = Space | Abort | AgentSession | WorkingSetRefresh;
+export type CallTags = Space | Abort | AgentService | ProcessManagerHost | WorkingSetRefresh;
 
 /** Adds `value` under `tag` unless it is undefined. */
 export const addIf = <Self, Shape>(
