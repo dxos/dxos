@@ -22,7 +22,7 @@ import { Message } from '@dxos/types';
 import { Meeting } from '#types';
 
 import { ensureSession } from '../../process/meeting-session.ts';
-import { type DemoCall, type Scene } from './call.ts';
+import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
 import { type Demo, type DemoArgs, HUB_URL, demoConfig, isOnline } from './demo.ts';
 import { makeRealCall } from './real-call.ts';
 import { AGENT_NAME, type Job, MEETING_NAME, SPEAKERS } from './script.ts';
@@ -41,6 +41,8 @@ export type DemoState = {
   scene?: Scene;
   /** Who is speaking while the call plays. */
   speaking: string;
+  /** The call's fake speakers and where each one's process is. */
+  speakers: readonly SpeakerState[];
   /** Plays the call; called from a click, which is what lets the browser play sound. */
   play: () => Promise<void>;
 };
@@ -95,6 +97,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
   const [status, setStatus] = useState<DemoStatus>('seeding');
   const [scene, setScene] = useState<Scene>();
   const [speaking, setSpeaking] = useState('');
+  const [speakers] = useState<readonly SpeakerState[]>([]);
   // Guards against re-entry while the create is in flight across re-renders.
   const started = useRef(false);
   const abort = useRef<AbortController>(undefined);
@@ -257,5 +260,5 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     [call],
   );
 
-  return { status, scene, speaking, play };
+  return { status, scene, speaking, speakers, play };
 };

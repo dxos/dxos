@@ -34,6 +34,21 @@ export type Scene = {
   media?: string;
 };
 
+/** Where a fake speaker's process is: not yet started, joining the call, in it, saying a line, gone, or failed. */
+export type SpeakerStatus = 'idle' | 'joining' | 'live' | 'speaking' | 'left' | 'failed';
+
+/** One fake speaker of the call, as the call simulator shows it. */
+export type SpeakerState = {
+  /** The speaker's key in the script. */
+  id: string;
+  name: string;
+  status: SpeakerStatus;
+  /** The process that plays the speaker, once it is spawned. */
+  processId?: string;
+  /** Why the speaker failed, or what it is waiting for. */
+  detail?: string;
+};
+
 /**
  * The call behind the demo: who is in it, how their speech becomes the transcription the meeting's participant process
  * reads, and where that process is started. The story drives it and knows nothing else about the call, so the same
