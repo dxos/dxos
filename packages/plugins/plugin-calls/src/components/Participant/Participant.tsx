@@ -3,13 +3,17 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { memo, useMemo } from 'react';
+import * as Atom from 'effect/reactivity/Atom';
+import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as UiHooks from '@dxos/react-ui/Hooks';
+import { toLocalizedString } from '@dxos/ui-types';
 
 import { CallsCapabilities, CallsService } from '#types';
 
 import { type UserState } from '../../calls/index.ts';
+import { CallsNamespace } from '../../namespace.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 import { AgentAvatar } from './AgentAvatar.tsx';
@@ -17,6 +21,7 @@ import { AgentAvatar } from './AgentAvatar.tsx';
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
 export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGridItemProps<UserState>) => {
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const call = Hooks.useCapability(CallsCapabilities.Manager);
   const self = useAtomValue(call.selfAtom);
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
@@ -24,6 +29,23 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
   const isSelf = self !== undefined && user.id.startsWith(self.id);
   const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
+  const silenced = useAtomValue(call.silencedAtom).has(user.id);
+  const handleSilence = useCallback(() => call.setSilenced(user.id, !silenced), [call, user.id, silenced]);
+  const statusProviders = Hooks.useCapabilities(CallsCapabilities.ParticipantStatus);
+  const statusAtom = useMemo(
+    () =>
+      Atom.make((get) => {
+        for (const provider of statusProviders) {
+          const status = get(provider.status(user.id));
+          if (status) {
+            return status;
+          }
+        }
+        return undefined;
+      }),
+    [statusProviders, user.id],
+  );
+  const status = useAtomValue(statusAtom);
 
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
@@ -56,14 +78,23 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
     <ResponsiveGridItem
       {...props}
       item={user}
-      name={user.name}
+      name={isSelf && user.name ? t('self-name.label', { name: user.name }) : user.name}
       self={isSelf}
       screenshare={isScreenshare && participantVideo}
       video={participantVideo}
       // The agent only listens, so a mute badge on it says nothing.
       mute={!agent && !user.tracks?.audioEnabled}
       wave={user.raisedHand}
+      // A screen is not the participant, so only the camera tile says what they are doing.
+      status={
+        status && !isScreenshare
+          ? { id: status.id, label: toLocalizedString(status.label, t), active: status.active }
+          : undefined
+      }
       speaking={user.speaking}
+      silenced={silenced}
+      // A screen has no sound of its own, and the local user's is never played back.
+      onSilence={isSelf || isScreenshare ? undefined : handleSilence}
       debug={debug}
     >
       {agent ? (

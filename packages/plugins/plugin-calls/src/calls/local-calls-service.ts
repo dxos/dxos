@@ -52,8 +52,8 @@ const joinedMeeting = (session: RealtimeKitSessionApi, meetingId: string): Realt
  * transcript of the meeting the device's SDK session is in.
  */
 export const makeLocalCallsService = ({ client, session }: LocalCallsServiceOptions): CallsService.Client => ({
-  joinRoom: ({ roomId, deviceKey }) =>
-    callEdge((ctx) => client().joinCallRoom(ctx, { roomId, deviceKey })).pipe(
+  joinRoom: ({ roomId, deviceKey, guestName }) =>
+    callEdge((ctx) => client().joinCallRoom(ctx, { roomId, deviceKey, guestName })).pipe(
       Effect.map(({ meetingId, authToken }) => ({
         roomId,
         meetingId: CallsService.MeetingId.make(meetingId),

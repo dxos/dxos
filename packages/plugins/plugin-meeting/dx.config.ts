@@ -47,16 +47,20 @@ const config: Plugin.PluginConfig = Plugin.config({
       {
         // Call manager read optionally in the body (absence-guarded atom) — see plugin-thread's note.
         requires: [MeetingCapabilities.State, Capabilities.OperationInvoker],
+        // It reads the meeting state, which only the app has (see `MeetingState`).
+        environments: ['browser', 'node', 'tauri'],
       },
     ),
     Capability.lazyModule(
       'CallExtension',
       {
         requires: [MeetingCapabilities.State, CallsCapabilities.Manager],
-        provides: [],
+        provides: [CallsCapabilities.ParticipantStatus],
         // The module subscribes to the call manager, which rides the client-initialized event, so the two
         // features starting is not enough for the pull to find it.
         activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        // It needs the app's meeting state and plays cues, neither of which EDGE's plugin host has.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/call-extension.ts', { with: { type: 'module-url' } }),
     ),
@@ -80,6 +84,8 @@ const config: Plugin.PluginConfig = Plugin.config({
         requires: [Capabilities.AtomRegistry],
         provides: [MeetingCapabilities.State],
         activatesOn: MeetingEvents.Start,
+        // The app's meeting state needs the app's atom registry, which EDGE's plugin host does not provide.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
@@ -99,6 +105,9 @@ const config: Plugin.PluginConfig = Plugin.config({
       roles: [AppSurface.Article],
     }),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
+    AppCapability.skillDefinition(
+      () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
   ],
 });

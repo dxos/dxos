@@ -152,6 +152,21 @@ describe('CallManager', () => {
     await manager.close();
   });
 
+  test('silencing a participant is kept per participant and undone by unsilencing', async ({ expect }) => {
+    const { manager, registry } = await setup();
+    const silenced = () => [...registry.get(manager.silencedAtom)];
+    expect(silenced()).toEqual([]);
+
+    manager.setSilenced('bob', true);
+    manager.setSilenced('carol', true);
+    expect(silenced()).toEqual(['bob', 'carol']);
+
+    manager.setSilenced('bob', false);
+    expect(silenced()).toEqual(['carol']);
+
+    await manager.close();
+  });
+
   test("moves to the room's oldest meeting when two devices raced into an empty room", async ({ expect }) => {
     const { manager, joins } = await setup({ roomMeeting: 'meeting-oldest' });
     manager.setRoomId(ROOM_ID);

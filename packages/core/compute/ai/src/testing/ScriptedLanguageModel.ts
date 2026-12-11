@@ -52,7 +52,17 @@ const ZERO_USAGE = { inputTokens: { total: 0 }, outputTokens: { total: 0 } } as 
 export type ScriptedPart =
   | { readonly _tag: 'text'; readonly text: Deferred<string> }
   | { readonly _tag: 'reasoning'; readonly text: Deferred<string> }
-  | { readonly _tag: 'toolCall'; readonly name: string; readonly input: unknown; readonly id?: string };
+  | { readonly _tag: 'toolCall'; readonly name: string; readonly input: unknown; readonly id?: string }
+  | ProviderToolCallPart;
+
+/** A call the provider ran itself, with what it returned: both arrive in the model's own response. */
+type ProviderToolCallPart = {
+  readonly _tag: 'providerToolCall';
+  readonly name: string;
+  readonly input: unknown;
+  readonly result: unknown;
+  readonly id?: string;
+};
 
 /**
  * A value worked out when the turn is emitted, from the request it answers: a script is fixed before the session
@@ -64,7 +74,8 @@ export type Deferred<T> = T | ((request: ScriptedRequest) => T);
 type ResolvedPart =
   | { readonly _tag: 'text'; readonly text: string }
   | { readonly _tag: 'reasoning'; readonly text: string }
-  | { readonly _tag: 'toolCall'; readonly name: string; readonly input: unknown; readonly id?: string };
+  | { readonly _tag: 'toolCall'; readonly name: string; readonly input: unknown; readonly id?: string }
+  | ProviderToolCallPart;
 
 /**
  * One model call's worth of output: either a list of parts to emit, or a failure to simulate a
@@ -115,6 +126,19 @@ export const toolCall = (name: string, input: unknown, id?: string): ScriptedPar
   id,
 });
 
+/**
+ * Scripts a call to a provider-defined tool (e.g. Anthropic web search) that the provider ran server-side: the turn
+ * carries the call and its `result`, both marked provider-executed, so no local handler runs and the call does not
+ * make the turn finish on `tool-calls`. `name` is the tool's name in the toolkit; `result` is its encoded success value.
+ */
+export const providerToolCall = (name: string, input: unknown, result: unknown, id?: string): ScriptedPart => ({
+  _tag: 'providerToolCall',
+  name,
+  input,
+  result,
+  id,
+});
+
 const isFailure = (turn: ScriptedTurn): turn is { readonly fail: AiError.AiError } => 'fail' in turn;
 
 const resolve = <T>(value: Deferred<T>, request: ScriptedRequest): T =>
@@ -124,9 +148,11 @@ const resolve = <T>(value: Deferred<T>, request: ScriptedRequest): T =>
 const resolvePart = (part: ScriptedPart, request: ScriptedRequest): ResolvedPart =>
   part._tag === 'toolCall'
     ? { ...part, input: typeof part.input === 'function' ? part.input(request) : part.input }
-    : part._tag === 'text'
-      ? { _tag: 'text', text: resolve(part.text, request) }
-      : { _tag: 'reasoning', text: resolve(part.text, request) };
+    : part._tag === 'providerToolCall'
+      ? part
+      : part._tag === 'text'
+        ? { _tag: 'text', text: resolve(part.text, request) }
+        : { _tag: 'reasoning', text: resolve(part.text, request) };
 
 /**
  * The request a routing predicate inspects: the flattened system prompt, the concatenated text
@@ -198,8 +224,20 @@ const toRoutes = (script: readonly ScriptedTurn[] | readonly ScriptedRoute[]): r
 const finishReasonFor = (parts: readonly { readonly _tag: string }[]): Response.FinishReason =>
   parts.some((part) => part._tag === 'toolCall') ? 'tool-calls' : 'stop';
 
-const toolCallId = (part: Extract<ResolvedPart, { _tag: 'toolCall' }>, turnIndex: number, partIndex: number): string =>
-  part.id ?? `toolu_${turnIndex}_${partIndex}`;
+const toolCallId = (
+  part: Extract<ResolvedPart, { _tag: 'toolCall' | 'providerToolCall' }>,
+  turnIndex: number,
+  partIndex: number,
+): string => part.id ?? `${part._tag === 'providerToolCall' ? 'srvtoolu' : 'toolu'}_${turnIndex}_${partIndex}`;
+
+/** A provider-executed call and its result, as the Anthropic adapter emits a `server_tool_use` block and its result block. */
+const providerToolParts = (
+  part: ProviderToolCallPart,
+  id: string,
+): [Response.ToolCallPartEncoded, Response.ToolResultPartEncoded] => [
+  { type: 'tool-call', id, name: part.name, params: part.input, providerExecuted: true },
+  { type: 'tool-result', id, name: part.name, isFailure: false, result: part.result, providerExecuted: true },
+];
 
 const responseMetadata = (turnIndex: number): Response.ResponseMetadataPartEncoded => ({
   type: 'response-metadata',
@@ -234,6 +272,12 @@ const encodeStreamTurn = (
       out.push({ type: 'reasoning-start', id });
       out.push({ type: 'reasoning-delta', id, delta: part.text });
       out.push({ type: 'reasoning-end', id });
+    } else if (part._tag === 'providerToolCall') {
+      const id = toolCallId(part, turnIndex, partIndex);
+      out.push({ type: 'tool-params-start', id, name: part.name, providerExecuted: true });
+      out.push({ type: 'tool-params-delta', id, delta: JSON.stringify(part.input) });
+      out.push({ type: 'tool-params-end', id });
+      out.push(...providerToolParts(part, id));
     } else {
       const id = toolCallId(part, turnIndex, partIndex);
       out.push({ type: 'tool-params-start', id, name: part.name });
@@ -268,6 +312,8 @@ const encodeTurn = (
       out.push({ type: 'text', text: part.text });
     } else if (part._tag === 'reasoning') {
       out.push({ type: 'reasoning', text: part.text });
+    } else if (part._tag === 'providerToolCall') {
+      out.push(...providerToolParts(part, toolCallId(part, turnIndex, partIndex)));
     } else {
       out.push({
         type: 'tool-call',

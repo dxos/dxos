@@ -1,2 +1,4 @@
 static/icons.svg
 debug-storybook.log
+# Demo tracks rendered locally by plugin-meeting autocue/product-demo-tracks.mjs --local.
+static/product-demo/

@@ -19,6 +19,7 @@
         { "include": "#comment-line" },
         { "include": "#block-scalar" },
         { "include": "#list-item" },
+        { "include": "#op-signature" },
         { "include": "#field" },
         { "include": "#inline" }
       ]
@@ -75,7 +76,11 @@
         "4": { "name": "punctuation.separator.key-value.mdl" }
       },
       "end": "$",
-      "patterns": [{ "include": "#type-expression" }, { "include": "#inline" }]
+      "patterns": [
+        { "include": "#record-type-expression" },
+        { "include": "#type-expression" },
+        { "include": "#inline" }
+      ]
     },
     "type-expression": {
       "comment": "A value made only of type atoms joined by `|` is a type expression; anything else is prose, so capitalised words in a sentence are not painted as types.",
@@ -90,6 +95,7 @@
         { "match": "\\.\\.", "name": "keyword.operator.range.mdl" },
         { "match": "[<>]", "name": "punctuation.definition.generic.mdl" },
         { "include": "#string" },
+        { "include": "#primitive-type" },
         {
           "match": "\\b(?:Prose|Identifier|URI|NSID|SemVer|Boolean|TypeExpr|FieldMap|UnionList|ProseList|GivenList|StepList|CodeBlock|ExtRef|TagList|RefList|Date|ActorRef|UserRef|String|Number|Expr|OpInvocation)\\b",
           "name": "support.type.primitive.mdl"
@@ -100,6 +106,87 @@
         { "match": "\\b\\d+(?:\\.\\d+)*\\b", "name": "constant.numeric.mdl" },
         { "match": "\\b[A-Z][\\w]*\\b", "name": "entity.name.type.mdl" },
         { "match": "[a-z][\\w.-]*", "name": "constant.other.literal.mdl" }
+      ]
+    },
+    "op-signature": {
+      "comment": "An op of a service or component: `name[?][(params)] → ReturnType`. Only a line that reaches an arrow after the name and its parameter list is a signature, so prose is left alone.",
+      "begin": "^[ \\t]+([A-Za-z_][\\w-]*)(\\?)?(?=(?:\\(.*\\))?[ \\t]*(?:→|->))",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.mdl" },
+        "2": { "name": "keyword.operator.optional.mdl" }
+      },
+      "end": "$",
+      "name": "meta.signature.mdl",
+      "patterns": [{ "include": "#parameters" }, { "include": "#return-type" }]
+    },
+    "parameters": {
+      "begin": "\\G\\(",
+      "beginCaptures": { "0": { "name": "punctuation.definition.parameters.begin.mdl" } },
+      "end": "\\)",
+      "endCaptures": { "0": { "name": "punctuation.definition.parameters.end.mdl" } },
+      "name": "meta.parameters.mdl",
+      "patterns": [
+        { "include": "#record-type" },
+        {
+          "match": "([A-Za-z_][\\w-]*)(\\?)?[ \\t]*(:)",
+          "captures": {
+            "1": { "name": "variable.parameter.mdl" },
+            "2": { "name": "keyword.operator.optional.mdl" },
+            "3": { "name": "punctuation.separator.key-value.mdl" }
+          }
+        },
+        { "include": "#type-atom" }
+      ]
+    },
+    "return-type": {
+      "begin": "(→|->)",
+      "beginCaptures": { "1": { "name": "storage.type.function.arrow.mdl" } },
+      "end": "(?=$)",
+      "contentName": "meta.return-type.mdl",
+      "patterns": [{ "include": "#comment-trailing" }, { "include": "#record-type" }, { "include": "#type-atom" }]
+    },
+    "record-type-expression": {
+      "comment": "A field value that is a record type, `{ key[?]: Type, ... }`, as an op's `output:` often is.",
+      "begin": "\\G(?=[ \\t]*\\{.*\\}(?:\\[\\])?[ \\t]*(?:[ \\t]#.*)?$)",
+      "end": "(?=$)",
+      "patterns": [{ "include": "#comment-trailing" }, { "include": "#record-type" }, { "include": "#type-atom" }]
+    },
+    "record-type": {
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.definition.record.begin.mdl" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.definition.record.end.mdl" } },
+      "name": "meta.record-type.mdl",
+      "patterns": [
+        { "include": "#record-type" },
+        {
+          "match": "([A-Za-z_][\\w-]*)(\\?)?[ \\t]*(:)",
+          "captures": {
+            "1": { "name": "variable.other.property.mdl" },
+            "2": { "name": "keyword.operator.optional.mdl" },
+            "3": { "name": "punctuation.separator.key-value.mdl" }
+          }
+        },
+        { "include": "#type-atom" }
+      ]
+    },
+    "primitive-type": {
+      "match": "\\b(?:string|number|boolean|bool|bigint|symbol|object|void|unknown|any|never|null|undefined)\\b",
+      "name": "support.type.primitive.mdl"
+    },
+    "type-atom": {
+      "comment": "One token of a type in a signature or record; no prose reaches here, so every identifier is a type.",
+      "patterns": [
+        { "include": "#string" },
+        { "match": "\\[\\]", "name": "storage.modifier.array.mdl" },
+        { "match": "\\|", "name": "keyword.operator.union.mdl" },
+        { "match": "\\?", "name": "keyword.operator.optional.mdl" },
+        { "match": "[<>]", "name": "punctuation.definition.generic.mdl" },
+        { "match": ",", "name": "punctuation.separator.comma.mdl" },
+        { "include": "#primitive-type" },
+        { "match": "\\b(?:true|false)\\b", "name": "constant.language.boolean.mdl" },
+        { "match": "\\b\\d+(?:\\.\\d+)*\\b", "name": "constant.numeric.mdl" },
+        { "match": "[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*", "name": "entity.name.type.mdl" }
       ]
     },
     "list": {

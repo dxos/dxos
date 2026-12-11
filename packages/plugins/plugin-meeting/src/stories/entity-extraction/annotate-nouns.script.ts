@@ -1,0 +1,513 @@
+//
+// Copyright 2026 DXOS.org
+//
+/* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
+
+import * as Cause from 'effect/Cause';
+import type * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+
+import { AiService } from '@dxos/ai';
+import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { Database, DXN, EID, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { MemoryService } from '@dxos/echo-memory';
+import { Cursor } from '@dxos/link';
+import { Pipeline, Source, Stage } from '@dxos/pipeline';
+import {
+  DEFAULT_INDEX_BATCH_SIZE,
+  type ExtractDocument,
+  FactStore,
+  FactStoreMemory,
+  type KnownEntity,
+  indexFactsBatch,
+} from '@dxos/pipeline-rdf';
+import { type ContentBlock, Message, Organization, Person } from '@dxos/types';
+
+// The foreign key plugin-meeting puts on the agent session it makes for a meeting.
+const MEETING_SESSION_SOURCE = 'org.dxos.plugin.meeting.session';
+
+// An agent session's type, by name: a script cannot import the schema.
+const AGENT_SESSION = DXN.make('org.dxos.type.assistant.chat');
+
+// The kinds of object a speaker says by title, by name as above; of two kinds that share a title the earlier is meant.
+const TITLED = ['org.dxos.type.document', 'org.dxos.type.project', 'org.dxos.type.drawing', 'org.dxos.type.sheet'].map(
+  (name) => DXN.make(name),
+);
+
+// Transcript messages per page: their annotations are appended and the Cursor advanced after each one.
+const PAGE = 10;
+
+// Capitalized words that open a sentence or a clause without naming anything.
+const STOP_WORDS = new Set([
+  'A',
+  'An',
+  'And',
+  'Are',
+  'But',
+  'He',
+  'I',
+  'If',
+  'It',
+  'No',
+  'Or',
+  'She',
+  'So',
+  'That',
+  'The',
+  'They',
+  'This',
+  'We',
+  'Yes',
+  'You',
+]);
+
+// Runs of capitalized words ("Okapi Payments", "Lucía Ferreira"); letters outside ASCII count, so accents do not split a name.
+const PROPER_NOUN = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*/gu;
+
+// Words of an organization's name that do not tell it apart, so none of them names it alone.
+const GENERIC_WORDS = new Set([
+  'analytics',
+  'and',
+  'bank',
+  'biotech',
+  'co',
+  'company',
+  'corp',
+  'data',
+  'energy',
+  'freight',
+  'games',
+  'group',
+  'health',
+  'inc',
+  'insurance',
+  'labs',
+  'llc',
+  'ltd',
+  'media',
+  'of',
+  'payments',
+  'retail',
+  'robotics',
+  'the',
+]);
+
+/** Lowercase, without accents, a possessive or punctuation, so "Lucía's" and "lucia" compare equal. */
+export const normalizeName = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Edits (insert, delete, substitute, swap two neighbours) that turn one string into the other. */
+const editDistance = (left: string, right: string): number => {
+  const rows = Array.from({ length: left.length + 1 }, (_, row) =>
+    Array.from({ length: right.length + 1 }, (_, column) => (row === 0 ? column : column === 0 ? row : 0)),
+  );
+  for (let row = 1; row <= left.length; row++) {
+    for (let column = 1; column <= right.length; column++) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      rows[row][column] = Math.min(
+        rows[row - 1][column] + 1,
+        rows[row][column - 1] + 1,
+        rows[row - 1][column - 1] + cost,
+      );
+      if (row > 1 && column > 1 && left[row - 1] === right[column - 2] && left[row - 2] === right[column - 1]) {
+        rows[row][column] = Math.min(rows[row][column], rows[row - 2][column - 2] + 1);
+      }
+    }
+  }
+  return rows[left.length][right.length];
+};
+
+/** The misspelling a name of this length tolerates: none for a short one, where one edit makes another word. */
+const tolerance = (alias: string): number => (alias.length < 5 ? 0 : alias.length < 9 ? 1 : 2);
+
+/** One way a transcript may say an entity's name; `strict` is one a misspelling does not reach. */
+type Alias<T> = { entity: T; alias: string; acronym: boolean; strict?: boolean };
+
+/** What a quote names: one entity, several (so none is linked), or nothing the space knows. */
+export type NameMatch<T> =
+  | { _tag: 'match'; entity: T; exact: boolean }
+  | { _tag: 'ambiguous'; entities: readonly T[] }
+  | { _tag: 'none' };
+
+/** The aliases of a person: their full name and, for a name of several words, each word alone. */
+export const personAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const full = normalizeName(name);
+  const words = full.split(' ');
+  return [full, ...(words.length > 1 ? words : [])].map((alias) => ({ entity, alias, acronym: false }));
+};
+
+/** The aliases of an organization: its full name, each word that tells it apart, and the initials of a longer name. */
+export const organizationAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const full = normalizeName(name);
+  const words = full.split(' ');
+  const distinct = words.length > 1 ? words.filter((word) => word.length >= 3 && !GENERIC_WORDS.has(word)) : [];
+  return [
+    { entity, alias: full, acronym: false },
+    ...distinct.map((alias) => ({ entity, alias, acronym: false })),
+    ...(words.length > 2 ? [{ entity, alias: words.map((word) => word[0]).join(''), acronym: true }] : []),
+  ];
+};
+
+/** The alias of an agent's session: the agent's name, which opens the session's ("Kai in Q3 revenue review"). */
+export const sessionAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const [agent] = normalizeName(name).split(' ');
+  return agent ? [{ entity, alias: agent, acronym: false }] : [];
+};
+
+/**
+ * The aliases of a titled object, most telling first: its whole title, then each word the title writes in capitals
+ * ("ECHO" of "ECHO design"). Neither is matched by a misspelling, since a title is often an everyday word ("Review").
+ */
+export const titleAliases = <T>(entity: T, title: string): [Alias<T>[], Alias<T>[]] => {
+  const full = normalizeName(title);
+  const capitals = [...new Set(title.split(/[^\p{L}\p{N}]+/u).filter((word) => /^\p{Lu}{2,}$/u.test(word)))]
+    .map(normalizeName)
+    .filter((word) => word !== full);
+  return full.length === 0
+    ? [[], []]
+    : [
+        [{ entity, alias: full, acronym: false, strict: true }],
+        capitals.map((alias) => ({ entity, alias, acronym: true, strict: true })),
+      ];
+};
+
+/**
+ * Finds the entity a quote names: an alias spelt the same once accents, case and a possessive are set aside, else the
+ * aliases nearest in spelling within {@link tolerance}. Initials match only a quote written in capitals ("MHD").
+ */
+export const matchName = <T>(aliases: readonly Alias<T>[], quote: string): NameMatch<T> => {
+  const name = normalizeName(quote);
+  // Without its possessive, so "MHD's" reads as initials as "MHD" does.
+  const capitals = /^\p{Lu}{2,}$/u.test(quote.trim().replace(/['’]s$/u, ''));
+  const candidates = aliases.filter(({ acronym }) => !acronym || capitals);
+  const pick = (found: readonly Alias<T>[], exact: boolean): NameMatch<T> | undefined => {
+    const entities = [...new Set(found.map(({ entity }) => entity))];
+    return entities.length === 1
+      ? { _tag: 'match', entity: entities[0], exact }
+      : entities.length > 1
+        ? { _tag: 'ambiguous', entities }
+        : undefined;
+  };
+  const exact = pick(
+    candidates.filter(({ alias }) => alias === name),
+    true,
+  );
+  if (exact) {
+    return exact;
+  }
+  const scored = candidates
+    .filter(({ acronym, strict }) => !acronym && !strict)
+    .map((alias) => ({ alias, distance: editDistance(alias.alias, name) }))
+    .filter(({ alias, distance }) => distance <= tolerance(alias.alias));
+  const nearest = Math.min(...scored.map(({ distance }) => distance));
+  return (
+    pick(
+      scored.filter(({ distance }) => distance === nearest).map(({ alias }) => alias),
+      false,
+    ) ?? { _tag: 'none' }
+  );
+};
+
+/**
+ * Finds what a noun names: a person, an organization or an agent first, else the one object titled so. `initial` marks
+ * one word opening a sentence, which names a title only when capitals alone do not explain its spelling ("DXOS").
+ */
+export const matchNoun = <T>(
+  names: readonly Alias<T>[],
+  titles: readonly (readonly Alias<T>[])[],
+  quote: string,
+  initial = false,
+): NameMatch<T> => {
+  const named = matchName(names, quote);
+  if (named._tag !== 'none' || (initial && !/\p{Lu}.*\p{Lu}/u.test(quote))) {
+    return named;
+  }
+  for (const tier of titles) {
+    const titled = matchName(tier, quote);
+    if (titled._tag !== 'none') {
+      return titled;
+    }
+  }
+  return named;
+};
+
+/** A noun's span; `initial` marks one word opening a sentence, whose capital says nothing about whether it is a name. */
+type Span = Omit<ContentBlock.Annotation, '_tag' | 'reference'> & { initial: boolean };
+
+/** The proper nouns of each transcript block of a message, with their offsets in the block's `text`. */
+const extractNouns = (message: Message.Message): Span[] =>
+  message.blocks.flatMap((block, index) => {
+    if (block._tag !== 'transcript') {
+      return [];
+    }
+    return Array.from(block.text.matchAll(PROPER_NOUN)).flatMap((match) => {
+      // A sentence-initial stop word ("The Okapi fix") is dropped from the run, not the whole run.
+      const words = match[0].split(/\s+/);
+      const skip = STOP_WORDS.has(words[0]) ? words[0].length + (match[0].length - match[0].trimStart().length) : 0;
+      const quote = match[0].slice(skip).trimStart();
+      if (quote.length === 0 || STOP_WORDS.has(quote)) {
+        return [];
+      }
+      const start = (match.index ?? 0) + match[0].indexOf(quote, skip);
+      const initial = !quote.includes(' ') && /(^|[.!?]\s+)$/.test(block.text.slice(0, start));
+      return [
+        {
+          message: Ref.make(message),
+          block: index,
+          start,
+          end: start + quote.length,
+          quote,
+          kind: 'proper-noun' as const,
+          initial,
+        },
+      ];
+    });
+  });
+
+/** The transcript text of a message, a block per line. */
+const transcriptText = (message: Message.Message): string =>
+  message.blocks.flatMap((block) => (block._tag === 'transcript' ? [block.text] : [])).join('\n');
+
+/** What the extractor reads of a transcript message; facts cite the message's URI, and the speaker by `agent`. */
+const transcriptDocument = (message: Message.Message, agent?: string): ExtractDocument => ({
+  text: transcriptText(message),
+  source: Obj.getURI(message),
+  ...(message.sender.name && { author: message.sender.name }),
+  ...(agent && { agent }),
+  date: message.created,
+});
+
+/** A service of the run's own context, else of its process's broker; none when neither serves it. */
+const optionalService = <Tag extends Context.Key<any, any>>(tag: Tag) =>
+  Effect.gen(function* () {
+    const own = yield* Effect.serviceOption(tag);
+    const broker = yield* Effect.serviceOption(ServiceBroker.ServiceBroker);
+    return Option.isSome(own) || Option.isNone(broker)
+      ? own
+      : yield* ServiceBroker.get(tag).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, broker.value),
+          Effect.option,
+        );
+  });
+
+const AnnotateNouns = Operation.make({
+  meta: { key: DXN.make('com.example.operation.annotateNouns'), name: 'Annotate nouns' },
+  // The routine binds its position Cursor as `cursor` and the transcript feed as `feed`.
+  input: Source.Input.mapFields((fields) => ({
+    ...fields,
+    cursor: Schema.optional(Ref.Ref(Cursor.Cursor)),
+    feed: Ref.Ref(Feed.Feed),
+    // Opt-in, since each new transcript line then costs a model request.
+    facts: Schema.optional(Schema.Boolean),
+  })),
+  output: Schema.Struct({ read: Schema.Number, annotated: Schema.Number, extracted: Schema.Number }),
+  services: [Database.Service],
+  // A deployed function's database knows only the types it declares, and the script writes the Cursor.
+  types: [Cursor.Cursor],
+});
+
+export default AnnotateNouns.pipe(
+  Operation.withHandler(({ cursor, ...input }) =>
+    Effect.gen(function* () {
+      const feed = yield* Database.load(input.feed);
+
+      // The whole feed by type, not past the Cursor with `Filter.feedCursor`: a cursor-filtered feed read returns nothing
+      // in the browser client. Messages an earlier run annotated are skipped instead, so each block is annotated once.
+      const position = cursor ? yield* Database.load(cursor) : undefined;
+      const messages = yield* Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
+      // What arrived since the last run; everything when the routine has no Cursor or its position left the feed.
+      const seen =
+        position?.max === undefined ? -1 : messages.findIndex((message) => Feed.getCursor(message) === position.max);
+      const fresh = new Set(messages.slice(seen + 1).map((message) => message.id));
+      const annotated = new Set(
+        messages.flatMap((message) =>
+          message.blocks.flatMap((block) => {
+            const eid = block._tag === 'annotation' ? EID.tryParse(block.message.uri) : undefined;
+            const id = eid && EID.getEntityId(eid);
+            return id ? [id] : [];
+          }),
+        ),
+      );
+
+      // Every way the transcript may name a person, an organization or an agent the space knows.
+      // Only a meeting's own agent session: any other chat is named after its first prompt, not after an agent.
+      const sessions = (yield* Database.query(Filter.type(AGENT_SESSION)).run).filter((session) =>
+        Obj.getMeta(session).keys.some(({ source }) => source === MEETING_SESSION_SOURCE),
+      );
+      const people = yield* Database.query(Filter.type(Person.Person)).run;
+      const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
+      const aliases: Alias<Obj.Unknown>[] = [
+        // Every name a person goes by, since the label is only the preferred one.
+        ...people.flatMap((person) =>
+          [person.fullName, person.preferredName, person.nickname]
+            .filter((name): name is string => !!name)
+            .flatMap((name) => personAliases<Obj.Unknown>(person, name)),
+        ),
+        ...organizations.flatMap((organization) => {
+          const name = Obj.getLabel(organization);
+          return name ? organizationAliases<Obj.Unknown>(organization, name) : [];
+        }),
+        ...sessions.flatMap((session) => {
+          const name = Obj.getLabel(session);
+          return name ? sessionAliases<Obj.Unknown>(session, name) : [];
+        }),
+      ];
+
+      // What the space holds under a title, tried after the names: whole titles a kind at a time, in the order of
+      // `TITLED`, so the document on a subject outranks a drawing of the same name; then the words a title capitalizes.
+      const titled = yield* Effect.forEach(TITLED, (type) => Database.query(Filter.type(type)).run);
+      const kinds = titled.map((objects) =>
+        objects.flatMap((object) => {
+          const title = Obj.getLabel(object);
+          return title ? [titleAliases<Obj.Unknown>(object, title)] : [];
+        }),
+      );
+      const titles = [
+        ...kinds.map((kind) => kind.flatMap(([whole]) => whole)),
+        ...kinds.map((kind) => kind.flatMap(([, words]) => words)),
+      ];
+
+      // Not listed in `services`, which would fail the run where the space has no memory or no model.
+      const memory = input.facts ? yield* optionalService(MemoryService.MemoryService) : Option.none();
+      const ai = input.facts ? yield* optionalService(AiService.AiService) : Option.none();
+      if (input.facts && (Option.isNone(memory) || Option.isNone(ai))) {
+        console.log('facts skipped: the run has no', Option.isNone(memory) ? 'memory' : 'model');
+      }
+
+      const entities: KnownEntity[] = [
+        ...people.map((person) => ({ entity: person, type: 'person' as const })),
+        ...organizations.map((organization) => ({ entity: organization, type: 'org' as const })),
+      ].flatMap(({ entity, type }) => {
+        const label = Obj.getLabel(entity);
+        return label ? [{ iri: Obj.getURI(entity), label, type }] : [];
+      });
+      // The full name beside the label: a transcript names its speaker in full, and the label is the preferred name.
+      const speakers = people.flatMap((person) =>
+        [person.fullName, Obj.getLabel(person)]
+          .filter((name): name is string => !!name)
+          .flatMap((name) => personAliases(Obj.getURI(person), name).slice(0, 1)),
+      );
+      /** The speaker's person: the sender's contact, else the one person whose full name the sender carries. */
+      const speakerOf = ({ sender }: Message.Message): string | undefined => {
+        const match = sender.name ? matchName(speakers, sender.name) : undefined;
+        return sender.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
+      };
+
+      let extracted = 0;
+      // The space's memory keeps a content hash per message beside its facts (the FactStore's own cursor), so a
+      // line it has read is never sent to the model again, whatever the routine's position says.
+      const facts: Stage.Stage<Message.Message, Message.Message> =
+        Option.isSome(memory) && Option.isSome(ai)
+          ? Stage.batch(
+              'facts',
+              {
+                size: DEFAULT_INDEX_BATCH_SIZE,
+                weight: (message: Message.Message) => (fresh.has(message.id) ? 1 : 0),
+              },
+              (page: readonly Message.Message[]) =>
+                indexFactsBatch(
+                  page
+                    .filter((message) => fresh.has(message.id))
+                    .map((message) => transcriptDocument(message, speakerOf(message)))
+                    .filter(({ text }) => text.trim().length > 0),
+                  { entities },
+                ).pipe(
+                  Effect.provideService(FactStore, FactStoreMemory.make(memory.value)),
+                  Effect.provideService(AiService.AiService, ai.value),
+                  Effect.tap((indexed) =>
+                    Effect.sync(() => {
+                      extracted += indexed.length;
+                    }),
+                  ),
+                  // Advisory: a line the model or the memory failed on is still annotated, and is not retried.
+                  Effect.catchCause((cause) =>
+                    Effect.sync(() => console.log('facts failed:', Cause.pretty(cause).slice(0, 500))),
+                  ),
+                  Effect.as(page),
+                ),
+            )
+          : (self) => self;
+
+      let count = 0;
+      yield* Stream.fromIterable(messages).pipe(
+        // The annotations this script appends land in the same feed, and fire its trigger again: they are skipped here.
+        Stage.filter(
+          'transcripts',
+          (message: Message.Message) =>
+            !annotated.has(message.id) && message.blocks.some((block) => block._tag === 'transcript'),
+        ),
+        facts,
+        Stage.map('extract', (message: Message.Message) => Effect.succeed({ message, spans: extractNouns(message) })),
+        Stage.map('link', ({ message, spans }) =>
+          Effect.succeed({
+            message,
+            // A sentence's first word is kept only when it may name something the space knows ("Omar, can you…"); a
+            // name that fits several objects (a surname two people share) is annotated but not linked.
+            blocks: spans.flatMap(({ initial, ...span }): ContentBlock.Annotation[] => {
+              const match = matchNoun(aliases, titles, span.quote, initial);
+              if (match._tag === 'none' && initial) {
+                return [];
+              }
+              return [
+                {
+                  _tag: 'annotation',
+                  ...span,
+                  ...(match._tag === 'match' && { reference: Ref.make(match.entity) }),
+                },
+              ];
+            }),
+          }),
+        ),
+        Stream.grouped(PAGE),
+        // Advance per page, after the page's annotations are appended, so a failed run keeps the pages it finished.
+        Pipeline.run({
+          name: 'Annotations',
+          sink: (page) =>
+            Effect.gen(function* () {
+              const annotations = page
+                .filter(({ blocks }) => blocks.length > 0)
+                .map(({ message, blocks }) =>
+                  Message.make({
+                    parentMessage: message.id,
+                    sender: { role: 'assistant', name: 'Annotate nouns' },
+                    blocks,
+                  }),
+                );
+              if (annotations.length > 0) {
+                yield* Feed.append(feed, annotations);
+              }
+              count += annotations.length;
+            }),
+        }),
+        Effect.onError(
+          Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
+            if (position && !Cause.hasInterruptsOnly(cause)) {
+              Cursor.recordError(position, Cause.pretty(cause).slice(0, 500));
+              yield* Database.flush();
+            }
+          }),
+        ),
+      );
+
+      // Past the last item read, annotations included, so the next run starts after this run's own output.
+      if (position) {
+        Cursor.advance(position, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        yield* Database.flush();
+      }
+
+      console.log('annotated', count, 'of', messages.length, 'new messages');
+      return { read: messages.length, annotated: count, extracted };
+    }).pipe(Effect.scoped),
+  ),
+);

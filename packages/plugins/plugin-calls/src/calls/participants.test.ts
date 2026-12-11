@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import { IdentityDid } from '@dxos/keys';
 
-import { type CallsService } from '#types';
+import { CallsService } from '#types';
 
 import { AGENT_NAME, toCallUsers } from './participants.ts';
 import { type UserState } from './types.ts';
@@ -84,6 +84,20 @@ describe('toCallUsers', () => {
     expect(second.name).toBe(first.name);
   });
 
+  test('names a guest that shares no name by the label its identity gave it', ({ expect }) => {
+    const identity = IdentityDid.random();
+    const users = toCallUsers({
+      participants: [
+        participant('guest-astrid', { identity: `${identity}/Astrid Holm` }),
+        participant('guest-tomas', { identity: `${identity}/Tomás Reyes` }),
+        participant('bob', { identity }),
+      ],
+      presence: { 'guest-tomas': { name: 'Tomás' } },
+    });
+
+    expect(users.map(({ name }) => name)).toEqual(['Astrid Holm', 'Tomás', expect.stringMatching(/^\S+ \S+$/)]);
+  });
+
   test('shows the agent as Kai, with no presence', ({ expect }) => {
     const users = toCallUsers({
       participants: [participant('dxos-agent-meeting-1', { audio: false, identity: 'did:halo:agent' })],
@@ -121,5 +135,28 @@ describe('toCallUsers', () => {
       speaking: true,
       tracks: { audioEnabled: true, videoEnabled: true },
     });
+  });
+});
+
+describe('parseParticipantName', () => {
+  test('a DID is the identity itself', ({ expect }) => {
+    const identity = IdentityDid.random();
+
+    expect(CallsService.parseParticipantName(identity)).toEqual({ identity });
+  });
+
+  test('a DID and a label are a guest of that identity', ({ expect }) => {
+    const identity = IdentityDid.random();
+
+    expect(CallsService.parseParticipantName(`${identity}/Astrid Holm`)).toEqual({ identity, label: 'Astrid Holm' });
+    expect(CallsService.parseParticipantName(`${identity}/R&D / Ops`)).toEqual({ identity, label: 'R&D / Ops' });
+  });
+
+  test('any other name is kept whole', ({ expect }) => {
+    const identity = IdentityDid.random();
+
+    expect(CallsService.parseParticipantName('Astrid Holm')).toEqual({ identity: 'Astrid Holm' });
+    expect(CallsService.parseParticipantName('A/B tester')).toEqual({ identity: 'A/B tester' });
+    expect(CallsService.parseParticipantName(`${identity}/`)).toEqual({ identity: `${identity}/` });
   });
 });
