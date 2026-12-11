@@ -16,6 +16,7 @@ export default defineConfig({
     FinanceSkill: 'src/skills/FinanceSkill.ts',
     Ledger: 'src/ledger/Ledger.ts',
     operations: 'src/operations/index.ts',
+    PriceSource: 'src/types/PriceSource.ts',
     Research: 'src/sources/Research.ts',
     skills: 'src/skills/index.ts',
     testing: 'src/testing/index.ts',

@@ -9,7 +9,14 @@ import * as Trace from '@dxos/compute/Trace';
 import { Obj, Ref } from '@dxos/echo';
 import { EID, type EntityId } from '@dxos/keys';
 
-import { groupIntoRuns } from './runs.ts';
+import {
+  type RoutineRun,
+  STALE_RUN_FACTOR,
+  STALE_RUN_FLOOR_MS,
+  groupIntoRuns,
+  reconcileRuns,
+  staleRunTolerance,
+} from './runs.ts';
 
 const TRIGGER_ID = 'aaaaaaaa-0000-0000-0000-000000000001' as EntityId;
 const OTHER_TRIGGER_ID = 'bbbbbbbb-0000-0000-0000-000000000002' as EntityId;
@@ -292,6 +299,94 @@ describe('groupIntoRuns', () => {
     const runs = groupIntoRuns(messages, new Set([TRIGGER_ID]));
     expect(runs).toHaveLength(1);
     expect(runs[0].pid).toBe('p1');
+  });
+});
+
+describe('reconcileRuns', () => {
+  const NOW = 100_000_000;
+  const run = (opts: Partial<RoutineRun> & Pick<RoutineRun, 'pid' | 'status'>): RoutineRun => ({
+    startedAt: NOW - 60_000,
+    duration: 0,
+    events: [],
+    ...opts,
+  });
+
+  test('the tolerance is a few typical runs, and never below the floor', ({ expect }) => {
+    expect(staleRunTolerance([])).toBe(STALE_RUN_FLOOR_MS);
+    expect(staleRunTolerance([run({ pid: 'a', status: 'success', duration: 1_000 })])).toBe(STALE_RUN_FLOOR_MS);
+    const slow = [10, 20, 30].map((minutes, index) =>
+      run({ pid: `r${index}`, status: 'success', duration: minutes * 60_000 }),
+    );
+    // The median finished run, not the slowest; a running or lost run says nothing about how long runs take.
+    expect(staleRunTolerance([...slow, run({ pid: 'p', status: 'pending', duration: 999 * 60_000 })])).toBe(
+      STALE_RUN_FACTOR * 20 * 60_000,
+    );
+  });
+
+  test('a running run silent past the tolerance with no live process is lost', ({ expect }) => {
+    const stale = run({ pid: 'stale', status: 'pending', startedAt: NOW - 3_600_000, duration: 0 });
+    const [reconciled] = reconcileRuns([stale], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('lost');
+    // History is kept: the run and its events stay, only the status stops claiming it runs.
+    expect(reconciled.pid).toBe('stale');
+    expect(reconciled.duration).toBe(0);
+  });
+
+  test('a running run within the tolerance is still running', ({ expect }) => {
+    const recent = run({ pid: 'recent', status: 'pending', startedAt: NOW - 30_000 });
+    const [reconciled] = reconcileRuns([recent], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('pending');
+  });
+
+  test('staleness counts from the last event, not the start', ({ expect }) => {
+    const busy = run({ pid: 'busy', status: 'pending', startedAt: NOW - 3_600_000, duration: 3_600_000 - 1_000 });
+    const [reconciled] = reconcileRuns([busy], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('pending');
+  });
+
+  test('a run with a live process is running however long it has been silent', ({ expect }) => {
+    const old = run({
+      pid: 'root',
+      status: 'pending',
+      startedAt: NOW - 3_600_000,
+      events: [{ type: Trace.OperationStart.key, timestamp: NOW - 3_600_000, data: {}, pid: 'child' }],
+    });
+    expect(reconcileRuns([old], { livePids: new Set(['root']), now: NOW, tolerance: 60_000 })[0].status).toBe(
+      'pending',
+    );
+    expect(reconcileRuns([old], { livePids: new Set(['child']), now: NOW, tolerance: 60_000 })[0].status).toBe(
+      'pending',
+    );
+  });
+
+  test('finished runs are left alone', ({ expect }) => {
+    const runs = [
+      run({ pid: 'ok', status: 'success', startedAt: 0 }),
+      run({ pid: 'bad', status: 'failure', startedAt: 0 }),
+      run({ pid: 'again', status: 'incomplete', startedAt: 0 }),
+    ];
+    expect(reconcileRuns(runs, { livePids: new Set(), now: NOW, tolerance: 1 })).toEqual(runs);
+  });
+
+  test('grouped trace with a running, a stale and a finished run', ({ expect }) => {
+    const messages = [
+      makeMessage({ pid: 'finished', triggerEntityId: TRIGGER_ID, timestamp: NOW - 600_000 }),
+      makeMessage({
+        pid: 'finished',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'success',
+        timestamp: NOW - 598_000,
+      }),
+      makeMessage({ pid: 'stale', triggerEntityId: TRIGGER_ID, timestamp: NOW - 2 * 3_600_000 }),
+      makeMessage({ pid: 'running', triggerEntityId: TRIGGER_ID, timestamp: NOW - 5_000 }),
+    ];
+    const runs = reconcileRuns(groupIntoRuns(messages, new Set([TRIGGER_ID])), { livePids: new Set(), now: NOW });
+    expect(runs.map((run) => [run.pid, run.status])).toEqual([
+      ['running', 'pending'],
+      ['finished', 'success'],
+      ['stale', 'lost'],
+    ]);
   });
 });
 

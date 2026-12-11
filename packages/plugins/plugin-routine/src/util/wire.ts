@@ -3,10 +3,10 @@
 //
 
 import type * as Instructions from '@dxos/compute/Instructions';
-import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
-import type * as Trigger from '@dxos/compute/Trigger';
-import { Obj, Ref } from '@dxos/echo';
+import type * as Script from '@dxos/compute/Script';
+import * as Trigger from '@dxos/compute/Trigger';
+import { type Feed, Obj, Ref } from '@dxos/echo';
 
 import { runInstructionsRef } from './run-instructions.ts';
 
@@ -26,20 +26,6 @@ const forOperation = (input: Record<string, unknown> | undefined): Record<string
 };
 
 /**
- * Whether a `remote` trigger already runs the function `runnable` was published as (`PublishRoutine`): EDGE invokes only
- * deployed functions, so such a trigger keeps the function rather than going back to the Script.
- */
-const runsPublished = (trigger: Trigger.Trigger, runnable: Ref.Ref<Obj.Unknown> | undefined): boolean => {
-  if (trigger.remote !== true || runnable === undefined) {
-    return false;
-  }
-  const current = trigger.runnable?.peek();
-  return (
-    Obj.instanceOf(Operation.PersistentOperation, current) && current.source?.uri.toString() === runnable.uri.toString()
-  );
-};
-
-/**
  * Wire the routine's owned triggers to dispatch its current action (`spec`): an instructions action sets each
  * trigger's `runnable` to RunInstructions with the owned instructions bound into `input`; an operation action
  * binds the operation directly and drops any stale instructions binding. Call after the action (`spec`) changes
@@ -53,15 +39,48 @@ export const wireTriggers = (routine: Routine.Routine): void => {
     if (!trigger) {
       continue;
     }
-    const published = !instructions && runsPublished(trigger, fn);
     Obj.update(trigger, (trigger) => {
-      if (!published) {
-        trigger.runnable = fn;
-      }
+      trigger.runnable = fn;
       trigger.input = instructions ? { input: {}, ...trigger.input, instructions } : forOperation(trigger.input);
     });
   }
 };
+
+/**
+ * Creates the in-memory graph of a pipeline: a routine marked `pipeline` whose action is `script`, fired by a trigger
+ * on `feed` that carries `input` (the objects the script reads and writes). The trigger keeps the feed's position and
+ * hands the script the largest batch, though the script reads its new items itself, past the routine's Cursor. It starts
+ * disabled unless `enabled` is set, so nothing runs a script no one has tested. One `Database.add` of the routine adds
+ * the trigger it owns, the script, and every object `input` names that is not yet in the space.
+ */
+export const makePipelineRoutine = ({
+  name,
+  description,
+  script,
+  feed,
+  input,
+  enabled = false,
+}: {
+  name: string;
+  description?: string;
+  script: Script.Script;
+  feed: Feed.Feed;
+  input?: Record<string, unknown>;
+  enabled?: boolean;
+}): Routine.Routine =>
+  makeRoutine({
+    name,
+    ...(description !== undefined ? { description } : {}),
+    pipeline: true,
+    spec: { kind: 'runnable', runnable: Ref.make(script) },
+    trigger: Trigger.make({
+      enabled,
+      spec: Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE }),
+      ...(input !== undefined ? { input } : {}),
+      // Two runs at once would read the same new items from the same position.
+      concurrency: 1,
+    }),
+  });
 
 /**
  * Creates a fully-wired in-memory routine graph. `instructions` and `trigger` are optional extras beyond the

@@ -10,9 +10,10 @@ import * as HttpRouter from 'effect/http/HttpRouter';
 import * as Layer from 'effect/Layer';
 import type * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { describe, test } from 'vitest';
+import { describe, onTestFinished, test } from 'vitest';
 
 import { Sandbox } from '@dxos/agent-code-mode';
+import { makeProcessManager } from '@dxos/agent-code-mode/testing';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
@@ -662,6 +663,8 @@ describe('McpServer', () => {
       } = {},
     ) => {
       const { db, water, close } = await taskDatabase();
+      const { manager: processes, dispose } = await makeProcessManager();
+      onTestFinished(dispose);
       try {
         const { host, invocations } = testHost({ spaceIds: [db.spaceId] });
         const result = await EffectEx.runPromise(
@@ -670,7 +673,11 @@ describe('McpServer', () => {
             options.withoutDatabase ? host : { ...host, database: () => Effect.succeed(db) },
             GATE,
             { code, spaceId: options.spaceId ?? db.spaceId, skillTokens: options.skillTokens },
-            { sandbox: Sandbox.inProcess, ...(options.timeout === undefined ? {} : { timeout: options.timeout }) },
+            {
+              sandbox: Sandbox.inProcess,
+              processes,
+              ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+            },
           ),
         );
         return { ...result, invocations, spaceId: db.spaceId, waterStatus: water.status };
@@ -1259,8 +1266,10 @@ describe('McpServer.toolsLayer', () => {
     const registry = testRegistry();
     const { db, close } = await taskDatabase();
     const { host, invocations } = testHost({ spaceIds: [db.spaceId] });
+    const { manager: processes, dispose: disposeProcesses } = await makeProcessManager();
+    onTestFinished(disposeProcesses);
     const { handler, dispose } = HttpRouter.toWebHandler(
-      McpServer.toolsLayer({ script: { sandbox: Sandbox.inProcess } }).pipe(
+      McpServer.toolsLayer({ script: { sandbox: Sandbox.inProcess, processes } }).pipe(
         Layer.provide(
           Layer.succeed(McpServer.RegistrySource, McpServer.RegistrySource.of({ registry: Effect.succeed(registry) })),
         ),

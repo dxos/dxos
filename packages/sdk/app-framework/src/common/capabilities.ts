@@ -23,6 +23,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
 import * as ComputeServiceBroker from '@dxos/compute/ServiceBroker';
+import type * as ComputeServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Trace from '@dxos/compute/Trace';
 import { OperationInvoker as OperationInvoker$ } from '@dxos/operation';
 
@@ -128,6 +129,16 @@ export const Layer = Capability$.make<Layer$.Layer<any, any, never>>()('org.dxos
  */
 export const ServiceProvider = Capability$.make<Service.AnyProvider>()(
   'org.dxos.app-framework.capability.serviceProvider',
+);
+
+/**
+ * A catalog of services too large to enumerate, such as an API marketplace. A broker never lists a registry's
+ * services; it searches every contributed registry and resolves the listings they return.
+ *
+ * @category Capability
+ */
+export const ServiceRegistry = Capability$.make<ComputeServiceRegistry.ServiceRegistry>()(
+  'org.dxos.app-framework.capability.serviceRegistry',
 );
 
 /**

@@ -13,7 +13,6 @@ export const translations = [
         'plugin.name': 'Calls',
 
         'call-panel.label': 'Active Call',
-        'call-toolbar.menu': 'Call actions',
 
         'display-name.label': 'Display name',
         'display-name.description': 'Set your display name before joining a meeting.',

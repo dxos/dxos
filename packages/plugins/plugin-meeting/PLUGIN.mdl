@@ -280,6 +280,26 @@ feat F-6: Entity Extraction
     then: it is left unlinked and kept on the message as a candidate
 ```
 
+```mdl
+feat F-7: Meetings from Events
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-7.1:
+    when: an Event has no Meeting
+    then: its toolbar's menu offers Create meeting, which invokes op:Create with the event, making a Meeting named
+      after the event and linked to it, without opening it
+
+  req F-7.2:
+    when: an Event has a Meeting
+    then: the event's heading ends in a button labelled with the meeting's name, which opens it, and the toolbar's menu
+      offers Open meeting in place of Create meeting
+
+  req F-7.3:
+    when: the user is joined to a Meeting's own call, whose room is the meeting's URI
+    then: the meeting is offered as a companion, so the primary plank can hold the call while the meeting, and its
+      Transcript tab, show beside it
+```
+
 ## Acceptance
 
 ```mdl
@@ -403,47 +423,59 @@ test QA-1: Create a meeting, set it active, and generate a summary
 ```
 
 ```mdl
-test QA-2: A four-person meeting call, with notes taken during it
+test QA-2: From a calendar event to a four-person meeting call, with notes taken during it
   desc: |
-    The local user joins a Meeting's call after three colleagues have started, is greeted, they talk, and the local user
-    writes the action items into the meeting's notes. The colleagues are simulated participants
+    The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
+    then joins its call after three colleagues have started, is greeted, they talk, and the local user
+    writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated participants
     (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
     local camera and microphone are a fourth video, so the test needs no camera and no EDGE. The
     seam also carries the script's lines, which stand in for live transcription.
   actors: agent
-  covers: [F-1.1, F-1.2, T-1]
-  status: passing             # 2026-10-17, recorded by autocue/four-person-call.mjs with Higgsfield characters voiced by HeyGen, light mode; outline and transcript entry on each line's speaker
+  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, T-1]
+  status: passing             # 2026-12-09, recorded by autocue/four-person-call.mjs from the calendar, with face stills voiced by macOS `say` while HeyGen had no credits; outline and transcript entry on each line's speaker
   given:
     - an identity exists, with display name "Astrid Holm"
     - space: the Alien Labs sample space (plugin-debug template) is open
-    - plugin-calls and plugin-meeting are enabled — both default ON only in dev builds
+    - event: its Alien Labs calendar holds "Cairn dashboard plugin: scoping", with Astrid Holm, Lucía Ferreira, Ben
+      Achterberg and Tomás Vidal, and no meeting yet
+    - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
       `.agents/skills/autocue/scripts/conversation.mjs` from
       `autocue/fieldstone-dashboard.conversation.json`; the browser's camera and microphone play
       astrid's (`fake-media.mjs`), and the other three are served to the page, with
-      `lucia-screen.webm` (the screen Lucía shares); its `timeline.json` gives each line's speaker
+      `lucia-screen.webm` (the screen Lucía shares, recorded by `autocue/cache-hit-rate-screenshare.mjs`); its `timeline.json` gives each line's speaker
       id, start and text, and the screenshare's start
     - transcript: `timeline.json`'s `lines` as `{ speaker, start, text }`, each `speaker` id mapped to the
       participant's display name (`four-person-call.mjs` does this)
     - screen: `{ src: <lucia-screen.webm URL>, start: <timeline.json screenshares[0].start> }`
   steps:
-    - name: Create and open the meeting
-      do: Create a Meeting named "Cairn dashboard plugin: scoping" in the space and open it.
-      invoke: [op:Create] { name: "Cairn dashboard plugin: scoping", db: $given.space.db }
+    - name: Open the calendar
+      do: Open Calendars › Alien Labs in the sidebar.
+      expect: the calendar opens, its events listed newest first
+    - name: Find the event
+      do: Type "scoping" into the calendar's filter, then click the "Cairn dashboard plugin: scoping" event.
+      expect: the list narrows to that event, and the event opens in the companion
+    - name: Create the event's meeting
+      do: Choose Create meeting from the event's toolbar menu.
+      invoke: [op:Create] { event: $given.event }
       capture: created
-      expect: MeetingArticle opens with the Notes, Transcript, Summary and Call tabs
+      expect: the event's heading ends in a button labelled "Cairn dashboard plugin: scoping"
+    - name: Open the meeting
+      do: Click the meeting button at the end of the event's heading.
+      expect: MeetingArticle opens in the plank with the Notes, Transcript, Summary and Call tabs
     - name: Make the meeting active
       do: (no UI — test seam) Make the new meeting the active one, so the call's lines reach its transcript.
-      invoke: [op:SetActive] { object: $created }
+      invoke: [op:SetActive] { object: Obj($created.object.id) }
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
       invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
       expect: nothing visible yet — the participants appear on join
     - name: Join with camera and microphone on
-      do: Open the Call tab, turn the camera on, unmute, and click Join.
+      do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
       expect: |
         the grid shows four tiles named Astrid Holm, Lucía Ferreira, Ben Achterberg and Tomás Vidal,
         each playing its video; the toolbar's participant count reads 4
@@ -458,8 +490,8 @@ test QA-2: A four-person meeting call, with notes taken during it
     - name: Lucía shares her screen
       do: When Lucía's screenshare tile appears, a couple of seconds into her opening line, click its expand button.
       expect: |
-        the shared DXOS Architecture "Plugin metrics" sheet fills the call view, and its chart switches from
-        horizontal to vertical bars as Lucía edits it
+        the shared Alien Labs "Cache hit rate, last 60 days" sheet fills the call view, and Lucía opens its chart
+        and runs the pointer along it
     - name: The conversation runs
       do: Watch the call until the last line ("… Thanks, everyone.").
       expect: |
@@ -755,6 +787,49 @@ decision D-25: op:SetTranscription requests for a room are ordered: a later requ
   affects: [op:SetTranscription]
   why: A Stop issued while an earlier Start was still resolving its meeting could be overwritten by that Start, leaving transcription on; and a Start with no meeting showed transcription on while every segment was dropped.
   source: https://github.com/dxos/dxos/pull/14803
+```
+
+```mdl
+decision D-26: QA-2 records the way into a meeting in Composer: in the calendar, find the event, create its meeting, open the meeting from the event's heading, and join its call; while joined, the call is the primary and the meeting is in the companion, whose own Transcript tab is the transcript. QA-2 starts from the calendar rather than from a meeting created off camera.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-2]
+  rejected:
+    - A separate test for the calendar half, with its own colleagues and voices: its call half repeated QA-2's.
+```
+
+```mdl
+decision D-27: F-7 states the behavior QA-2 now walks, as plugin-meeting already contributes it to the app graph: Create meeting on an Event with no Meeting, a button in the event's heading and Open meeting on one that has one, and the meeting as a companion only while joined to its own room. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.1, F-7.2, F-7.3, QA-2]
+  why: QA-2's steps exercise these behaviors, and no requirement described them, so the test had nothing to cover.
+```
+
+```mdl
+decision D-28: plugin-debug's Alien Labs calendar gains "Cairn dashboard plugin: scoping", later on the reference day, with Astrid, Lucía, Ben and Tomás, for QA-2 to start from. Fills in [D-26].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: No event had QA-2's four people; one still to come carries no meeting notes, as the call has not happened yet.
+```
+
+```mdl
+decision D-29: QA-2 opens the meeting from the button at the end of the event's heading, which plugin-inbox shows once the event has a meeting, rather than from Open meeting in the toolbar's menu. F-7.2 names both.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [F-7.2, QA-2]
+```
+
+```mdl
+decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60 days" sheet and opens its chart, in place of the DXOS Architecture "Plugin metrics" sheet. Amends [D-2].
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: The DXOS Architecture template no longer has a Plugin metrics sheet (#14610), and the call is about cache hit rates per customer, which this sheet charts.
 ```
 
 ## Appendix: Extension Definitions

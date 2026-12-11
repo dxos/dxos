@@ -85,4 +85,3 @@ glib = "0.18"
 core-foundation = "0.10"
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.1" }
 tauri-plugin-macos-passkey = "0.1.0"
-

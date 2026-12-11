@@ -1,14 +1,15 @@
 # Four-person meeting video
 
 How the QA-2 recordings (`PLUGIN.mdl`) are made: Alien Labs scopes the Cairn dashboard on a four-person call.
-Astrid (the local user) joins late and waves. Lucía leads and shares the DXOS Architecture "Plugin metrics" sheet.
+Astrid (the local user) finds the call in the Alien Labs calendar, creates its meeting, opens it from the event's
+heading, and joins late and waves. Lucía leads and shares the Alien Labs "Cache hit rate, last 60 days" sheet.
 The transcript fills in beside the call. Every participant is a video file played through plugin-calls'
 simulated participants, so nothing needs a camera, EDGE or the Cloudflare media server.
 
 | File                                                                                  | Role                                                                    |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`fieldstone-dashboard.conversation.json`](fieldstone-dashboard.conversation.json)    | Cast, voices, motion prompts, Higgsfield prompts, script and timing.    |
-| [`plugin-metrics-screenshare.mjs`](plugin-metrics-screenshare.mjs)                    | Records the screen Lucía shares.                                        |
+| [`cache-hit-rate-screenshare.mjs`](cache-hit-rate-screenshare.mjs)                    | Records the screen Lucía shares.                                        |
 | [`four-person-call.mjs`](four-person-call.mjs)                                        | Records the call in Composer, with the live transcript (QA-2).          |
 | [`plugin-calls/autocue/simulated-call.mjs`](../../plugin-calls/autocue/simulated-call.mjs) | Records the `SimulatedCall` story.                                  |
 | [`autocue/scripts/heygen.mjs`](../../../../.agents/skills/autocue/scripts/heygen.mjs) | HeyGen avatars, line clips and whole-track takes.                       |
@@ -82,8 +83,8 @@ node .agents/skills/autocue/scripts/driver.mjs --url http://localhost:4173 --out
 node .agents/skills/autocue/scripts/trim-static.mjs --in temp/meeting/screenshare/session.webm --out temp/meeting/screenshare/demo.webm --theme light
 ```
 
-Run `plugin-metrics-screenshare.mjs` through the driver (`{"op":"run","file":…}`) between the two commands. It
-creates a DXOS Architecture space, opens Plugin metrics, then opens the chart, clears "Horizontal bars" and saves.
+Run `cache-hit-rate-screenshare.mjs` through the driver (`{"op":"run","file":…}`) between the two commands. It
+creates an Alien Labs space, opens the cache hit rate sheet, then opens its chart and runs the pointer along it.
 
 ## 6. Tracks
 

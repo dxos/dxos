@@ -10,5 +10,4 @@ export {
   type SimulatedAvatarRenderer,
   type SimulatedUtterance,
 } from './calls/call-simulation.ts';
-export { type CallState } from './calls/call-swarm-synchronizer.ts';
-export { type MediaState } from './calls/media-manager.ts';
+export { type CallState } from './calls/types.ts';

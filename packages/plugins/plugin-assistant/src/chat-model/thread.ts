@@ -182,24 +182,53 @@ const projectHistory = (
   sorted: readonly Message.Message[],
   unrecorded: readonly Message.Message[],
   rewindFrom: string | undefined,
-  laneOf?: ReadonlyMap<string, string>,
+  recordedLanes?: ReadonlyMap<string, string>,
 ): Message.Message[] => {
+  const collapse = (history: readonly Message.Message[]) =>
+    collapseToolRuns(history, withUnrecordedLanes(history, unrecorded, recordedLanes));
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
     if (index === 0) {
       // Rewound to the first turn: nothing precedes it.
-      return collapseToolRuns(unrecorded, laneOf);
+      return collapse(unrecorded);
     }
     // Once a recorded message continues from the rewind head the fork is lineage, whether or not the
     // pointer has been cleared yet.
     if (index > 0 && !sorted.slice(index + 1).some((message) => Feed.getParent(message) === sorted[index - 1].id)) {
-      return collapseToolRuns([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded], laneOf);
+      return collapse([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded]);
     }
     // Not present — a stale pointer (e.g. the message never replicated) — or already continued; fall
     // through to the feed's own lineage rather than blanking the thread.
   }
 
-  return collapseToolRuns([...Feed.history(sorted).items, ...unrecorded], laneOf);
+  return collapse([...Feed.history(sorted).items, ...unrecorded]);
+};
+
+/**
+ * The lanes, with each message the feed has not recorded yet in the lane of the message before it. The trajectory
+ * names a message's lane only once the feed records it, and without one the turn's newest call, still only in the
+ * stream, would render as a row of its own below the run it belongs to.
+ */
+const withUnrecordedLanes = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+  laneOf: ReadonlyMap<string, string> | undefined,
+): ReadonlyMap<string, string> | undefined => {
+  if (laneOf === undefined || unrecorded.length === 0) {
+    return laneOf;
+  }
+
+  const pending = new Set(unrecorded.map((message) => message.id));
+  const lanes = new Map(laneOf);
+  let previous: string | undefined;
+  for (const message of history) {
+    const lane = lanes.get(message.id) ?? (pending.has(message.id) ? previous : undefined);
+    if (lane !== undefined) {
+      lanes.set(message.id, lane);
+    }
+    previous = lane;
+  }
+  return lanes;
 };
 
 /**

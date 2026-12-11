@@ -681,11 +681,10 @@ below built one peer per mode in a single process, which the harness no longer d
 one mode it was given. Run with:
 
 ```bash
-DX_RUN_MANUAL_TESTS=1 pnpm exec vitest bench --run query-executor --outputJson /tmp/query-executor.json
+DX_RUN_MANUAL_TESTS=1 pnpm exec vitest bench --run query-executor --reporter=json --outputFile=/tmp/query-executor.json
 ```
 
-`--outputJson` matters: vitest 4's bench reporter prints its per-row table only on a TTY, so a logged run
-shows the `BENCH Summary` ratios and nothing else. `QUERY_EXECUTOR_BENCH_COUNT` overrides N (default 2,000).
+The JSON report keeps every row's statistics, which a logged run's terminal table does not. `QUERY_EXECUTOR_BENCH_COUNT` overrides N (default 2,000).
 
 **Data.** Per peer, N tasks of a bench-local `BenchTask` type (`title`, `description`, `priority`, `assignee`
 ref) and 50 `TestSchema.Person`. `TestSchema.Task` has no numeric field to filter and order on, hence the

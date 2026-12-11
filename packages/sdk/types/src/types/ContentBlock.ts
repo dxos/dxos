@@ -178,6 +178,13 @@ export const ToolResult = Schema.TaggedStruct('toolResult', {
    */
   invocations: Schema.optional(Schema.mutable(Schema.Array(Invocation))),
 
+  /**
+   * Human-readable label for the call once it has run, where that says more than its call's
+   * {@link ToolCall.displayName} could: a code-mode `eval` named after the services its code called too.
+   * Presentational only.
+   */
+  displayName: Schema.optional(Schema.String),
+
   ...Base.fields,
 });
 

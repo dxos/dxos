@@ -51,7 +51,7 @@ export const translations: Theme.Resource[] = [
         'routine-running.label': 'Running…',
         'run.label': 'Run',
         'run-error.message': 'Failed to run routine.',
-        'publish-error.message': 'Failed to publish the routine to EDGE.',
+        'reset-error.message': 'Failed to reset the routine.',
 
         'automation-name.label': 'Name',
         'general.title': 'General',
@@ -106,6 +106,7 @@ export const translations: Theme.Resource[] = [
         'history.status.failure.label': 'Failed',
         'history.status.pending.label': 'Running',
         'history.status.incomplete.label': 'Continuing',
+        'history.status.lost.label': 'Lost',
 
         'pipeline.title': 'Pipeline',
         'pipeline.details.label': 'Details',

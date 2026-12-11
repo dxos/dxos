@@ -1,8 +1,9 @@
 # @dxos/plugin-yahoo
 
-Answers plugin-finance's price questions from Yahoo Finance's keyless chart endpoint. A headless plugin: it handles
-plugin-finance's `CompanyOperation.GetPriceHistory` contract — an instrument's closing prices over a year (daily), five
-or ten years (weekly) or its whole history (monthly) — through the EDGE CORS proxy, since Yahoo sends no CORS headers.
+Answers plugin-finance's price questions from Yahoo Finance's keyless chart endpoint. A headless plugin: it provides
+plugin-finance's `PriceSource` service — an instrument's closing prices over a year (daily), five or ten years (weekly)
+or its whole history (monthly) — through the EDGE CORS proxy, since Yahoo sends no CORS headers. plugin-finance finds
+it through the service broker, alongside any other price source.
 
 ## Research pipeline
 

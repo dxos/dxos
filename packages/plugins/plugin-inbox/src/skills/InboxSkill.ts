@@ -11,6 +11,11 @@ import { trim } from '@dxos/util';
 
 import { InboxOperation, Mailbox } from '#types';
 
+import { CONTACTS } from './resources/contacts.ts';
+import { DRAFTS } from './resources/drafts.ts';
+import { SUMMARIES } from './resources/summaries.ts';
+import { TASKS } from './resources/tasks.ts';
+
 export const key = Mailbox.SKILL_KEY;
 
 export type InboxSkillOptions = {
@@ -28,6 +33,7 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
     agentCanEnable: true,
     tools: Skill.toolDefinitions({
       operations: [
+        InboxOperation.AddSummary,
         InboxOperation.ClassifyEmail,
         InboxOperation.DraftEmail,
         InboxOperation.ReadEmail,
@@ -72,7 +78,28 @@ export const make = ({ syncOperations = [] }: InboxSkillOptions = {}): Skill.Ski
         # Email extraction
         Parse confirmation emails (e.g., flight bookings or hotel reservations) into structured objects.
 
+        # Contacts
+        Before saving senders as contacts (a pipeline stage that extracts people and organizations from email),
+        read this skill's \`contacts\` resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`contacts\`).
+        It says which senders qualify, and gives the ready-made stage (\`InboxStage.contacts\`) that saves them.
+
+        # Summaries
+        Before writing summaries of email (a pipeline stage that summarizes messages), read this skill's \`summaries\`
+        resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`summaries\`). It gives the prompt to use
+        and the ready-made stage (\`InboxStage.summaries\`) that saves a summary where the mailbox shows it.
+
+        # Tasks from email
+        Before filing tasks from email (a pipeline stage that extracts what an email asks of the user), read this
+        skill's \`tasks\` resource (Read skill with key \`${Mailbox.SKILL_KEY}\` and resource \`tasks\`). It says what
+        counts as a task, and gives the ready-made stage (\`InboxStage.tasks\`) that files each once.
+
+        # Reply drafts
+        Before drafting replies (a pipeline stage that writes reply drafts), read this skill's \`drafts\` resource (Read
+        skill with key \`${Mailbox.SKILL_KEY}\` and resource \`drafts\`). It says which conversations get one, the prompt
+        to use, and how a draft joins its thread.
+
         Note: Sending emails is handled by the "Inbox (Send)" skill.
       `,
     }),
+    resources: { contacts: CONTACTS, drafts: DRAFTS, summaries: SUMMARIES, tasks: TASKS },
   });

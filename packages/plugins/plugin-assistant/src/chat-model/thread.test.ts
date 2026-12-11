@@ -422,6 +422,18 @@ describe('collapseToolRuns', () => {
     expect(collapsed[1].blocks.map((block) => block._tag)).toEqual(['toolCall']);
   });
 
+  test("a call still only in the stream joins its turn's run before the feed names its lane", ({ expect }) => {
+    // Every message the feed records carries its turn's lane; the call still streaming has none yet.
+    const prompt = message('prompt');
+    const first = toolCall('tc-1');
+    const recorded = [prompt, first, toolResult('tc-1')];
+    const streaming = toolCall('tc-2');
+    const laneOf = new Map(recorded.map((entry) => [entry.id, 'turn-1']));
+    const { messages } = projectThread({ feedMessages: recorded, pendingMessages: [streaming], laneOf });
+    expect(messages.map((entry) => entry.id)).toEqual([prompt.id, first.id]);
+    expect(messages[1].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult', 'toolCall']);
+  });
+
   test('a lone tool message is passed through unchanged', ({ expect }) => {
     const only = toolCall('tc-1');
     const collapsed = collapseToolRuns([message('prompt'), only]);
