@@ -517,11 +517,16 @@ export const buildSessionTimeline = ({
           source.pids.has(event.meta.parentPid) &&
           !(event.meta.pid !== undefined && subAgentPids.has(event.meta.pid))),
     );
-    // Delegation starts every task it hands over and the agent works its checklist in order, so in a
-    // live run the first task still started, and not yet cut, is the one being worked: since the
-    // request in flight began, and not before the task was last started.
-    const inFlightTask = open
-      ? chatTasks.find(
+    // Delegation starts every task it hands over, then prompts, and the agent works its checklist in
+    // order, so in a live run the first task still started, and not yet cut, is the one being worked:
+    // since the request in flight began, and not before the task was last started. A task started
+    // since the previous request began was delegated for this one, so it wins over one left started by
+    // an earlier delegation; with only several of those left, which one is being worked is unknown and
+    // the work stays on the session's lane.
+    const lastStart = (task: Task.Task) =>
+      taskStatusChanges?.get(task.id)?.findLast((change) => change.status === 'started')?.timestamp;
+    const candidates = open
+      ? chatTasks.filter(
           (task) =>
             task.status === 'started' &&
             !ownEvents.some(
@@ -530,14 +535,14 @@ export const buildSessionTimeline = ({
                 decode(Trace.TaskStatusChanged.schema, event.data)?.taskId === task.id,
             ),
         )
-      : undefined;
+      : [];
+    const previousBegin = begins.at(-2)?.timestamp ?? -Infinity;
+    const inFlightTask =
+      candidates.find((task) => (lastStart(task) ?? Infinity) > previousBegin) ??
+      (candidates.length === 1 ? candidates[0] : undefined);
     const inFlight = inFlightTask && {
       taskId: inFlightTask.id,
-      after: Math.max(
-        begins.at(-1)?.timestamp ?? -Infinity,
-        taskStatusChanges?.get(inFlightTask.id)?.findLast((change) => change.status === 'started')?.timestamp ??
-          -Infinity,
-      ),
+      after: Math.max(begins.at(-1)?.timestamp ?? -Infinity, lastStart(inFlightTask) ?? -Infinity),
     };
     const segments = buildTaskSegments(ownEvents, begins[0]?.timestamp, chatTaskIds, inFlight);
     segmentsBySession.set(laneId, segments);

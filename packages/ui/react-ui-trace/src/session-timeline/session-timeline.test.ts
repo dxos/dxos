@@ -387,6 +387,39 @@ describe('buildSessionTimeline', () => {
   );
 
   it.effect(
+    'work after a second delegation goes to the delegated task, not one left started',
+    Effect.fnUntraced(function* ({ expect }) {
+      const earlier = Task.make({ title: 'Earlier', status: 'started' });
+      const delegated = Task.make({ title: 'Delegated', status: 'started' });
+      const chat = makeChat('Second delegation', [earlier, delegated]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* Trace.write(Trace.AgentRequestEnd, { status: 'success' }); // 2.
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 3.
+          yield* toolCall('Delegated work'); // 4.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        taskStatusChanges: new Map([
+          [earlier.id, [{ timestamp: 0.5, status: 'started', previousStatus: 'todo' }]],
+          [delegated.id, [{ timestamp: 2.5, status: 'started', previousStatus: 'todo' }]],
+        ]),
+        now: 20,
+      });
+      const lane = (task: Task.Task) => timeline.lanes.find((candidate) => candidate.id === `task:${task.id}`);
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Delegated work')).toBe(lane(delegated)?.id);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
     'a task belonging to no lane on this chart cuts nothing',
     Effect.fnUntraced(function* ({ expect }) {
       const mine = Task.make({ title: 'Mine', status: 'done' });

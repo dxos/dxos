@@ -821,3 +821,12 @@ decision D-20: [QA-11] tries each milestone on the recording machine: the take p
   why: The code is the agent's and runs anywhere; serving it locally shows the working poll in the take itself, without EDGE preview's sandbox host or a `workers.dev` bot challenge, and the review's verdicts show what the check covered.
   rejected: A clip of the working poll edited in after the take, which every re-recording would have to redo by hand.
 ```
+
+```mdl
+decision D-21: [QA-11] ends on the Specs tab's Structure Board, where the take shows the feature map; the project has no Features tab. Amends [D-20].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: The step named a tab that does not exist, so a person running QA-11 by hand could not follow it.
+```

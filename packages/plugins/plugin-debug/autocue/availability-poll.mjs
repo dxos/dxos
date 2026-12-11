@@ -137,7 +137,8 @@ const snapshot = (page) =>
           id: task.id,
           title: task.title,
           status: task.status,
-          milestone: (await task.milestone?.load?.().catch(() => undefined))?.name ?? '',
+          // An unread milestone fails the read: a task missing from its milestone would let a sign-off pass without it.
+          milestone: task.milestone ? (await task.milestone.load()).name : '',
           assigned: task.assignee !== undefined,
           features: links[task.id] ?? [],
         })),
@@ -517,35 +518,34 @@ const acceptMilestone = async (demo, page, milestone, caption) => {
     await demo.caption(caption);
   }
   const state = await snapshot(page);
-  const titles = tasksOf(state, milestone)
+  const ids = tasksOf(state, milestone)
     .filter((task) => task.status === 'review')
-    .map((task) => task.title);
-  if (!state.ok || titles.length === 0) {
+    .map((task) => task.id);
+  if (!state.ok || ids.length === 0) {
     throw new Error(`${milestone} has no task in review to sign off: ${JSON.stringify(state)}`);
   }
   await page.waitForTimeout(BEAT * 2);
   await page.evaluate(
-    async ({ key, titles }) => {
+    async ({ key, ids }) => {
       const space = dxos
         .spaces()
         .find((candidate) => candidate.id === (globalThis[key] ??= sessionStorage.getItem(key) ?? undefined));
       const tasks = await space.db.query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.task'))).run();
-      for (const task of tasks.filter((task) => titles.includes(task.title))) {
+      for (const task of tasks.filter((task) => ids.includes(task.id))) {
         await composer.invoke('org.dxos.operation.tasks.accept', { task: dxos.Ref.make(task) }, { spaceId: space.id });
       }
     },
-    { key: TAKE_SPACE, titles },
+    { key: TAKE_SPACE, ids },
   );
   await page.waitForFunction(
-    async ({ key, titles }) => {
+    async ({ key, ids }) => {
       const space = dxos
         .spaces()
         .find((candidate) => candidate.id === (globalThis[key] ??= sessionStorage.getItem(key) ?? undefined));
       const tasks = await space.db.query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.task'))).run();
-      const signed = tasks.filter((task) => titles.includes(task.title));
-      return signed.length >= titles.length && signed.every((task) => task.status === 'done');
+      return ids.every((id) => tasks.find((task) => task.id === id)?.status === 'done');
     },
-    { key: TAKE_SPACE, titles },
+    { key: TAKE_SPACE, ids },
     { timeout: 15_000 },
   );
   await page.waitForTimeout(BEAT);
@@ -752,13 +752,18 @@ const pullBuild = async (page, milestone) => {
  */
 const serving = (globalThis[Symbol.for('autocue.availabilityPoll.serving')] ??= { process: undefined, hooked: false });
 
+/** Signals the served Worker's process group; `exited` settles once its process has gone. */
 const stopServing = () => {
-  if (serving.process) {
-    try {
-      process.kill(-serving.process.pid, 'SIGTERM');
-    } catch {}
-    serving.process = undefined;
+  const child = serving.process;
+  serving.process = undefined;
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
   }
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch {}
+  return exited;
 };
 if (!serving.hooked) {
   serving.hooked = true;
@@ -773,7 +778,11 @@ const answers = () =>
 
 /** Installs and builds the pulled code, then serves it with `wrangler dev` until it answers. */
 const serveBuild = async (dir) => {
-  stopServing();
+  await Promise.race([stopServing(), new Promise((resolve) => setTimeout(resolve, 10_000))]);
+  // workerd can hold the port a moment after wrangler exits.
+  for (let attempt = 0; attempt < 10 && (await answers()); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   // A take whose driver was killed leaves its `wrangler dev` holding the port, which would answer for this build.
   if (await answers()) {
     throw new Error(`${LOCAL} already answers; stop the wrangler dev that holds port ${LOCAL_PORT}`);
@@ -997,6 +1006,11 @@ const assertPinkAccent = async (page) => {
       (body) =>
         new Promise((resolve) => {
           const deadline = Date.now() + 10_000;
+          const probe = body.ownerDocument.createElement('span');
+          probe.style.color = 'var(--color-pink-bg)';
+          body.append(probe);
+          const pink = getComputedStyle(probe).color;
+          probe.remove();
           const look = () => {
             const declarations = [...body.querySelectorAll('[style]')].flatMap((element) =>
               element
@@ -1012,7 +1026,14 @@ const assertPinkAccent = async (page) => {
               'heat map': declarations.some(
                 ([property, value]) => property.startsWith('background') && value.includes('color-mix'),
               ),
-              "best slot's outline": declarations.some(([property]) => /^(outline|border|box-shadow)/.test(property)),
+              // The template asks for inline backgrounds only, so the outline may come from a stylesheet.
+              "best slot's outline": [...body.querySelectorAll('*')].some((element) => {
+                const style = getComputedStyle(element);
+                return (
+                  (style.outlineStyle !== 'none' && style.outlineColor === pink) ||
+                  (style.borderTopStyle !== 'none' && style.borderTopColor === pink)
+                );
+              }),
             };
             const absent = Object.keys(accents).filter((accent) => !accents[accent]);
             if (absent.length === 0 || Date.now() > deadline) {
