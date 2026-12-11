@@ -20,7 +20,7 @@ import { MeetingNamespace } from '../../namespace.ts';
 
 type MeetingTab = 'notes' | 'transcript' | 'summary' | 'call';
 
-const TAB_ORDER: MeetingTab[] = ['notes', 'transcript', 'summary', 'call'];
+const TAB_ORDER: MeetingTab[] = ['notes', 'summary', 'call', 'transcript'];
 
 const TAB_ICONS: Record<MeetingTab, string> = {
   notes: 'ph--note--regular',
