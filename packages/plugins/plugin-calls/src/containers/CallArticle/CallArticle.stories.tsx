@@ -40,6 +40,7 @@ const CallMenuStoryPlugin = Plugin.define({
                 properties: {
                   label: enabled ? 'Stop transcription' : 'Start transcription',
                   icon: 'ph--subtitles--regular',
+                  variant: 'toggle',
                   checked: enabled,
                   testId: 'call.toolbar.transcription',
                 },
