@@ -9,13 +9,21 @@
  *
  *   node packages/plugins/plugin-meeting/autocue/product-demo-tracks.mjs
  *
- * The voices are macOS `say`, so it runs with no key; needs ffmpeg and Node 24 (it imports the story's script as
- * TypeScript). The tracks go to storybook's static directory and stay out of git. To use recorded voices instead,
- * replace the WebM files and keep the timeline's times.
+ * With `HEYGEN_API_KEY` set the voices are HeyGen's British English ones, a different one per speaker:
+ *
+ *   set -a; . .secrets/heygen.env; set +a
+ *   node packages/plugins/plugin-meeting/autocue/product-demo-tracks.mjs
+ *
+ * `HEYGEN_VOICES=astrid=<id>,lucia=<id>,kai=<id>` names the voices instead of taking the first that fit
+ * (`GET /v3/models/audio/voices?type=public&language=en&locale=en-GB` lists them). Each line's clip is kept in
+ * `temp/product-demo/voices`, so a rerun pays only for lines whose text or voice changed. Without the key the voices
+ * are macOS `say`. Needs ffmpeg and Node 24 (it imports the story's script as TypeScript). The tracks go to
+ * storybook's static directory and stay out of git.
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +34,74 @@ import { CALL, REPLIES, SPEAKERS } from '../src/stories/product-demo/script.ts';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const OUT = path.join(ROOT, 'tools/storybook-react/static/product-demo');
 
+const CLIPS = path.join(ROOT, 'temp/product-demo/voices');
+
+/** macOS voices, used when there is no HeyGen key. */
 const VOICES = { astrid: 'Samantha', lucia: 'Moira', kai: 'Daniel' };
 const RATE = 185;
+
+const HEYGEN = 'https://api.heygen.com';
+const GENDER = { astrid: 'female', lucia: 'female', kai: 'male' };
+const key = process.env.HEYGEN_API_KEY;
+
+const heygen = async (method, route, body) => {
+  const response = await fetch(`${HEYGEN}${route}`, {
+    method,
+    headers: {
+      'X-Api-Key': key,
+      'accept': 'application/json',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || json.error) {
+    throw new Error(`${method} ${route}: ${response.status} ${JSON.stringify(json.error ?? json)}`);
+  }
+  return json;
+};
+
+/** A British English voice per speaker: the ones `HEYGEN_VOICES` names, else the first public ones that fit, no two alike. */
+const castVoices = async () => {
+  const named = Object.fromEntries(
+    (process.env.HEYGEN_VOICES ?? '')
+      .split(',')
+      .filter((pair) => pair.includes('='))
+      .map((pair) => pair.split('=')),
+  );
+  const cast = {};
+  for (const speaker of Object.keys(GENDER)) {
+    if (named[speaker]) {
+      cast[speaker] = named[speaker];
+      continue;
+    }
+    const { data } = await heygen(
+      'GET',
+      `/v3/models/audio/voices?type=public&language=en&locale=en-GB&gender=${GENDER[speaker]}&limit=50`,
+    );
+    const voice = data.find(({ voice_id: id, status }) => status === 'ACTIVE' && !Object.values(cast).includes(id));
+    if (!voice) {
+      throw new Error(`no British English ${GENDER[speaker]} voice for ${speaker}`);
+    }
+    console.log(`${speaker}: ${voice.name} (${voice.voice_id})`);
+    cast[speaker] = voice.voice_id;
+  }
+  return cast;
+};
+
+/** Writes `text` in a HeyGen voice to a WAV, kept by voice and text so it is paid for once. */
+const speak = async (voiceId, text) => {
+  const clip = path.join(CLIPS, `${createHash('sha256').update(`${voiceId}\n${text}`).digest('hex').slice(0, 16)}.wav`);
+  if (!existsSync(clip)) {
+    const { data } = await heygen('POST', '/v3/models/audio/tts', { voice_id: voiceId, text, language: 'en' });
+    const audio = await fetch(data.audio_url);
+    if (!audio.ok) {
+      throw new Error(`audio for "${text.slice(0, 30)}…": ${audio.status}`);
+    }
+    writeFileSync(clip, Buffer.from(await audio.arrayBuffer()));
+  }
+  return clip;
+};
 
 /** Seconds before the first line, and between one line and the next. */
 const LEAD_IN = 1.5;
@@ -48,21 +122,28 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'product-demo-'));
 mkdirSync(OUT, { recursive: true });
 
 // Each line's voice clip, then its place on the call's clock.
+mkdirSync(CLIPS, { recursive: true });
+const cast = key ? await castVoices() : undefined;
 let cursor = LEAD_IN;
 let asked = cursor;
-const lines = CALL.map((cue, index) => {
+const lines = [];
+for (const [index, cue] of CALL.entries()) {
   const speaker = cue.kind === 'say' ? cue.speaker : 'kai';
   const text = cue.kind === 'say' ? cue.text : REPLIES[cue.job].text;
-  const clip = path.join(scratch, `${index}.aiff`);
-  run('say', ['-v', VOICES[speaker], '-r', String(RATE), '-o', clip, text]);
+  let clip = path.join(scratch, `${index}.aiff`);
+  if (cast) {
+    clip = await speak(cast[speaker], text);
+  } else {
+    run('say', ['-v', VOICES[speaker], '-r', String(RATE), '-o', clip, text]);
+  }
   const start = cue.kind === 'kai' ? Math.max(cursor, asked + WORK[cue.job]) : cursor;
   const end = start + seconds(clip);
   cursor = end + GAP;
   if (cue.kind === 'say' && /\bKai\b/.test(text)) {
     asked = end;
   }
-  return { speaker, ...(cue.kind === 'kai' ? { job: cue.job } : {}), start, end, text, clip };
-});
+  lines.push({ speaker, ...(cue.kind === 'kai' ? { job: cue.job } : {}), start, end, text, clip });
+}
 const duration = cursor + 2;
 
 /** A speaker's lines as one audio stream as long as the call, silent where they do not speak. */
