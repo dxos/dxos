@@ -38,6 +38,8 @@ type ProgressMonitor = ReturnType<AppCapabilities.ProgressRegistry['register']>;
  */
 export type CancelTarget = {
   pid?: string;
+  /** {@link Trace.Meta.runId}: the first invocation's pid, carried by every continuation of the run. */
+  runId?: string;
   space?: string;
   runtimeName?: Trace.RuntimeName;
   trigger?: Trace.Meta['trigger'];
@@ -78,16 +80,18 @@ type MonitorEntry = {
 
 /**
  * A cancelled key's tombstone (see {@link TraceSinkOptions.cancelScope}). `pid` scope
- * releases when a different pid arrives (the next local run); `run` scope releases on the run's
- * terminal status (an edge chain spans many pids, so pid identity cannot bound it), and lets through
- * a pid other than the cancelled one once a meter registered since the cancel is running. `admitted` holds the pids
- * let through, whose own abort ends their meter.
+ * releases when a different pid arrives (the next local run). `run` scope hides every message of the
+ * cancelled run, identified by {@link runOf}, and nothing else. Without a run id it hides the key until
+ * a terminal status or the TTL.
  */
-type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number; pid?: string; admitted?: Set<string> };
+type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number; run?: string };
+
+/** The run a message belongs to: a continuation carries the first invocation's pid as `runId`. */
+const runOf = (target: CancelTarget): string | undefined => target.runId ?? target.pid;
 
 /**
- * Backstop for a `run`-scoped tombstone whose releasing terminal never arrives — the emitting
- * runtime's terminal broadcast is fire-and-forget, so a dropped publish must cost a late meter
+ * Backstop for a `run`-scoped tombstone with no run id whose releasing terminal never arrives — the
+ * emitting runtime's terminal broadcast is fire-and-forget, so a dropped publish must cost a late meter
  * rather than a permanently suppressed one. Well under a sync trigger's schedule.
  */
 const RUN_TOMBSTONE_TTL_MS = 60_000;
@@ -117,8 +121,7 @@ export type TraceSinkOptions = {
    * How a cancel tombstone bounds "the cancelled run" so its dying tail cannot resurrect the meter
    * while a genuinely later run still can. `pid` (default) suits a local process — one pid per run,
    * released by a different pid; `run` suits an edge trigger, whose run is a chain of bounded
-   * invocations each with a fresh pid, so the key is suppressed until the run's terminal status or a TTL; within
-   * it, a pid other than the cancelled one passes once a meter registered since the cancel is running.
+   * invocations each with a fresh pid, so it hides messages by run id (see {@link Tombstone}).
    */
   cancelScope?: 'pid' | 'run';
   /**
@@ -223,7 +226,7 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
   const makeOnCancel = (key: string) => () => {
     const target = monitors.get(key)?.target ?? {};
     if (options.cancelScope === 'run') {
-      cancelled.set(key, { scope: 'run', at: Date.now(), pid: target.pid });
+      cancelled.set(key, { scope: 'run', at: Date.now(), run: runOf(target) });
     } else if (target.pid) {
       cancelled.set(key, { scope: 'pid', pid: target.pid });
     }
@@ -326,42 +329,19 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
     const tombstone = cancelled.get(key);
     if (tombstone) {
       if (tombstone.scope === 'run') {
-        if (Date.now() - tombstone.at > RUN_TOMBSTONE_TTL_MS) {
-          // Past the TTL the suppression lifts, so a lost terminal cannot hide every later run; the cancelled pid's
-          // own late terminal is still dropped.
+        if (tombstone.run !== undefined) {
+          // Kept after a later run starts: the cancelled run's tail can still land after that run's updates.
+          if (runOf(target) === tombstone.run) {
+            return;
+          }
+        } else if (Date.now() - tombstone.at > RUN_TOMBSTONE_TTL_MS) {
           cancelled.delete(key);
-          if (target.pid === tombstone.pid && isTerminalMessage(data.message)) {
-            markFinished(key, target.pid);
-            return;
-          }
         } else {
-          // Cancel removed the meter, so one running under the key now was registered since, by a run requested after
-          // the cancel. EDGE skips the cancelled chain's queued links, so its tail comes from the pid that last
-          // reported (unless a link started and had not reported yet): any other pid is the new run and passes, and
-          // the tombstone stays for that pid.
-          const later =
-            target.pid !== tombstone.pid &&
-            registry.snapshot().tasks.some((task) => task.name === key && task.status === 'running');
-          if (!later) {
-            // Suppress the whole cancelled run (any pid in its chain) until its terminal status, which
-            // is itself suppressed — the monitor was already removed on cancel.
-            if (isTerminalMessage(data.message)) {
-              cancelled.delete(key);
-              markFinished(key, target.pid);
-            }
-            return;
-          }
-          const admitted = target.pid !== undefined && tombstone.admitted?.has(target.pid);
-          if (data.message === STATUS_CANCELLED && !admitted) {
-            // Within the TTL an abort from a pid that never reported is taken for a link of the cancelled chain that
-            // had not reported before the cancel; EDGE aborts every in-flight invocation of the trigger.
+          if (isTerminalMessage(data.message)) {
+            cancelled.delete(key);
             markFinished(key, target.pid);
-            return;
           }
-          // A pid that has reported is a later run, so its own abort ends its meter.
-          if (target.pid !== undefined) {
-            (tombstone.admitted ??= new Set()).add(target.pid);
-          }
+          return;
         }
       } else if (target.pid === tombstone.pid) {
         // `pid` scope: the cancelled run's tail shares its pid; a different pid is the next run.
@@ -448,8 +428,8 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
 
   return {
     write: (message) => {
-      const { pid, space, runtimeName, trigger } = message.meta;
-      const target: CancelTarget = { pid, space, runtimeName, trigger };
+      const { pid, runId, space, runtimeName, trigger } = message.meta;
+      const target: CancelTarget = { pid, runId, space, runtimeName, trigger };
       for (const event of Trace.flatten(message)) {
         if (Trace.isOfType(Trace.StatusUpdate, event)) {
           applyStatusUpdate(event.data, target);

@@ -51,8 +51,7 @@ export default Capability.makeModule(
     // own activation, and losing it would leave the subscription permanently unstarted.
     const progressSink = Progress.makeTraceSink(() => capabilityManager.getAll(AppCapabilities.ProgressRegistry)[0], {
       // An edge run is a chain of bounded invocations, each with a fresh pid, so a pid tombstone
-      // would only mask one chain link and the next would resurrect the meter — suppress the key
-      // until the run's terminal status, matching the local (single-pid) cancel behaviour.
+      // would only mask one chain link and the next would resurrect the meter — hide the run by its id.
       cancelScope: 'run',
       cancelProcess: (target: Progress.CancelTarget) => {
         const triggerId = Progress.resolveTriggerId(target);
