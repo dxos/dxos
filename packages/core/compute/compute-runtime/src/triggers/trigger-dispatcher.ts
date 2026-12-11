@@ -182,7 +182,7 @@ interface RuntimeTriggerState {
 
   /**
    * The feed catch-up a feed trigger is part way through: the run its batches trace as, and the stored
-   * cursor its last page left. Cleared by a short page, a failed batch, or a cursor that moved since.
+   * cursor its last page left. Cleared by the page that empties the feed, a failed batch, or a cursor that moved since.
    */
   backfill?: {
     runId: string;
@@ -676,10 +676,13 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
   invokeTrigger = (options: InvokeTriggerOptions): Effect.Effect<TriggerExecutionResult> => this.#invoke(options);
 
-  /** `onSpawn` hears the pid as soon as the process exists, before it runs. */
+  /**
+   * `onSpawn` hears the pid as soon as the process exists, before it runs; `moreBatches` marks a catch-up batch with
+   * more of the feed behind it (`Trace.Meta.moreBatches`).
+   */
   #invoke = (
     options: InvokeTriggerOptions,
-    onSpawn?: (pid: string) => Effect.Effect<unknown>,
+    { onSpawn, moreBatches }: { onSpawn?: (pid: string) => Effect.Effect<unknown>; moreBatches?: boolean } = {},
   ): Effect.Effect<TriggerExecutionResult> =>
     Effect.gen({ self: this }, function* () {
       const { trigger, event, runId, manual = false } = options;
@@ -748,7 +751,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           environment: { space: db.spaceId },
           // A trigger fires on its own, so what it writes is not a person's action.
           origin: 'system',
-          traceMeta: { trigger: Ref.make(trigger), runId },
+          traceMeta: { trigger: Ref.make(trigger), runId, ...(moreBatches ? { moreBatches } : {}) },
         });
         spawnedPid = handle.pid;
         if (onSpawn) {
@@ -925,23 +928,26 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                 if (runtimeState.backfill?.cursor !== storedBefore) {
                   runtimeState.backfill = undefined;
                 }
-                const chunk = yield* Feed.query(
+                // One item past the page says whether more follow it, so the page that ends the feed is known
+                // as the last even when it is full.
+                const ready = yield* Feed.query(
                   feed,
-                  Query.select(Filter.feedCursor({ begin: cursor })).limit(pageSize),
+                  Query.select(Filter.feedCursor({ begin: cursor })).limit(pageSize + 1),
                 ).run.pipe(Effect.map((objects) => filterReadyFeedItems(objects, cursor)));
+                const chunk = ready.slice(0, pageSize);
                 if (chunk.length === 0) {
                   runtimeState.backfill = undefined;
                   break;
                 }
 
-                // A full page means more items wait behind it, so it is part of a catch-up. Every batch of
-                // a catch-up traces as one run, named after the pid of its first invocation; batches of the
-                // same page run in parallel, so they wait for the first one's process to exist.
+                // A page with more items behind it is part of a catch-up. Every batch of a catch-up traces as
+                // one run, named after the pid of its first invocation; batches of the same page run in
+                // parallel, so they wait for the first one's process to exist.
                 const batches = Array.chunksOf(chunk, batchSize);
-                const full = chunk.length === pageSize;
+                const more = ready.length > pageSize;
                 const runId = runtimeState.backfill?.runId;
                 const first =
-                  runId === undefined && (full || batches.length > 1)
+                  runId === undefined && (more || batches.length > 1)
                     ? yield* Deferred.make<string | undefined>()
                     : undefined;
                 const invocationsThisIteration = yield* Effect.forEach(
@@ -954,16 +960,17 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                       cursor: Array.lastNonEmpty(batch).cursor,
                     } satisfies TriggerEvent.FeedEvent;
                     if (first === undefined) {
-                      return this.#invoke({ trigger, manual, event, runId });
+                      return this.#invoke({ trigger, manual, event, runId }, { moreBatches: more });
                     }
                     if (index === 0) {
                       // Also settled after the run, for an invocation that failed before it spawned.
-                      return this.#invoke({ trigger, manual, event }, (pid) => Deferred.succeed(first, pid)).pipe(
-                        Effect.tap(({ pid }) => Deferred.succeed(first, pid)),
-                      );
+                      return this.#invoke(
+                        { trigger, manual, event },
+                        { onSpawn: (pid) => Deferred.succeed(first, pid), moreBatches: more },
+                      ).pipe(Effect.tap(({ pid }) => Deferred.succeed(first, pid)));
                     }
                     return Deferred.await(first).pipe(
-                      Effect.flatMap((runId) => this.#invoke({ trigger, manual, event, runId })),
+                      Effect.flatMap((runId) => this.#invoke({ trigger, manual, event, runId }, { moreBatches: more })),
                     );
                   },
                   { concurrency: 'unbounded' },
@@ -990,13 +997,13 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   yield* Database.flush();
                 }
 
-                // The catch-up ends at a short page or a failed batch; a run-again request only pauses it,
+                // The catch-up ends at the page that empties the feed, or a failed batch; a run-again request only pauses it,
                 // and its retry continues the same run.
                 const failed = invocationsThisIteration.some(
                   ({ result }) => Exit.isFailure(result) && !isRunAgainRequest(result),
                 );
                 runtimeState.backfill =
-                  !reset && full && !failed && pageRunId !== undefined
+                  !reset && more && !failed && pageRunId !== undefined
                     ? { runId: pageRunId, cursor: readStoredFeedCursor(trigger) }
                     : undefined;
                 if (reset || Option.isNone(lastSuccessfulInvocation)) {

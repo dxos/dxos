@@ -142,6 +142,12 @@ export const Meta = Schema.Struct({
    */
   runId: Schema.optional(Schema.String),
 
+  /**
+   * Set on an invocation of a feed trigger's catch-up when more of the feed waits past its batch, so a reader shows
+   * the run as still going between batches. Absent on the last batch and on an invocation that is no catch-up.
+   */
+  moreBatches: Schema.optional(Schema.Boolean),
+
   processName: Schema.optional(Schema.String),
 
   /**

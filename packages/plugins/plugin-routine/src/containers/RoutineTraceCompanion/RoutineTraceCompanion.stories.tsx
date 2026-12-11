@@ -45,12 +45,19 @@ const event = (type: string, offset: number, data: unknown = { key: 'summarize' 
 const runMessage = (opts: {
   pid: string;
   runId?: string;
+  moreBatches?: boolean;
   trigger: Ref.Ref<Trigger.Trigger>;
   events: Trace.Event[];
   processName?: string;
 }) =>
   Obj.make(Trace.Message, {
-    meta: { pid: opts.pid, runId: opts.runId, processName: opts.processName, trigger: opts.trigger },
+    meta: {
+      pid: opts.pid,
+      runId: opts.runId,
+      moreBatches: opts.moreBatches,
+      processName: opts.processName,
+      trigger: opts.trigger,
+    },
     isEphemeral: false,
     events: opts.events,
   });
@@ -142,8 +149,8 @@ const passed = (batch: number) => Math.floor(batch / 4);
 
 /**
  * A feed trigger catching up on a mailbox, as the dispatcher runs it: one process per batch, each after the first
- * carrying the first one's pid as `runId`, each reporting the stages of its own batch. Then one new message, a run
- * of its own, which reports one item through the stages.
+ * carrying the first one's pid as `runId`, each reporting the stages of its own batch and all but the last marked
+ * as having more batches behind it. Then one new message, a run of its own, which reports one item through the stages.
  */
 const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
   const stages = (batch: number) => [
@@ -151,10 +158,11 @@ const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
     { id: 'file', kind: 'map', in: passed(batch), out: passed(batch), downstream: 1, created: passed(batch) },
     { id: 'Tasks', kind: 'sink', in: passed(batch), out: passed(batch), downstream: 0 },
   ];
-  const invocation = (pid: string, runId: string | undefined, start: number, batch: number) =>
+  const invocation = (pid: string, runId: string | undefined, start: number, batch: number, moreBatches?: boolean) =>
     runMessage({
       pid,
       runId,
+      moreBatches,
       trigger,
       processName: 'triage-mail',
       events: [
@@ -165,7 +173,13 @@ const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
     });
   return [
     ...BACKFILL_BATCHES.map((batch, index) =>
-      invocation(`backfill-${index + 1}`, index === 0 ? undefined : 'backfill-1', index * 6_000, batch),
+      invocation(
+        `backfill-${index + 1}`,
+        index === 0 ? undefined : 'backfill-1',
+        index * 6_000,
+        batch,
+        index < BACKFILL_BATCHES.length - 1 || undefined,
+      ),
     ),
     invocation('live-1', undefined, 10 * 60_000, 1),
   ];

@@ -200,6 +200,11 @@ export const groupIntoRuns = (
     if (status === 'success' && open.size > 0) {
       status = 'pending';
     }
+    // A catch-up batch that ended with more of the feed behind it leaves the run to its next batch, as a run-again
+    // ending does.
+    if (status === 'success' && allEvents.some((evt) => evt.meta.pid === latestInvocation && evt.meta.moreBatches)) {
+      status = 'incomplete';
+    }
 
     // Grab the conversation ref from any message in this run that has one.
     const conversation = msgs.find((msg) => msg.meta.conversation)?.meta.conversation;

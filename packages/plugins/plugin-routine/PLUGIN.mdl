@@ -939,6 +939,16 @@ decision D-38: The trigger dispatcher stamps every batch of a feed trigger's cat
   rejected: [grouping in the reader by trigger and time — the trace does not say where a catch-up ends]
 ```
 
+```mdl
+decision D-39: A catch-up batch with more of the feed behind it carries `Trace.Meta.moreBatches`, and a run whose latest invocation carries it reads Incomplete rather than Success between batches. The dispatcher reads one item past each page to know, so a feed that ends on a full page still ends the run. Fills in [D-38].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A batch ends in plain success, unlike a run-again ending, so without a marker a catch-up read Success for the seconds between ticks and then grew again. `operation.input` is ephemeral, so the trace meta is the only durable place for it.
+  rejected: [treating a full page as more to come — a feed that ends on a full page would leave the run Incomplete for good]
+```
+
 
 ## Appendix: Extension Definitions
 

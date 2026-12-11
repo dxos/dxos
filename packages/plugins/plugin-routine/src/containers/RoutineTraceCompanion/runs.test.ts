@@ -270,10 +270,18 @@ describe('groupIntoRuns', () => {
       stages: { id: string; kind: string; in: number; out: number; downstream: number; created?: number }[];
       items?: string[];
       outcome?: string;
+      /** More of the feed waits past this batch. */
+      more?: boolean;
     }) => {
       const runId = opts.pid === 'b1' ? undefined : 'b1';
       return [
-        makeMessage({ pid: opts.pid, runId, triggerEntityId: TRIGGER_ID, timestamp: opts.start }),
+        makeMessage({
+          pid: opts.pid,
+          runId,
+          moreBatches: opts.more,
+          triggerEntityId: TRIGGER_ID,
+          timestamp: opts.start,
+        }),
         ...opts.stages.map((stage) =>
           makeMessage({
             pid: opts.pid,
@@ -315,6 +323,7 @@ describe('groupIntoRuns', () => {
           pid: 'b1',
           start: 1000,
           outcome: 'success',
+          more: true,
           items: ['m1', 'm2'],
           stages: [
             { id: 'file', kind: 'map', in: 100, out: 40, downstream: 1, created: 40 },
@@ -341,6 +350,15 @@ describe('groupIntoRuns', () => {
         { id: 'Tasks', kind: 'sink', in: 40, out: 40 },
       ]);
       expect(runs[0].items?.map((item) => item.id)).toEqual(['m1', 'm2', 'm3']);
+    });
+
+    test('is incomplete between batches while more of the feed follows', ({ expect }) => {
+      const messages = [
+        ...batch({ pid: 'b1', start: 1000, outcome: 'success', more: true, stages: [] }),
+        ...batch({ pid: 'b2', start: 2000, outcome: 'success', more: true, stages: [] }),
+      ];
+      const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+      expect(run.status).toBe('incomplete');
     });
 
     test('is pending while a batch beside one that ended is still running', ({ expect }) => {
@@ -513,6 +531,7 @@ function makeMessage(opts: {
   pid: string;
   parentPid?: string;
   runId?: string;
+  moreBatches?: boolean;
   triggerEntityId?: EntityId;
   eventType?: string;
   eventOutcome?: string;
@@ -541,6 +560,7 @@ function makeMessage(opts: {
       pid: opts.pid,
       parentPid: opts.parentPid,
       runId: opts.runId,
+      moreBatches: opts.moreBatches,
       trigger: opts.triggerEntityId ? makeRef(opts.triggerEntityId) : undefined,
     },
     isEphemeral: false,

@@ -1125,6 +1125,41 @@ describe('TriggerDispatcher', () => {
       }, Effect.provide(TestLayer())),
     );
 
+    // A batch with more of the feed behind it says so on its trace, so the run reads as still going between batches.
+    // The feed here ends on a full page: the look-ahead still knows that page is the last.
+    const backfillTrace: Trace.Message[] = [];
+    it.effect(
+      'a catch-up batch marks that more batches follow it, except the last',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specFeed(feed, { batchSize: 2 }),
+          });
+          yield* Database.add(trigger);
+          yield* Feed.append(
+            feed,
+            ['Alice', 'Bob', 'Charlie', 'Dana'].map((fullName) => Obj.make(Person.Person, { fullName })),
+          );
+
+          const dispatcher = yield* TriggerDispatcher;
+          const [first, last] = yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], untilExhausted: true });
+          expect(last.runId).toBe(first.pid);
+          const starts = new Map(
+            backfillTrace
+              .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
+              .map((message) => [message.meta.pid, message.meta]),
+          );
+          expect(starts.get(first.pid)?.moreBatches).toBe(true);
+          expect(starts.get(last.pid)?.moreBatches).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => backfillTrace.push(message) } })),
+      ),
+    );
+
     it.effect(
       'a reset cursor starts a new run',
       Effect.fnUntraced(function* ({ expect }) {
