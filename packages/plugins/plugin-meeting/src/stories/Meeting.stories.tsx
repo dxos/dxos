@@ -22,7 +22,7 @@
  * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
  * session, which answers in the same transcript. Its audio file asks Kai a question, and the story joins the call,
  * unmutes and starts transcription by itself, so the loop runs with nobody at the keyboard; the trace panel shows the
- * handoff and the session's turn.
+ * handoff and the session's turn. The Kai (EDGE agent) story runs the process and the session on dev EDGE instead.
  */
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
@@ -193,10 +193,16 @@ const AutoTranscribe = ({
   // Transcription listens to the device's RealtimeKit meeting, which exists only once the session has joined it.
   const { meetingId } = useAtomValue(media.state);
   const started = useRef(false);
+  const joinedRoom = useRef<string | undefined>(undefined);
   // As the Call tab names the meeting's room.
   const roomId = Obj.getURI(meeting);
   useEffect(() => {
-    void provider?.join(roomId);
+    // Strict mode runs this twice; a second join would leave the call and rejoin, failing a local participant process.
+    if (!provider || joinedRoom.current === roomId) {
+      return;
+    }
+    joinedRoom.current = roomId;
+    void provider.join(roomId);
   }, [provider, roomId]);
   useEffect(() => {
     if (meetingId && !started.current) {
@@ -445,19 +451,33 @@ export const AudioFile: Story = {
   argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };
 
+const kaiArgTypes: Story['argTypes'] = {
+  ...argTypes,
+  audioFile: { control: { type: 'file', accept: 'audio/*' } },
+  processHost: { control: 'inline-radio', options: ['local', 'auto'] },
+};
+
 /**
  * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
  * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript. The
- * story joins the call, unmutes and starts transcription by itself. `processHost: auto` with `edge: dev` runs the
- * participant process and Kai's session on EDGE; `local` runs both in this tab.
+ * story joins the call, unmutes and starts transcription by itself. The participant process and Kai's session both run
+ * in this tab.
  */
 export const Kai: Story = {
   name: 'Kai',
   render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} autoTranscribe />,
   args: { kai: true, processHost: 'local' },
-  argTypes: {
-    ...argTypes,
-    audioFile: { control: { type: 'file', accept: 'audio/*' } },
-    processHost: { control: 'inline-radio', options: ['local', 'auto'] },
-  },
+  argTypes: kaiArgTypes,
+};
+
+/**
+ * Kai with an EDGE agent: as the Kai story, but the participant process and Kai's session run on dev EDGE, which serves
+ * the process `Agent.Service` and runs plugin-meeting's published bundle; this tab only joins the call and plays the
+ * question. The trace panel shows no events for EDGE processes yet.
+ */
+export const KaiEdge: Story = {
+  name: 'Kai (EDGE agent)',
+  render: Kai.render,
+  args: { kai: true, edge: 'dev', processHost: 'auto' },
+  argTypes: kaiArgTypes,
 };

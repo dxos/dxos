@@ -22,9 +22,9 @@ export const CONTEXT_LINES = 5;
 
 /**
  * How long a speaker who addressed the agent may pause before the turn is handed over: a speaker's question often
- * arrives as several segments ("Kai," then the question).
+ * arrives as several segments ("Kai," then the question), and RealtimeKit sends a segment only once its sentence ends.
  */
-export const QUIET_MS = 2_000;
+export const QUIET_MS = 5_000;
 
 /** One transcript line, with the id of the feed message it became. */
 export type Line = {

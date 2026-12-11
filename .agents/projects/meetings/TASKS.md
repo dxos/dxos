@@ -49,8 +49,8 @@ transcript feed. Works both locally (in the tab) and on EDGE.
 - [ ] Trace events from the participant process, so the stories' trace panel shows its windows.
 - [ ] The trace panel reads an EDGE process's events from the live end (`cursor=MAX`), so the handoff and the agent's
       turn do not show for EDGE processes; read from the start, as for local ones.
-- [ ] The Kai story joins the call on only about half its loads against dev: `MediaServiceImpl session store
-      unavailable` (`request timeout for callback`), then no RealtimeKit meeting.
+- [ ] Kai (EDGE agent) story against dev: on one of two loads Kai's EDGE agent joined the call but no transcript line
+      reached the feed within 3 minutes. The stories' double join, which left the call right after joining, is fixed.
 - [ ] Review the transcript feed's data types (review on dxos/dxos#14828). Today every line is a `Message`: speech has
       a `transcript` block and a DID or RealtimeKit name; a gap is a `status` block from the pseudo-speaker
       `Transcription`; Kai's reply is a `transcript` block from the name `Kai` with untyped `properties.meeting`; the

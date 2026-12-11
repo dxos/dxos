@@ -449,8 +449,9 @@ feat F-6: Kai answers in the meeting
   req F-6.1:
     when: a transcript line names Kai as a word, in any case, and a person, not Kai, said it
     then: the Meeting Participant Process starts a turn for that speaker; the speaker's next lines join it, and
-          another speaker's line, a gap, the end of a listening window or 2 s of the speaker's quiet ends it; a line
-          whose speaker is under the agent's `dxos-agent-` prefix, or is named Kai, never starts or joins a turn [D-82]
+          another speaker's line, a gap, the end of a listening window or 5 s of the speaker's quiet ends it [D-89];
+          a line whose speaker is under the agent's `dxos-agent-` prefix, or is named Kai, never starts or joins a
+          turn [D-82]
   req F-6.2:
     when: a turn ends
     then: the process hands it to the meeting's agent session through `Agent.Service` as one `AgentInput`, shaped as
@@ -1432,4 +1433,15 @@ decision D-88: `Agent.SubmitPromptOptions.annotations`, an `Annotation.Dictionar
   affects: [F-6.2]
   why: `AgentInput.properties` and `Message.properties` already exist and the Discord intake writes plain keys into them, so the encoded dictionary lands there unchanged and a reader decodes its value by the annotation's key.
   rejected: Storing the annotations in the message object's meta, which changes how every input message is stored; renaming `AgentInput.properties`, which the Discord intake also writes.
+```
+
+```mdl
+decision D-89: A turn ends after 5 s of the speaker's quiet, not 2 s. Revises the quiet window of [D-82].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.1]
+  why: RealtimeKit sends a segment only once its sentence ends, so "Kai," and the question that follows arrive as separate segments more than 2 s apart; on preview the turn was handed over with only the name, and Kai never heard the question.
+  rejected: A longer wait only for a turn that is nothing but the name, which needs a second timer for a case 5 s already covers.
+  source: https://github.com/dxos/dxos/pull/14828#issuecomment-7616712987
 ```
