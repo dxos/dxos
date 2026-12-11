@@ -56,7 +56,11 @@ export const handOff = (state: State, prompt: Trajectory.Event, now: number): St
   if (lines.some((line) => state.answered.includes(line))) {
     return { ...state, answered: state.answered.filter((line) => !lines.includes(line)) };
   }
-  return { ...state, turns: [...state.turns, { id: prompt.id, lines, started: now }] };
+  // The turn began when the prompt was queued, so one delivered late does not show as worked on for longer; a host
+  // clock ahead of this device's cannot start it in the future.
+  const queued = Date.parse(prompt.created);
+  const started = Number.isNaN(queued) ? now : Math.min(now, queued);
+  return { ...state, turns: [...state.turns, { id: prompt.id, lines, started }] };
 };
 
 /**

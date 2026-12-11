@@ -281,6 +281,15 @@ describe('AgentStatus', () => {
     expect(late).toEqual(AgentStatus.initial);
   });
 
+  test('a hand-off delivered late expires from when it was queued', ({ expect }) => {
+    const { prompt } = turn('Kai, what time is it?');
+    const delayed = AgentStatus.handOff(AgentStatus.initial, prompt, NOW + 90_000);
+    expect(AgentStatus.nextExpiry(delayed)).toBe(NOW + AgentStatus.WORKING_TIMEOUT_MS);
+    // A host clock ahead of this device's does not start the turn in the future.
+    const ahead = AgentStatus.handOff(AgentStatus.initial, prompt, NOW - 5_000);
+    expect(AgentStatus.nextExpiry(ahead)).toBe(NOW - 5_000 + AgentStatus.WORKING_TIMEOUT_MS);
+  });
+
   test('stops working when no reply comes within the bound', ({ expect }) => {
     const working = AgentStatus.handOff(AgentStatus.initial, turn('Kai, what time is it?').prompt, NOW);
     expect(AgentStatus.nextExpiry(working)).toBe(NOW + AgentStatus.WORKING_TIMEOUT_MS);
