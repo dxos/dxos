@@ -1083,46 +1083,56 @@ describe('TriggerDispatcher', () => {
       }, Effect.provide(TestLayer())),
     );
 
+    /** The trace meta of each trigger invocation's start, in the order they were written. */
+    const invocationStarts = (trace: readonly Trace.Message[]) =>
+      trace
+        .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
+        .map((message) => message.meta);
+
     // A catch-up's batches trace as one run: the first carries no `runId`, so its pid is the run's id, and
     // every later batch, of the same page or of the ticks that follow while pages come back full, names it.
+    const catchUpTrace: Trace.Message[] = [];
     it.effect(
       'the batches of a catch-up share a run, which ends at the tail',
-      Effect.fnUntraced(function* ({ expect }) {
-        const feed = yield* Database.add(Feed.make());
-        const functionObj = yield* registerOperation(Reply);
-        const trigger = Trigger.make({
-          runnable: Ref.make(functionObj),
-          enabled: true,
-          concurrency: 2,
-          spec: Trigger.specFeed(feed, { batchSize: 2 }),
-        });
-        yield* Database.add(trigger);
-        const append = (count: number) =>
-          Feed.append(
-            feed,
-            Array.from({ length: count }, (_, index) => Obj.make(Person.Person, { fullName: `Person ${index}` })),
-          );
-        yield* append(9);
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            concurrency: 2,
+            spec: Trigger.specFeed(feed, { batchSize: 2 }),
+          });
+          yield* Database.add(trigger);
+          const append = (count: number) =>
+            Feed.append(
+              feed,
+              Array.from({ length: count }, (_, index) => Obj.make(Person.Person, { fullName: `Person ${index}` })),
+            );
+          yield* append(9);
 
-        const dispatcher = yield* TriggerDispatcher;
-        const tick = () => dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+          const dispatcher = yield* TriggerDispatcher;
+          const tick = () => dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
 
-        // Two full pages of two batches each, then the one item left.
-        const [first, ...rest] = [...(yield* tick()), ...(yield* tick()), ...(yield* tick())];
-        expect(rest).toHaveLength(4);
-        expect(first.pid).toBeDefined();
-        expect(first.runId).toBeUndefined();
-        for (const invocation of rest) {
-          expect(invocation.pid).not.toBe(first.pid);
-          expect(invocation.runId).toBe(first.pid);
-        }
+          // Two full pages of two batches each, then the one item left.
+          yield* tick();
+          yield* tick();
+          yield* tick();
+          const starts = invocationStarts(catchUpTrace);
+          expect(starts).toHaveLength(5);
+          const [first] = starts.filter(({ runId }) => runId === undefined);
+          expect(starts.map(({ runId, pid }) => runId ?? pid)).toEqual(Array.from({ length: 5 }, () => first.pid));
 
-        // An item that arrives after the tail is a run of its own.
-        yield* append(1);
-        const [live] = yield* tick();
-        expect(live.pid).toBeDefined();
-        expect(live.runId).toBeUndefined();
-      }, Effect.provide(TestLayer())),
+          // An item that arrives after the tail is a run of its own.
+          yield* append(1);
+          yield* tick();
+          const live = invocationStarts(catchUpTrace).at(-1);
+          expect(live?.pid).not.toBe(first.pid);
+          expect(live?.runId).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => catchUpTrace.push(message) } })),
+      ),
     );
 
     // A batch with more of the feed behind it says so on its trace, so the run reads as still going between batches.
@@ -1146,47 +1156,48 @@ describe('TriggerDispatcher', () => {
           );
 
           const dispatcher = yield* TriggerDispatcher;
-          const [first, last] = yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], untilExhausted: true });
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], untilExhausted: true });
+          const [first, last] = invocationStarts(backfillTrace);
+          expect(first.moreBatches).toBe(true);
           expect(last.runId).toBe(first.pid);
-          const starts = new Map(
-            backfillTrace
-              .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
-              .map((message) => [message.meta.pid, message.meta]),
-          );
-          expect(starts.get(first.pid)?.moreBatches).toBe(true);
-          expect(starts.get(last.pid)?.moreBatches).toBeUndefined();
+          expect(last.moreBatches).toBeUndefined();
         },
         Effect.provide(TestLayer({ traceSink: { write: (message) => backfillTrace.push(message) } })),
       ),
     );
 
+    const resetTrace: Trace.Message[] = [];
     it.effect(
       'a reset cursor starts a new run',
-      Effect.fnUntraced(function* ({ expect }) {
-        const feed = yield* Database.add(Feed.make());
-        const functionObj = yield* registerOperation(Reply);
-        const trigger = Trigger.make({
-          runnable: Ref.make(functionObj),
-          enabled: true,
-          spec: Trigger.specFeed(feed),
-        });
-        yield* Database.add(trigger);
-        yield* Feed.append(feed, [
-          Obj.make(Person.Person, { fullName: 'Alice' }),
-          Obj.make(Person.Person, { fullName: 'Bob' }),
-          Obj.make(Person.Person, { fullName: 'Charlie' }),
-        ]);
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specFeed(feed),
+          });
+          yield* Database.add(trigger);
+          yield* Feed.append(feed, [
+            Obj.make(Person.Person, { fullName: 'Alice' }),
+            Obj.make(Person.Person, { fullName: 'Bob' }),
+            Obj.make(Person.Person, { fullName: 'Charlie' }),
+          ]);
 
-        const dispatcher = yield* TriggerDispatcher;
-        const [first] = yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
-        const [second] = yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
-        expect(second.runId).toBe(first.pid);
+          const dispatcher = yield* TriggerDispatcher;
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+          resetFeedCursor(trigger);
+          yield* Database.flush();
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
 
-        resetFeedCursor(trigger);
-        yield* Database.flush();
-        const [replay] = yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
-        expect(replay.runId).toBeUndefined();
-      }, Effect.provide(TestLayer())),
+          const [first, second, replay] = invocationStarts(resetTrace);
+          expect(second.runId).toBe(first.pid);
+          expect(replay.runId).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => resetTrace.push(message) } })),
+      ),
     );
 
     it.effect(

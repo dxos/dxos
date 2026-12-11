@@ -119,12 +119,6 @@ export interface TriggerExecutionResult {
   triggerId: string;
   result: Exit.Exit<unknown>;
 
-  /** Pid of the process the invocation spawned; absent when it failed before spawning one. */
-  pid?: string;
-
-  /** Run the invocation traced as part of; see `Trace.Meta.runId`. */
-  runId?: string;
-
   /**
    * Only for feed triggers.
    */
@@ -135,6 +129,11 @@ export interface TriggerExecutionResult {
  * Unified runtime state for a single trigger, tracking *when/whether the trigger should run again*
  * across every trigger kind (not only cron).
  */
+/** An invocation as the dispatcher sees it: the pid of the process it spawned, absent when it failed before spawning one. */
+type Invocation = TriggerExecutionResult & { pid?: string };
+
+const toResult = ({ pid: _, ...result }: Invocation): TriggerExecutionResult => result;
+
 interface RuntimeTriggerState {
   trigger: Trigger.Trigger;
 
@@ -674,7 +673,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       log.info('TriggerDispatcher stopped');
     }).pipe(Effect.provide(this._services));
 
-  invokeTrigger = (options: InvokeTriggerOptions): Effect.Effect<TriggerExecutionResult> => this.#invoke(options);
+  invokeTrigger = (options: InvokeTriggerOptions): Effect.Effect<TriggerExecutionResult> =>
+    this.#invoke(options).pipe(Effect.map(toResult));
 
   /**
    * `onSpawn` hears the pid as soon as the process exists, before it runs; `moreBatches` marks a catch-up batch with
@@ -683,7 +683,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
   #invoke = (
     options: InvokeTriggerOptions,
     { onSpawn, moreBatches }: { onSpawn?: (pid: string) => Effect.Effect<unknown>; moreBatches?: boolean } = {},
-  ): Effect.Effect<TriggerExecutionResult> =>
+  ): Effect.Effect<Invocation> =>
     Effect.gen({ self: this }, function* () {
       const { trigger, event, runId, manual = false } = options;
       log('running trigger', { triggerId: trigger.id, spec: trigger.spec, event });
@@ -766,11 +766,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         );
       }).pipe(this._concurrencyLimiter.withPermits(1), Effect.exit);
 
-      const triggerExecutionResult: TriggerExecutionResult = {
+      const triggerExecutionResult: Invocation = {
         triggerId: trigger.id,
         result,
         pid: spawnedPid,
-        runId,
         feedCursor: trigger.spec?.kind === 'feed' && 'cursor' in event ? event.cursor : undefined,
       };
       const runtimeState = this._getOrCreateRuntimeState(trigger);
@@ -975,7 +974,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   },
                   { concurrency: 'unbounded' },
                 );
-                invocations.push(...invocationsThisIteration);
+                invocations.push(...invocationsThisIteration.map(toResult));
                 const pageRunId = runId ?? (first ? invocationsThisIteration[0]?.pid : undefined);
 
                 // Update trigger cursor only if the invocation was successful.
