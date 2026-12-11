@@ -18,6 +18,9 @@ export type MeetingWhiteboardProps = AppCapabilities.ObjectTabProps;
 /** tldraw writes its document and page on mount, so the first shape, not the first write, is the first stroke. */
 const hasShape = (canvas: Drawing.Canvas) => Object.keys(canvas.content).some((key) => key.startsWith('shape:'));
 
+/** Drafts already handed to `attach`, so a draft is attached once across effect runs. */
+const attachedDrafts = new WeakSet<Drawing.Drawing>();
+
 /**
  * A meeting's whiteboard tab. Until someone draws, the drawing exists only in memory, so opening the tab adds
  * nothing to the space; the first shape drawn attaches it to the meeting.
@@ -36,13 +39,18 @@ export const MeetingWhiteboard = ({ role, attendableId, attachment, attach }: Me
     if (!draft || !Drawing.isCanvas(canvas)) {
       return;
     }
-    const unsubscribe = Obj.subscribe(canvas, () => {
-      if (hasShape(canvas)) {
-        unsubscribe();
+    const attachOnShape = () => {
+      if (!attachedDrafts.has(draft) && hasShape(canvas)) {
+        attachedDrafts.add(draft);
         attach(draft);
       }
-    });
-    return unsubscribe;
+    };
+    const unsubscribe = Obj.subscribe(canvas, attachOnShape);
+    return () => {
+      unsubscribe();
+      // The article saves its pending strokes in its own cleanup, which runs after this one.
+      queueMicrotask(attachOnShape);
+    };
   }, [draft, canvas, attach]);
 
   if (!drawing || !Drawing.isCanvas(canvas)) {

@@ -911,7 +911,7 @@ decision D-32: Other plugins add tabs to MeetingArticle through `AppCapabilities
 ```
 
 ```mdl
-decision D-33: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment.
+decision D-33: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment. Fills in [D-32].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah

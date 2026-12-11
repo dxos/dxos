@@ -564,12 +564,21 @@ decision D-5: plugin-tldraw contributes a Whiteboard tab to meetings, which hold
 ```
 
 ```mdl
-decision D-6: The article keys its canvas, and the canvas its tldraw editor, on ids rather than URIs.
+decision D-6: The article keys its canvas, and the canvas its tldraw editor, on ids rather than URIs. Fills in [D-5].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
   affects: [F-10.3]
   why: An in-memory object's URI (`echo:///ID`) gains the space when it is added (`echo://SPACE/ID`), so a URI key would remount the editor right after the whiteboard's first stroke. The same holds for the canvas's key on the tldraw editor.
+```
+
+```mdl
+decision D-7: The Whiteboard tab checks its draft for a shape once more after it unmounts, so strokes the article saves on unmount still attach the draft. Fills in [D-5].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-10.3]
+  why: The article saves strokes 250 ms after the last edit and flushes the rest in its own cleanup, which runs after the tab stops listening; a tab left within that window kept its first strokes in a draft nothing referenced.
 ```
 
 ## Appendix: Extension Definitions
