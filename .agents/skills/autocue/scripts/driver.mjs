@@ -506,6 +506,11 @@ const cadence = async (command) => {
   if (wait > 0) {
     await page.waitForTimeout(wait);
   }
+  stillLive(command);
+};
+
+/** Throws when a flow's run was aborted or superseded: called right before input reaches the page. */
+const stillLive = (command) => {
   if (command.live?.() === false) {
     throw new Aborted('aborted');
   }
@@ -729,7 +734,9 @@ const runFlow = async (command, run) => {
           },
         ]),
     );
-  flow.aborted = false;
+  if (!live()) {
+    return { replayed: [], steps: [], aborted: true, next: from + 1, of: steps.length };
+  }
   const demo = makeDemo(false);
 
   const replayed = [];
@@ -876,6 +883,7 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'click');
+    stillLive(command);
     await dispatch(
       target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' }),
     );
@@ -896,11 +904,10 @@ const handlers = {
     await pointAt(target, command, 'type');
     if (command.live) {
       // A flow's text goes a key at a time, checking its run before each, so an aborted take stops mid-word.
-      await target.focus();
+      stillLive(command);
+      await dispatch(target.focus());
       for (const key of command.value) {
-        if (!command.live()) {
-          throw new Aborted('aborted');
-        }
+        stillLive(command);
         await dispatch(page.keyboard.type(key));
         await page.waitForTimeout(command.delay ?? 60);
       }
@@ -916,6 +923,7 @@ const handlers = {
     if (command.hud !== false) {
       await overlay.event({ kind: 'key', label: keyLabel(command.key), keys: true });
     }
+    stillLive(command);
     await dispatch(page.keyboard.press(command.key));
     gestured();
     return {};
@@ -1051,6 +1059,8 @@ const handlers = {
     const run = ++flow.run;
     flow.state = 'running';
     flow.result = undefined;
+    // Cleared before the drain, so an `abort` while earlier input settles still stops this run.
+    flow.aborted = false;
     try {
       await Promise.allSettled([...pendingInput]);
       const result = await runFlow(command, run);
