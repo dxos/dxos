@@ -16,10 +16,11 @@
  * @app composer-app dev build (plugin-debug's Alien Labs template, Calls, Inbox and Meetings on), via
  *   `DX_ENVIRONMENT=dev DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
  *
- * Lucía and Tomás are plugin-calls' simulated participants, and Astrid's camera and microphone are a video, so the take
- * needs no camera. Ben is a real peer in a second browser context off camera, his camera a video too: he joins the
- * space by invitation and then the call, so Astrid can follow him from his tile. The invitation, the call, his presence
- * and his drawing travel through the dev EDGE. `README.md` beside this file covers making the tracks, recording this take
+ * The colleagues are plugin-calls' simulated participants, and Astrid's camera and microphone are a video, so the take
+ * needs no camera. Ben is also a real peer, in a second browser context off camera: he joins the space by invitation,
+ * and his tile carries his identity, so Astrid can follow him from it. A real call needs an EDGE account, so Ben's
+ * session joins a simulated call of its own, which puts the meeting beside his call as it is beside Astrid's. The
+ * invitation, his presence and his drawing travel through the dev EDGE. `README.md` beside this file covers making the tracks, recording this take
  * (light, no captions, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under it.
  */
 
@@ -36,10 +37,10 @@ const TIMELINE = JSON.parse(readFileSync(path.join(TRACKS, 'timeline.json'), 'ut
 
 const LOCAL = 'astrid';
 const COLLEAGUES = ['lucia', 'ben', 'tomas'];
-/** The colleague who is a real peer, whom Astrid follows to the whiteboard. */
+/** The colleague who is also a real peer, whom Astrid follows to the whiteboard. */
 const LEADER = 'ben';
-/** The colleagues plugin-calls simulates. */
-const SIMULATED = COLLEAGUES.filter((id) => id !== LEADER);
+/** The colleague in Ben's own simulated call. */
+const SIMULATED_FOR_BEN = 'tomas';
 /** The calendar event the call is for; the meeting created from it takes its title. */
 const EVENT = 'Cairn dashboard plugin: scoping';
 const TEMPLATE = 'Alien Labs';
@@ -232,20 +233,12 @@ const sketch = async (strokes) => {
   }
 };
 
-/**
- * The second peer: an isolated browser context, so its own identity, with the same plugins, a display name, and his
- * track as camera and microphone.
- */
+/** The second peer: an isolated browser context, so its own identity, with the same plugins and a display name. */
 const bootBen = async (page) => {
   const context = await page
     .context()
     .browser()
     .newContext({ viewport: { width: 1280, height: 900 } });
-  await installFakeMedia(context, {
-    file: path.join(TRACKS, `${LEADER}.webm`),
-    name: LEADER,
-    leadIn: TIMELINE.leadIn,
-  });
   const ben = await context.newPage();
   await ben.goto(new URL(page.url()).origin, { timeout: 120_000 });
   await ben.locator(PLANK).first().waitFor({ state: 'visible', timeout: 180_000 });
@@ -259,7 +252,11 @@ const bootBen = async (page) => {
     (displayName) => composer.invoke('org.dxos.operation.client.updateProfile', { displayName }),
     CONVERSATION.participants[LEADER].name,
   );
-  return { context, page: ben };
+  // The page's identity key is a plain message, `{ data }`, rather than a PublicKey.
+  const identityKey = await ben.evaluate(() =>
+    Array.from(dxos.client.halo.identity.get().identityKey.data, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  );
+  return { context, page: ben, identityKey };
 };
 
 /** Astrid invites Ben into the space from its Members panel, which logs the code; Ben joins with it and its PIN. */
@@ -320,7 +317,7 @@ export const steps = [
         leadIn: TIMELINE.leadIn,
       });
       state.sources = {};
-      for (const id of SIMULATED) {
+      for (const id of COLLEAGUES) {
         state.sources[id] = await serveMedia(context, { file: path.join(TRACKS, `${id}.webm`), name: id });
       }
       state.screens = {};
@@ -487,32 +484,29 @@ export const steps = [
     name: 'Fill the call',
     run: async ({ demo, page }) => {
       state.meetingId ??= await findMeeting(page);
-      // Off camera, Ben opens the meeting and joins its call, then opens the whiteboard beside it, ready to sketch.
+      // Off camera, Ben opens the meeting and joins a simulated call of his own, which stays local as a real call needs
+      // an EDGE account, then opens the whiteboard beside it, ready to sketch.
       const { page: ben } = state.ben;
       await ben.evaluate(
         ([path, spaceId]) =>
           composer.invoke('org.dxos.operation.appToolkit.open', { subject: [path], workspace: `root/${spaceId}` }),
         [state.meetingPath, state.spaceId],
       );
+      // An empty list ends a simulation, so his call holds one colleague; no one sees his page.
+      const colleague = SIMULATED_FOR_BEN;
+      const src = await serveMedia(state.ben.context, {
+        file: path.join(TRACKS, `${colleague}.webm`),
+        name: colleague,
+      });
+      await ben.evaluate(
+        (participant) =>
+          composer.invoke('org.dxos.operation.calls.setSimulatedParticipants', { participants: [participant] }),
+        { name: CONVERSATION.participants[colleague].name, src },
+      );
       await ben.locator(TAB('Call')).first().click({ timeout: 60_000 });
-      // Each control is pressed only if it still needs to be, so a retried step leaves Ben as he was.
-      for (const label of ['Turn camera on', 'Unmute']) {
-        const control = ben.locator(`${PLANK} button[aria-label="${label}"]`).first();
-        if (await appears(control, 2_000)) {
-          await control.click();
-        }
-      }
+      await ben.locator(`${PLANK} button:has-text("Join")`).first().click();
       // The meeting is offered beside the call only once Ben is in it.
       const meetingTab = ben.locator('[data-testid="deck.companion.tab.meeting"]').first();
-      for (let attempt = 0; attempt < 3 && !(await appears(meetingTab, 1_000)); attempt++) {
-        const join = ben.locator(`${PLANK} button:has-text("Join")`).first();
-        if (await appears(join, 2_000)) {
-          await join.click();
-        }
-        if (await appears(meetingTab, 20_000)) {
-          break;
-        }
-      }
       const openCompanion = ben.locator('button[aria-label="Open companion side-by-side"]').first();
       if (await appears(openCompanion, 1_000)) {
         await openCompanion.click();
@@ -520,7 +514,18 @@ export const steps = [
       await meetingTab.click({ timeout: 30_000 });
       await ben.locator(TAB('Whiteboard', COMPANION)).first().click({ timeout: 30_000 });
       await ben.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 30_000 });
-      await ben.locator(`${COMPANION} [data-testid="tools.draw"]`).first().click();
+      // tldraw's toolbar in the narrow companion never settles enough to click, so the draw tool is chosen by its key.
+      await ben
+        .locator(WHITEBOARD)
+        .first()
+        .click({ position: { x: 8, y: 8 }, force: true });
+      await ben.keyboard.press('d');
+      await waitForPage(
+        ben,
+        (selector) => document.querySelector(selector)?.getAttribute('aria-checked') === 'true',
+        `${COMPANION} [data-testid="tools.draw"]`,
+        10_000,
+      );
       // The active meeting receives the simulated transcript.
       await page.evaluate(
         async ([spaceId, meetingId]) => {
@@ -533,9 +538,10 @@ export const steps = [
       await demo.invoke({
         key: 'org.dxos.operation.calls.setSimulatedParticipants',
         input: {
-          participants: SIMULATED.map((id) => ({
+          participants: COLLEAGUES.map((id) => ({
             name: CONVERSATION.participants[id].name,
             src: state.sources[id],
+            ...(id === LEADER ? { identityKey: state.ben.identityKey } : {}),
             ...(state.screens[id] ? { screenshare: state.screens[id] } : {}),
           })),
           transcript: TIMELINE.lines.map(({ speaker, start, text }) => ({
@@ -559,8 +565,8 @@ export const steps = [
       await page.waitForTimeout(BEAT);
 
       await demo.click({ selector: `${PLANK} button:has-text("Join")`, label: 'Join' });
-      // Astrid's and Ben's clips start with the simulated ones, which start on join.
-      await Promise.all([page, state.ben.page].map((peer) => peer.evaluate(() => globalThis.__fakeMedia.start())));
+      // Astrid's own clip starts with the others', which start on join.
+      await page.evaluate(() => globalThis.__fakeMedia.start());
       state.joinedAt = Date.now();
       for (const id of [LOCAL, ...COLLEAGUES]) {
         await page
