@@ -2,13 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Line, type Timeline } from './call.ts';
-import { type Script } from './script.ts';
+import { log } from '@dxos/log';
 
-/** Where storybook serves every story's tracks from; a narrow story's are in the directory of its name. */
+import { type Line, type Timeline } from './call.ts';
+import diagram from './diagram/tracks.json';
+import entities from './entities/tracks.json';
+import facts from './facts/tracks.json';
+import { type Script, type Speaker, SPEAKERS } from './script.ts';
+import speakers from './speakers/tracks.json';
+import spreadsheet from './spreadsheet/tracks.json';
+import tasks from './tasks/tracks.json';
+import productDemo from './tracks.json';
+import webSearch from './web-search/tracks.json';
+
+/** Where storybook serves the tracks rendered on this machine; a narrow story's are in the directory of its name. */
 const MEDIA = '/product-demo';
 
-/** The directory a story's tracks and `timeline.json` are served from. */
+/** The directory a story's locally rendered tracks and `timeline.json` are served from. */
 export const mediaPath = (name?: string): string => (name ? `${MEDIA}/${name}` : MEDIA);
 
 /** Seconds before the first line and between lines, as `autocue/product-demo-tracks.mjs` spaces them. */
@@ -44,19 +54,90 @@ export const silentTimeline = ({ cues, replies }: Script): Timeline => {
   return { duration: cursor + 2, lines };
 };
 
+/** A timeline as `autocue/product-demo-tracks.mjs` writes it, before its speakers are checked. */
+type Rendered = {
+  duration: number;
+  lines: readonly { speaker: string; job?: string; start: number; end: number; text: string }[];
+  /** Where the tracks are served from, when not from the directory the timeline is in. */
+  media?: string;
+};
+
+/**
+ * Each story's committed manifest, by the story's name: its timeline, and where its tracks are hosted. A fresh
+ * checkout plays every call from these, with nothing rendered on the machine.
+ */
+const MANIFESTS: Readonly<Record<string, Rendered>> = {
+  '': productDemo,
+  diagram,
+  entities,
+  facts,
+  speakers,
+  spreadsheet,
+  tasks,
+  // The Notes variant of the Tasks story plays the same call.
+  'tasks-notes': tasks,
+  'web-search': webSearch,
+};
+
+const isSpeaker = (speaker: string): speaker is Speaker => speaker === 'kai' || Object.hasOwn(SPEAKERS, speaker);
+
+/**
+ * The rendered timeline when it is this script's: the same lines by the same speakers, in order. Tracks rendered
+ * before the script changed would put other words in the speakers' mouths.
+ */
+const timelineOf = ({ cues, replies }: Script, { duration, lines }: Rendered): Timeline | undefined => {
+  if (lines.length !== cues.length) {
+    return undefined;
+  }
+  const checked: Line[] = [];
+  for (const [index, cue] of cues.entries()) {
+    const line = lines[index];
+    const expected =
+      cue.kind === 'say'
+        ? { speaker: cue.speaker, job: undefined, text: cue.text }
+        : { speaker: 'kai', job: cue.job, text: replies[cue.job]?.text };
+    if (
+      !isSpeaker(line.speaker) ||
+      line.speaker !== expected.speaker ||
+      line.job !== expected.job ||
+      line.text !== expected.text
+    ) {
+      return undefined;
+    }
+    checked.push({ ...line, speaker: line.speaker });
+  }
+  return { duration, lines: checked };
+};
+
+/** The timeline beside tracks rendered on this machine. Storybook answers a missing static file with its own page. */
+const localTimeline = async (name?: string): Promise<Rendered | undefined> => {
+  const response = await fetch(`${mediaPath(name)}/timeline.json`);
+  if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) {
+    return undefined;
+  }
+  return response.json();
+};
+
 /** A story's timeline, and its tracks' directory when it has tracks. */
 export type LoadedTimeline = { timeline: Timeline; media?: string };
 
 /**
- * The timeline rendered beside a story's tracks, else a silent one derived from its script. Storybook answers a
- * missing static file with its own page, so only a JSON response counts as a timeline.
+ * A story's timeline and where its tracks are: those rendered on this machine when they are this script's, else the
+ * hosted ones its manifest names, else a silent timeline derived from the script.
  */
 export const loadTimeline = async (script: Script, name?: string): Promise<LoadedTimeline> => {
-  const media = mediaPath(name);
-  const response = await fetch(`${media}/timeline.json`);
-  if (response.ok && (response.headers.get('content-type') ?? '').includes('json')) {
-    const timeline: Timeline = await response.json();
-    return { timeline, media: timeline.media ?? media };
+  const local = await localTimeline(name);
+  const rendered = local && timelineOf(script, local);
+  if (local && rendered) {
+    return { timeline: rendered, media: local.media ?? mediaPath(name) };
   }
+  const manifest = MANIFESTS[name ?? ''];
+  const hosted = manifest && timelineOf(script, manifest);
+  if (manifest?.media && hosted) {
+    return { timeline: hosted, media: manifest.media };
+  }
+  log.warn('no tracks match the call script, so the call plays silent', {
+    render: `node packages/plugins/plugin-meeting/autocue/product-demo-tracks.mjs ${name ?? ''}`.trim(),
+  });
   return { timeline: silentTimeline(script) };
 };

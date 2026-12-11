@@ -3,7 +3,7 @@
 //
 
 /**
- * A revenue review call in Composer. Astrid and Lucía talk through the quarter, and the transcript links the people
+ * A revenue review call in Composer. Astrid and Kofi talk through the quarter, and the transcript links the people
  * and companies they name. Astrid asks Kai for a sales report: Kai files a task, builds the sheet from the Stripe
  * receipts in the inbox, and answers in the transcript with a link to it. Then Kai drafts the follow-up email the
  * same way.
@@ -14,7 +14,7 @@
  * @template Alien Labs
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-productdemo--default&viewMode=story' --chromium-args --autoplay-policy=no-user-gesture-required --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The call's tracks come from `product-demo-tracks.mjs`, run once before the take. The recording has no sound.
+ * The speakers' tracks are the hosted ones `tracks.json` names (`product-demo-tracks.mjs` makes them). The recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';

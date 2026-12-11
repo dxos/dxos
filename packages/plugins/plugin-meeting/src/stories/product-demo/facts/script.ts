@@ -18,7 +18,7 @@ export type ScriptedFact = {
 };
 
 type FactsLine = {
-  readonly speaker: 'astrid' | 'lucia';
+  readonly speaker: 'astrid' | 'kofi';
   readonly text: string;
   /** What the scripted extraction model reads in the line; a real model reads the line itself. */
   readonly facts: readonly ScriptedFact[];
@@ -31,7 +31,7 @@ type FactsLine = {
 export const LINES: readonly FactsLine[] = [
   {
     speaker: 'astrid',
-    text: 'Thanks for joining, Lucía. Before the board update I want to go through third quarter revenue.',
+    text: 'Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.',
     facts: [
       {
         subject: 'Astrid Holm',
@@ -43,7 +43,7 @@ export const LINES: readonly FactsLine[] = [
     ],
   },
   {
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'Northpine Robotics is still our largest account, and Grace Liu confirmed the renewal last week.',
     facts: [
       {
@@ -84,7 +84,7 @@ export const LINES: readonly FactsLine[] = [
     ],
   },
   {
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'Okapi Payments paid the September invoice, but they dropped twelve seats. Lumen Biotech signed in September.',
     facts: [
       {

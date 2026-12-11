@@ -4,7 +4,7 @@
 
 /**
  * A real RealtimeKit call on EDGE preview in which the other participants are peers running in the page: Astrid and
- * Lucía each have their own DXOS identity, are members of the meeting's space, join the room through calls-service and
+ * Kofi each have their own DXOS identity, are members of the meeting's space, join the room through calls-service and
  * publish a pre-rendered track as camera and microphone. The call is on the right; on the left the meeting's
  * transcript fills with what RealtimeKit's transcription heard them say.
  *
@@ -17,7 +17,7 @@
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-demos-speakers--default&viewMode=story' --ready '[data-testid="product-demo.control"]' --ready-timeout 180000 --chromium-args --autoplay-policy=no-user-gesture-required,--use-fake-ui-for-media-stream,--use-fake-device-for-media-stream`
  *
  * Needs a network and an EDGE preview that serves `/calls/realtimekit/*` and the `test+*@dxos.org` account hatch. The
- * speakers' tracks are the product demo's (`autocue/product-demo-tracks.mjs`), cut to their first four lines. The
+ * speakers' tracks are the story's own (`autocue/product-demo-tracks.mjs speakers`): the call's first four lines. The
  * transcript is whatever the service heard, so the flow counts lines rather than reading them.
  */
 
@@ -27,7 +27,10 @@ const CALL = '[data-testid="product-demo.artifact"]';
 // The meeting opens on its notes; the transcript is the second of its views.
 const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
-const SPEAKERS = ['Astrid Holm', 'Lucía Ferreira'];
+// A row of the call simulator whose speaker has joined the call.
+const SPEAKER_IN_CALL =
+  '[data-testid="product-demo.speaker"][data-status="live"], [data-testid="product-demo.speaker"][data-status="speaking"]';
+const SPEAKERS = ['Astrid Holm', 'Kofi Mensah'];
 /** Each transcript row starts with its offset into the meeting. */
 const ROW_TIME = /^\d\d:\d\d:\d\d$/;
 
@@ -57,14 +60,15 @@ export const steps = [
   },
   {
     name: 'Play: join the call, and the speakers join as peers',
-    narration: 'Play joins the meeting’s RealtimeKit room. Astrid and Lucía join it too, each as its own identity.',
+    narration: 'Play joins the meeting’s RealtimeKit room. Astrid and Kofi join it too, each as its own identity.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Join a real call', subtitle: SOURCE, position: 'top' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
+      await page.locator(SPEAKER_IN_CALL).first().waitFor({ state: 'visible', timeout: 60_000 });
       for (const name of SPEAKERS) {
         await page.locator(CALL).getByText(name).first().waitFor({ state: 'visible', timeout: 90_000 });
       }
-      await demo.caption({ value: 'Astrid and Lucía are peers in the call', subtitle: SOURCE, position: 'top' });
+      await demo.caption({ value: 'Astrid and Kofi are peers in the call', subtitle: SOURCE, position: 'top' });
     },
   },
   {

@@ -57,22 +57,22 @@ export const REPLY: Reply = {
   work: 16,
 };
 
-/** An architecture call cut down to one ask: Lucía has Kai draw how Composer reaches EDGE. */
+/** An architecture call cut down to one ask: Kofi has Kai draw how Composer reaches EDGE. */
 export const SCRIPT: Script = {
   cues: [
     {
       kind: 'say',
       speaker: 'astrid',
-      text: 'Thanks, Lucía. Before the new engineers start I want one picture of how DXOS fits together.',
+      text: 'Thanks, Kofi. Before the new engineers start I want one picture of how DXOS fits together.',
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'The architecture space has the Composer overview and the EDGE workers, but as two separate drawings.',
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'Kai, can you draw one architecture diagram from Composer down to the EDGE services?',
     },
     {

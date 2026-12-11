@@ -1,0 +1,64 @@
+{
+  "hash": "eda5025ab6a3fd7d40ca",
+  "style": "talking",
+  "duration": 82.96,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Before the board update, let us agree who does what on Okapi.",
+      "start": 1.5,
+      "end": 7.59
+    },
+    {
+      "speaker": "kofi",
+      "text": "I will chase the Okapi invoice by Friday.",
+      "start": 8.04,
+      "end": 11.15
+    },
+    {
+      "speaker": "astrid",
+      "text": "And I will call Nadia Petrov about the seats on Monday. Kai, track both of those.",
+      "start": 11.6,
+      "end": 17.55
+    },
+    {
+      "speaker": "kai",
+      "job": "track",
+      "text": "Tracked both: Kofi will chase the Okapi invoice by Friday, and Astrid will call Nadia Petrov on Monday.",
+      "start": 30.55,
+      "end": 37.11
+    },
+    {
+      "speaker": "kofi",
+      "text": "Good news: Okapi just confirmed the invoice is paid. Kai, mark the first one done.",
+      "start": 37.56,
+      "end": 43.44
+    },
+    {
+      "speaker": "kai",
+      "job": "done",
+      "text": "Done. The Okapi invoice is marked complete, and the call with Nadia Petrov is still open.",
+      "start": 54.44,
+      "end": 60.36
+    },
+    {
+      "speaker": "astrid",
+      "text": "Nadia is out on Monday. Kai, move my call with her to Tuesday.",
+      "start": 60.81,
+      "end": 65.54
+    },
+    {
+      "speaker": "kai",
+      "job": "move",
+      "text": "Moved. Astrid will now call Nadia Petrov on Tuesday.",
+      "start": 76.54,
+      "end": 80.51
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/eda5025ab6a3fd7d40ca",
+  "tracks": {
+    "astrid": 9634130,
+    "kofi": 9681631,
+    "kai": 224158
+  }
+}

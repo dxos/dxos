@@ -15,16 +15,20 @@
  * @template Alien Labs
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-demos-facts--default&viewMode=story' --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The story has no tracks, so the call is silent and the recording has no sound.
+ * The speakers' tracks are the hosted ones the story's `tracks.json` names; the recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';
 const MEETING = '[data-testid="product-demo.meeting"]';
 const FACTS = '[data-testid="product-demo.facts"]';
-const FACT = '[data-testid="product-demo.fact"]';
+// The viewer's rows are virtualised, so a fact is found by its words and the facts are counted by `data-count`.
+const FACT = `${FACTS} [data-scope="listbox"][data-part="item"]`;
 // The meeting opens on its notes; the transcript is the second of its three views.
 const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
+// A row of the call simulator whose speaker has joined the call.
+const SPEAKER_IN_CALL =
+  '[data-testid="product-demo.speaker"][data-status="live"], [data-testid="product-demo.speaker"][data-status="speaking"]';
 
 /** Waits for `text` to show inside the panel at `scope`. */
 const seen = (page, scope, text, timeout) =>
@@ -56,6 +60,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'top' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
+      await page.locator(SPEAKER_IN_CALL).first().waitFor({ state: 'visible', timeout: 60_000 });
       await seen(page, MEETING, 'I want to go through third quarter revenue', 60_000);
     },
   },
@@ -76,7 +81,7 @@ export const steps = [
       await seen(page, MEETING, 'Nadia Petrov was not happy', 60_000);
       await fact(page, ['Nadia Petrov', 'is happy about', 'cache incident'], 60_000);
       await demo.caption({ value: 'Facts link the people and companies the space knows', subtitle: SOURCE });
-      await page.locator(`${FACT} [data-linked="true"]`).first().waitFor({ state: 'visible', timeout: 30_000 });
+      await page.locator(`${FACTS}:not([data-linked="0"])`).waitFor({ state: 'visible', timeout: 30_000 });
     },
   },
   {

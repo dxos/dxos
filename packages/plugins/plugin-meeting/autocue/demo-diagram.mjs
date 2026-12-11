@@ -3,7 +3,7 @@
 //
 
 /**
- * On a call about the DXOS architecture, Lucía asks Kai for one diagram from Composer down to EDGE. The meeting is on
+ * On a call about the DXOS architecture, Kofi asks Kai for one diagram from Composer down to EDGE. The meeting is on
  * the left; on the right Kai's chat shows the work, and the drawing appears above it as Kai draws it with the
  * illustrator's diagram tools.
  *
@@ -16,7 +16,7 @@
  * @template DXOS Architecture
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-demos-diagram--default&viewMode=story' --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The story has no tracks, so the call is silent and the recording has no sound.
+ * The speakers' tracks are the hosted ones the story's `tracks.json` names; the recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';
@@ -26,6 +26,9 @@ const ARTIFACT = '[data-testid="product-demo.artifact"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
 const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
+// A row of the call simulator whose speaker has joined the call.
+const SPEAKER_IN_CALL =
+  '[data-testid="product-demo.speaker"][data-status="live"], [data-testid="product-demo.speaker"][data-status="speaking"]';
 
 /** Waits for `text` to show inside the panel at `scope`. */
 const seen = (page, scope, text, timeout) =>
@@ -47,15 +50,16 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'top' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
+      await page.locator(SPEAKER_IN_CALL).first().waitFor({ state: 'visible', timeout: 60_000 });
       await seen(page, MEETING, 'as two separate drawings', 60_000);
     },
   },
   {
     name: 'Ask Kai for the diagram',
-    narration: "Lucía asks Kai for one diagram. Kai reads the space's overview drawing, in the chat on the right.",
+    narration: "Kofi asks Kai for one diagram. Kai reads the space's overview drawing, in the chat on the right.",
     run: async ({ demo, page }) => {
       await seen(page, MEETING, 'draw one architecture diagram', 60_000);
-      await demo.caption({ value: 'Lucía asks Kai for a diagram', subtitle: SOURCE, position: 'top' });
+      await demo.caption({ value: 'Kofi asks Kai for a diagram', subtitle: SOURCE, position: 'top' });
       await seen(page, CHAT, 'drawing in this space', 60_000);
     },
   },

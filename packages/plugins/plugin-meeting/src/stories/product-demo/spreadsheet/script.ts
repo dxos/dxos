@@ -10,11 +10,11 @@ export const SCRIPT: Script = {
     {
       kind: 'say',
       speaker: 'astrid',
-      text: 'Thanks for joining, Lucía. Before the board update I want to go through third quarter revenue.',
+      text: 'Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.',
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'Sure. Northpine is still our largest account. Okapi paid the September invoice, but they dropped twelve seats.',
     },
     {
@@ -24,7 +24,7 @@ export const SCRIPT: Script = {
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'While that is running: Lumen Biotech signed in September, which helps.',
     },
     { kind: 'kai', job: 'report' },

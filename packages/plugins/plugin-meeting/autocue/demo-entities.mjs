@@ -16,7 +16,7 @@
  * @template Alien Labs
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-demos-entities--default&viewMode=story' --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The story has no tracks, so the call is silent and the recording has no sound.
+ * The speakers' tracks are the hosted ones the story's `tracks.json` names; the recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';
@@ -26,6 +26,9 @@ const TRACE = '[data-testid="product-demo.trace"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
 const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
+// A row of the call simulator whose speaker has joined the call.
+const SPEAKER_IN_CALL =
+  '[data-testid="product-demo.speaker"][data-status="live"], [data-testid="product-demo.speaker"][data-status="speaking"]';
 
 /** Waits for `text` to show inside the panel at `scope`. */
 const seen = (page, scope, text, timeout) =>
@@ -51,6 +54,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'top' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
+      await page.locator(SPEAKER_IN_CALL).first().waitFor({ state: 'visible', timeout: 60_000 });
       await seen(page, MEETING, 'is still our largest account', 60_000);
     },
   },

@@ -72,7 +72,7 @@ export const SCRIPT: Script = {
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'I heard they raised money last month, but I do not have the numbers.',
     },
     {
@@ -82,7 +82,7 @@ export const SCRIPT: Script = {
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'If they just raised, then cutting twelve seats was not about money.',
     },
     { kind: 'kai', job: 'search' },

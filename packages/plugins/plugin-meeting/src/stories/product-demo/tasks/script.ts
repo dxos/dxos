@@ -9,7 +9,7 @@ export type ActionItem = { readonly owner: string; readonly action: string; read
 
 /** The two action items the call agrees, in the order they are said. */
 export const ITEMS = {
-  invoice: { owner: SPEAKERS.lucia, action: 'Chase the Okapi invoice', due: 'Friday' },
+  invoice: { owner: SPEAKERS.kofi, action: 'Chase the Okapi invoice', due: 'Friday' },
   call: { owner: SPEAKERS.astrid, action: 'Call Nadia Petrov about the seats', due: 'Monday' },
 } as const satisfies Record<string, ActionItem>;
 
@@ -22,7 +22,7 @@ export const MOVED_DUE = 'Tuesday';
  */
 export const REPLIES = {
   track: {
-    text: 'Tracked both: Lucía will chase the Okapi invoice by Friday, and Astrid will call Nadia Petrov on Monday.',
+    text: 'Tracked both: Kofi will chase the Okapi invoice by Friday, and Astrid will call Nadia Petrov on Monday.',
     mention: 'chase the Okapi invoice',
     work: 13,
   },
@@ -47,11 +47,11 @@ export const SCRIPT: Script = {
     {
       kind: 'say',
       speaker: 'astrid',
-      text: 'Thanks for joining, Lucía. Before the board update, let us agree who does what on Okapi.',
+      text: 'Thanks for joining, Kofi. Before the board update, let us agree who does what on Okapi.',
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'I will chase the Okapi invoice by Friday.',
     },
     {
@@ -62,7 +62,7 @@ export const SCRIPT: Script = {
     { kind: 'kai', job: 'track' },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'Good news: Okapi just confirmed the invoice is paid. Kai, mark the first one done.',
     },
     { kind: 'kai', job: 'done' },

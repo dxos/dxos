@@ -5,7 +5,7 @@
 /** The two people on the call; both are in the Alien Labs template, with a headshot each. */
 export const SPEAKERS = {
   astrid: 'Astrid Holm',
-  lucia: 'Lucía Ferreira',
+  kofi: 'Kofi Mensah',
 } as const;
 
 export type Speaker = keyof typeof SPEAKERS | 'kai';
@@ -97,11 +97,11 @@ export const CALL: readonly Cue[] = [
   {
     kind: 'say',
     speaker: 'astrid',
-    text: 'Thanks for joining, Lucía. Before the board update I want to go through third quarter revenue.',
+    text: 'Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.',
   },
   {
     kind: 'say',
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'Sure. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.',
   },
   {
@@ -111,7 +111,7 @@ export const CALL: readonly Cue[] = [
   },
   {
     kind: 'say',
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'Okapi paid the September invoice, but they dropped twelve seats. Lumen Biotech signed, which helps.',
   },
   {
@@ -121,7 +121,7 @@ export const CALL: readonly Cue[] = [
   },
   {
     kind: 'say',
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'While that is running: Meridian is still blocked on the security review. Ted Kowalski owes us the questionnaire.',
   },
   {
@@ -137,7 +137,7 @@ export const CALL: readonly Cue[] = [
   },
   {
     kind: 'say',
-    speaker: 'lucia',
+    speaker: 'kofi',
     text: 'Offer her the incident credit we discussed, and a call with Omar.',
   },
   { kind: 'kai', job: 'followUp' },

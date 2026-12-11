@@ -16,7 +16,7 @@
  * @template Alien Labs
  * @driver `--url 'http://localhost:9012/iframe.html?id=plugins-plugin-meeting-stories-demos-tasks--projects&viewMode=story' --ready '[data-testid="product-demo.control"][data-status="ready"]' --ready-timeout 180000`
  *
- * The story has no tracks, so the call is silent and the recording has no sound.
+ * The speakers' tracks are the hosted ones the story's `tracks.json` names; the recording has no sound.
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';
@@ -26,6 +26,9 @@ const ARTIFACT = '[data-testid="product-demo.artifact"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
 const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
+// A row of the call simulator whose speaker has joined the call.
+const SPEAKER_IN_CALL =
+  '[data-testid="product-demo.speaker"][data-status="live"], [data-testid="product-demo.speaker"][data-status="speaking"]';
 
 /** Waits for `text` to show inside the panel at `scope`. */
 const seen = (page, scope, text, timeout = 60_000) =>
@@ -48,6 +51,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'bottom' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
+      await page.locator(SPEAKER_IN_CALL).first().waitFor({ state: 'visible', timeout: 60_000 });
       await seen(page, MEETING, 'I will chase the Okapi invoice by Friday');
     },
   },
@@ -65,21 +69,21 @@ export const steps = [
   },
   {
     name: 'Ask Kai to mark the first one done',
-    narration: 'The invoice is paid, so Lucía asks Kai to mark the first one done. Kai closes that task.',
+    narration: 'The invoice is paid, so Kofi asks Kai to mark the first one done. Kai closes that task.',
     run: async ({ demo, page }) => {
       await seen(page, MEETING, 'mark the first one done');
-      await demo.caption({ value: 'Lucía asks Kai to mark the first one done', subtitle: SOURCE, position: 'bottom' });
+      await demo.caption({ value: 'Kofi asks Kai to mark the first one done', subtitle: SOURCE, position: 'bottom' });
       await seen(page, CHAT, 'Closing the invoice task');
       await seen(page, MEETING, 'The Okapi invoice is marked complete', 120_000);
     },
   },
   {
     name: 'Ask Kai to move the call',
-    narration: 'Astrid asks Kai to move her call to Tuesday. Kai edits the task, and the call ends.',
+    narration: 'Astrid asks Kai to move the call with Nadia to Tuesday. Kai edits the task, and the call ends.',
     run: async ({ demo, page }) => {
       await seen(page, MEETING, 'move my call with her to Tuesday');
       await demo.caption({
-        value: 'Astrid asks Kai to move her call to Tuesday',
+        value: 'Astrid asks Kai to move the call with Nadia to Tuesday',
         subtitle: SOURCE,
         position: 'bottom',
       });

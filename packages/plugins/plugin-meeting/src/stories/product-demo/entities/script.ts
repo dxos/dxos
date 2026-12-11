@@ -14,11 +14,11 @@ export const SCRIPT: Script = {
     {
       kind: 'say',
       speaker: 'astrid',
-      text: 'Thanks for joining, Lucía. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.',
+      text: 'Thanks for joining, Kofi. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.',
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'Okapi paid the September invoice, but Nadia Petrov was not happy after the cache incident.',
     },
     {
@@ -28,7 +28,7 @@ export const SCRIPT: Script = {
     },
     {
       kind: 'say',
-      speaker: 'lucia',
+      speaker: 'kofi',
       text: 'Stripe shows the Vantage payment from August. I will tell Tomas about the invoice on Monday.',
     },
   ],
