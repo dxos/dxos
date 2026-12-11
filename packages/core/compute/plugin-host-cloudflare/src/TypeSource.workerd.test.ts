@@ -85,15 +85,28 @@ describe('TypeSource', () => {
     expect(requests).toEqual([PERSON, PERSON]);
   });
 
-  test('a registry failure answers the stale record', async ({ expect }) => {
+  test('a registry failure answers the stale record, and the next lookup asks again', async ({ expect }) => {
     const { registry, requests, state } = makeRegistry();
     const clock = { now: 0 };
     const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
-    expect(await source(DXN.make(PERSON))).toBeDefined();
+    const cached = properties(await source(DXN.make(PERSON)));
     state.failing = true;
     clock.now = 1_000;
-    expect(await source(DXN.make(PERSON))).toBeDefined();
-    expect(requests).toEqual([PERSON, PERSON]);
+    expect(properties(await source(DXN.make(PERSON)))).toEqual(cached);
+    state.failing = false;
+    state.extended = true;
+    expect(properties(await source(DXN.make(PERSON)))).toContain('nickname');
+    expect(requests).toEqual([PERSON, PERSON, PERSON]);
+  });
+
+  test('a refresh that does not decode answers the stale record', async ({ expect }) => {
+    const { registry, state } = makeRegistry();
+    const clock = { now: 0 };
+    const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
+    const cached = properties(await source(DXN.make(PERSON)));
+    state.malformed = true;
+    clock.now = 1_000;
+    expect(properties(await source(DXN.make(PERSON)))).toEqual(cached);
   });
 
   test('a registry failure keeps a record another lookup refreshed meanwhile', async ({ expect }) => {
@@ -115,6 +128,22 @@ describe('TypeSource', () => {
     expect(properties(await failing)).toContain('nickname');
     expect(properties(await source(DXN.make(PERSON)))).toContain('nickname');
     expect(calls).toBe(3);
+  });
+
+  test('a failed first lookup answers a record another lookup stored meanwhile', async ({ expect }) => {
+    const failure = Promise.withResolvers<never>();
+    let calls = 0;
+    const registry: PluginProtocol.TypeRegistry = {
+      resolveType: async (typename) => {
+        calls++;
+        return calls === 1 ? failure.promise : { typename, version: '0.1.0', jsonSchema: personSchema(false) };
+      },
+    };
+    const source = TypeSource.fromRegistry(registry, TypeSource.makeCache());
+    const failing = source(DXN.make(PERSON));
+    const stored = properties(await source(DXN.make(PERSON)));
+    failure.reject(new Error('The registry is unavailable.'));
+    expect(properties(await failing)).toEqual(stored);
   });
 
   test('holds a bounded number of types, dropping the least recently used', async ({ expect }) => {

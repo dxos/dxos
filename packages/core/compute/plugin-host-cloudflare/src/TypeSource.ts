@@ -9,6 +9,7 @@ import * as Schema from 'effect/Schema';
 import { type FunctionWrappingOptions } from '@dxos/compute-runtime/protocol';
 import { Entity, JsonSchema, Obj, Type } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
+import { log } from '@dxos/log';
 import type { PluginProtocol } from '@dxos/protocols';
 
 /** A record the cache holds, and whether it has outlived the cache's time to live. */
@@ -78,8 +79,8 @@ const isolateCache = makeCache();
  * A type source backed by EDGE's registry of published types: a typename DXN the invocation has not registered is
  * looked up there and rebuilt from the JSON Schema the contributing bundle's catalog carries. A type found is cached
  * for the isolate until it goes stale, then asked for again, so a schema published since reaches a warm isolate; a
- * registry failure meanwhile answers the newest record cached. An unknown type or a failure is not cached, since a later
- * publish or retry may answer it.
+ * registry failure or an answer that does not decode meanwhile answers the newest record cached. An unknown type or a
+ * failure is not cached, since a later publish or retry may answer it.
  */
 export const fromRegistry =
   (
@@ -97,27 +98,24 @@ export const fromRegistry =
     if (cached !== undefined && !cached.stale) {
       return fromRecord(cached.record);
     }
-    let record: PluginProtocol.TypeRecord | undefined;
     try {
-      record = await registry.resolveType(typename, version);
+      const record = await registry.resolveType(typename, version);
+      if (record === undefined) {
+        return undefined;
+      }
+      // Converted first: a record that does not decode stays uncached, so a corrected registry answer resolves later.
+      const type = fromRecord(record);
+      cache.set(key, record);
+      return type;
     } catch (error) {
-      if (cached === undefined) {
+      // Read at failure time: a concurrent lookup may have stored a record meanwhile.
+      const fallback = cache.get(key) ?? cached;
+      if (fallback === undefined) {
         throw error;
       }
-      // A concurrent lookup may have stored a fresher record meanwhile; only the record this lookup read is restamped.
-      const current = cache.get(key);
-      if (current === undefined || current.record === cached.record) {
-        cache.set(key, cached.record);
-      }
-      return fromRecord(current?.record ?? cached.record);
+      log.warn('published type lookup failed; answering the cached record', { key, stale: fallback.stale, error });
+      return fromRecord(fallback.record);
     }
-    if (record === undefined) {
-      return undefined;
-    }
-    // Converted first: a record that does not decode stays uncached, so a corrected registry answer resolves later.
-    const type = fromRecord(record);
-    cache.set(key, record);
-    return type;
   };
 
 /**
