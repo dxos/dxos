@@ -23,11 +23,12 @@
  * milestone's scenario passes, so no Cloudflare login is needed; the claim URL it prints is a bearer credential, so the
  * take never opens a chat after the first deploy. `DX_POLL_BUILDS` is where the pulled code is built (default
  * `~/.cache/availability-poll-builds`), and `DX_POLL_NODE_MODULES` an installed `node_modules` to seed each build with.
+ * The pulled code installs, builds and serves under macOS's `sandbox-exec`, so the take records on macOS.
  * The sandboxes are EDGE's: the agent serves its Worker with ExposePort, which local sandboxes do not offer.
  */
 
 import { execFile, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -124,10 +125,12 @@ const snapshot = (page) =>
         return { ok: false, tasks: [], features: {} };
       }
       const query = (typename) => space.db.query(dxos.Filter.type(dxos.DXN.make(typename))).run();
+      // A link names a spec's item: a feature (`F-1`) or one of its requirements (`F-1.2`), which counts as the feature.
       const links = {};
       for (const link of await query('org.dxos.relation.implementsItem').catch(() => [])) {
         const source = dxos.Relation.getSource(link)?.id;
-        links[source] = (links[source] ?? 0) + 1;
+        const feature = `${dxos.Relation.getTarget(link)?.id}#${link.item.split('.')[0]}`;
+        links[source] = [...new Set([...(links[source] ?? []), feature])];
       }
       const tasks = await Promise.all(
         (await query('org.dxos.type.task')).map(async (task) => ({
@@ -136,7 +139,7 @@ const snapshot = (page) =>
           status: task.status,
           milestone: (await task.milestone?.load?.().catch(() => undefined))?.name ?? '',
           assigned: task.assignee !== undefined,
-          features: links[task.id] ?? 0,
+          features: links[task.id] ?? [],
         })),
       );
       // Each feature is a `feat` block of a spec's text: its title on the header line, then indented fields.
@@ -146,9 +149,10 @@ const snapshot = (page) =>
         const spec = await ref.load().catch(() => undefined);
         const text = (await spec?.content?.load?.().catch(() => undefined))?.content ?? '';
         for (const block of text.split(/^(?=feat F-)/m).slice(1)) {
-          const title = block.match(/^feat F-\d+: (.*)$/m)?.[1];
+          const [, key, title] = block.match(/^feat (F-\d+): (.*)$/m) ?? [];
           if (title) {
             features[title] = {
+              key: `${spec.id}#${key}`,
               status: block.match(/^ {2}status: (.*)$/m)?.[1],
               requirements: [...block.matchAll(/^ {2}req (F-[\d.]+): (.*)$/gm)].map(([, id, text]) => ({ id, text })),
             };
@@ -429,12 +433,14 @@ const planned = (milestone) => (state) => {
   const tasks = tasksOf(state, milestone.id);
   const check = tasks.find((task) => /^check/i.test(task.title));
   const others = tasks.filter((task) => task !== check);
+  const keys = milestone.features.map((name) => state.features[name]?.key);
   return (
     state.ok &&
     check !== undefined &&
-    others.length >= milestone.features.length &&
-    others.every((task) => task.features > 0) &&
-    check.features >= milestone.features.length
+    keys.every(
+      (key) => key !== undefined && check.features.includes(key) && others.some((task) => task.features.includes(key)),
+    ) &&
+    others.every((task) => task.features.length > 0)
   );
 };
 
@@ -641,8 +647,37 @@ const localEnv = () => {
   return env;
 };
 
+/**
+ * `command` under macOS's `sandbox-exec`, which keeps the agent's code out of the driver's home: a new `HOME` alone
+ * does not stop a script reading `~/.npmrc` by its path. It may write only its build directory and npm's cache, and
+ * read proto's tools and `~/.prototools`; it may still look up any path, so resolving one through the home does not fail.
+ */
+const sandboxed = (command, args) => {
+  if (process.platform !== 'darwin') {
+    throw new Error("Trying the agent's code locally needs macOS's sandbox-exec to keep it out of the driver's home");
+  }
+  const { npm_config_cache: cache, PROTO_HOME: proto } = localEnv();
+  mkdirSync(cache, { recursive: true });
+  const path = (dir) => JSON.stringify(realpathSync(dir));
+  const profile = [
+    '(version 1)',
+    '(allow default)',
+    `(deny file-read* file-write* (subpath ${path(homedir())}))`,
+    `(allow file-read* file-write* (subpath ${path(BUILDS)}) (subpath ${path(cache)}))`,
+    // proto's shims read its user config beside the home's tool versions.
+    `(allow file-read* (subpath ${path(proto)}) (literal ${JSON.stringify(join(realpathSync(homedir()), '.prototools'))}))`,
+    '(allow file-read-metadata)',
+  ].join('\n');
+  return ['/usr/bin/sandbox-exec', ['-p', profile, command, ...args]];
+};
+
 const run = (command, args, cwd) =>
-  promisify(execFile)(command, args, { cwd, env: localEnv(), maxBuffer: 64 * 1024 * 1024, timeout: 600_000 });
+  promisify(execFile)(...sandboxed(command, args), {
+    cwd,
+    env: localEnv(),
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 600_000,
+  });
 
 /** Runs a shell command in the take's sandbox, through the same operation the agent uses. */
 const sandboxExec = (page, command) =>
@@ -756,7 +791,7 @@ const serveBuild = async (dir) => {
     await run('npx', ['vite', 'build'], dir);
   }
   const log = openSync(join(dir, 'wrangler-dev.log'), 'a');
-  serving.process = spawn('npx', ['wrangler', 'dev', '--port', String(LOCAL_PORT), '--ip', '127.0.0.1'], {
+  serving.process = spawn(...sandboxed('npx', ['wrangler', 'dev', '--port', String(LOCAL_PORT), '--ip', '127.0.0.1']), {
     cwd: dir,
     env: localEnv(),
     detached: true,

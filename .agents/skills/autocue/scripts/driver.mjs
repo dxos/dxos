@@ -499,14 +499,15 @@ let lastGesture = 0;
 /**
  * Holds a gesture until `--cadence` has passed since the previous one, so back-to-back clicks read as a
  * person's rather than a script's; a gesture after a long wait goes at once. Off-camera gestures skip it.
+ * A flow's gesture whose run was aborted during the wait throws rather than reach the page.
  */
 const cadence = async (command) => {
-  if (command.hud === false) {
-    return;
-  }
-  const wait = (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
+  const wait = command.hud === false ? 0 : (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
   if (wait > 0) {
     await page.waitForTimeout(wait);
+  }
+  if (command.live?.() === false) {
+    throw new Aborted('aborted');
   }
 };
 
@@ -695,7 +696,10 @@ const runFlow = async (command, run) => {
 
   // Steps call the same handlers as the HTTP ops, so the cursor and pills behave identically. The
   // quiet variant is for replay: no cursor, no pills, no captions, since none of it is the demo.
-  // A step abandoned by `abort` keeps running, so its calls throw once its run is aborted or superseded.
+  // A step abandoned by `abort` keeps running, so its calls throw once its run is aborted or superseded:
+  // before a call, before a gesture reaches the page, and when a call returns, so input the step sends
+  // after a `sleep` cannot land in a newer run.
+  const live = () => !flow.aborted && current();
   const makeDemo = (quiet) =>
     Object.fromEntries(
       Object.entries(handlers)
@@ -703,12 +707,17 @@ const runFlow = async (command, run) => {
         .map(([op, handler]) => [
           op,
           async (args = {}) => {
-            if (flow.aborted || !current()) {
+            if (!live()) {
               throw new Aborted('aborted');
             }
-            return quiet && (op === 'caption' || op === 'title')
-              ? {}
-              : handler({ op, ...args, ...(quiet ? { hud: false } : {}) });
+            const result =
+              quiet && (op === 'caption' || op === 'title')
+                ? {}
+                : await handler({ op, ...args, ...(quiet ? { hud: false } : {}), live });
+            if (!live()) {
+              throw new Aborted('aborted');
+            }
+            return result;
           },
         ]),
     );
