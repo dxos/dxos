@@ -1,4 +1,5 @@
 ---
+'@dxos/plugin-meeting': minor
 '@dxos/plugin-space': minor
 '@dxos/plugin-tldraw': minor
 ---
