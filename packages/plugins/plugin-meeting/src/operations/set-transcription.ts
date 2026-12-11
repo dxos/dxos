@@ -87,6 +87,7 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
       }
 
       const media = yield* Capability.get(CallsCapabilities.MediaService);
+      const settings = yield* Capability.get(MeetingCapabilities.SettingsAtom);
       // The app's process manager, not this operation's own: an operation runs as a process, whose manager spawns only
       // local children, and the participant process belongs on EDGE and must outlive this operation.
       const manager = yield* Capability.get(Capabilities.ProcessManager);
@@ -114,8 +115,12 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
               }
               return;
             }
+            const location = registry.get(settings).processHost ?? 'edge';
             // A Stop issued while the process was spawning has stopped it already, so only a still-wanted start shows.
-            if (request.current() && (yield* ParticipantControl.start(manager, { roomId, meeting, meetingId }))) {
+            if (
+              request.current() &&
+              (yield* ParticipantControl.start(manager, { roomId, meeting, meetingId, location }))
+            ) {
               if (request.current()) {
                 setActivity();
               }

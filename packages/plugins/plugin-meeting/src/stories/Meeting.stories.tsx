@@ -14,22 +14,21 @@
  *
  * Needs a network, a microphone and an EDGE serving `/calls/realtimekit/*`. The Audio file story makes the microphone an
  * audio file instead (`audioFile`, else the hosted London recording), played aloud too, so one participant produces
- * speech with nobody speaking. Start transcription in
- * the call's menu spawns the Meeting Participant Process on EDGE (in this tab when EDGE cannot host it); its agent joins
- * the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop transcription
- * ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, which hosts the participant process, or a local stack.
+ * speech with nobody speaking. Start transcription in the call's menu spawns the Meeting Participant Process; its
+ * agent joins the call and each line lands in the meeting's transcript feed, which the Transcript tab shows. Stop
+ * transcription ends the process and the agent leaves. `edge` picks the EDGE: preview (the default), dev, or a local
+ * stack. `processHost` picks where the process runs: on that EDGE (the default) or in this tab.
  *
  * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
  * session, which answers in the same transcript. Its audio file asks Kai a question, and the story joins the call,
  * unmutes and starts transcription by itself, so the loop runs with nobody at the keyboard; the trace panel shows the
- * handoff and the session's turn. The Kai (EDGE agent) story runs the process and the session on dev EDGE instead.
+ * handoff and the session's turn.
  */
-import { useAtomValue } from '@effect/atom-react/Hooks';
+import { useAtomSet, useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -44,7 +43,6 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
-import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -78,9 +76,8 @@ import { Text } from '@dxos/schema';
 import { Transcript } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
-import { Meeting, MeetingOperation } from '#types';
+import { Meeting, MeetingCapabilities, MeetingOperation } from '#types';
 
-import * as ParticipantControl from '../process/ParticipantControl.ts';
 // Google Translate's text-to-speech of the question, padded with silence.
 import KAI_AUDIO_URL from './assets/kai-question.m4a?url';
 import { SAMPLE_AUDIO_URL, audioFileMicrophone } from './audio-file-microphone.ts';
@@ -111,11 +108,8 @@ type StoryArgs = {
   edge?: keyof typeof EDGE_URLS;
   /** Loads the assistant, so lines that name Kai reach the meeting's agent session (the Kai story). */
   kai?: boolean;
-  /**
-   * Where the Kai story's participant process runs: `local` in this tab, `auto` on EDGE when it accepts the process and
-   * in this tab otherwise, as Start transcription does.
-   */
-  processHost?: 'local' | 'auto';
+  /** Where Start transcription runs the participant process: on the EDGE (the default), or in this tab. */
+  processHost?: 'edge' | 'local';
 };
 
 /** The URL a story's microphone plays: the picked file, else `fallback` (the London recording by default). */
@@ -178,47 +172,40 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
  * Joins the meeting's call and starts transcription once, as a person would from the Call tab and the call's menu, so
  * the Kai story runs with nobody at the keyboard.
  */
-const AutoTranscribe = ({
-  meeting,
-  processHost = 'auto',
-}: {
-  meeting: Meeting.Meeting;
-  processHost?: StoryArgs['processHost'];
-}) => {
+const AutoTranscribe = ({ meeting }: { meeting: Meeting.Meeting }) => {
   const callManager = Hooks.useCapability(CallsCapabilities.Manager);
-  const processManager = Hooks.useCapability(Capabilities.ProcessManager);
   const media = Hooks.useCapability(CallsCapabilities.MediaService);
   const [provider] = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider);
   const { invokePromise } = Hooks.useOperationInvoker();
   // Transcription listens to the device's RealtimeKit meeting, which exists only once the session has joined it.
   const { meetingId } = useAtomValue(media.state);
   const started = useRef(false);
-  const joinedRoom = useRef<string | undefined>(undefined);
   // As the Call tab names the meeting's room.
   const roomId = Obj.getURI(meeting);
   useEffect(() => {
-    // Strict mode runs this twice; a second join would leave the call and rejoin, failing a local participant process.
-    if (!provider || joinedRoom.current === roomId) {
+    // Strict mode and remounts run this again; a second join would leave the call and rejoin, failing a local process.
+    if (!provider || callManager.joined) {
       return;
     }
-    joinedRoom.current = roomId;
     void provider.join(roomId);
-  }, [provider, roomId]);
+  }, [provider, callManager, roomId]);
   useEffect(() => {
     if (meetingId && !started.current) {
       started.current = true;
       // A call is joined muted; the audio file is the microphone, so it speaks only once unmuted.
       void callManager.turnAudioOn();
-      if (processHost === 'local') {
-        // Preview EDGE may accept the process and run its published code, so a local run starts it here directly.
-        void ParticipantControl.start(processManager, { roomId, meeting, meetingId, here: true }).pipe(
-          EffectEx.runAndForwardErrors,
-        );
-      } else {
-        void invokePromise(MeetingOperation.SetTranscription, { enabled: true, roomId });
-      }
+      void invokePromise(MeetingOperation.SetTranscription, { enabled: true, roomId });
     }
-  }, [meetingId, callManager, processManager, invokePromise, meeting, roomId, processHost]);
+  }, [meetingId, callManager, invokePromise, roomId]);
+  return null;
+};
+
+/** Writes the story's `processHost` into the meeting setting that Start transcription reads. */
+const ProcessHostSetting = ({ processHost }: { processHost: NonNullable<StoryArgs['processHost']> }) => {
+  const setSettings = useAtomSet(Hooks.useCapability(MeetingCapabilities.SettingsAtom));
+  useEffect(() => {
+    setSettings((settings) => ({ ...settings, processHost }));
+  }, [setSettings, processHost]);
   return null;
 };
 
@@ -258,7 +245,8 @@ const MeetingView = ({
       <div className='min-w-0'>
         <ProcessTracePanel space={space} />
       </div>
-      {autoTranscribe && <AutoTranscribe meeting={meeting} processHost={args.processHost} />}
+      <ProcessHostSetting processHost={args.processHost ?? 'edge'} />
+      {autoTranscribe && <AutoTranscribe meeting={meeting} />}
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
       <div className='fixed bottom-2 left-2 z-10'>
         <Toolbar.Root classNames='w-fit rounded-sm bg-modal-surface shadow-md'>
@@ -435,6 +423,7 @@ type Story = StoryObj<StoryArgs>;
 const argTypes = {
   invitation: { control: 'text' },
   edge: { control: 'inline-radio', options: Object.keys(EDGE_URLS) },
+  processHost: { control: 'inline-radio', options: ['edge', 'local'] },
 } as const;
 
 /** The meeting with the device's microphone. */
@@ -451,33 +440,16 @@ export const AudioFile: Story = {
   argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };
 
-const kaiArgTypes: Story['argTypes'] = {
-  ...argTypes,
-  audioFile: { control: { type: 'file', accept: 'audio/*' } },
-  processHost: { control: 'inline-radio', options: ['local', 'auto'] },
-};
-
 /**
  * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
  * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript. The
- * story joins the call, unmutes and starts transcription by itself. The participant process and Kai's session both run
- * in this tab.
+ * story joins the call, unmutes and starts transcription by itself. The session runs where the process runs: on the
+ * EDGE, which needs one that serves the process `Agent.Service` (dev; preview once dxos/edge#1641 is deployed there), or
+ * in this tab with `processHost: local`.
  */
 export const Kai: Story = {
   name: 'Kai',
   render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} autoTranscribe />,
-  args: { kai: true, processHost: 'local' },
-  argTypes: kaiArgTypes,
-};
-
-/**
- * Kai with an EDGE agent: as the Kai story, but the participant process and Kai's session run on dev EDGE, which serves
- * the process `Agent.Service` and runs plugin-meeting's published bundle; this tab only joins the call and plays the
- * question. The trace panel shows no events for EDGE processes yet.
- */
-export const KaiEdge: Story = {
-  name: 'Kai (EDGE agent)',
-  render: Kai.render,
-  args: { kai: true, edge: 'dev', processHost: 'auto' },
-  argTypes: kaiArgTypes,
+  args: { kai: true },
+  argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };
