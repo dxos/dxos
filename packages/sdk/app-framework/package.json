@@ -99,6 +99,11 @@
       "types": "./dist/types/src/Hooks.d.ts",
       "import": "./dist/lib/ns/Hooks.mjs"
     },
+    "./ModuleImport": {
+      "source": "./src/core/module-import.ts",
+      "types": "./dist/types/src/core/module-import.d.ts",
+      "import": "./dist/lib/core/module-import.mjs"
+    },
     "./package.json": "./package.json",
     "./Plugin": {
       "source": "./src/core/plugin.ts",

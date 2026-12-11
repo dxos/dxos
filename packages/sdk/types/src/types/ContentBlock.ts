@@ -360,6 +360,30 @@ export const Candidate = Schema.Struct({
 export type Candidate = Schema.Schema.Type<typeof Candidate>;
 
 /**
+ * A span of a block in another message of the same feed, marked by a later message rather than by editing the block,
+ * so a pipeline only ever appends. Renderers fold a message's annotations into the text of the block they mark.
+ */
+export const Annotation = Schema.TaggedStruct('annotation', {
+  /** The annotated message; any object, since the Message schema is built from these blocks. */
+  message: Ref.Ref(Obj.Unknown),
+  /** Index of the annotated block in that message's `blocks`. */
+  block: Schema.Number,
+  /** Start offset in the annotated block's `text`. */
+  start: Schema.Number,
+  /** End offset (exclusive) in the annotated block's `text`. */
+  end: Schema.Number,
+  /** The annotated text, so a renderer can tell the offsets no longer hold after the block changed. */
+  quote: Schema.String,
+  kind: Schema.Literals(['noun', 'proper-noun']),
+  /** The object the span names, when the annotator resolved it. */
+  reference: Schema.optional(Ref.Ref(Obj.Unknown)),
+
+  ...Base.fields,
+});
+
+export type Annotation = Schema.Schema.Type<typeof Annotation>;
+
+/**
  * Transcript block.
  */
 export const Transcript = Schema.TaggedStruct('transcript', {
@@ -539,6 +563,7 @@ export const Json = Schema.TaggedStruct('json', {
 export type Json = Schema.Schema.Type<typeof Json>;
 export const Any = Schema.Union([
   Anchor,
+  Annotation,
   Change,
   File,
   Image,

@@ -47,6 +47,12 @@
       "path": "../../core/compute/compute-runtime"
     },
     {
+      "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/pipeline"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -107,6 +113,9 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-debug"
+    },
+    {
       "path": "../plugin-inbox"
     },
     {
@@ -117,6 +126,9 @@
     },
     {
       "path": "../plugin-routine"
+    },
+    {
+      "path": "../plugin-script"
     },
     {
       "path": "../plugin-space"
