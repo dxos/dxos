@@ -107,9 +107,10 @@ const findMeeting = (page) =>
   );
 
 /**
- * The conversation's follow, as timed events: as Ben's first line starts he sketches the plank beside his call, and
- * Astrid follows him from his tile, under a caption that says so; on his second line he rings the slowest miss; after
- * it she picks the Transcript tab, and her own input ends the follow.
+ * The conversation's follow, as timed events: as Ben's first line starts Astrid follows him from his tile, under a
+ * caption that says so, and once his whiteboard shows beside her call he sketches the plank there, so his cursor
+ * draws on camera; on his second line he rings the slowest miss; after it she picks the Transcript tab, and her own
+ * input ends the follow.
  */
 const follow = (demo, page, spoken, hold) => {
   const [sketchLine, badgeLine] = TIMELINE.lines.filter(({ speaker }) => speaker === LEADER);
@@ -120,13 +121,6 @@ const follow = (demo, page, spoken, hold) => {
     }
   };
   return [
-    {
-      at: sketchLine.start,
-      run: async (until) => {
-        state.drawing = sketch(SKETCH.plank);
-        await keepCaption(until);
-      },
-    },
     {
       at: sketchLine.start + FOLLOW_AT,
       run: async (until) => {
@@ -140,9 +134,10 @@ const follow = (demo, page, spoken, hold) => {
         await page.waitForTimeout(FOLLOW_BEAT);
         await demo.click({ selector: `${tile(name)} ${FOLLOW}`, label: 'Follow' });
         await page.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 15_000 });
+        state.drawing = sketch(SKETCH.plank);
         await demo.caption({
           value: `Following ${name}`,
-          subtitle: 'His whiteboard opens beside the call',
+          subtitle: 'His whiteboard opens beside the call, and he sketches',
           hold: FOLLOW_BEAT,
         });
         await keepCaption(until);
@@ -599,16 +594,17 @@ export const steps = [
     narration:
       'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the cache hit rate sheet. When Ben describes his sketch, Astrid follows him from his tile to the whiteboard, where he draws it, then goes back to the call.',
     run: async ({ demo, page }) => {
-      // Each line is captioned as it is spoken, and each shared screen maximized once it appears, from the timeline
-      // the tracks were cut to.
-      // A line's caption is held until the next event: still tiles give the trimmer nothing that moves, and without
-      // the hold it would cut the pauses and the sound laid under the take would drift.
+      // Each line is marked as it is spoken, and each shared screen maximized once it appears, from the timeline the
+      // tracks were cut to. The marks are quiet: the banner only describes what happens, not what is said.
+      // A line's mark is held until the next event: still tiles give the trimmer nothing that moves, and without the
+      // hold it would cut the pauses and the sound laid under the take would drift.
       const at = (seconds) => state.joinedAt + seconds * 1_000;
       let spoken;
       const hold = (line, until) =>
         demo.caption({
           value: line.text,
           subtitle: CONVERSATION.participants[line.speaker].name,
+          quiet: true,
           hold: Math.max(0, at(until) - Date.now() - 100),
         });
       const events = [

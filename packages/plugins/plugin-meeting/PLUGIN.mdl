@@ -555,7 +555,8 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       do: While Ben's "I sketched it as a plank…" plays, unpin the shared screen, hover Ben's tile and click its Follow button.
       expect: |
         the meeting beside the call switches from its Transcript tab to the Whiteboard tab Ben has open beside his
-        call, and his strokes (a frame, a line across its top, table rows under it) appear there as he draws them; the
+        call, still empty; Ben then sketches, and his cursor and strokes (a frame, a line across its top, table rows
+        under it) appear there as he draws them; the
         call stays in the plank, and no Help or other companion replaces the meeting
     - name: Ben marks the slowest misses
       do: Watch the whiteboard while Ben says "A red badge on any miss over a minute…".
