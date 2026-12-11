@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ComponentPropsWithoutRef, Fragment } from 'react';
+import React, { type ComponentPropsWithoutRef } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
@@ -146,31 +146,9 @@ export const Toolbar = ({
 
             {items
               ?.filter(({ properties }) => !properties.hidden)
-              .map(({ id, properties, onClick }) =>
-                // The contributor owns a custom item's element, e.g. a control the action model cannot express.
-                properties.variant === 'custom' ? (
-                  <Fragment key={id}>{properties.render?.({ collapsed: false })}</Fragment>
-                ) : (
-                  <Button.Root
-                    key={id}
-                    {...defaultButtonProps}
-                    // An item without an icon shows its label, or the button would be blank.
-                    iconOnly={Boolean(properties.icon)}
-                    disabled={properties.disabled}
-                    icon={properties.icon}
-                    label={Theme.toLocalizedString(properties.label, t)}
-                    classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
-                    // An item with a checked state is a toggle, so assistive technology hears on or off.
-                    aria-pressed={
-                      properties.variant === 'toggle' || properties.checked !== undefined
-                        ? Boolean(properties.checked)
-                        : undefined
-                    }
-                    data-testid={properties.testId}
-                    onClick={onClick}
-                  />
-                ),
-              )}
+              .map((item) => (
+                <ContributedItem key={item.id} {...item} />
+              ))}
 
             {/* Companion actions. */}
             {actions
@@ -225,6 +203,44 @@ export const Toolbar = ({
 };
 
 Toolbar.displayName = 'MeetingToolbar';
+
+/** Another plugin's item, drawn as the variant its properties name, at the size of the call's own controls. */
+const ContributedItem = ({ properties, onClick }: ToolbarItem) => {
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
+  const label = Theme.toLocalizedString(properties.label, t);
+  switch (properties.variant) {
+    case 'custom':
+      // The contributor owns the element, e.g. a control the action model cannot express.
+      return <>{properties.render?.({ collapsed: false })}</>;
+    case 'text':
+      return (
+        <UiToolbar.Text classNames={properties.classNames} data-testid={properties.testId}>
+          {label}
+        </UiToolbar.Text>
+      );
+    default: {
+      // Icon-only unless the item asks for its label or has no icon, which would leave the button blank.
+      const iconOnly = Boolean(properties.icon) && (properties.iconOnly ?? true);
+      // An item with a checked state is a toggle, so assistive technology hears on or off.
+      const toggle =
+        properties.variant === 'toggle' || properties.variant === 'switch' || properties.checked !== undefined;
+      return (
+        <Button.Root
+          {...defaultButtonProps}
+          variant={properties.variant === 'primary' ? 'primary' : undefined}
+          iconOnly={iconOnly}
+          disabled={properties.disabled}
+          icon={properties.icon}
+          label={label}
+          classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
+          aria-pressed={toggle ? Boolean(properties.checked) : undefined}
+          data-testid={properties.testId}
+          onClick={onClick}
+        />
+      );
+    }
+  }
+};
 
 type ButtonProps = ComponentPropsWithoutRef<typeof Button.Root>;
 
