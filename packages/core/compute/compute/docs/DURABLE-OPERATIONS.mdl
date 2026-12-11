@@ -51,7 +51,6 @@ type DurableDefinition
     services: ServiceKey[]          # required; the spawn fails if the runtime cannot provide one
     optionalServices?: ServiceKey[] # provided when the runtime has them; read with `serviceOption`
     types?: Type[]                  # schemas registered with the process's database at spawn
-    resumable?: boolean             # runtime-internal; an authored durable operation leaves it unset [F-4.3]
     rpcs?: RpcGroup                 # typed calls a client may make on the live process
 ```
 
@@ -162,10 +161,11 @@ feat F-4: Durability
           lives in `StorageService`, not in the factory's closure
   req F-4.3:
     when: the runtime runs something that is not a durable operation as a process
-    then: it may mark the process not resumable and keep it in memory only, so it is lost with the runtime
+    then: it may keep the process in memory only, so it is lost with the runtime
           unless a persisted parent waits on it; it does so for a script, which gets a fresh evaluation
           context each run, and for a plain operation that is not idempotent, which refuses to run twice;
-          an authored durable operation never sets the flag and is always resumable [F-4.1]
+          the runtime recognizes these by its own wrappers, so a definition carries no flag for it, and an
+          authored durable operation is always resumable [F-4.1]
 ```
 
 ```mdl
@@ -269,4 +269,20 @@ decision D-6: `resumable` leaves the author's contract. It stays a field of the 
   for: user:dmaretskyi
   affects: [F-4.1, F-4.3]
   why: No authored durable operation sets `resumable`; the only setters are `ProcessManager`'s script definition and `OperationProcess`.
+```
+
+```mdl
+decision D-7: Remove `resumable` from the definition. The runtime recognizes its own wrappers instead.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-4.3]
+```
+
+```mdl
+decision D-8: The script process and `OperationProcess` (for a non-idempotent operation) brand the definitions they build; `ProcessManager` keeps a process of a branded definition in memory. `DurableProps`, the plugin catalog's process record and `PluginProtocol.ProcessRecord` drop the field. Supersedes [D-6].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3]
+  why: Both wrappers live in compute-runtime beside the manager, so the brand never leaves the package that reads it.
 ```

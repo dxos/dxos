@@ -468,8 +468,6 @@ export type ServiceRecord = {
 export type ProcessRecord = {
   readonly key: string;
   readonly name?: string;
-  /** False when a process interrupted by a restart could only fail on resuming. */
-  readonly resumable?: boolean;
 };
 
 /** An ECHO type the bundle contributes. */
