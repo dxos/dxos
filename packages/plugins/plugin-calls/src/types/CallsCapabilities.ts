@@ -92,6 +92,4 @@ export type ParticipantStatus = {
 };
 
 // Multi: the first contribution with a status for a participant is shown.
-export const ParticipantStatus = Capability.make<ParticipantStatus>()(
-  `${CallsNamespace.key}.capability.participantStatus`,
-);
+export const ParticipantStatus = CallsNamespace.make<ParticipantStatus>()('participantStatus');

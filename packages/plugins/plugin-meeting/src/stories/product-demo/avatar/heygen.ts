@@ -76,6 +76,9 @@ const refusal = async (response: Response): Promise<string> => {
   return `${response.status}${message ? ` ${message}` : ''}`;
 };
 
+/** How long the service may take to acknowledge a stop. */
+const STOP_TIMEOUT = 5_000;
+
 /** Stops the token's session; `keepalive` lets the request outlive a page that is closing. */
 export const stopSession = (token: string): Promise<void> =>
   fetch(`${HEYGEN}/sessions/stop`, {
@@ -83,6 +86,8 @@ export const stopSession = (token: string): Promise<void> =>
     headers: { 'content-type': 'application/json', 'authorization': `Bearer ${token}` },
     body: JSON.stringify({ reason: 'USER_CLOSED' }),
     keepalive: true,
+    // Bounded, so a request that stalls does not hold up leaving the call.
+    signal: AbortSignal.timeout(STOP_TIMEOUT),
   }).then(
     () => undefined,
     (error) => log.warn('avatar session not stopped', { error }),
@@ -168,9 +173,10 @@ export const openSession = async (token: string, onEvent: (event: SessionEvent) 
     await stopSession(token);
   };
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const tracks = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
+      timer = setTimeout(
         () =>
           reject(
             new Error(`The avatar did not appear in its room at ${data.livekit_url} within ${TRACKS_TIMEOUT} ms.`),
@@ -184,7 +190,13 @@ export const openSession = async (token: string, onEvent: (event: SessionEvent) 
     });
     await room.connect(data.livekit_url, data.livekit_client_token);
     await tracks;
+    // Stopped by the service between connecting and publishing: nothing would renew a session returned now.
+    if (closed) {
+      throw new Error('The avatar session stopped while it started.');
+    }
   } catch (error) {
+    // A connect that failed never awaits the tracks, whose timeout would then reject unhandled.
+    clearTimeout(timer);
     await close();
     throw error;
   }

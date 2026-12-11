@@ -22,7 +22,7 @@ import { Meeting } from '#types';
 
 import reply from '../operations/reply.ts';
 import * as Addressing from '../process/Addressing.ts';
-import { ensureSession } from '../process/meeting-session.ts';
+import { SESSION_KEY_SOURCE, ensureSession } from '../process/meeting-session.ts';
 import { AgentStatusTracker } from './agent-status-tracker.ts';
 import { AgentWatcher } from './agent-watcher.ts';
 import * as AgentActivity from './AgentActivity.ts';
@@ -211,24 +211,42 @@ describe('AgentWatcher', () => {
       watcher.dispose();
     }, Effect.provide(TestLayer)),
   );
+
+  it.effect(
+    'follows the session that becomes the oldest, as the participant process hands off to it',
+    Effect.fnUntraced(function* (_) {
+      const { meeting } = yield* makeMeeting;
+      const makeSession = Effect.gen(function* () {
+        const feed = yield* Database.add(TrajectoryStore.makeFeed());
+        return Agent.makeSession({
+          [Obj.Meta]: { keys: [{ source: SESSION_KEY_SOURCE, id: meeting.id }] },
+          feed: Ref.make(feed),
+        });
+      });
+      const [older, newer] = [yield* makeSession, yield* makeSession].toSorted((left, right) =>
+        left.id.localeCompare(right.id),
+      );
+      const addSession = Effect.fnUntraced(function* (session: Agent.Session) {
+        yield* Database.add(session);
+        yield* Database.flush({ indexes: true });
+      });
+
+      const working: string[] = [];
+      const watcher = new AgentWatcher({ onWorking: (_target, prompt) => working.push(prompt.id) });
+      yield* addSession(newer);
+      watcher.setMeetings([meeting]);
+      const first = yield* handOff(newer, 'Kai, what time is it?');
+      yield* Effect.promise(() => expect.poll(() => working, { timeout: 5_000 }).toEqual([first]));
+
+      yield* addSession(older);
+      const second = yield* handOff(older, 'Kai, and the date?');
+      yield* Effect.promise(() => expect.poll(() => working, { timeout: 5_000 }).toEqual([first, second]));
+      watcher.dispose();
+    }, Effect.provide(TestLayer)),
+  );
 });
 
 describe('AgentStatus', () => {
-  const turn = (text: string) => {
-    const source = handOffPrompt(text);
-    const [line] = Option.getOrThrow(
-      Annotation.getDictionary(source.annotations, Addressing.PromptSourceAnnotation),
-    ).lines;
-    return { prompt: promptEvent(at(0), source), line };
-  };
-  const answer = (replyTo?: string) =>
-    Obj.make(Message.Message, {
-      created: at(1_000),
-      sender: { name: 'Kai' },
-      blocks: [{ _tag: 'transcript', started: at(1_000), text: 'It is ten.' }],
-      properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
-    });
-
   test('is working from a hand-off until its reply', ({ expect }) => {
     const { prompt, line } = turn('Kai, what time is it?');
     expect(AgentStatus.status(AgentStatus.initial)).toBe('listening');
@@ -252,6 +270,15 @@ describe('AgentStatus', () => {
 
   test('a reply with no turn taken leaves the agent listening', ({ expect }) => {
     expect(AgentStatus.reply(AgentStatus.initial, answer())).toEqual(AgentStatus.initial);
+  });
+
+  test('a reply that arrives before its hand-off leaves the agent listening', ({ expect }) => {
+    const { line, prompt } = turn('Kai, what time is it?');
+    const replied = AgentStatus.reply(AgentStatus.initial, answer(line));
+    expect(AgentStatus.status(replied)).toBe('listening');
+    const late = AgentStatus.handOff(replied, prompt, NOW);
+    expect(AgentStatus.status(late)).toBe('listening');
+    expect(late).toEqual(AgentStatus.initial);
   });
 
   test('stops working when no reply comes within the bound', ({ expect }) => {
@@ -374,3 +401,18 @@ const handOff = Effect.fnUntraced(function* (session: Agent.Session, text: strin
   yield* Database.flush();
   return message.id;
 });
+
+const turn = (text: string) => {
+  const source = handOffPrompt(text);
+  const [line] = Option.getOrThrow(
+    Annotation.getDictionary(source.annotations, Addressing.PromptSourceAnnotation),
+  ).lines;
+  return { prompt: promptEvent(at(0), source), line };
+};
+const answer = (replyTo?: string) =>
+  Obj.make(Message.Message, {
+    created: at(1_000),
+    sender: { name: 'Kai' },
+    blocks: [{ _tag: 'transcript', started: at(1_000), text: 'It is ten.' }],
+    properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
+  });

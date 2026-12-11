@@ -859,11 +859,16 @@ test QA-15: On a real call, a realtime avatar answers what the user says
       expect: the avatar answers aloud within a few seconds and names an account
     - name: Read the transcript
       do: Read the transcript beside the meeting.
-      expect: the question and the answer are lines of the transcript, the answer under the avatar's name, and the
-        people and companies both name are linked
+      expect: the question and the answer are lines of the transcript, the answer under the avatar's name (under the
+        user's when the avatar's row says calls-service did not name the guest), and the people and companies both
+        name are linked
     - name: Check the loop
       do: Stay silent for half a minute.
       expect: the avatar says nothing more, and the transcript holds each line once
+  after:
+    - name: Close the call
+      do: Close the story's tab.
+      expect: the user and the avatar leave the room's meeting, and the avatar's HeyGen session is stopped
 ```
 
 ---

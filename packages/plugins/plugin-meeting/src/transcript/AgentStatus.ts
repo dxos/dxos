@@ -31,10 +31,17 @@ export type Turn = {
   readonly started: number;
 };
 
-/** The turns the agent is working on, oldest first. */
-export type State = { readonly turns: readonly Turn[] };
+/** How many answered lines are remembered for a hand-off that arrives after its reply. */
+const ANSWERED_LIMIT = 16;
 
-export const initial: State = { turns: [] };
+export type State = {
+  /** The turns the agent is working on, oldest first. */
+  readonly turns: readonly Turn[];
+  /** Lines a reply answered before this device saw their turn taken: the two feeds sync independently. */
+  readonly answered: readonly string[];
+};
+
+export const initial: State = { turns: [], answered: [] };
 
 /** The agent took a turn: `prompt` is the hand-off its session queued (see `AgentActivity.isHandOff`). */
 export const handOff = (state: State, prompt: Trajectory.Event, now: number): State => {
@@ -46,18 +53,24 @@ export const handOff = (state: State, prompt: Trajectory.Event, now: number): St
     Option.map((source) => source.lines),
     Option.getOrElse((): readonly string[] => []),
   );
-  return { turns: [...state.turns, { id: prompt.id, lines, started: now }] };
+  if (lines.some((line) => state.answered.includes(line))) {
+    return { ...state, answered: state.answered.filter((line) => !lines.includes(line)) };
+  }
+  return { ...state, turns: [...state.turns, { id: prompt.id, lines, started: now }] };
 };
 
 /**
- * The agent replied: the turn whose line the reply answers is done, or the oldest when the reply names none or one
- * this device never saw taken.
+ * The agent replied: the turn whose line the reply answers is done, or the oldest when the reply names none. A reply
+ * to a line of no known turn is remembered, so its hand-off arriving later does not start a turn.
  */
 export const reply = (state: State, message: Message.Message): State => {
   const replyTo: unknown = message.properties?.meeting?.replyTo;
   const answered = state.turns.findIndex((turn) => typeof replyTo === 'string' && turn.lines.includes(replyTo));
+  if (answered === -1 && typeof replyTo === 'string') {
+    return { ...state, answered: [...state.answered, replyTo].slice(-ANSWERED_LIMIT) };
+  }
   const index = answered === -1 ? 0 : answered;
-  return { turns: state.turns.filter((_turn, position) => position !== index) };
+  return { ...state, turns: state.turns.filter((_turn, position) => position !== index) };
 };
 
 /** When the turn stops counting as being worked on, in epoch milliseconds. */
@@ -66,7 +79,7 @@ const expiryOf = (turn: Turn): number => turn.started + WORKING_TIMEOUT_MS;
 /** Drops the turns no reply is coming for any more. */
 export const expire = (state: State, now: number): State => {
   const turns = state.turns.filter((turn) => expiryOf(turn) > now);
-  return turns.length === state.turns.length ? state : { turns };
+  return turns.length === state.turns.length ? state : { ...state, turns };
 };
 
 export const status = (state: State): Status => (state.turns.length > 0 ? 'working' : 'listening');

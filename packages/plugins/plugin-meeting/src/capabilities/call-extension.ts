@@ -97,13 +97,17 @@ export default Capability.makeModule(
 
     // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
     const agent = new AgentWatcher({
-      onWorking: (_meeting, prompt) => {
-        agentStatus.handOff(prompt);
-        playCue('AgentWorking');
+      onWorking: (meeting, prompt) => {
+        if (isCallMeeting(meeting)) {
+          agentStatus.handOff(prompt);
+          playCue('AgentWorking');
+        }
       },
       onReply: (meeting, message) => {
-        agentStatus.reply(message);
-        playCue('AgentAnswered');
+        if (isCallMeeting(meeting)) {
+          agentStatus.reply(message);
+          playCue('AgentAnswered');
+        }
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
         const open: LayoutOperation.Toast['actionLabel'] = ['open-meeting.label', { ns: MeetingNamespace.key }];
         void invokePromise(LayoutOperation.AddToast, {
@@ -127,6 +131,12 @@ export default Capability.makeModule(
     let roomMeeting: Meeting.Meeting | undefined;
     /** The room last looked up, so a late answer for a room the call has left is dropped. */
     let watchedRoomId: string | undefined;
+    /**
+     * Whether `meeting` is the one this device's call is for: the room's own, else the one the call shares as its
+     * activity. The tile and the cues are the call's; a meeting that is only watched raises its toast and nothing else.
+     */
+    const isCallMeeting = (meeting: Meeting.Meeting) =>
+      registry.get(callManager.joinedAtom) && meeting.id === (roomMeeting ?? store.state.activeMeeting)?.id;
     /** Set when this module ends: the room lookup is not in its scope, and may answer after the watcher is disposed. */
     let ended = false;
     const watchMeetings = () => {

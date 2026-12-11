@@ -57,6 +57,7 @@ export const makeAvatarCall = ({
   let sessions: Sessions | undefined;
   let process: Process.Process<AvatarProcess.Input, AvatarProcess.Output> | undefined;
   let watching: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
   /** What the process last said of itself, and how long its last answer took to start. */
   let said: string | undefined;
   let lastReplyMs: number | undefined;
@@ -90,6 +91,10 @@ export const makeAvatarCall = ({
     };
     // What was said before the avatar joined is not put to it.
     const told = new Set((await read()).map((message) => message.id));
+    // Closed while the transcript was read: an interval set now would never be cleared.
+    if (closed) {
+      return;
+    }
     let reading = false;
     watching = setInterval(async () => {
       if (reading) {
@@ -197,6 +202,7 @@ export const makeAvatarCall = ({
     said: () => {},
 
     close: async () => {
+      closed = true;
       clearInterval(watching);
       if (process && !gone()) {
         await submit({ _tag: 'stop' });

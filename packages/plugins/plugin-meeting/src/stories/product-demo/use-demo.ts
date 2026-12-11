@@ -226,7 +226,11 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     setStatus('playing');
     try {
       // Called in the click, which is what lets the browser play sound.
-      await call.start(scene);
+      await call.start(scene).catch(async (error) => {
+        // A start that failed part-way has the device, and the speakers that did join, in the call.
+        await call.close();
+        throw error;
+      });
       if (call.live) {
         // No script to play: the call stays open until the story closes it.
         setSpeaking(call.live.status);

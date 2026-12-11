@@ -142,6 +142,8 @@ export const ResponsiveGridItem = <T extends object = any>({
           {screenshare && <Icon.Icon icon='ph--broadcast--regular' size={pinned ? 'lg' : 'md'} />}
           {status && (
             <Tag.Tag
+              // Polite: a change of status is read out once whatever is being said is done.
+              role='status'
               hue={status.active ? 'info' : 'neutral'}
               // The tag keeps its width and the name beside it truncates, so a narrow tile still says what is going on.
               classNames={mx('shrink-0', status.active && !Util.animationsDisabled() && 'motion-safe:animate-pulse')}

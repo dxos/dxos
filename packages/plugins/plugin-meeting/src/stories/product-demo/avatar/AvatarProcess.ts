@@ -263,6 +263,13 @@ export const make = (stage: Stage) =>
                   if (!current) {
                     return;
                   }
+                  // What the avatar said since the last alarm is recorded first, so its own line is not taken for a question.
+                  for (const event of current.drain()) {
+                    yield* apply(event);
+                  }
+                  if (!seat) {
+                    return;
+                  }
                   const verdict = forwarder.judge(input.line, Date.now());
                   log('avatar heard a line', { id: input.line.id, verdict });
                   if (verdict !== 'forward') {

@@ -99,22 +99,25 @@ export class AgentWatcher {
 
     /** The session whose feed is followed; it is made on the meeting's first hand-off, so usually after the watch began. */
     let followed: string | undefined;
+    let unfollow: (() => void) | undefined;
     const watchSession = async (session: Agent.Session) => {
       const feed = await session.feed.load();
       // Every branch: the session's feed is not indexed, and a prompt sent into a thread is queued on that thread's.
       const result = await EffectEx.runAndForwardErrors(
         Feed.walk(feed, Filter.type(Trajectory.Event), { branch: 'all' }).pipe(Effect.provide(Database.layer(db))),
       );
-      attach(() =>
-        result.subscribe(
-          () => {
-            for (const prompt of AgentActivity.selectHandOffs(result.results, options)) {
-              this.#seen.add(prompt.id);
-              this.#onWorking?.(meeting, prompt);
-            }
-          },
-          { fire: true },
-        ),
+      // Another session was chosen, or the watch ended, while this one's feed loaded.
+      if (disposed || followed !== session.id || unfollow) {
+        return;
+      }
+      unfollow = result.subscribe(
+        () => {
+          for (const prompt of AgentActivity.selectHandOffs(result.results, options)) {
+            this.#seen.add(prompt.id);
+            this.#onWorking?.(meeting, prompt);
+          }
+        },
+        { fire: true },
       );
     };
     const sessions = db.query(
@@ -125,8 +128,14 @@ export class AgentWatcher {
         () => {
           // The oldest, as the participant process picks it when two devices each made one.
           const session = sessions.results.toSorted((left, right) => left.id.localeCompare(right.id)).at(0);
-          if (session && followed === undefined) {
-            followed = session.id;
+          if (session?.id === followed) {
+            return;
+          }
+          // The hand-offs go to whichever session is the oldest now, so a session that replaces it is followed instead.
+          followed = session?.id;
+          unfollow?.();
+          unfollow = undefined;
+          if (session) {
             void watchSession(session).catch((error) => log.catch(error));
           }
         },
@@ -137,6 +146,7 @@ export class AgentWatcher {
     void watchReplies().catch((error) => log.catch(error));
     return () => {
       disposed = true;
+      unfollow?.();
       disposers.forEach((dispose) => dispose());
     };
   }

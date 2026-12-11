@@ -193,6 +193,8 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
             // Only a session that was in use: one that ends while it is starting is skipped by the loop below.
             if (current?.token === token) {
               log('avatar session ended', { number, reason: event.reason });
+              // Not awaited: the ended session's room is still held, and leaving it must not delay the next session.
+              void current.session.close().catch((error) => log.warn('ended avatar session not closed', { error }));
               current = undefined;
               ready = renew(event.reason);
             }
