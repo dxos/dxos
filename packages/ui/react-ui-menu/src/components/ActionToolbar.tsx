@@ -378,7 +378,9 @@ export const MenuToolbarItem = ({
       return <ToggleToolbarItem menu={menu} action={action} compact={collapsed} />;
     case 'custom':
       // The contributor owns the rendered element (interactions the action model cannot express).
-      return action.properties.render ? <>{action.properties.render({ collapsed })}</> : null;
+      return action.properties.render && !action.properties.hidden ? (
+        <>{action.properties.render({ collapsed })}</>
+      ) : null;
     case 'text':
       return <TextToolbarItem action={action} />;
     default:
