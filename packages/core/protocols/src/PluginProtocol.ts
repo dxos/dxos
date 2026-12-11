@@ -183,8 +183,8 @@ export type AgentVerbs = {
       options?: {
         sender?: { name?: string; identityDid?: string; email?: string };
         thread?: string;
-        /** Where the prompt came from, copied onto the appended message (`Agent.SubmitPromptOptions.properties`). */
-        properties?: Record<string, unknown>;
+        /** The encoded `Agent.SubmitPromptOptions.annotations`, copied into the appended message's `properties`. */
+        annotations?: Record<string, unknown>;
       },
     ];
     result: null;

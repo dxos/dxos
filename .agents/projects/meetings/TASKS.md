@@ -26,8 +26,8 @@ as the Discord agent receives events, with metadata of where it came from; the s
 transcript feed. Works both locally (in the tab) and on EDGE.
 
 - [x] Trigger filter: "Kai" as a word, case-insensitive, one event per speaker turn; Kai's own lines never trigger.
-- [x] Event: `AgentInput`-shaped like Discord's (synthetic header, recent lines, the text; `properties.meeting`).
-- [x] `Agent.submitPrompt` carries `properties`, locally and through the EDGE agent bridge.
+- [x] Event: `AgentInput`-shaped like Discord's (synthetic header, recent lines, the text; a typed `PromptSourceAnnotation`).
+- [x] `Agent.submitPrompt` carries an `annotations` dictionary, locally and through the EDGE agent bridge.
 - [x] Per-meeting agent session, found by the meeting's foreign key, reused across triggers.
 - [x] Reply operation + meeting skill: appends Kai's line to the meeting's transcript feed.
 - [x] Story: the audio says "Kai, …"; Kai's reply lands in the transcript; trace shows trigger → session → reply.

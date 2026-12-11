@@ -4,8 +4,11 @@
 
 // @import-as-namespace
 
-import { type EntityId, IdentityDid, type SpaceId } from '@dxos/keys';
-import type * as CallsService from '@dxos/plugin-calls/CallsService';
+import * as Schema from 'effect/Schema';
+
+import { Annotation } from '@dxos/echo';
+import { EntityId, IdentityDid, SpaceId, URI } from '@dxos/keys';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { type ContentBlock } from '@dxos/types';
 
 /** The agent's name in a meeting (spec D-68); a line that names it addresses the agent. */
@@ -102,7 +105,7 @@ export const flush = (state: State): { state: State; flushed?: Turn } =>
 export type Source = {
   readonly spaceId?: SpaceId;
   /** The `Meeting` object's URI. */
-  readonly meeting: string;
+  readonly meeting: URI.URI;
   readonly name?: string;
   /** The RealtimeKit meeting the line was heard in. */
   readonly callMeetingId: CallsService.MeetingId;
@@ -112,17 +115,39 @@ export type Source = {
 /** `Agent.PromptSender`: the speaker's verified DID, else the name RealtimeKit has. */
 export type Sender = { readonly identityDid?: string; readonly name?: string };
 
+/**
+ * Where an addressed turn came from, on the agent's prompt message: the facts its header names, for a tool to read with
+ * `Annotation.getDictionary(message.properties, PromptSourceAnnotation)`.
+ */
+export const PromptSourceAnnotation = Annotation.make({
+  id: 'org.dxos.plugin.meeting.annotation.promptSource',
+  schema: Schema.Struct({
+    spaceId: Schema.optional(SpaceId),
+    /** The `Meeting` object's URI. */
+    meeting: URI.Schema,
+    call: CallsService.MeetingId,
+    speaker: Schema.String,
+    /** The turn's transcript lines, by feed message id. */
+    lines: Schema.Array(EntityId),
+    started: Schema.String,
+    addressed: Schema.Literal('named'),
+    recentLines: Schema.optional(
+      Schema.Array(Schema.Struct({ id: EntityId, speaker: Schema.String, text: Schema.String })),
+    ),
+  }),
+});
+
 /** An addressed turn as the agent receives it: the shape the Discord intake sends (`AgentInput`). */
 export type AgentPrompt = {
   readonly prompt: ContentBlock.Text[];
   readonly sender: Sender;
-  readonly properties: { readonly meeting: Record<string, unknown> };
+  readonly annotations: Annotation.Dictionary;
 };
 
 /**
  * The prompt for an addressed turn: a synthetic header naming where it came from (e.g.
  * `[meeting Standup; you are Kai; meeting echo://…; call rtk-1; line 01J…; from did:halo:…; addressed: named]`), the
- * recent lines when there are any, then what the speaker said; the same facts in `properties.meeting` for tools.
+ * recent lines when there are any, then what the speaker said; the same facts in {@link PromptSourceAnnotation} for tools.
  */
 export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
   const where = source.name ?? 'the meeting';
@@ -149,8 +174,8 @@ export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
   return {
     prompt,
     sender: IdentityDid.isValid(turn.speaker) ? { identityDid: turn.speaker } : { name: turn.speaker },
-    properties: {
-      meeting: {
+    annotations: Annotation.buildDictionary((dictionary) =>
+      Annotation.setDictionary(dictionary, PromptSourceAnnotation, {
         ...(source.spaceId !== undefined ? { spaceId: source.spaceId } : {}),
         meeting: source.meeting,
         call: source.callMeetingId,
@@ -161,7 +186,7 @@ export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
         ...(turn.context.length > 0
           ? { recentLines: turn.context.map(({ id, speaker, text }) => ({ id, speaker, text })) }
           : {}),
-      },
-    },
+      }),
+    ),
   };
 };

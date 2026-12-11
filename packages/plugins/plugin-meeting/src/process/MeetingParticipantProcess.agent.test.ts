@@ -7,6 +7,7 @@ import type * as Cause from 'effect/Cause';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
@@ -30,7 +31,7 @@ import type * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
@@ -200,9 +201,11 @@ describe('MeetingParticipantProcess and the agent', () => {
         expect(texts[0]).toMatch(/^\[meeting Standup; you are Kai; meeting echo:.*; call rtk-meeting; line \w+; from/);
         expect(texts.slice(1)).toEqual([`Recent lines in Standup:\n[${BOB}]: Morning all.`, 'Kai, what time is it?']);
         expect(options?.sender).toEqual({ identityDid: ALICE });
-        expect(options?.properties).toMatchObject({
-          meeting: { meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE, addressed: 'named' },
-        });
+        expect(
+          Option.getOrUndefined(
+            Annotation.getDictionary(options?.annotations ?? {}, Addressing.PromptSourceAnnotation),
+          ),
+        ).toMatchObject({ meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE, addressed: 'named' });
 
         // The lines are transcribed whatever the agent does with them.
         const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;

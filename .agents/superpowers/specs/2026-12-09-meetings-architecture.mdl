@@ -456,8 +456,8 @@ feat F-6: Kai answers in the meeting
     then: the process hands it to the meeting's agent session through `Agent.Service` as one `AgentInput`, shaped as
           the Discord agent's: a synthetic header naming the meeting, the agent, the meeting's URI, the RealtimeKit
           meeting, the last line and the speaker, a synthetic block with up to 5 lines said before the turn, then the
-          turn's text; the sender is the speaker's DID, else its name, and `properties.meeting` repeats where it came
-          from [D-83]
+          turn's text; the sender is the speaker's DID, else its name, and a typed `PromptSourceAnnotation` repeats
+          where it came from [D-83], [D-88]
   req F-6.3:
     when: the first turn of a meeting is handed over
     then: the process makes the meeting's agent session, found later by the meeting's foreign key and parented to the
@@ -1414,4 +1414,22 @@ decision D-86: The participant process takes `Agent.Service` as an optional serv
   affects: [F-6.5, F-6.6]
   why: A host with no agent, such as prod without the assistant, must still transcribe; the trace panel renders status blocks, so the handoff shows beside the session's turn with no change to the panel.
   rejected: A trace event type of its own, which the trace panel does not render.
+```
+
+```mdl
+decision D-87: Typed metadata on a prompt travels in an annotation dictionary, not in untyped properties.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-6.2]
+  source: https://github.com/dxos/dxos/pull/14828#discussion_r4885987497
+```
+
+```mdl
+decision D-88: `Agent.SubmitPromptOptions.annotations`, an `Annotation.Dictionary`, replaces the `properties` of [D-83]; the session copies it into the input message's `properties`, and the plugin bridge to EDGE carries it as `annotations`. The meeting's source is `PromptSourceAnnotation`, whose schema types each field. Fills in [D-87].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.2]
+  why: `AgentInput.properties` and `Message.properties` already exist and the Discord intake writes plain keys into them, so the encoded dictionary lands there unchanged and a reader decodes its value by the annotation's key.
+  rejected: Storing the annotations in the message object's meta, which changes how every input message is stored; renaming `AgentInput.properties`, which the Discord intake also writes.
 ```

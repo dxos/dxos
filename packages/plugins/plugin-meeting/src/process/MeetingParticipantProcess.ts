@@ -209,7 +209,7 @@ export const make = ({
             }
             const service = agent.value;
             const session = yield* ensureSession(meeting);
-            const { prompt, sender, properties } = Addressing.toAgentPrompt(turn, {
+            const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
               spaceId: Obj.getDatabase(meeting)?.spaceId,
               meeting: Obj.getURI(meeting),
               name: meeting.name,
@@ -217,7 +217,7 @@ export const make = ({
               agentName: Addressing.AGENT_NAME,
             });
             yield* service.open(session);
-            yield* service.submitPrompt(session, prompt, { sender, properties });
+            yield* service.submitPrompt(session, prompt, { sender, annotations });
             yield* traceHandoff(`${said}; handed to session ${Obj.getURI(session)}.`);
           }).pipe(
             handoffs.withPermits(1),

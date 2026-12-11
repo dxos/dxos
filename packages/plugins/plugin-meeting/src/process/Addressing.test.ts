@@ -2,9 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Option from 'effect/Option';
 import { describe, expect, test } from 'vitest';
 
-import { EntityId, IdentityDid, SpaceId } from '@dxos/keys';
+import { Annotation } from '@dxos/echo';
+import { EntityId, IdentityDid, SpaceId, URI } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as Addressing from './Addressing.ts';
@@ -109,7 +111,7 @@ describe('step', () => {
 describe('toAgentPrompt', () => {
   const source: Addressing.Source = {
     spaceId: SpaceId.random(),
-    meeting: 'echo://space/meeting',
+    meeting: URI.make('echo://space/meeting'),
     name: 'Standup',
     callMeetingId: CallsService.MeetingId.make('rtk-1'),
     agentName: 'Kai',
@@ -119,7 +121,7 @@ describe('toAgentPrompt', () => {
     const context = line(BOB, 'We shipped the release.');
     const first = line(ALICE, 'Kai,');
     const second = line(ALICE, 'what did we ship?');
-    const { prompt, sender, properties } = Addressing.toAgentPrompt(
+    const { prompt, sender, annotations } = Addressing.toAgentPrompt(
       { speaker: ALICE, lines: [first, second], context: [context] },
       source,
     );
@@ -136,8 +138,8 @@ describe('toAgentPrompt', () => {
     });
     expect(prompt[2]).toEqual({ _tag: 'text', text: 'Kai, what did we ship?' });
     expect(sender).toEqual({ identityDid: ALICE });
-    expect(properties).toEqual({
-      meeting: {
+    expect(Annotation.getDictionary(annotations, Addressing.PromptSourceAnnotation)).toEqual(
+      Option.some({
         spaceId: source.spaceId,
         meeting: source.meeting,
         call: 'rtk-1',
@@ -146,8 +148,8 @@ describe('toAgentPrompt', () => {
         started: first.started,
         addressed: 'named',
         recentLines: [{ id: context.id, speaker: BOB, text: 'We shipped the release.' }],
-      },
-    });
+      }),
+    );
   });
 
   test('a speaker that is not a DID is named, and no context leaves the recent block out', () => {
