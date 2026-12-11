@@ -142,6 +142,13 @@ export const Meta = Schema.Struct({
    */
   runId: Schema.optional(Schema.String),
 
+  /**
+   * Another invocation carries on this one's run after it ends in success: set by a dispatcher that has more of the
+   * run to deliver, such as the next batch of a feed trigger's catch-up. A run-again request says the same by its
+   * `operation.end`'s error code.
+   */
+  continues: Schema.optional(Schema.Boolean),
+
   processName: Schema.optional(Schema.String),
 
   /**
@@ -355,6 +362,7 @@ const encodeMetaForWire = (meta: Meta): Meta => ({
   pid: meta.pid,
   parentPid: meta.parentPid,
   runId: meta.runId,
+  continues: meta.continues,
   processName: meta.processName,
   space: meta.space,
   toolCallId: meta.toolCallId,
@@ -534,11 +542,6 @@ export const OperationEnd = EventType('operation.end', {
      * Lets consumers match on the error kind (e.g. a run-again yield) without parsing the message.
      */
     errorCode: Schema.optional(Schema.String),
-    /**
-     * Another invocation continues the run after this one: set when the operation asked to run again, and when its
-     * dispatcher has more of the same run to deliver (the next batch of a feed trigger's catch-up).
-     */
-    continues: Schema.optional(Schema.Boolean),
   }),
   isEphemeral: false,
 });

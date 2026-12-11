@@ -169,9 +169,9 @@ export const groupIntoRuns = (
     const duration = lastTimestamp - startedAt;
 
     // Determine status from OperationEnd events. Precedence: failure beats incomplete beats success.
-    // An end that says another invocation continues the run (`continues`: a run-again request, or a catch-up batch
-    // with more of the feed behind it) leaves the run `incomplete` while it is the latest. Ends written before
-    // `continues` existed say run-again by error code, or by the legacy message before `errorCode` existed.
+    // An end after which another invocation continues the run leaves the run `incomplete` while it is the latest: a
+    // successful end under `meta.continues` (a catch-up batch with more of the feed behind it), or a run-again request,
+    // which says so by its error code, or by the legacy message before `errorCode` existed.
     const isRunAgain = (data: { errorCode?: string; error?: string }): boolean =>
       data.errorCode === Process.RUN_AGAIN_ERROR_CODE ||
       (data.errorCode === undefined && data.error === Process.RUN_AGAIN_MESSAGE);
@@ -191,7 +191,7 @@ export const groupIntoRuns = (
     let status: RunStatus = 'pending';
     for (const evt of allEvents) {
       if (Trace.isOfType(Trace.OperationEnd, evt)) {
-        if (evt.data.continues === true || (evt.data.outcome === 'failure' && isRunAgain(evt.data))) {
+        if (evt.data.outcome === 'success' ? evt.meta.continues === true : isRunAgain(evt.data)) {
           if (evt.meta.pid === latestInvocation || latestInvocation === undefined) {
             status = 'incomplete';
           }

@@ -125,13 +125,16 @@ export const WithRemoteProcesses: Story = {
 /** A feed catch-up of five batches, the last still running: the trace names the first batch as each one's run. */
 const catchUpTrace = (now: number): Trace.Message[] =>
   [0, 1, 2, 3, 4].flatMap((index) => {
-    const meta = { pid: `batch-${index}`, processName: 'Annotate nouns', ...(index > 0 ? { runId: 'batch-0' } : {}) };
+    const meta = {
+      pid: `batch-${index}`,
+      processName: 'Annotate nouns',
+      ...(index > 0 ? { runId: 'batch-0' } : {}),
+      ...(index < 4 ? { continues: true } : {}),
+    };
     const startedAt = now - 5_000 + index * 1_000;
     return [
       makeOperationMessage({ meta, timestamp: startedAt }),
-      ...(index < 4
-        ? [makeOperationMessage({ meta, timestamp: startedAt + 600, end: { outcome: 'success', continues: true } })]
-        : []),
+      ...(index < 4 ? [makeOperationMessage({ meta, timestamp: startedAt + 600, end: { outcome: 'success' } })] : []),
     ];
   });
 

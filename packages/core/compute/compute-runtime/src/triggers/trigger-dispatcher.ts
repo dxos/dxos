@@ -675,7 +675,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
   /**
    * `onSpawn` hears the pid as soon as the process exists, before it runs; `continues` says the dispatcher continues
-   * the run after this invocation (`Process.SpawnOptions.continues`).
+   * the run after this invocation (`Trace.Meta.continues`).
    */
   #invoke = (
     options: InvokeTriggerOptions,
@@ -748,8 +748,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           environment: { space: db.spaceId },
           // A trigger fires on its own, so what it writes is not a person's action.
           origin: 'system',
-          traceMeta: { trigger: Ref.make(trigger), runId },
-          continues,
+          traceMeta: { trigger: Ref.make(trigger), runId, ...(continues ? { continues } : {}) },
         });
         spawnedPid = handle.pid;
         if (onSpawn) {

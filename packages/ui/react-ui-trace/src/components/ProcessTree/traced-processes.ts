@@ -167,7 +167,7 @@ export const runsFromTrace = (messages: readonly Trace.Message[]): Map<string, P
         if (previous === undefined || event.timestamp >= previous.timestamp) {
           ends.set(pid, {
             timestamp: event.timestamp,
-            continues: event.data.continues === true || isRunAgain(event.data),
+            continues: event.data.outcome === 'success' ? message.meta.continues === true : isRunAgain(event.data),
           });
         }
       }

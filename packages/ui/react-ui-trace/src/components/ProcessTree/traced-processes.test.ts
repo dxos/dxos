@@ -175,10 +175,14 @@ describe('mergeTracedProcesses', () => {
 /** A feed catch-up's batches: each its own pid, the later ones naming the first as their run. */
 const catchUp = (ends: readonly boolean[]) =>
   ends.flatMap((continues, index) => {
-    const meta = { pid: `batch-${index}`, ...(index > 0 ? { runId: 'batch-0' } : {}) };
+    const meta = {
+      pid: `batch-${index}`,
+      ...(index > 0 ? { runId: 'batch-0' } : {}),
+      ...(continues ? { continues } : {}),
+    };
     return [
       makeOperationMessage({ meta, timestamp: index * 100 }),
-      makeOperationMessage({ meta, timestamp: index * 100 + 50, end: { outcome: 'success', continues } }),
+      makeOperationMessage({ meta, timestamp: index * 100 + 50, end: { outcome: 'success' } }),
     ];
   });
 

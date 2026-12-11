@@ -588,7 +588,6 @@ function makeMessage(opts: {
             outcome: opts.eventOutcome,
             ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
             ...(opts.eventError && { error: opts.eventError }),
-            ...(opts.eventContinues && { continues: true }),
           }
         : { key: 'test' },
   } as Trace.Event;
@@ -597,6 +596,7 @@ function makeMessage(opts: {
       pid: opts.pid,
       parentPid: opts.parentPid,
       runId: opts.runId,
+      ...(opts.eventContinues && { continues: true }),
       trigger: opts.triggerEntityId ? makeRef(opts.triggerEntityId) : undefined,
     },
     isEphemeral: false,

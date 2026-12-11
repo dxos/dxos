@@ -33,7 +33,7 @@ export const makeOperationMessage = ({
   meta: Trace.Meta;
   timestamp: number;
   /** Writes an `operation.end` with this outcome; an `operation.start` when absent. */
-  end?: { outcome: 'success' | 'failure'; error?: string; errorCode?: string; continues?: boolean };
+  end?: { outcome: 'success' | 'failure'; error?: string; errorCode?: string };
 }): Trace.Message =>
   Obj.make(Trace.Message, {
     meta,

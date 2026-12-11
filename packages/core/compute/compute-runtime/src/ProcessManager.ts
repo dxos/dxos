@@ -46,7 +46,7 @@ import { isInMemory, markInMemory } from './in-memory-process.ts';
 import { type ProcessIdGenerator, UUIDProcessIdGenerator } from './process-id.ts';
 import { ProcessManagerService } from './process-manager-service.ts';
 import { type PersistedProcess, ProcessStore } from './process-store.ts';
-import { Continues, createProcessTraceService, writeOperationEnd } from './process-trace.ts';
+import { createProcessTraceService } from './process-trace.ts';
 import * as ProcessHandle from './ProcessHandle.ts';
 import * as ProcessOperationInvoker from './ProcessOperationInvoker.ts';
 import * as ScriptRunner from './ScriptRunner.ts';
@@ -158,7 +158,7 @@ const scriptHandler = <I, O>(
               );
               ctx.submitOutput(output);
               ctx.succeed();
-              yield* writeOperationEnd({
+              yield* Trace.write(Trace.OperationEnd, {
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
@@ -169,7 +169,7 @@ const scriptHandler = <I, O>(
             // handler's failure does: the caller reads the cause, and a trigger retries the run.
             Effect.orDie,
             Effect.catchDefect((defect) =>
-              writeOperationEnd({
+              Trace.write(Trace.OperationEnd, {
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
@@ -872,7 +872,6 @@ export class Impl implements Manager {
         Context.add(Scope.Scope, scope),
         Context.add(Cancellation.Service, { signal: cancellation.signal }),
         Context.add(Trace.TraceService, trace),
-        Context.add(Continues, options?.continues === true),
       );
 
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));

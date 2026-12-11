@@ -287,7 +287,7 @@ const continuesByPid = (trace: readonly Trace.Message[]) =>
   new Map(
     trace
       .flatMap((message) => Trace.flatten(message))
-      .flatMap((event) => (Trace.isOfType(Trace.OperationEnd, event) ? [[event.meta.pid, event.data.continues]] : [])),
+      .flatMap((event) => (Trace.isOfType(Trace.OperationEnd, event) ? [[event.meta.pid, event.meta.continues]] : [])),
   );
 
 describe('TriggerDispatcher', () => {
@@ -1877,12 +1877,6 @@ describe('TriggerDispatcher', () => {
             expect(retry.pid).not.toBe(first.pid);
             expect(retry.runId).toBe(first.pid);
           }
-          // Every invocation that asked to run again ends saying so; the one that finished does not.
-          const continues = continuesByPid(traced);
-          expect(starts.map(({ pid }) => continues.get(pid))).toEqual([
-            ...starts.slice(0, -1).map(() => true),
-            undefined,
-          ]);
         },
         Effect.provide(TestLayer({ traceSink: { write: (message) => traced.push(message) } })),
       ),

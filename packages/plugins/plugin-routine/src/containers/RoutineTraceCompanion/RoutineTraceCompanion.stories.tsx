@@ -45,6 +45,8 @@ const event = (type: string, offset: number, data: unknown = { key: 'summarize' 
 const runMessage = (opts: {
   pid: string;
   runId?: string;
+  /** Another invocation carries on the run after this one (`Trace.Meta.continues`). */
+  continues?: boolean;
   trigger: Ref.Ref<Trigger.Trigger>;
   events: Trace.Event[];
   processName?: string;
@@ -53,6 +55,7 @@ const runMessage = (opts: {
     meta: {
       pid: opts.pid,
       runId: opts.runId,
+      ...(opts.continues && { continues: true }),
       processName: opts.processName,
       trigger: opts.trigger,
     },
@@ -160,16 +163,13 @@ const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
     runMessage({
       pid,
       runId,
+      continues,
       trigger,
       processName: 'triage-mail',
       events: [
         event(Trace.OperationStart.key, start),
         ...stages(batch).map((stage) => event(Trace.PipelineStage.key, start + 5_000, stage)),
-        event(Trace.OperationEnd.key, start + 6_000, {
-          key: 'triage',
-          outcome: 'success',
-          ...(continues && { continues }),
-        }),
+        event(Trace.OperationEnd.key, start + 6_000, { key: 'triage', outcome: 'success' }),
       ],
     });
   return [

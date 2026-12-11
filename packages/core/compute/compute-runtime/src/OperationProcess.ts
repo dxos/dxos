@@ -18,7 +18,6 @@ import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { markInMemory } from './in-memory-process.ts';
-import { writeOperationEnd } from './process-trace.ts';
 import * as Verifier from './Verifier.ts';
 
 /**
@@ -120,7 +119,7 @@ export const make = <const Op extends Operation.Definition.Any>(
               output,
             });
             // Emit operation end event with success after side-effects complete.
-            yield* writeOperationEnd({
+            yield* Trace.write(Trace.OperationEnd, {
               key: op.meta.key,
               name: op.meta.name,
               icon: op.meta.icon,
@@ -134,7 +133,7 @@ export const make = <const Op extends Operation.Definition.Any>(
                 // the message.
                 const errorMessage = defect instanceof Error ? defect.message : String(defect);
                 const errorCode = defect instanceof Error ? defect.name : undefined;
-                yield* writeOperationEnd({
+                yield* Trace.write(Trace.OperationEnd, {
                   key: op.meta.key,
                   name: op.meta.name,
                   icon: op.meta.icon,
