@@ -82,7 +82,10 @@ The token set mirrors the CodeMirror extension in
 | `entity.name.function.id.mdl` | a block id (`QA-1`) or a nested one (`req F-1.1:`) |
 | `entity.name.section.title.mdl` | the title after the colon |
 | `variable.other.property.mdl`, `keyword.operator.optional.mdl` | field keys and their `?` |
-| `entity.name.type.mdl`, `support.type.primitive.mdl` | type names, and the dialects' primitives (`Prose`, `RefList`, …) |
+| `entity.name.type.mdl`, `support.type.primitive.mdl` | type names, and primitives (`string`, `void`, `Prose`, `RefList`, …) |
+| `entity.name.function.mdl`, `variable.parameter.mdl` | an op signature's name and parameters (`print(values: string[]) → void`) |
+| `storage.type.function.arrow.mdl`, `meta.return-type.mdl` | its `→` / `->` and the return type after it |
+| `meta.record-type.mdl`, `punctuation.definition.record.*.mdl` | `{ key?: Type }` record types, in a signature or a field value |
 | `constant.other.literal.mdl` | lower-case union members (`warn \| error`) |
 | `keyword.operator.union.mdl` | `\|` |
 | `punctuation.definition.list.*.mdl`, `variable.other.reference.mdl` | `[A, B]` lists and `[F-1.2]` cross-references |
@@ -152,5 +155,5 @@ and a snapshot of every token in each `src/__fixtures__/*.mdl` (copies of real s
 `scripts/render.ts` renders a file to HTML through shiki with the same grammars and the palette above:
 
 ```bash
-node --experimental-strip-types tools/vscode-mdl/scripts/render.ts <file.mdl> <out.html>
+node --experimental-strip-types tools/vscode-mdl/scripts/render.ts <file.mdl> <out.html> [theme, default github-dark; e.g. dark-plus]
 ```
