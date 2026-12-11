@@ -996,38 +996,40 @@ const openBrowser = async (page, { title, url }) => {
 
 /**
  * Throws unless the poll page in the browser window paints all three accents the changed F-5.7 names with the theme's
- * pink token: `DX_POLL_BUILD` can name a build from before the fix, or one that recoloured only part of the page, whose
- * T-1 still passes.
+ * pink token, each in its own region: Ben's marked cells, the group grid's heat-map shades and a best cell's outline.
+ * `DX_POLL_BUILD` can name a build from before the fix, or one that recoloured only part of the page, whose T-1 still
+ * passes. The template asks for inline cell backgrounds only, so colours are read as computed, except the heat map's,
+ * whose `color-mix` shades are found by the token in their inline style.
  */
 const assertPinkAccent = async (page) => {
-  const missing = await page
-    .locator(inWindow('body'))
-    .evaluate(
-      (body) =>
-        new Promise((resolve) => {
-          const deadline = Date.now() + 10_000;
-          const probe = body.ownerDocument.createElement('span');
-          probe.style.color = 'var(--color-pink-bg)';
-          body.append(probe);
-          const pink = getComputedStyle(probe).color;
-          probe.remove();
-          const look = () => {
-            const declarations = [...body.querySelectorAll('[style]')].flatMap((element) =>
-              element
-                .getAttribute('style')
-                .split(';')
-                .map((declaration) => declaration.split(':').map((part) => part.trim()))
-                .filter(([, value]) => value?.includes('--color-pink-bg')),
-            );
+  const deadline = Date.now() + 10_000;
+  let missing;
+  do {
+    const tagged =
+      (await tagCells(page, 'Your availability', 'yours')) && (await tagCells(page, 'Group availability', 'group'));
+    missing = tagged
+      ? await page
+          .locator(inWindow('body'))
+          .evaluate((body) => {
+            const probe = body.ownerDocument.createElement('span');
+            probe.style.background = 'var(--color-pink-bg)';
+            probe.style.color = 'var(--color-pink-bg)';
+            body.append(probe);
+            const { backgroundColor: pinkBackground, color: pink } = getComputedStyle(probe);
+            probe.remove();
+            const within = (prefix) =>
+              [...body.querySelectorAll(`[data-autocue-cell^="${prefix}-"]`)].flatMap((cell) => [
+                cell,
+                ...cell.querySelectorAll('*'),
+              ]);
             const accents = {
-              'marked cells': declarations.some(
-                ([property, value]) => property.startsWith('background') && !value.includes('color-mix'),
+              'marked cells': within('yours').some(
+                (element) => getComputedStyle(element).backgroundColor === pinkBackground,
               ),
-              'heat map': declarations.some(
-                ([property, value]) => property.startsWith('background') && value.includes('color-mix'),
+              'heat map': within('group').some((element) =>
+                /color-mix\([^;]*--color-pink-bg/.test(element.getAttribute('style') ?? ''),
               ),
-              // The template asks for inline backgrounds only, so the outline may come from a stylesheet.
-              "best slot's outline": [...body.querySelectorAll('*')].some((element) => {
+              "best slot's outline": [...within('yours'), ...within('group')].some((element) => {
                 const style = getComputedStyle(element);
                 return (
                   (style.outlineStyle !== 'none' && style.outlineColor === pink) ||
@@ -1035,17 +1037,14 @@ const assertPinkAccent = async (page) => {
                 );
               }),
             };
-            const absent = Object.keys(accents).filter((accent) => !accents[accent]);
-            if (absent.length === 0 || Date.now() > deadline) {
-              resolve(absent);
-            } else {
-              setTimeout(look, 250);
-            }
-          };
-          look();
-        }),
-    )
-    .catch((error) => [String(error)]);
+            return Object.keys(accents).filter((accent) => !accents[accent]);
+          })
+          .catch((error) => [String(error)])
+      : ['the two grids'];
+    if (missing.length > 0) {
+      await page.waitForTimeout(250);
+    }
+  } while (missing.length > 0 && Date.now() < deadline);
   if (missing.length > 0) {
     throw new Error(`The poll page on ${LOCAL} does not paint with --color-pink-bg: ${missing.join(', ')}`);
   }
