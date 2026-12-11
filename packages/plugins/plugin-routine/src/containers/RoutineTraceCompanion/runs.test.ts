@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
-import { Obj, Ref } from '@dxos/echo';
+import { Feed, Obj, Ref } from '@dxos/echo';
 import { EID, type EntityId } from '@dxos/keys';
 
 import {
@@ -15,7 +15,9 @@ import {
   STALE_RUN_FLOOR_MS,
   groupIntoRuns,
   reconcileRuns,
+  sinceReplay,
   staleRunTolerance,
+  sumStages,
 } from './runs.ts';
 
 const TRIGGER_ID = 'aaaaaaaa-0000-0000-0000-000000000001' as EntityId;
@@ -430,6 +432,30 @@ describe('groupIntoRuns', () => {
     expect(runs).toHaveLength(1);
     expect(runs[0].pid).toBe('p1');
   });
+
+  test('keeps how far each run moved its Cursor', ({ expect }) => {
+    const [grouped] = groupIntoRuns(
+      [
+        makeMessage({ pid: 'p1', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+        makeMessage({
+          pid: 'p1',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.PipelineSource.key,
+          eventData: { cursor: 'cursor-1', from: Feed.START, to: 'b' },
+          timestamp: 1500,
+        }),
+        makeMessage({
+          pid: 'p1',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.OperationEnd.key,
+          eventOutcome: 'success',
+          timestamp: 2000,
+        }),
+      ],
+      new Set([TRIGGER_ID]),
+    );
+    expect(grouped.sources).toEqual([{ cursor: 'cursor-1', from: Feed.START, to: 'b' }]);
+  });
 });
 
 describe('reconcileRuns', () => {
@@ -567,3 +593,46 @@ function makeMessage(opts: {
     events: [event],
   });
 }
+
+describe('sinceReplay', () => {
+  /** A run that moved the Cursor from `from` to `to`, its sink passing on `out` items; newest runs come first. */
+  const run = (pid: string, from: string | undefined, out: number, status: RoutineRun['status'] = 'success') =>
+    ({
+      pid,
+      startedAt: 0,
+      duration: 0,
+      status,
+      events: [],
+      stages: [
+        { id: 'file', kind: 'map', in: out * 2, out },
+        { id: 'Tasks', kind: 'sink', in: out, out },
+      ],
+      ...(from !== undefined ? { sources: [{ cursor: 'cursor-1', from, to: `after-${pid}` }] } : {}),
+    }) satisfies RoutineRun;
+
+  test('sums the newest run that read from the start and every run after it', ({ expect }) => {
+    const runs = [
+      run('r4', 'after-r3', 1),
+      run('r3', Feed.START, 5),
+      run('r2', 'after-r1', 7),
+      run('r1', Feed.START, 9),
+    ];
+    const window = sinceReplay(runs);
+    expect(window?.map(({ pid }) => pid)).toEqual(['r4', 'r3']);
+    expect(sumStages((window ?? []).flatMap((run) => run.stages ?? []))).toEqual([
+      { id: 'file', kind: 'map', in: 12, out: 6 },
+      { id: 'Tasks', kind: 'sink', in: 6, out: 6 },
+    ]);
+  });
+
+  test('a run from the start that failed before it saved gives way to the next, which reads from the start too', ({
+    expect,
+  }) => {
+    const runs = [run('r3', Feed.START, 4), run('r2', Feed.START, 2, 'failure'), run('r1', Feed.START, 9)];
+    expect(sinceReplay(runs)?.map(({ pid }) => pid)).toEqual(['r3']);
+  });
+
+  test('is undefined when no run says where its Cursor started', ({ expect }) => {
+    expect(sinceReplay([run('r2', undefined, 1), run('r1', undefined, 2)])).toBeUndefined();
+  });
+});

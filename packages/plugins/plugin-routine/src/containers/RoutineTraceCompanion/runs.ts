@@ -4,7 +4,7 @@
 
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
-import { type Obj, type Ref } from '@dxos/echo';
+import { Feed, type Obj, type Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
 /**
@@ -31,6 +31,14 @@ export type RunStage = {
   readonly out: number;
   /** The artifacts the stage said it created; absent when it created none. */
   readonly created?: number;
+};
+
+/** How far a run moved a Cursor: where it stood as the run began and as it ended. */
+export type RunSource = {
+  /** The Cursor's id. */
+  readonly cursor: string;
+  readonly from: string;
+  readonly to: string;
 };
 
 /** Where one item stands in one stage of a run. */
@@ -65,6 +73,8 @@ export type RoutineRun = {
   stages?: readonly RunStage[];
   /** The items the run's stages reported on, in the order they arrived; absent for a run that reported none. */
   items?: readonly RunItem[];
+  /** How far the run moved each Cursor its invocations read; absent for a run whose host reported none. */
+  sources?: readonly RunSource[];
   /** Why the run failed, when it did. */
   error?: string;
 };
@@ -228,6 +238,7 @@ export const groupIntoRuns = (
     const items = itemsOf(
       allEvents.flatMap((evt) => (Trace.isOfType(Trace.PipelineItem, evt) && counts(evt.meta.pid) ? [evt.data] : [])),
     );
+    const sources = allEvents.flatMap((evt) => (Trace.isOfType(Trace.PipelineSource, evt) ? [evt.data] : []));
     const error =
       status === 'failure'
         ? allEvents.flatMap((evt) =>
@@ -249,6 +260,7 @@ export const groupIntoRuns = (
       conversation,
       ...(stages.length > 0 ? { stages } : {}),
       ...(items.length > 0 ? { items } : {}),
+      ...(sources.length > 0 ? { sources } : {}),
       ...(error !== undefined ? { error } : {}),
     });
   }
@@ -259,11 +271,29 @@ export const groupIntoRuns = (
 };
 
 /**
- * Adds up the reports of each stage, one per invocation that ran it. Stages end in no fixed order, so the order they
- * report in is not the pipeline's; each says how many stages follow it.
+ * The runs since the latest pass over the whole feed began, newest first: the newest run whose Cursor started at
+ * `Feed.START` (a first run, or the first after a reset) and every run after it. Each Cursor has its own such run, and
+ * the window starts at the oldest of them, since a stage's counts do not say which Cursor's pipeline reported them; a
+ * routine has one Cursor. Undefined when no run says where its Cursor started, as for runs from before hosts wrote it.
  */
-const sumStages = (reported: readonly Trace.PayloadType<typeof Trace.PipelineStage>[]): RunStage[] => {
-  const byId = new Map<string, Trace.PayloadType<typeof Trace.PipelineStage>>();
+export const sinceReplay = (runs: readonly RoutineRun[]): readonly RoutineRun[] | undefined => {
+  const anchors = new Map<string, number>();
+  runs.forEach((run, index) => {
+    for (const { cursor, from } of run.sources ?? []) {
+      if (from === Feed.START && !anchors.has(cursor)) {
+        anchors.set(cursor, index);
+      }
+    }
+  });
+  return anchors.size === 0 ? undefined : runs.slice(0, Math.max(...anchors.values()) + 1);
+};
+
+/**
+ * Adds up the reports of each stage, by id: one per invocation that ran it, or one per run. Stages end in no fixed
+ * order, so a report that says how many stages follow it is ordered by that; others keep the order they came in.
+ */
+export const sumStages = (reported: readonly (RunStage & { readonly downstream?: number })[]): RunStage[] => {
+  const byId = new Map<string, RunStage & { readonly downstream?: number }>();
   for (const stage of reported) {
     const sum = byId.get(stage.id);
     byId.set(

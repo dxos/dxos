@@ -187,7 +187,7 @@ component PipelinePanel
     pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
     source?: string          # the feed's name, or that of the object that holds it
     total?: number           # items in the feed, processed or not; absent without a feed trigger
-    outputs?: number         # items the sink committed, over all runs
+    outputs?: number         # items the sink committed, since the latest pass over the whole feed began
 ```
 
 ```mdl
@@ -404,8 +404,11 @@ feat F-7: Pipeline State
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
              trace, and its error, read from the operation that failed.
   req F-7.5: Processed is the feed's items at or before the pipeline's position, the `max` of the routine's
-             Cursor, shown out of all the feed's items; outputs is the sum, over the runs, of the items the sink
-             committed; a stage's created count is what its `pipeline.stage` event carries.
+             Cursor, shown out of all the feed's items. The stage counts and outputs are summed over the runs since
+             the latest pass over the whole feed began: the newest run whose Cursor started at the feed's start (its
+             `pipeline.source` event), and every run after it. Without such a run (runs from before hosts wrote it), a
+             stage shows the latest run's counts and outputs sum all runs. A stage's created count is what its
+             `pipeline.stage` event carries.
   req F-7.6:
     when: the pipeline has a feed trigger
     then: a Reset action clears the cursor of every trigger the routine has and the routine's Cursor, so the
@@ -947,6 +950,16 @@ decision D-39: An invocation's `operation.end` says `continues` when another inv
   affects: [F-9.1]
   why: A batch ends in plain success, unlike a run-again ending, so without a mark a catch-up read Success for the seconds between ticks and then grew again. Run-again already said this on its end event; a catch-up says it the same way rather than through a field of its own.
   rejected: [a `moreBatches` field on the trace meta — a second, catch-up-only signal beside run-again's; treating a full page as more to come — a feed that ends on a full page would leave the run Incomplete for good]
+```
+
+```mdl
+decision D-40: The script host writes a `pipeline.source` event as each run ends, failed or not, with where the routine's Cursor stood as the run began and as it ended. The pipeline article sums stage counts and outputs from the newest run that began at the feed's start, so a reset, a first run and a run that follows one that failed before saving all start the counts over. The Cursor and ResetRoutine are unchanged.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.5]
+  why: The article showed one run's counts, so a catch-up read as its last batch, and summing every run would count a replay twice. The template pipelines read and advance the Cursor themselves, so only the host sees every pipeline's range.
+  rejected: [reporting the range from `Source.feed` — deprecated, and no template pipeline calls it; a reset marker on the Cursor — the user preferred to leave the Cursor and ResetRoutine unchanged]
 ```
 
 

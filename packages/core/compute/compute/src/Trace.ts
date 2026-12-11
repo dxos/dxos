@@ -564,6 +564,23 @@ export const PipelineStage = EventType('pipeline.stage', {
 });
 
 /**
+ * How far a script's run moved the Cursor its routine binds: where it stood as the run began and as it ended. Written
+ * by the script's host as the run ends, failed or not. A run that began at `Feed.START` (the first run, or the first
+ * after a reset) begins a pass over the whole feed.
+ */
+export const PipelineSource = EventType('pipeline.source', {
+  schema: Schema.Struct({
+    /** The id of the Cursor. */
+    cursor: Schema.String,
+    /** Where the Cursor stood as the run began; the empty string is the start of the feed. */
+    from: Schema.String,
+    /** Where it stood as the run ended. */
+    to: Schema.String,
+  }),
+  isEphemeral: false,
+});
+
+/**
  * What one stage of a pipeline did with one item: written as the item enters the stage and again as it leaves, so
  * a reader shows each item's progress through the stages.
  */
