@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Obj } from '@dxos/echo';
+import { EID, Obj, type Ref } from '@dxos/echo';
 import { type ContentBlock, Message } from '@dxos/types';
 
 /**
@@ -27,6 +27,12 @@ export const markupAnnotations = (text: string, annotations: readonly ContentBlo
   return result + text.slice(position);
 };
 
+/** The id of the object a reference points at, whichever space or feed it is in. */
+const targetId = (ref: Ref.Ref<Obj.Unknown>): string | undefined => {
+  const eid = EID.tryParse(ref.uri);
+  return eid && EID.getEntityId(eid);
+};
+
 /**
  * Folds the annotation messages of a feed into the messages they annotate: annotation messages are dropped, and each
  * annotated transcript block's text carries its annotations as markup ({@link markupAnnotations}). A message with no
@@ -36,10 +42,11 @@ export const foldAnnotations = (messages: readonly Message.Message[]): Message.M
   const byMessage = new Map<string, ContentBlock.Annotation[]>();
   for (const message of messages) {
     for (const block of message.blocks) {
-      if (block._tag === 'annotation') {
-        const list = byMessage.get(block.message) ?? [];
+      const id = block._tag === 'annotation' ? targetId(block.message) : undefined;
+      if (block._tag === 'annotation' && id) {
+        const list = byMessage.get(id) ?? [];
         list.push(block);
-        byMessage.set(block.message, list);
+        byMessage.set(id, list);
       }
     }
   }

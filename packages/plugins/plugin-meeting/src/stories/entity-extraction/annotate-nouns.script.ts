@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, DXN, EID, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { Cursor } from '@dxos/link';
 import { Pipeline, Source, Stage } from '@dxos/pipeline';
 import { type ContentBlock, Message, Organization, Person } from '@dxos/types';
@@ -192,7 +192,7 @@ const extractNouns = (message: Message.Message): Span[] =>
       const initial = !quote.includes(' ') && /(^|[.!?]\s+)$/.test(block.text.slice(0, start));
       return [
         {
-          message: message.id,
+          message: Ref.make(message),
           block: index,
           start,
           end: start + quote.length,
@@ -229,7 +229,11 @@ export default AnnotateNouns.pipe(
       const messages = yield* Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
       const annotated = new Set(
         messages.flatMap((message) =>
-          message.blocks.flatMap((block) => (block._tag === 'annotation' ? [block.message] : [])),
+          message.blocks.flatMap((block) => {
+            const eid = block._tag === 'annotation' ? EID.tryParse(block.message.uri) : undefined;
+            const id = eid && EID.getEntityId(eid);
+            return id ? [id] : [];
+          }),
         ),
       );
 

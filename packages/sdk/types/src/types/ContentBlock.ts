@@ -364,8 +364,8 @@ export type Candidate = Schema.Schema.Type<typeof Candidate>;
  * so a pipeline only ever appends. Renderers fold a message's annotations into the text of the block they mark.
  */
 export const Annotation = Schema.TaggedStruct('annotation', {
-  /** The annotated message. */
-  message: Obj.ID,
+  /** The annotated message; any object, since the Message schema is built from these blocks. */
+  message: Ref.Ref(Obj.Unknown),
   /** Index of the annotated block in that message's `blocks`. */
   block: Schema.Number,
   /** Start offset in the annotated block's `text`. */

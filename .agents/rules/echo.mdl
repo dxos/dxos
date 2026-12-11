@@ -82,6 +82,33 @@ rule schema-field-uses-platform-reference-mechanism: A field naming another enti
 ```
 
 ```mdl
+rule schema-points-by-ref-not-id: A schema field that points at another object is a Ref, not its id
+  This narrows `schema-field-uses-platform-reference-mechanism` to the most
+  common shape: a field holding another object's id (`Obj.ID`, a bare
+  `Schema.String` named `…Id`, an id copied out of `obj.id`) where the object
+  lives in ECHO — in a space or in a feed. A Ref carries the space or feed the
+  target lives in, loads it, follows it through replication and survives a
+  move, while an id leaves every reader to search for the object and cannot
+  say where to look. Flag a new or changed schema field (`Schema.Struct`,
+  `Type.object`, a content block or other tagged struct) that stores another
+  ECHO object's id; and code that fills such a field with `obj.id`. Do not
+  flag an object's own `id`, an id crossing a real serialization boundary
+  whose wire shape is a string (an external system's id, a URL parameter),
+  or a key into a map that never leaves memory. Fix: declare the field as
+  `Ref.Ref(Target)` (`Ref.Ref(Obj.Unknown)` when the target's schema would
+  import this one) and fill it with `Ref.make(target)`; compare targets with
+  `Ref.equals` or the target's EID.
+  Source: https://github.com/dxos/dxos/pull/14833#discussion_r4887482201.
+  scope: repo
+  files:
+    - packages/**/*.ts
+  grep: Obj\.ID|\w+Id: Schema\.String
+  unit: file
+  system-one: on
+  severity: warn
+```
+
+```mdl
 rule query-capability-extends-filter-query-dsl: A new querying/ordering/reference capability extends Filter/Query, not a parallel ad hoc mechanism
   This specializes `one-mechanism-per-concern` with ECHO's own Filter/Query
   DSL boundary, which a repo-wide architecture rule can't know without ECHO

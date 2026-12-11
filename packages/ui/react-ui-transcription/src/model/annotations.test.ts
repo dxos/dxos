@@ -11,11 +11,14 @@ import { foldAnnotations, markupAnnotations } from './annotations.ts';
 
 const TEXT = 'Astrid asked Omar about Cairn.';
 
+/** Stands in for the annotated message where a test does not fold. */
+const UNUSED = Ref.make(Obj.make(Person.Person, { fullName: 'Unused' }));
+
 const span = (quote: string, reference?: Ref.Ref<Obj.Unknown>): ContentBlock.Annotation => {
   const start = TEXT.indexOf(quote);
   return {
     _tag: 'annotation',
-    message: 'unused',
+    message: UNUSED,
     block: 0,
     start,
     end: start + quote.length,
@@ -58,7 +61,7 @@ describe('foldAnnotations', () => {
       created: new Date().toISOString(),
       parentMessage: transcript.id,
       sender: { role: 'assistant' },
-      blocks: [{ ...span('Cairn'), message: transcript.id }],
+      blocks: [{ ...span('Cairn'), message: Ref.make(transcript) }],
     });
 
     const folded = foldAnnotations([transcript, other, annotation]);
