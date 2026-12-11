@@ -3,16 +3,20 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { EID } from '@dxos/keys';
+import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import { useMembers } from '@dxos/react-client/echo';
 
 import { CallsCapabilities, CallsService } from '#types';
 
-import { type UserState } from '../../calls/index.ts';
+import { type UserState, findMemberIdentityKey } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 import { AgentAvatar } from './AgentAvatar.tsx';
+import { ParticipantToolbar } from './ParticipantToolbar.tsx';
 
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
@@ -22,8 +26,26 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
   const localVideoStream = useAtomValue(call.localVideoStreamAtom);
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
+  const roomId = useAtomValue(call.roomIdAtom);
+  // A call for an object (a meeting, a channel) is in that object's space, where the participant's presence is.
+  const roomKey = roomId ? EID.tryParse(roomId) : undefined;
+  const spaceId = roomKey && EID.getSpaceId(roomKey);
   const isSelf = self !== undefined && user.id.startsWith(self.id);
   const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
+  // The call verified the participant's DID, a hash of its identity key; presence knows it by the key itself.
+  const members = useMembers(spaceId);
+  const identityKey = user.identityKey ?? (user.did ? findMemberIdentityKey(members, user.did) : undefined);
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const handleGoTo = useCallback(() => {
+    if (spaceId && identityKey) {
+      void invokePromise(SpaceOperation.NavigateToPeer, { spaceId, identityKey });
+    }
+  }, [invokePromise, spaceId, identityKey]);
+  const handleFollow = useCallback(() => {
+    if (spaceId && identityKey) {
+      void invokePromise(SpaceOperation.StartFollowingPeer, { spaceId, identityKey });
+    }
+  }, [invokePromise, spaceId, identityKey]);
 
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
@@ -65,6 +87,11 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       wave={user.raisedHand}
       speaking={user.speaking}
       debug={debug}
+      toolbar={
+        !isSelf && !isScreenshare && spaceId && identityKey ? (
+          <ParticipantToolbar onGoTo={handleGoTo} onFollow={handleFollow} />
+        ) : undefined
+      }
     >
       {agent ? (
         <AgentAvatar />

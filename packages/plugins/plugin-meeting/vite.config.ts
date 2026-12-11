@@ -17,6 +17,7 @@ export default defineConfig({
     MeetingEvents: 'src/types/MeetingEvents.ts',
     MeetingOperation: 'src/types/MeetingOperation.ts',
     MeetingParticipantProcess: 'src/process/MeetingParticipantProcess.ts',
+    MeetingView: 'src/types/MeetingView.ts',
     Settings: 'src/types/Settings.ts',
     types: 'src/types/index.ts',
   },

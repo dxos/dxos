@@ -25,6 +25,8 @@ export const translations = [
         'show-webrtc-stats.title': 'WebRTC Stats',
 
         'icon-pin.label': 'Pin video',
+        'go-to-participant.label': 'Go to',
+        'follow-participant.label': 'Follow',
         'icon-unpin.label': 'Unpin video',
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',

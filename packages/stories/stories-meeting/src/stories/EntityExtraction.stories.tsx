@@ -185,7 +185,7 @@ const seedSpace = (space: Space) =>
   });
 
 const meta = {
-  title: 'plugins/plugin-meeting/stories/EntityExtraction',
+  title: 'stories/stories-meeting/EntityExtraction',
   render: () => <EntityExtractionView />,
   decorators: [
     withLayout({ layout: 'fullscreen' }),

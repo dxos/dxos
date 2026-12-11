@@ -19,6 +19,18 @@
       "path": "../../common/effect"
     },
     {
+      "path": "../../common/log"
+    },
+    {
+      "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/pipeline"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -29,6 +41,9 @@
     },
     {
       "path": "../../plugins/plugin-client"
+    },
+    {
+      "path": "../../plugins/plugin-debug"
     },
     {
       "path": "../../plugins/plugin-inbox"
@@ -43,7 +58,16 @@
       "path": "../../plugins/plugin-preview"
     },
     {
+      "path": "../../plugins/plugin-routine"
+    },
+    {
+      "path": "../../plugins/plugin-script"
+    },
+    {
       "path": "../../plugins/plugin-space"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
     },
     {
       "path": "../../plugins/plugin-transcription"
@@ -56,6 +80,9 @@
     },
     {
       "path": "../../sdk/app-toolkit"
+    },
+    {
+      "path": "../../sdk/client"
     },
     {
       "path": "../../sdk/react-client"
@@ -71,6 +98,9 @@
     },
     {
       "path": "../../ui/react-ui-attention"
+    },
+    {
+      "path": "../../ui/react-ui-trace"
     },
     {
       "path": "../storybook-testing"

@@ -4,6 +4,7 @@
 //
 
 import { type StorybookConfig } from '@storybook/react-vite';
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type InlineConfig, type Plugin } from 'vite';
@@ -365,7 +366,8 @@ export const createConfig = (
   managerEntries: [resolve(__dirname, './manager.tsx')],
   staticDirs: [
     staticDir,
-    { from: sketchAssetsDir, to: '/assets/plugin-tldraw' },
+    // Present only once plugin-tldraw is built; a missing static dir fails the server's static-file setup.
+    ...(existsSync(sketchAssetsDir) ? [{ from: sketchAssetsDir, to: '/assets/plugin-tldraw' }] : []),
     // The ident's logo, sound and font, which Remotion's \`staticFile\` resolves from the root (autocue's ident story).
     { from: identPublicDir, to: '/' },
   ],
