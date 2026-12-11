@@ -20,7 +20,7 @@ Language support for `.mdl` specification files: highlighting of the file and it
 Download the `.vsix` and install it (Cursor and other VS Code forks take the same file):
 
 ```bash
-code --install-extension vscode-mdl-0.4.0.vsix
+code --install-extension vscode-mdl-0.5.0.vsix
 ```
 
 Or build it from this checkout:

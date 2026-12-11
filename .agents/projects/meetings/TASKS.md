@@ -59,6 +59,7 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       and 15 s after joining): send `listen` again with the new meeting id (review on dxos/dxos#14828).
 - [ ] Addressing follows confirmed appends: a line whose append failed must not be handed off before it is in the
       feed, and append latency must not count as the speaker's silence (review on dxos/dxos#14828).
+      A turn carried across a window boundary resumes the quiet time it had left, not a fresh 5 s.
 - [ ] `Reply` takes its target meeting from the session (its bound meeting, or the `PromptSourceAnnotation` on the
       triggering message) rather than the model's argument, so a forged header cannot redirect a reply (review on
       dxos/dxos#14828).

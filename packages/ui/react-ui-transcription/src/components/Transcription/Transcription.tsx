@@ -40,8 +40,8 @@ export const Transcription = Util.composable<HTMLDivElement, TranscriptionProps>
           createThemeExtensions({ themeMode, slots: documentSlots }),
           createMarkdownExtensions(),
           decorateMarkdown(),
-          // With the transcript's database a chip leads with the icon of the object it names.
-          objectLinks({ resolve: db && createObjectLinkResolver(db) }),
+          // Resolves each linked object so its chip shows the object's type icon.
+          objectLinks({ resolve: db ? createObjectLinkResolver(db) : undefined }),
           transcription({ model, started: object?.started ? new Date(object.started) : undefined }),
           scroller(),
         ],

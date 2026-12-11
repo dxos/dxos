@@ -16609,6 +16609,9 @@ importers:
       '@dxos/plugin-graph':
         specifier: workspace:*
         version: link:../plugin-graph
+      '@dxos/plugin-illustrator':
+        specifier: workspace:*
+        version: link:../plugin-illustrator
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox

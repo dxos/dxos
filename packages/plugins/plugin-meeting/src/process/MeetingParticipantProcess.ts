@@ -250,20 +250,26 @@ export const make = ({
         const startHandOff = (turn: Addressing.Turn) =>
           Effect.forkDetach(handOff(turn)).pipe(Effect.tap((fiber) => Effect.sync(() => inFlight.add(fiber))));
 
-        /** Waits for every started hand-off: a window ends only after them, since the host may drop its invocation. */
-        const awaitHandOffs = Effect.suspend(() => {
-          const fibers = [...inFlight];
-          inFlight.clear();
-          return Fiber.awaitAll(fibers).pipe(
-            Effect.timeoutOption(HANDOFF_WAIT),
-            Effect.flatMap((done) =>
-              Option.isSome(done)
-                ? Effect.void
-                : Effect.sync(() =>
-                    log.warn('agent hand-offs still running at the window end; interrupting them'),
-                  ).pipe(Effect.andThen(Effect.forEach(fibers, Fiber.interrupt, { discard: true }))),
-            ),
-          );
+        /**
+         * Waits until no hand-off is in flight, including those started while it waits (a turn flushed during the drain):
+         * a window ends only after them, since the host may drop its invocation. One bound covers the whole drain.
+         */
+        const awaitHandOffs = Effect.gen(function* () {
+          const awaited: Fiber.Fiber<void>[] = [];
+          const drained = yield* Effect.gen(function* () {
+            while (inFlight.size > 0) {
+              const fibers = [...inFlight];
+              inFlight.clear();
+              awaited.push(...fibers);
+              yield* Fiber.awaitAll(fibers);
+            }
+          }).pipe(Effect.timeoutOption(HANDOFF_WAIT));
+          if (Option.isNone(drained)) {
+            log.warn('agent hand-offs still running at the window end; interrupting them');
+            const running = [...awaited, ...inFlight];
+            inFlight.clear();
+            yield* Effect.forEach(running, Fiber.interrupt, { discard: true });
+          }
         });
 
         /** Hands off the turn being collected, if any, now: its speaker went quiet, or the window is ending. */
