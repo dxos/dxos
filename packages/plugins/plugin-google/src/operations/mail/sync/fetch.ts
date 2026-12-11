@@ -84,6 +84,9 @@ const fetchUncommitted = (
   config: FetchMessagesProps,
   dedupSet: ReadonlySet<string>,
 ): Stream.Stream<GoogleMail.Message, GoogleMailApiError, GoogleMailApi | Cursor.Service> => {
+  // The backward count runs alongside the fetch, whose commits join `dedupSet`; the run subtracts what it takes, so the
+  // count leaves out only what earlier runs committed.
+  const committedAtStart = new Set(dedupSet);
   const idsFor = (window: Cursor.Window | undefined) =>
     window
       ? fetchMessageIds({
@@ -97,7 +100,7 @@ const fetchUncommitted = (
             (window.direction === 'forward' || !config.backwardSized) && config.onEnumerated
               ? (count: number) => config.onEnumerated?.(count, window.direction)
               : undefined,
-          isCommitted: (id) => dedupSet.has(id),
+          isCommitted: (id) => (window.direction === 'backward' ? committedAtStart : dedupSet).has(id),
           onEstimate: window.direction === 'backward' && !config.backwardSized ? config.onEstimate : undefined,
         })
       : Stream.empty;
