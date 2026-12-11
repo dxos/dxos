@@ -12,13 +12,6 @@ import * as TypeSource from './TypeSource.ts';
 
 const PERSON = Type.getTypename(TestSchema.Person);
 
-const personSchema = (extended: boolean) => {
-  const jsonSchema = JsonSchema.toJsonSchema(TestSchema.Person);
-  return extended
-    ? { ...jsonSchema, properties: { ...jsonSchema.properties, nickname: { type: 'string' } } }
-    : jsonSchema;
-};
-
 /**
  * A registry that holds one type, counts what it is asked, fails while `failing` is set, answers a record that does not
  * decode while `malformed` is set, and adds a `nickname` field under the same version while `extended` is set.
@@ -83,16 +76,12 @@ describe('TypeSource', () => {
     const { registry, requests, state } = makeRegistry();
     const clock = { now: 0 };
     const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
-    const properties = async () => {
-      const type = await source(DXN.make(PERSON));
-      return Type.isType(type) ? Object.keys(JsonSchema.toJsonSchema(type).properties ?? {}) : [];
-    };
-    expect(await properties()).not.toContain('nickname');
+    expect(properties(await source(DXN.make(PERSON)))).not.toContain('nickname');
     state.extended = true;
     clock.now = 999;
-    expect(await properties()).not.toContain('nickname');
+    expect(properties(await source(DXN.make(PERSON)))).not.toContain('nickname');
     clock.now = 1_000;
-    expect(await properties()).toContain('nickname');
+    expect(properties(await source(DXN.make(PERSON)))).toContain('nickname');
     expect(requests).toEqual([PERSON, PERSON]);
   });
 
@@ -107,6 +96,27 @@ describe('TypeSource', () => {
     expect(requests).toEqual([PERSON, PERSON]);
   });
 
+  test('a registry failure keeps a record another lookup refreshed meanwhile', async ({ expect }) => {
+    const failure = Promise.withResolvers<never>();
+    let calls = 0;
+    const registry: PluginProtocol.TypeRegistry = {
+      resolveType: async (typename) => {
+        calls++;
+        return calls === 2 ? failure.promise : { typename, version: '0.1.0', jsonSchema: personSchema(calls > 1) };
+      },
+    };
+    const clock = { now: 0 };
+    const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
+    await source(DXN.make(PERSON));
+    clock.now = 1_000;
+    const failing = source(DXN.make(PERSON));
+    expect(properties(await source(DXN.make(PERSON)))).toContain('nickname');
+    failure.reject(new Error('The registry is unavailable.'));
+    expect(properties(await failing)).toContain('nickname');
+    expect(properties(await source(DXN.make(PERSON)))).toContain('nickname');
+    expect(calls).toBe(3);
+  });
+
   test('holds a bounded number of types, dropping the least recently used', async ({ expect }) => {
     const cache = TypeSource.makeCache({ capacity: 2 });
     const record = (typename: string): PluginProtocol.TypeRecord => ({ typename, version: '0.1.0', jsonSchema: {} });
@@ -119,3 +129,13 @@ describe('TypeSource', () => {
     expect(cache.get('c')).toBeDefined();
   });
 });
+
+const personSchema = (extended: boolean) => {
+  const jsonSchema = JsonSchema.toJsonSchema(TestSchema.Person);
+  return extended
+    ? { ...jsonSchema, properties: { ...jsonSchema.properties, nickname: { type: 'string' } } }
+    : jsonSchema;
+};
+
+const properties = (type: unknown) =>
+  Type.isType(type) ? Object.keys(JsonSchema.toJsonSchema(type).properties ?? {}) : [];

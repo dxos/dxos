@@ -78,7 +78,7 @@ const isolateCache = makeCache();
  * A type source backed by EDGE's registry of published types: a typename DXN the invocation has not registered is
  * looked up there and rebuilt from the JSON Schema the contributing bundle's catalog carries. A type found is cached
  * for the isolate until it goes stale, then asked for again, so a schema published since reaches a warm isolate; a
- * registry failure meanwhile answers the stale record. An unknown type or a failure is not cached, since a later
+ * registry failure meanwhile answers the newest record cached. An unknown type or a failure is not cached, since a later
  * publish or retry may answer it.
  */
 export const fromRegistry =
@@ -97,12 +97,20 @@ export const fromRegistry =
     if (cached !== undefined && !cached.stale) {
       return fromRecord(cached.record);
     }
-    const record = await registry.resolveType(typename, version).catch((error) => {
+    let record: PluginProtocol.TypeRecord | undefined;
+    try {
+      record = await registry.resolveType(typename, version);
+    } catch (error) {
       if (cached === undefined) {
         throw error;
       }
-      return cached.record;
-    });
+      // A concurrent lookup may have stored a fresher record meanwhile; only the record this lookup read is restamped.
+      const current = cache.get(key);
+      if (current === undefined || current.record === cached.record) {
+        cache.set(key, cached.record);
+      }
+      return fromRecord(current?.record ?? cached.record);
+    }
     if (record === undefined) {
       return undefined;
     }
