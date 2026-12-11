@@ -23,7 +23,13 @@ export default Capability.makeModule(() =>
         id: 'meeting',
         filter: AppSurface.object(AppSurface.Article, Meeting.Meeting),
         component: MeetingArticle,
-        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+        // As a companion beside the meeting in its call, the article keeps its own tab.
+        props: ({ role, data: { subject, attendableId, companionTo } }) => ({
+          role,
+          subject,
+          attendableId,
+          localTab: companionTo !== undefined,
+        }),
       }),
       Surface.create({
         id: 'meetingCompanion',
