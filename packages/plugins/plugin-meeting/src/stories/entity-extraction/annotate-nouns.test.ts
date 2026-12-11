@@ -54,6 +54,7 @@ describe('matchName', () => {
     ["Northpine's", 'Northpine Robotics'],
     ['Meridian', 'Meridian Health Data'],
     ['MHD', 'Meridian Health Data'],
+    ["MHD's", 'Meridian Health Data'],
     ['Hanna Sato', 'Hana Sato'],
     ['Ben Achterburg', 'Ben Achterberg'],
     ['Cloudfare', 'Cloudflare'],

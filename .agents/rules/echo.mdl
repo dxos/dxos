@@ -96,13 +96,14 @@ rule schema-points-by-ref-not-id: A schema field that points at another object i
   whose wire shape is a string (an external system's id, a URL parameter),
   or a key into a map that never leaves memory. Fix: declare the field as
   `Ref.Ref(Target)` (`Ref.Ref(Obj.Unknown)` when the target's schema would
-  import this one) and fill it with `Ref.make(target)`; compare targets with
-  `Ref.equals` or the target's EID.
+  import this one) and fill it with `Ref.make(target)`; compare targets by
+  their EID (`EID.tryParse(ref.uri)`), since `Ref.equals` compares the
+  references themselves.
   Source: https://github.com/dxos/dxos/pull/14833#discussion_r4887482201.
   scope: repo
   files:
     - packages/**/*.ts
-  grep: Obj\.ID|\w+Id: Schema\.String
+  grep: Obj\.ID|\w+Id\b.*Schema\.String|\w+Id: \w+\.id\b
   unit: file
   system-one: on
   severity: warn

@@ -112,11 +112,16 @@ export class TranscriptModel<T extends Chunk> {
   }
 
   get doc() {
-    return Text.of([...this._chunks.flatMap((chunk, index) => this._renderer(chunk, index)), '']);
+    return Text.of([...this._chunks.flatMap((chunk, index) => this._render(chunk, index)), '']);
   }
 
   get chunks() {
     return this._chunks;
+  }
+
+  /** A chunk's rendering as physical lines, since a renderer may return an element that holds a newline. */
+  private _render(chunk: T, index: number): string[] {
+    return this._renderer(chunk, index).flatMap((line) => line.split('\n'));
   }
 
   /**
@@ -178,7 +183,7 @@ export class TranscriptModel<T extends Chunk> {
         case 'append': {
           // Rendered as it is now, since a later update in this batch may have replaced it.
           const chunk = this._chunks.find((current) => current.id === change.chunk.id) ?? change.chunk;
-          const lines = this._renderer(chunk, change.index);
+          const lines = this._render(chunk, change.index);
           document.replaceLines(document.lineCount() + 1, 0, lines);
           counts.set(chunk.id, lines.length);
           break;
@@ -190,7 +195,7 @@ export class TranscriptModel<T extends Chunk> {
             // Appended in this batch, which wrote its latest rendering.
             break;
           }
-          const newLines = this._renderer(change.chunk, change.index);
+          const newLines = this._render(change.chunk, change.index);
           document.replaceLines(lineStart(change.index), previousLineCount, newLines);
           counts.set(change.chunk.id, newLines.length);
           break;
@@ -211,7 +216,7 @@ export class TranscriptModel<T extends Chunk> {
     // Update all block line counts and line-to-block mapping after processing changes.
     let currentLine = 1;
     for (const [index, chunk] of this._chunks.entries()) {
-      const lineCount = this._renderer(chunk, index).length;
+      const lineCount = this._render(chunk, index).length;
       this._chunkLineCounts.set(chunk.id, lineCount);
       this._lineToChunk.set(currentLine, chunk);
       currentLine += lineCount;

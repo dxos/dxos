@@ -141,7 +141,8 @@ export const organizationAliases = <T>(entity: T, name: string): Alias<T>[] => {
  */
 export const matchName = <T>(aliases: readonly Alias<T>[], quote: string): NameMatch<T> => {
   const name = normalizeName(quote);
-  const capitals = /^\p{Lu}{2,}$/u.test(quote.trim());
+  // Without its possessive, so "MHD's" reads as initials as "MHD" does.
+  const capitals = /^\p{Lu}{2,}$/u.test(quote.trim().replace(/['’]s$/u, ''));
   const candidates = aliases.filter(({ acronym }) => !acronym || capitals);
   const pick = (found: readonly Alias<T>[], exact: boolean): NameMatch<T> | undefined => {
     const entities = [...new Set(found.map(({ entity }) => entity))];
@@ -241,10 +242,12 @@ export default AnnotateNouns.pipe(
       const people = yield* Database.query(Filter.type(Person.Person)).run;
       const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
       const aliases: Alias<Obj.Unknown>[] = [
-        ...people.flatMap((person) => {
-          const name = Obj.getLabel(person);
-          return name ? personAliases<Obj.Unknown>(person, name) : [];
-        }),
+        // Every name a person goes by, since the label is only the preferred one.
+        ...people.flatMap((person) =>
+          [person.fullName, person.preferredName, person.nickname]
+            .filter((name): name is string => !!name)
+            .flatMap((name) => personAliases<Obj.Unknown>(person, name)),
+        ),
         ...organizations.flatMap((organization) => {
           const name = Obj.getLabel(organization);
           return name ? organizationAliases<Obj.Unknown>(organization, name) : [];
@@ -263,11 +266,11 @@ export default AnnotateNouns.pipe(
         Stage.map('link', ({ message, spans }) =>
           Effect.succeed({
             message,
-            // A sentence's first word is kept only when it names something the space knows ("Omar, can you…"); a name
-            // that fits several people (a surname two of them share) is annotated but not linked.
+            // A sentence's first word is kept only when it may name something the space knows ("Omar, can you…"); a
+            // name that fits several people (a surname two of them share) is annotated but not linked.
             blocks: spans.flatMap(({ initial, ...span }): ContentBlock.Annotation[] => {
               const match = matchName(aliases, span.quote);
-              if (match._tag !== 'match' && initial) {
+              if (match._tag === 'none' && initial) {
                 return [];
               }
               return [
@@ -301,8 +304,8 @@ export default AnnotateNouns.pipe(
               count += annotations.length;
             }),
         }),
-        Effect.onError((cause) =>
-          Effect.gen(function* () {
+        Effect.onError(
+          Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
             if (position && !Cause.hasInterruptsOnly(cause)) {
               Cursor.recordError(position, Cause.pretty(cause).slice(0, 500));
               yield* Database.flush();
