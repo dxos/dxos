@@ -139,6 +139,8 @@ export class FeedSyncer extends Resource {
   /** Last time full poll was completed. */
   #lastFullPoll: number | null = null;
   #throttledPollScheduled = false;
+  /** Owns the pending full-poll timer; replaced so hint-driven rounds do not stack timers. */
+  #fullPollTimer: Context | undefined;
   #lastRequestedPollAt: number | null = null;
   #pushFailureBackoffMs = DEFAULT_FAILURE_BACKOFF_MS;
   #pullFailureBackoffMs = DEFAULT_FAILURE_BACKOFF_MS;
@@ -673,11 +675,17 @@ export class FeedSyncer extends Resource {
         // If there are some spaces still syncing, poll them immediately.
         scheduleNext();
       } else {
-        // All spaces sync, and there's time before the next full poll, schedule it later.
-        this.#resetSpacesToPoll();
+        // All spaces sync, and there's time before the next full poll, schedule it later. The set is
+        // refilled only when the timer fires: filled now, the next hint would pull every space.
+        void this.#fullPollTimer?.dispose();
+        const timerCtx = this._ctx.derive();
+        this.#fullPollTimer = timerCtx;
         scheduleTask(
-          this._ctx,
-          () => this.#pollTask.schedule(),
+          timerCtx,
+          () => {
+            this.#resetSpacesToPoll();
+            this.#pollTask.schedule();
+          },
           Math.max(this.#currentPollingInterval - (Date.now() - (this.#lastFullPoll ?? 0)), 0),
         );
       }

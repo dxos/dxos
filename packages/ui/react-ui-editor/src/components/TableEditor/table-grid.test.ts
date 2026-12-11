@@ -6,9 +6,17 @@ import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
 import { Grid, normalizeGrid } from '@dxos/react-ui-grid-layout/model';
-import { type MarkdownTable, insertTableColumn, setTableCell, setTableColumnAlign } from '@dxos/ui-editor';
+import {
+  type MarkdownTable,
+  insertTableColumn,
+  insertTableRow,
+  setTableCell,
+  setTableColumnAlign,
+  tableRowCount,
+} from '@dxos/ui-editor';
 
 import {
+  limitTableEdit,
   tableCellId,
   tableCellPosition,
   tableRange,
@@ -91,5 +99,20 @@ describe('table grid', () => {
     expect(tableRangeHead(tableRange(anchor))).toEqual(anchor);
     expect(tableRangeOf([])).toBeUndefined();
     expect(tableRangeOf(['body'])).toBeUndefined();
+  });
+
+  test('an edit adds no row or column past the limits of the table it is made of', ({ expect }) => {
+    // TABLE has 3 rows (the header included) and 3 columns.
+    const limits = { maxRows: 4, maxColumns: 4 };
+    const addRow = limitTableEdit((table) => insertTableRow(table, tableRowCount(table)), limits);
+    const addColumn = limitTableEdit((table) => insertTableColumn(table, table.header.length), limits);
+    expect(tableRowCount(addRow(TABLE))).toBe(4);
+    expect(addColumn(TABLE).header).toHaveLength(4);
+    // A peer grew the table to the limits after it was drawn: the same edits now leave it as it is.
+    const grown = addColumn(addRow(TABLE));
+    expect(addRow(grown)).toBe(grown);
+    expect(addColumn(grown)).toBe(grown);
+    // Edits that add neither still apply.
+    expect(limitTableEdit((table) => setTableCell(table, 1, 0, 'Pear'), limits)(grown).rows[0][0]).toBe('Pear');
   });
 });

@@ -3,6 +3,7 @@
 //
 
 import * as Analytics from '../analytics/Analytics.ts';
+import * as PriceCache from '../prices/PriceCache.ts';
 
 /** An account as the dashboard shows it. */
 export type AccountInfo = {
@@ -59,7 +60,34 @@ export type ValuationInfo = {
   readonly total: number;
   readonly cash?: number;
   readonly currency: string;
+  /** `computed` ranks below the ledger; absent reads as `reported`. */
+  readonly source?: 'reported' | 'computed';
 };
+
+/** Whether a valuation is a reported balance, which outranks any computed value of its account and day. */
+export const isReported = (valuation: Pick<ValuationInfo, 'source'>): boolean => valuation.source !== 'computed';
+
+/**
+ * Points from several sources, highest priority first: a point is dropped when an earlier source already values its
+ * account on its day.
+ */
+export const byPriority = (...sources: readonly (readonly Analytics.NavPoint[])[]): Analytics.NavPoint[] => {
+  const taken = new Set<string>();
+  const points: Analytics.NavPoint[] = [];
+  for (const source of sources) {
+    const keys = source.map((point) => `${point.account}|${Analytics.day(point.date)}`);
+    source.forEach((point, index) => {
+      if (!taken.has(keys[index])) {
+        points.push(point);
+      }
+    });
+    keys.forEach((key) => taken.add(key));
+  }
+  return points;
+};
+
+/** Cached daily closes, by instrument id, and FX series the dashboard values holdings with. */
+export type PriceInput = PriceCache.PriceBook;
 
 /** Everything the dashboard computes from. */
 export type DashboardInput = {
@@ -70,6 +98,8 @@ export type DashboardInput = {
   readonly valuations: readonly ValuationInfo[];
   /** Today, ISO date; the NAV walk runs to it. */
   readonly today: string;
+  /** Cached closes; with them, days without a reported valuation are valued from the ledger at each day's close. */
+  readonly prices?: PriceInput;
 };
 
 export const COMPOSITION_GROUPS = ['assetClass', 'account', 'currency', 'holding'] as const;
@@ -98,6 +128,9 @@ const BANK_KINDS: ReadonlySet<string> = new Set(['checking', 'savings', 'credit-
 /** Unknown asset classes and uninvested money group under these. */
 const UNCLASSIFIED = 'other';
 
+/** A lot holds shares but nothing values them: no reported value and no price to mark them at. */
+export const isUnpriced = (lot: LotInfo): boolean => lot.quantity > 0 && !lot.value && !lot.markPrice;
+
 export type HoldingRow = {
   readonly id: string;
   readonly instrument: string;
@@ -106,6 +139,7 @@ export type HoldingRow = {
   readonly assetClass: string;
   readonly accounts: string;
   readonly quantity: number;
+  /** Undefined when the holding is unpriced. */
   readonly lastPrice?: number;
   readonly currency: string;
   readonly value: number;
@@ -113,6 +147,8 @@ export type HoldingRow = {
   readonly unrealizedPnl?: number;
   readonly weight: number;
   readonly lots: number;
+  /** No price is known: its value of 0 means "not valued", not "worth nothing". */
+  readonly unpriced: boolean;
 };
 
 export type LedgerRow = {
@@ -146,6 +182,8 @@ export type DashboardModel = {
     readonly pnlPercent?: number;
     readonly twrAnnualized?: number;
     readonly mwr?: number;
+    /** Holdings with no price, left out of the value. */
+    readonly unpriced: number;
   };
   readonly chart: { readonly rows: readonly Analytics.ChartRow[]; readonly start?: string; readonly end?: string };
   readonly composition: readonly Analytics.Slice[];
@@ -163,69 +201,515 @@ export type DashboardModel = {
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
+/** A position as a walk over the ledger leaves it: net shares at average cost, marked at the last trade price. */
+type Position = {
+  quantity: number;
+  cost: number;
+  markPrice: number;
+  last: TransactionInfo;
+};
+
+/**
+ * Whether a transaction changes a position's share count: a trade, or a zero-cash row (a split, a merger's share leg,
+ * an in-kind deposit, withdrawal or fee such as a crypto transfer) whose signed quantity is the shares it adds or
+ * removes.
+ */
+const movesShares = (transaction: TransactionInfo): boolean =>
+  Boolean(transaction.symbol || transaction.instrument) &&
+  Boolean(transaction.quantity) &&
+  (transaction.kind === 'buy' || transaction.kind === 'sell' || transaction.amount === 0);
+
+const positionKey = (transaction: TransactionInfo) =>
+  `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
+
+/** Applies one share-moving transaction to its position. */
+const applyToPosition = (position: Position | undefined, transaction: TransactionInfo): Position => {
+  const state = position ?? { quantity: 0, cost: 0, markPrice: 0, last: transaction };
+  const signed = transaction.quantity ?? 0;
+  const shares = Math.abs(signed);
+  if (transaction.kind !== 'buy' && transaction.kind !== 'sell' && transaction.kind !== 'other') {
+    // An in-kind movement is no trade: shares arriving bring the cost basis the row states (its `price` per share),
+    // and shares leaving take their share of the cost with them.
+    const quantity = Math.max(0, state.quantity + signed);
+    if (signed > 0) {
+      const price = transaction.price;
+      return {
+        quantity,
+        cost: state.cost + (price === undefined ? 0 : shares * price),
+        markPrice: state.quantity > 1e-9 || price === undefined ? state.markPrice : price,
+        last: transaction,
+      };
+    }
+    const kept = state.quantity > 1e-9 ? quantity / state.quantity : 0;
+    return { ...state, quantity, cost: quantity <= 1e-9 ? 0 : state.cost * kept, last: transaction };
+  }
+  if (transaction.kind === 'other') {
+    // A split keeps the position's value and cost, so the mark price scales with the share count.
+    const quantity = Math.max(0, state.quantity + signed);
+    return {
+      quantity,
+      cost: quantity <= 1e-9 ? 0 : state.cost,
+      markPrice: quantity > 0 && state.quantity > 0 ? (state.markPrice * state.quantity) / quantity : state.markPrice,
+      last: transaction,
+    };
+  }
+  const price = transaction.price ?? Math.abs(transaction.amount) / shares;
+  if (transaction.kind === 'buy') {
+    return {
+      quantity: state.quantity + shares,
+      cost: state.cost + shares * price,
+      markPrice: price,
+      last: transaction,
+    };
+  }
+  if (state.quantity <= 0) {
+    return { ...state, markPrice: price, last: transaction };
+  }
+  // Average cost: a sale removes its share of the cost basis.
+  const sold = Math.min(shares, state.quantity);
+  return {
+    quantity: Math.max(0, state.quantity - shares),
+    cost: state.cost - (state.cost / state.quantity) * sold,
+    markPrice: price,
+    last: transaction,
+  };
+};
+
+const byDate = (transactions: readonly TransactionInfo[]) =>
+  [...transactions].sort((left, right) => left.date.localeCompare(right.date));
+
+const toLot = (position: Position): LotInfo[] => {
+  if (position.quantity <= 1e-9) {
+    return [];
+  }
+  const { last, quantity, markPrice, cost } = position;
+  const value = quantity * markPrice;
+  return [
+    {
+      instrument: last.instrument ?? last.symbol ?? '',
+      symbol: last.symbol ?? '',
+      account: last.account,
+      quantity,
+      markPrice,
+      value,
+      costBasis: cost,
+      unrealizedPnl: value - cost,
+      currency: last.currency,
+      fxRate: last.fxRate,
+    },
+  ];
+};
+
 /**
  * Open positions implied by the trades, for a portfolio filled from documents that has no lots: per account and
  * instrument, the net quantity at average cost, marked at the last trade price.
  */
 export const lotsFromTransactions = (transactions: readonly TransactionInfo[]): LotInfo[] => {
-  const positions = new Map<string, { trades: TransactionInfo[] }>();
-  for (const transaction of transactions) {
-    if ((transaction.kind !== 'buy' && transaction.kind !== 'sell') || !transaction.symbol || !transaction.quantity) {
-      continue;
+  const positions = new Map<string, Position>();
+  for (const transaction of byDate(transactions)) {
+    if (movesShares(transaction)) {
+      positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
     }
-    const id = `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
-    positions.set(id, { trades: [...(positions.get(id)?.trades ?? []), transaction] });
   }
-  return [...positions.values()].flatMap(({ trades }) => {
-    const sorted = [...trades].sort((left, right) => left.date.localeCompare(right.date));
-    let quantity = 0;
-    let cost = 0;
-    for (const trade of sorted) {
-      const shares = Math.abs(trade.quantity ?? 0);
-      const price = trade.price ?? Math.abs(trade.amount) / shares;
-      if (trade.kind === 'buy') {
-        quantity += shares;
-        cost += shares * price;
-      } else if (quantity > 0) {
-        // Average cost: a sale removes its share of the cost basis.
-        cost -= (cost / quantity) * Math.min(shares, quantity);
-        quantity = Math.max(0, quantity - shares);
-      }
+  return [...positions.values()].flatMap(toLot);
+};
+
+/**
+ * Each account's value at the end of every day it has a transaction: the cash its ledger leaves plus its positions
+ * marked at their last trade price. It stands in for valuations, which a portfolio filled from documents lacks.
+ */
+export const navFromTransactions = (
+  transactions: readonly TransactionInfo[],
+  toBase: (amount: number, currency: string | undefined, fxRate?: number) => number,
+): Analytics.NavPoint[] => {
+  const cash = new Map<string, number>();
+  const positions = new Map<string, Position>();
+  const points: Analytics.NavPoint[] = [];
+  const sorted = byDate(transactions);
+  sorted.forEach((transaction, index) => {
+    const account = transaction.account ?? '';
+    cash.set(account, (cash.get(account) ?? 0) + toBase(transaction.amount, transaction.currency, transaction.fxRate));
+    if (movesShares(transaction)) {
+      positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
     }
-    const last = sorted[sorted.length - 1];
-    const markPrice = last.price ?? Math.abs(last.amount) / Math.abs(last.quantity ?? 1);
-    if (quantity <= 1e-9) {
+    const date = Analytics.day(transaction.date);
+    if (index < sorted.length - 1 && Analytics.day(sorted[index + 1].date) === date) {
+      return;
+    }
+    const holdings = new Map<string, number>();
+    for (const position of positions.values()) {
+      const { last } = position;
+      const id = last.account ?? '';
+      holdings.set(
+        id,
+        (holdings.get(id) ?? 0) + toBase(position.quantity * position.markPrice, last.currency, last.fxRate),
+      );
+    }
+    for (const id of new Set([...cash.keys(), ...holdings.keys()])) {
+      const balance = cash.get(id) ?? 0;
+      points.push({ date, account: id, total: balance + (holdings.get(id) ?? 0), cash: balance });
+    }
+  });
+  return points;
+};
+
+/**
+ * Computed points moved onto broker truth: from the day of an account's reported valuation on, a computed point is
+ * that report's value plus what the ledger says changed since that day. A ledger that misses something the report
+ * knows of — shares transferred in from another broker, a balance from before the first statement — then no longer
+ * drops the account's value the day after a report. Days before an account's first report are left as computed.
+ */
+export const rebaseOnReports = (
+  computed: readonly Analytics.NavPoint[],
+  reported: readonly Analytics.NavPoint[],
+): Analytics.NavPoint[] => {
+  const reports = new Map<string, Analytics.NavPoint[]>();
+  for (const point of reported) {
+    reports.set(point.account, [...(reports.get(point.account) ?? []), point]);
+  }
+  if (reports.size === 0) {
+    return [...computed];
+  }
+  for (const points of reports.values()) {
+    points.sort((left, right) => left.date.localeCompare(right.date));
+  }
+  const series = new Map<string, Analytics.NavPoint[]>();
+  for (const point of computed) {
+    series.set(point.account, [...(series.get(point.account) ?? []), point]);
+  }
+  /** The last of `points`, sorted by day, on or before `date`. */
+  const latestOn = (points: readonly Analytics.NavPoint[], date: string): Analytics.NavPoint | undefined => {
+    let found: Analytics.NavPoint | undefined;
+    for (const point of points) {
+      if (Analytics.day(point.date) > date) {
+        break;
+      }
+      found = point;
+    }
+    return found;
+  };
+  return [...series.entries()].flatMap(([account, points]) => {
+    const anchors = reports.get(account);
+    if (!anchors) {
+      return points;
+    }
+    const sorted = [...points].sort((left, right) => left.date.localeCompare(right.date));
+    return sorted.map((point) => {
+      const anchor = latestOn(anchors, Analytics.day(point.date));
+      if (!anchor) {
+        return point;
+      }
+      const then = latestOn(sorted, Analytics.day(anchor.date));
+      return {
+        ...point,
+        total: anchor.total + point.total - (then?.total ?? 0),
+        cash:
+          anchor.cash === undefined || point.cash === undefined
+            ? point.cash
+            : anchor.cash + point.cash - (then?.cash ?? 0),
+      };
+    });
+  });
+};
+
+/** Each account's value on `today` from what it holds: its open lots plus the cash its ledger leaves. */
+export const valueFromLots = (
+  lots: readonly LotInfo[],
+  transactions: readonly TransactionInfo[],
+  today: string,
+  toBase: (amount: number, currency: string | undefined, fxRate?: number) => number,
+): Analytics.NavPoint[] => {
+  const cash = new Map<string, number>();
+  for (const transaction of transactions) {
+    const account = transaction.account ?? '';
+    cash.set(account, (cash.get(account) ?? 0) + toBase(transaction.amount, transaction.currency, transaction.fxRate));
+  }
+  const holdings = new Map<string, number>();
+  for (const lot of lots) {
+    if (!lot.sold) {
+      const account = lot.account ?? '';
+      const value = toBase(lot.value ?? (lot.markPrice ?? 0) * lot.quantity, lot.currency, lot.fxRate);
+      holdings.set(account, (holdings.get(account) ?? 0) + value);
+    }
+  }
+  return [...new Set([...cash.keys(), ...holdings.keys()])].map((account) => {
+    const balance = cash.get(account) ?? 0;
+    return { date: today, account, total: (holdings.get(account) ?? 0) + balance, cash: balance };
+  });
+};
+
+/** Securities leaving an account without cash: a zero-cash withdrawal with a negative quantity. */
+const isDeparture = (transaction: TransactionInfo): boolean =>
+  transaction.kind === 'withdrawal' &&
+  transaction.amount === 0 &&
+  (transaction.quantity ?? 0) < 0 &&
+  Boolean(transaction.symbol);
+
+/** Days either side of a departure in which a recorded arrival of the same symbol counts as its other half. */
+const ARRIVAL_WINDOW_DAYS = 30;
+
+/**
+ * The ledger with the arriving half of each in-kind transfer that only the sender recorded. A broker that received
+ * the shares often reports them as holdings and never as a transfer, so its ledger alone would leave them out of
+ * every day before its first report. The arrival is inferred only when exactly one other account holds stored lots
+ * of the symbol and no arrival of it is recorded near the day; it carries no cost, which the sender's row does not
+ * state.
+ */
+export const inferArrivals = (
+  transactions: readonly TransactionInfo[],
+  stored: readonly LotInfo[],
+): TransactionInfo[] => {
+  const symbolOf = (value: string | undefined) => value?.toUpperCase() ?? '';
+  const inferred = transactions.filter(isDeparture).flatMap((departure): TransactionInfo[] => {
+    const symbol = symbolOf(departure.symbol);
+    const recorded = transactions.some(
+      (other) =>
+        other.kind === 'deposit' &&
+        other.amount === 0 &&
+        (other.quantity ?? 0) > 0 &&
+        other.account !== departure.account &&
+        symbolOf(other.symbol) === symbol &&
+        Math.abs(Analytics.daysBetween(Analytics.day(departure.date), Analytics.day(other.date))) <=
+          ARRIVAL_WINDOW_DAYS,
+    );
+    const holders = stored.filter(
+      (lot) => !lot.sold && lot.account !== departure.account && symbolOf(lot.symbol) === symbol,
+    );
+    const accounts = new Set(holders.map((lot) => lot.account));
+    const [holder] = holders;
+    if (recorded || accounts.size !== 1 || holder?.account === undefined) {
       return [];
     }
-    const value = quantity * markPrice;
     return [
       {
-        instrument: last.instrument ?? last.symbol ?? '',
-        symbol: last.symbol ?? '',
-        account: last.account,
-        quantity,
-        markPrice,
-        value,
-        costBasis: cost,
-        unrealizedPnl: value - cost,
-        currency: last.currency,
-        fxRate: last.fxRate,
+        id: `${departure.id}:arrival`,
+        date: departure.date,
+        kind: 'deposit',
+        amount: 0,
+        currency: holder.currency ?? departure.currency,
+        account: holder.account,
+        instrument: holder.instrument,
+        symbol: holder.symbol,
+        quantity: -(departure.quantity ?? 0),
       },
     ];
   });
+  return inferred.length === 0 ? [...transactions] : [...transactions, ...inferred];
+};
+
+/** What {@link navPointsOf} values a portfolio from. */
+export type NavInput = {
+  /** Reported and stored computed valuations, in base currency. */
+  readonly reported: readonly Analytics.NavPoint[];
+  readonly storedComputed: readonly Analytics.NavPoint[];
+  readonly transactions: readonly TransactionInfo[];
+  /** The lots shown ({@link positionsOf}): stored ones, and those derived from the trades of the other accounts. */
+  readonly lots: readonly LotInfo[];
+  /** Accounts whose lots are stored ({@link storedAccountsOf}); the rest are valued from their ledger. */
+  readonly storedAccounts: ReadonlySet<string>;
+  readonly prices?: PriceInput;
+  readonly base: string;
+  readonly today: string;
+  readonly rates?: Readonly<Record<string, number>>;
+  readonly toBase: (amount: number, currency: string | undefined, fxRate?: number) => number;
+};
+
+/**
+ * Every account's value by day, the one rule the dashboard and `GetPortfolioSummary` share. In order of trust: a
+ * reported valuation; for an account no statement values, today's stored lots plus its replayed cash; the ledger at
+ * cached closes, moved onto the account's latest report ({@link rebaseOnReports}); a stored computed valuation.
+ * Without cached prices: valuations where there are any, else the history the trades imply, ending with today's
+ * holdings.
+ */
+export const navPointsOf = (input: NavInput): Analytics.NavPoint[] => {
+  const { reported, storedComputed, lots, prices, base, today, toBase } = input;
+  const transactions = inferArrivals(
+    input.transactions,
+    lots.filter((lot) => input.storedAccounts.has(lot.account ?? '')),
+  );
+  const fromLots = valueFromLots(lots, transactions, today, toBase);
+  if (prices) {
+    const reportedAccounts = new Set(reported.map((point) => point.account));
+    const lotAccounts = new Set(lots.filter((lot) => !lot.sold).map((lot) => lot.account ?? ''));
+    const points = byPriority(
+      reported,
+      fromLots.filter(
+        (point) =>
+          input.storedAccounts.has(point.account) &&
+          lotAccounts.has(point.account) &&
+          !reportedAccounts.has(point.account),
+      ),
+      rebaseOnReports(navFromPrices(transactions, prices, base, today, input.rates), reported),
+      storedComputed,
+    );
+    const valued = new Set(points.map((point) => point.account));
+    return [...points, ...fromLots.filter((point) => !valued.has(point.account))];
+  }
+  if (reported.length + storedComputed.length > 0) {
+    return byPriority(reported, storedComputed);
+  }
+  return [...navFromTransactions(transactions, toBase), ...fromLots];
+};
+
+/** Converts an amount to base on a day: at the cached rate of that day, else at the latest rate a row carries. */
+type DayConverter = (amount: number, currency: string | undefined, date: string) => number;
+
+const dayConverter =
+  (base: string, prices: PriceInput, rates: Readonly<Record<string, number>>): DayConverter =>
+  (amount, currency, date) => {
+    if (!currency) {
+      return amount;
+    }
+    const rate = PriceCache.rateOn(prices.fx, currency, base, date);
+    return rate !== undefined ? amount * rate : Analytics.toBase(amount, currency, base, rates);
+  };
+
+/** A position's price on a day: its cached close, in the currency it is quoted in, else its last trade price. */
+const markOn = (
+  position: Position,
+  prices: PriceInput,
+  date: string,
+): { readonly price: number; readonly currency?: string; readonly priced: boolean } => {
+  const { last } = position;
+  const instrument = last.instrument ?? last.symbol;
+  const close = instrument ? PriceCache.closeOn(prices.closes.get(instrument) ?? [], date) : undefined;
+  return close !== undefined && instrument
+    ? { price: close, currency: prices.currencies.get(instrument) ?? last.currency, priced: true }
+    : { price: position.markPrice, currency: last.currency, priced: false };
+};
+
+/**
+ * Each account's value on every day from its first transaction to `today`, recomputed from the ledger: the cash it
+ * leaves in each currency plus the shares it holds, both at that day's close and FX rate from the price cache. A
+ * position with no cached close is marked at its last trade price.
+ */
+export const navFromPrices = (
+  transactions: readonly TransactionInfo[],
+  prices: PriceInput,
+  base: string,
+  today: string,
+  rates: Readonly<Record<string, number>> = {},
+): Analytics.NavPoint[] => {
+  const sorted = byDate(transactions);
+  if (sorted.length === 0) {
+    return [];
+  }
+  const toBase = dayConverter(base, prices, rates);
+  const cash = new Map<string, Map<string, number>>();
+  const positions = new Map<string, Position>();
+  const points: Analytics.NavPoint[] = [];
+  let next = 0;
+  for (const date of Analytics.dateRange(Analytics.day(sorted[0].date), today)) {
+    for (; next < sorted.length && Analytics.day(sorted[next].date) <= date; next++) {
+      const transaction = sorted[next];
+      const balances = cash.get(transaction.account ?? '') ?? new Map<string, number>();
+      balances.set(transaction.currency, (balances.get(transaction.currency) ?? 0) + transaction.amount);
+      cash.set(transaction.account ?? '', balances);
+      if (movesShares(transaction)) {
+        positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
+      }
+    }
+    const holdings = new Map<string, number>();
+    for (const position of positions.values()) {
+      if (position.quantity <= 1e-9) {
+        continue;
+      }
+      const mark = markOn(position, prices, date);
+      const account = position.last.account ?? '';
+      holdings.set(account, (holdings.get(account) ?? 0) + toBase(position.quantity * mark.price, mark.currency, date));
+    }
+    for (const account of new Set([...cash.keys(), ...holdings.keys()])) {
+      const balance = [...(cash.get(account) ?? [])].reduce(
+        (total, [currency, amount]) => total + toBase(amount, currency, date),
+        0,
+      );
+      points.push({ date, account, total: balance + (holdings.get(account) ?? 0), cash: balance });
+    }
+  }
+  return points;
+};
+
+/**
+ * Re-marks positions derived from the ledger at their latest cached close, in the currency the listing is quoted in;
+ * the cost moves into that currency when it differs from the one the shares were bought in.
+ */
+export const markLots = (lots: readonly LotInfo[], prices: PriceInput, base: string, today: string): LotInfo[] =>
+  lots.map((lot) => {
+    const close = PriceCache.closeOn(prices.closes.get(lot.instrument) ?? [], today);
+    if (close === undefined) {
+      return lot;
+    }
+    const currency = prices.currencies.get(lot.instrument) ?? lot.currency;
+    const value = lot.quantity * close;
+    const rate = (code: string | undefined) =>
+      code === undefined ? undefined : PriceCache.rateOn(prices.fx, code, base, today);
+    const costRate =
+      lot.currency === currency ? 1 : (rate(lot.currency) ?? Number.NaN) / (rate(currency) ?? Number.NaN);
+    const costBasis = lot.costBasis !== undefined && Number.isFinite(costRate) ? lot.costBasis * costRate : undefined;
+    return {
+      ...lot,
+      markPrice: close,
+      value,
+      currency,
+      fxRate: rate(currency),
+      costBasis,
+      unrealizedPnl: costBasis === undefined ? undefined : value - costBasis,
+    };
+  });
+
+/** Accounts whose positions are stored lots; a lot naming no account speaks for every account. */
+export const storedAccountsOf = (stored: readonly LotInfo[]): ReadonlySet<string> =>
+  new Set(stored.map((lot) => lot.account ?? ''));
+
+/**
+ * The positions a portfolio shows: each account's stored lots, and for an account with none, the positions its trades
+ * imply, at their latest cached close when there is one. Stored lots that name no account cannot be told apart by
+ * account, so they stand for the whole portfolio.
+ */
+export const positionsOf = (
+  stored: readonly LotInfo[],
+  transactions: readonly TransactionInfo[],
+  prices: PriceInput | undefined,
+  base: string,
+  today: string,
+): LotInfo[] => {
+  if (stored.some((lot) => lot.account === undefined)) {
+    return [...stored];
+  }
+  const storedAccounts = storedAccountsOf(stored);
+  const derived = lotsFromTransactions(
+    transactions.filter((transaction) => !storedAccounts.has(transaction.account ?? '')),
+  );
+  return [...stored, ...(prices ? markLots(derived, prices, base, today) : derived)];
 };
 
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
 export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardView): DashboardModel => {
-  const input =
-    dashboardInput.lots.length > 0
-      ? dashboardInput
-      : { ...dashboardInput, lots: lotsFromTransactions(dashboardInput.transactions) };
-  const base = input.baseCurrency;
-  const rates = Analytics.latestRates([
-    ...input.lots.map((lot) => ({ ...lot, date: input.today })),
-    ...input.transactions,
-  ]);
+  const prices = dashboardInput.prices && dashboardInput.prices.closes.size > 0 ? dashboardInput.prices : undefined;
+  const base = dashboardInput.baseCurrency;
+  const input = {
+    ...dashboardInput,
+    lots: positionsOf(dashboardInput.lots, dashboardInput.transactions, prices, base, dashboardInput.today),
+  };
+  // Today's cached FX rates win over the latest rate a row happens to carry.
+  const cachedRates = prices
+    ? Object.fromEntries(
+        [
+          ...new Set([
+            ...input.lots.flatMap((lot) => (lot.currency ? [lot.currency] : [])),
+            ...input.transactions.map((transaction) => transaction.currency),
+            ...input.accounts.flatMap((account) => (account.currency ? [account.currency] : [])),
+          ]),
+        ].flatMap((currency) => {
+          const rate = PriceCache.rateOn(prices.fx, currency, base, input.today);
+          return rate === undefined ? [] : [[currency.toUpperCase(), rate]];
+        }),
+      )
+    : {};
+  const rates = {
+    ...Analytics.latestRates([...input.lots.map((lot) => ({ ...lot, date: input.today })), ...input.transactions]),
+    ...cachedRates,
+  };
   const toBase = (amount: number, currency: string | undefined, fxRate?: number) =>
     Analytics.toBase(amount, currency ?? base, base, rates, fxRate);
   const accountsById = new Map(input.accounts.map((account) => [account.id, account]));
@@ -281,30 +765,24 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     }));
   const flows = Analytics.flowsOf(entries.map(({ entry }) => entry));
 
-  /** Today's value per account without valuations: its holdings plus the cash its ledger leaves. */
-  const valueFromLedger = (): Analytics.NavPoint[] => {
-    const cashByAccount = new Map<string, number>();
-    for (const { entry } of entries) {
-      cashByAccount.set(entry.account, (cashByAccount.get(entry.account) ?? 0) + entry.amount);
-    }
-    const accounts = new Set([...cashByAccount.keys(), ...accountValues.map((slice) => slice.group)]);
-    return [...accounts].map((account) => {
-      const cash = cashByAccount.get(account) ?? 0;
-      const holdings = accountValues.find((slice) => slice.group === account)?.value ?? 0;
-      return { date: input.today, account, total: holdings + cash, cash };
-    });
-  };
-
-  // NAV: valuations where there are any; otherwise today's holdings, so a portfolio without statements still has a value.
-  const navPoints: Analytics.NavPoint[] =
-    input.valuations.length > 0
-      ? input.valuations.map((valuation) => ({
-          date: valuation.date,
-          account: valuation.account ?? '',
-          total: toBase(valuation.total, valuation.currency),
-          cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
-        }))
-      : valueFromLedger();
+  const valuationPoint = (valuation: ValuationInfo): Analytics.NavPoint => ({
+    date: Analytics.day(valuation.date),
+    account: valuation.account ?? '',
+    total: toBase(valuation.total, valuation.currency),
+    cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
+  });
+  const navPoints = navPointsOf({
+    reported: input.valuations.filter(isReported).map(valuationPoint),
+    storedComputed: input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint),
+    transactions: input.transactions,
+    lots: input.lots,
+    storedAccounts: storedAccountsOf(dashboardInput.lots),
+    prices,
+    base,
+    today: input.today,
+    rates,
+    toBase,
+  });
   const nav = Analytics.navWalk(navPoints, { accounts: selectedAccounts, until: input.today });
   const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total, observed: entry.observed }));
   const last = nav.at(-1);
@@ -337,6 +815,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
   const holdings = [...byInstrument.entries()]
     .map(([instrument, lots]): HoldingRow => {
       const [lead] = lots;
+      const unpriced = lots.every(isUnpriced);
       const baseValue = sum(lots.map(lotValue));
       const cost = lots.every((lot) => lot.costBasis === undefined)
         ? undefined
@@ -352,13 +831,14 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
         assetClass: classOf(lead),
         accounts: [...new Set(lots.map((lot) => accountName(lot.account)))].join(', '),
         quantity: Math.round(sum(lots.map((lot) => lot.quantity)) * 1000) / 1000,
-        lastPrice: lead.markPrice,
+        lastPrice: unpriced ? undefined : lead.markPrice,
         currency: lead.currency ?? base,
         value: baseValue,
         cost,
         unrealizedPnl: unrealized,
         weight: holdingsValue === 0 ? 0 : baseValue / holdingsValue,
         lots: lots.length,
+        unpriced,
       };
     })
     .sort((left, right) => right.value - left.value);
@@ -452,6 +932,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
       pnlPercent: simple,
       twrAnnualized,
       mwr: view.accounts === undefined && view.classes === undefined ? mwr : undefined,
+      unpriced: holdings.filter((row) => row.unpriced).length,
     },
     chart: { rows: chartRows, start, end },
     composition,

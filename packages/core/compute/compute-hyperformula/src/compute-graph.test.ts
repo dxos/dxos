@@ -68,6 +68,24 @@ describe('ComputeGraph', () => {
     expect(restored).to.eq('=FOREX(C6,C7)');
   });
 
+  test('maps a formula from the engine back to the form it was written in', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const trigger = new Trigger();
+    graph.update.once(() => trigger.wake());
+    space.db.add(
+      Obj.make(Operation.PersistentOperation, { [Obj.Meta]: { version: '0.0.1' }, name: 'test', binding: 'TEST' }),
+    );
+    await trigger.wait();
+
+    for (const formula of ['=TEST()', '=TEST(A1, 2)', '=SUM(A1:A3)', '=DX("OTHER", A1)']) {
+      expect(graph.mapFormulaFromNative(graph.mapFormulaToNative(formula))).to.eq(formula);
+    }
+    expect(graph.mapFormulaFromNative('=DX("TEST",A1,2)')).to.eq('=TEST(A1,2)');
+  });
+
   test('map functions unknown binding returns undefined', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);

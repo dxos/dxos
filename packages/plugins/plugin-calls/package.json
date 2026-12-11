@@ -78,6 +78,21 @@
       "types": "./dist/types/src/types/CallsEvents.d.ts",
       "import": "./dist/lib/CallsEvents.mjs"
     },
+    "./CallsService": {
+      "source": "./src/types/CallsService.ts",
+      "types": "./dist/types/src/types/CallsService.d.ts",
+      "import": "./dist/lib/CallsService.mjs"
+    },
+    "./EdgeCallsService": {
+      "source": "./src/EdgeCallsService.ts",
+      "types": "./dist/types/src/EdgeCallsService.d.ts",
+      "import": "./dist/lib/ns/EdgeCallsService.mjs"
+    },
+    "./MediaService": {
+      "source": "./src/types/MediaService.ts",
+      "types": "./dist/types/src/types/MediaService.d.ts",
+      "import": "./dist/lib/MediaService.mjs"
+    },
     "./CallsPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
@@ -118,8 +133,8 @@
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/av": "workspace:*",
+    "@dxos/brand": "workspace:*",
     "@dxos/client": "workspace:*",
-    "@dxos/client-protocol": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/config": "workspace:*",
     "@dxos/context": "workspace:*",
@@ -127,6 +142,8 @@
     "@dxos/devtools": "workspace:*",
     "@dxos/display-name": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/errors": "workspace:*",
     "@dxos/graph": "workspace:*",
     "@dxos/halo": "workspace:*",
     "@dxos/invariant": "workspace:*",
@@ -138,18 +155,19 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-components": "workspace:*",
+    "@dxos/react-ui-experimental": "workspace:*",
+    "@dxos/react-ui-menu": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
+    "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/atom-react": "catalog:",
-    "md5-hex": "catalog:",
     "react-resize-detector": "catalog:"
   },
   "devDependencies": {
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-client": "workspace:*",
-    "@dxos/react-ui-experimental": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

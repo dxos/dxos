@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 
@@ -17,17 +16,12 @@ const config: Plugin.PluginConfig = Plugin.config({
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-yahoo',
     spec: 'PLUGIN.mdl',
     description:
-      "Answers the finance plugin's price questions from Yahoo Finance's keyless chart endpoint: an instrument's closing prices over a year, five or ten years, or its whole history. Also feeds daily bars into the finance research pipeline.",
+      "Provides the finance plugin's price source from Yahoo Finance's keyless chart endpoint: an instrument's closing prices over a year, five or ten years, or its whole history. Also feeds daily bars into the finance research pipeline.",
     icon: { key: 'ph--chart-line--regular', hue: 'violet' },
     tags: ['labs'],
   },
   modules: [
-    AppCapability.operationHandler(
-      () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
-      {
-        activatesOn: ActivationEvents.Idle,
-      },
-    ),
+    AppCapability.serviceProvider(() => import('./src/capabilities/price-source.ts', { with: { type: 'module-url' } })),
     AppCapability.pluginAsset({
       pluginId: YahooNamespace.key,
       path: 'PLUGIN.mdl',

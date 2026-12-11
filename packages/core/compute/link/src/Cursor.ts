@@ -79,7 +79,7 @@ export const FeedSpec = Schema.Struct({
   kind: Schema.Literal('feed'),
   /** Source feed being consumed. */
   source: Ref.Ref(Feed.Feed),
-  /** Local consumer of the processed output (e.g. a fact store). */
+  /** Local consumer of the processed output (e.g. a fact store), or the pipeline routine whose position this is. */
   target: Ref.Ref(Obj.Unknown),
 });
 export type FeedSpec = Schema.Schema.Type<typeof FeedSpec>;

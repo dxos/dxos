@@ -13,6 +13,7 @@ import {
   type Node,
   type NodeId,
   type Point,
+  type Scene,
   type Size,
   type StyleClass,
   type ViewId,
@@ -87,6 +88,8 @@ export type CameraMotion = {
   target: () => Camera;
   /** The portal a drill-in is zooming into, while it is. */
   setOpening: (id: ElementId | undefined) => void;
+  /** Stops a move under way without calling its `done`, so a camera set directly is not overtaken by it. */
+  cancel?: () => void;
 };
 
 /** What the view does around a camera move: it owns fit mode and whether the user has taken the camera over. */
@@ -118,6 +121,8 @@ export type CanvasControllerOptions = {
   viewport: () => Size;
   /** Least gap between a fitted frame and each viewport edge, in scene units. */
   inset: () => number;
+  /** How the Views a scene places scale their scenes into their frames, by that scene; `fit` when unset. */
+  viewScale?: () => (container: ViewId) => Scene.ViewScale;
   /** What Fit frames instead of the scene's shapes, when the host gives one. */
   frame?: () => Bounds | undefined;
   camera?: () => CameraMotion;
@@ -250,6 +255,9 @@ export type ToolsCommands = {
   toggleDebug: () => void;
 };
 
+/** Navigation across more levels than this cuts to its target rather than zooming through each one. */
+const MAX_ZOOM_LEVELS = 2;
+
 /**
  * The canvas's commands, organised by aspect. Each reads the state it needs from the registry when it runs, so the
  * controller is created once per canvas and its identity never changes with the state (DESIGN.md §13).
@@ -273,6 +281,7 @@ export const createCanvasController = ({
   grid,
   viewport,
   inset,
+  viewScale,
   frame,
   camera: cameraMotion,
   fit: viewFit,
@@ -505,7 +514,9 @@ export const createCanvasController = ({
   const noFit: ViewFit = { enterFit: () => {}, exitFit: () => {}, takeOver: () => {} };
   const fitMode = () => viewFit?.() ?? noFit;
   const centre = () => ({ x: viewport().width / 2, y: viewport().height / 2 });
-  const frameIn = (portal: Node, child: RenderList2D) => childFrame(portal, child, viewport());
+  // A portal's frame follows the scene that places it, which is the open one unless `container` names another.
+  const frameIn = (portal: Node, child: RenderList2D, container = registry.get(atoms.path).at(-1)) =>
+    childFrame(portal, child, viewport(), container === undefined ? 'fit' : viewScale?.()(container));
 
   const portalTo = (parentId: ViewId | undefined, childId: ViewId): Node | undefined => {
     const parent = parentId ? registry.get(store.views)[parentId] : undefined;
@@ -513,7 +524,7 @@ export const createCanvasController = ({
   };
   const frameOf = (path: ViewId[], current: RenderList2D): Bounds => {
     const portal = portalTo(path[path.length - 2], current.id);
-    return portal ? frameIn(portal, current) : (contentBounds(current) ?? EMPTY_FRAME);
+    return portal ? frameIn(portal, current, path[path.length - 2]) : (contentBounds(current) ?? EMPTY_FRAME);
   };
   // A scene entered through a portal keeps the frame it arrived with. Deriving it from the content on every edit moves
   // the child under the user as they work, and maps a drill-out differently from the drill-in that opened it; the root
@@ -545,7 +556,10 @@ export const createCanvasController = ({
     const childBounds = frameIn(portal, child);
     const swap = (next: Camera) => {
       const entered = enterPortal(next, portal, childBounds);
-      registry.set(atoms.path, [...registry.get(atoms.path), child.id]);
+      const path = [...registry.get(atoms.path), child.id];
+      // The frame the camera was mapped through, so drilling back out reverses it even if the scale changed meanwhile.
+      frames.set(path.join(' '), childBounds);
+      registry.set(atoms.path, path);
       setCamera(entered);
       camera().setOpening(undefined);
       pushHistory({ path: registry.get(atoms.path), camera: entered });
@@ -579,7 +593,7 @@ export const createCanvasController = ({
       }
       // The level being left exits through the frame it was entered with, so the camera lands where the drill-in took
       // it from however the child was edited in between.
-      exited = exitPortal(exited, portal, frames.get(next.join(' ')) ?? frameIn(portal, child));
+      exited = exitPortal(exited, portal, frames.get(next.join(' ')) ?? frameIn(portal, child, next[next.length - 2]));
       next = next.slice(0, -1);
     }
     registry.set(atoms.path, next);
@@ -664,15 +678,40 @@ export const createCanvasController = ({
       shared++;
     }
     const descend = target.slice(shared);
+    // Zooming across many levels flies through every scene between them, so a long jump cuts to the target instead; a
+    // target with a missing frame on the way is left to go as far as it can, as a cut there would land nowhere new.
+    const reachable = descend.every((id, index) => portalTo(index === 0 ? target[shared - 1] : descend[index - 1], id));
+    const cut = animate && reachable && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
+    const zoom = animate && !cut;
+    if (shared < current.length || descend.length > 0) {
+      // A drill still in flight would complete onto the new path and push its scene there, whatever the path becomes.
+      camera().cancel?.();
+    }
     if (shared < current.length) {
-      drillOut(current.length - shared, animate && descend.length === 0);
+      drillOut(current.length - shared, zoom && descend.length === 0);
     }
     for (const [index, id] of descend.entries()) {
       const portal = portalTo(registry.get(atoms.path).at(-1), id);
       if (!portal) {
         break;
       }
-      drillInto(portal, animate && index === descend.length - 1);
+      drillInto(portal, zoom && index === descend.length - 1);
+    }
+    if (cut) {
+      // Read from the path just set, as the open View's draw scene follows it only on the next render.
+      const landed = registry.get(store.views)[registry.get(atoms.path).at(-1) ?? ''];
+      const fitted = fitBounds(landed ? fitFrame(landed) : EMPTY_FRAME, viewport(), inset(), NOMINAL_ZOOM);
+      setCamera(fitted);
+      const history = registry.get(atoms.history);
+      const last = history.entries[history.index];
+      last &&
+        registry.set(atoms.history, {
+          ...history,
+          entries: history.entries.map((entry, index) =>
+            index === history.index ? { ...last, camera: fitted } : entry,
+          ),
+        });
+      registry.set(atoms.cut, registry.get(atoms.cut) + 1);
     }
     return true;
   };
@@ -755,7 +794,7 @@ export const createCanvasController = ({
       fitMode().exitFit();
       camera().animateTo(target, undefined, duration);
     },
-    childFrame: frameIn,
+    childFrame: (portal, child) => frameIn(portal, child),
     frame: (path, scene) => {
       const key = path.join(' ');
       for (const kept of [...frames.keys()]) {

@@ -48,6 +48,14 @@ const config: Plugin.PluginConfig = Plugin.config({
       { provides: [ClaudeCapabilities.AgentHelper], activatesOn: ActivationEvents.Startup, environments: ['browser'] },
       () => import('./src/capabilities/agent-host.ts', { with: { type: 'module-url' } }),
     ),
+    /** The developer's machine through the dev server, which the dev shell's operations run on. */
+    AppCapability.machineProvider(
+      () => import('./src/capabilities/host-machine.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'HostMachine',
+        environments: ['browser', 'tauri'],
+      },
+    ),
     AppCapability.pluginAsset({
       pluginId: DevShellNamespace.key,
       path: 'PLUGIN.mdl',
@@ -56,14 +64,6 @@ const config: Plugin.PluginConfig = Plugin.config({
     }),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
-    ),
-    /** Only the page a dev server serves can reach the shell route this provider runs commands through. */
-    AppCapability.serviceProvider(
-      () => import('./src/capabilities/shell-service.ts', { with: { type: 'module-url' } }),
-      {
-        name: 'ShellService',
-        environments: ['browser'],
-      },
     ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),

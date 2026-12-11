@@ -14,12 +14,13 @@ import { withLayout } from '@dxos/react-ui/testing';
 import { CallsCapabilities } from '#types';
 
 import { type SimulatedAvatar, type SimulatedAvatarRenderer } from '../../calls/call-simulation.ts';
+import { AGENT_NAME } from '../../calls/index.ts';
 import { fakeUserMedia, withCallManager } from '../../testing/index.ts';
 import { Lobby } from '../Lobby/index.ts';
 import { Call } from './Call.tsx';
 
 const LOCAL = 'Astrid Holm';
-type Participant = { name: string; track: string; avatar?: boolean | SimulatedAvatar };
+type Participant = { name: string; track: string; avatar?: boolean | SimulatedAvatar; agent?: boolean };
 
 const COLLEAGUES: Participant[] = [
   { name: 'Lucía Ferreira', track: 'lucia' },
@@ -28,6 +29,8 @@ const COLLEAGUES: Participant[] = [
 ];
 /** An agent with no camera: its tile is an abstract shape that moves with its synthesized voice. */
 const AGENT: Participant = { name: 'Composer', track: 'agent', avatar: true };
+/** The meeting's agent, as EDGE's participant process joins it: a tile with the DXOS logo, speaking `agent.webm`. */
+const KAI: Participant = { name: AGENT_NAME, track: 'agent', agent: true };
 /** The agent as it appears standing in for a colleague. */
 const STAND_IN = {
   name: 'Composer',
@@ -51,6 +54,8 @@ type StoryProps = {
   media: string;
   /** Adds the agent, whose voice is `agent.webm` (audio only). */
   agent?: boolean;
+  /** Adds the meeting's agent participant, Kai, whose voice is `agent.webm`. */
+  kai?: boolean;
   /** A colleague's track (e.g. `tomas`) the agent stands in for: their tile becomes the agent's avatar, which speaks
    * their lines. */
   standIn?: string;
@@ -62,10 +67,10 @@ type StoryProps = {
  * Nothing plays until Join, whose click is also the gesture the browser needs to play sound; Leave stops the call
  * and resets it to the lobby.
  */
-const SimulatedStory = ({ media, agent, standIn }: StoryProps) => {
+const SimulatedStory = ({ media, agent, kai, standIn }: StoryProps) => {
   const callManager = Hooks.useCapability(CallsCapabilities.Manager);
   const joined = useAtomValue(callManager.joinedAtom);
-  const participants = COLLEAGUES.length + (agent ? 1 : 0);
+  const participants = COLLEAGUES.length + (agent ? 1 : 0) + (kai ? 1 : 0);
   // Each session loads the files paused; leaving starts the next one, so a rejoin plays from the top.
   const [session, setSession] = useState(0);
   const [ready, setReady] = useState<{ start: () => Promise<void> }>();
@@ -92,12 +97,14 @@ const SimulatedStory = ({ media, agent, standIn }: StoryProps) => {
         [
           ...COLLEAGUES.map((colleague) => (colleague.track === standIn ? { ...colleague, ...STAND_IN } : colleague)),
           ...(agent ? [AGENT] : []),
-        ].map(({ name, track, avatar }) => {
+          ...(kai ? [KAI] : []),
+        ].map(({ name, track, avatar, agent: isAgent }) => {
           const share = timeline?.screenshares?.find(({ speaker }) => speaker === track);
           return {
             name,
             src: `${media}/${track}.webm`,
             ...(avatar ? { avatar } : {}),
+            ...(isAgent ? { agent: true } : {}),
             ...(share ? { screenshare: { src: `${media}/${share.file}`, start: share.start } } : {}),
           };
         }),
@@ -128,7 +135,7 @@ const SimulatedStory = ({ media, agent, standIn }: StoryProps) => {
       restore?.();
       restore = undefined;
     };
-  }, [callManager, media, agent, standIn, session]);
+  }, [callManager, media, agent, kai, standIn, session]);
 
   const handleJoin = async () => {
     await callManager.join();
@@ -185,6 +192,10 @@ export const Default: Story = {};
 
 export const WithAgent: Story = {
   args: { agent: true },
+};
+
+export const WithKai: Story = {
+  args: { kai: true },
 };
 
 export const AgentStandIn: Story = {

@@ -17,7 +17,6 @@ import { file_dxos_echo_object } from './proto/gen/dxos/echo/object_pb.ts';
 import { file_dxos_echo_query } from './proto/gen/dxos/echo/query_pb.ts';
 import { file_dxos_echo_snapshot } from './proto/gen/dxos/echo/snapshot_pb.ts';
 import { file_dxos_echo_timeframe } from './proto/gen/dxos/echo/timeframe_pb.ts';
-import { file_dxos_edge_calls } from './proto/gen/dxos/edge/calls_pb.ts';
 import { file_dxos_edge_messenger } from './proto/gen/dxos/edge/messenger_pb.ts';
 import { file_dxos_edge_signal } from './proto/gen/dxos/edge/signal_pb.ts';
 import { file_dxos_error } from './proto/gen/dxos/error_pb.ts';
@@ -66,7 +65,6 @@ export const bufRegistry: Registry = createRegistry(
   file_dxos_echo_query,
   file_dxos_echo_snapshot,
   file_dxos_echo_timeframe,
-  file_dxos_edge_calls,
   file_dxos_edge_messenger,
   file_dxos_edge_signal,
   file_dxos_error,

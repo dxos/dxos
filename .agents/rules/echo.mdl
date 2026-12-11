@@ -182,6 +182,32 @@ rule no-bare-ref-schema-alias: Declare a Ref field inline, not through a module-
   severity: warn
 ```
 
+```mdl
+rule echo-memory-is-the-fact-store: Facts and RDF go through @dxos/echo-memory's MemoryService, never another store
+  `@dxos/echo-memory` is the chosen store for RDF and facts (echo-memory
+  SPEC D-64): one `MemoryService` per space, with its implementations in
+  `echo-memory-sqlite` and EDGE. Flag new code that keeps facts or RDF
+  triples anywhere else: a new triple or fact table, an ECHO object type or
+  feed written to hold facts, an in-memory fact store outside tests, a new
+  RDF library or store dependency, or a service of its own that wraps or
+  renames `MemoryService` (`export const Memory = MemoryService.MemoryService`).
+  Do not flag the deprecated `BrainService`/`FactStore` code that already
+  exists, test doubles, or UI that only renders facts it reads from
+  `MemoryService`. Fix: declare `MemoryService.MemoryService` from
+  `@dxos/echo-memory` in the operation's services and read or write through
+  it.
+  Source: user decision, echo-memory SPEC D-64.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: \b([Ff]act|[Tt]riple|RDF|rdf|[Qq]uad)s?\b
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+```
+
 ## Appendix
 
 ```mdl

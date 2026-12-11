@@ -4,7 +4,7 @@
 
 import { useMemo, useRef } from 'react';
 
-import { type Bounds, type Size } from '@dxos/scene';
+import { type Bounds, type Scene, type Size, type ViewId } from '@dxos/scene';
 
 import {
   type CameraMotion,
@@ -29,6 +29,7 @@ export type CanvasControllerLive = {
   grid: ControllerGrid;
   viewport: Size;
   inset: number;
+  viewScale: (container: ViewId) => Scene.ViewScale;
   frame?: Bounds;
   camera: CameraMotion;
   fit: ViewFit;
@@ -60,6 +61,7 @@ export const useCanvasController = ({ registry, atoms, store, live }: UseCanvasC
         grid: () => liveRef.current.grid,
         viewport: () => liveRef.current.viewport,
         inset: () => liveRef.current.inset,
+        viewScale: () => liveRef.current.viewScale,
         frame: () => liveRef.current.frame,
         camera: () => liveRef.current.camera,
         fit: () => liveRef.current.fit,

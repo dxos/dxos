@@ -26,16 +26,15 @@ import { type Space } from '@dxos/react-client/echo';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as StoryEdge from '@dxos/storybook-testing/StoryEdge';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import * as StoryStagePlugin from '@dxos/storybook-testing/StoryStagePlugin';
 import { AnchoredTo, Message, Thread } from '@dxos/types';
 
-import { StorySettingsToolbar } from '../modules/index.ts';
 import {
   type DecoratorsProps,
   FAKE_REPLY,
   createDecorators,
-  defaultEdgeEnvironment,
   edgeFake,
   fakeCommentAgent,
   storyConfig,
@@ -53,7 +52,7 @@ const meta: Meta<StoryArgs> = {
   render: (_args, { parameters }) => (
     <Panel.Root>
       <Panel.Header>
-        <StorySettingsToolbar />
+        <StoryEdge.Toolbar />
       </Panel.Header>
       {/* `ModuleContainer.Root` pins itself to its nearest positioned ancestor, so the body is that ancestor. */}
       <Panel.Body classNames='relative'>
@@ -230,7 +229,7 @@ const fakeDecorators = (subject: SubjectFactory) =>
  */
 const liveDecorators = (subject: SubjectFactory) =>
   createDecorators<StoryArgs>(({ args }) => {
-    defaultEdgeEnvironment('dev');
+    StoryEdge.setDefault('dev');
     return {
       config: storyConfig({ persistent: args.persistent }),
       plugins: commentPlugins(),

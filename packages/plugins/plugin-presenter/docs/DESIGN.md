@@ -270,14 +270,14 @@ and the deck preview in their companion (Q11); the slide tools may move into tha
     step (`<v-click>` / `<v-clicks>`); insert a column break (`::right::`, offered only for layouts with slots);
     insert an object (`<Surface ref>` through the object picker); background image or video
     (`image` / `backgroundVideo` frontmatter); speaker notes (the trailing HTML comment).
-  - _View:_ preview mode (split / companion); previous and next slide of the deck; "Present from here", which
+  - _View:_ markdown or slide; previous and next slide of the deck; "Present from here", which
     opens the deck fullscreen at this slide.
-- **Preview modes** (Q9), chosen in the toolbar and kept per user in view state:
-  - _Split_ (default): the editor on top and the rendered slide below, in a vertical `Splitter` from
-    `@dxos/react-ui` whose position is kept with the mode.
-  - _Companion_: the rendered slide in the plank's companion, so a wide screen shows editor and slide side by
-    side at full height.
-- **Cursor sync** (Q12), both ways:
+- **Markdown or slide** (Q9; _user, 2026-12-04_), switched in the toolbar and kept per user in view state:
+  - _Markdown_ (default): the slide's markdown in the editor.
+  - _Slide_: the slide's region editor (§10), a box per region of its page. The markdown editor stays mounted,
+    hidden, and every region edit is a change made through it, so both modes share one undo history.
+  - The rendered slide also shows in the plank's companion, beside either mode, at full height.
+- **Cursor sync** (Q12), between the markdown editor and the companion's preview, both ways:
   - _Editor → preview:_ with the cursor inside a `<v-click>` or `<v-clicks>`, the preview reveals up to that step;
     in a slotted layout the slot holding the cursor is outlined.
   - _Preview → editor:_ clicking an element in the preview moves the caret to the start of its source (no range). The parser keeps each
@@ -510,18 +510,25 @@ picks a variant with no gutter on that side.
   objects, so nothing renames or deletes them). The folder's `New template` action
   (`createTemplateActionsExtension`) adds the default page with `Presentation.addTemplate` and opens it. A page the
   presentation keeps is deleted by the space's own Delete (`SpaceOperation.RemoveObjects`), and undo gives it back.
-  A layout opens in `DefaultTemplateArticle`: the first edit adds a copy of the page, named `<layout> copy`, and
+  A layout opens in `TemplateArticle`, the article of a kept page too: the first edit adds a copy of the page, named `<layout> copy`, and
   the plank writes to that copy from then on. _Agent calls:_ the slides that name a deleted page keep naming it, so
   undo restores them, and meanwhile they are drawn on their layout (a deleted object reads as none). The plank that
   made a copy stays where it is rather than opening the copy's own plank, because a drag reports many edits and a
   new plank would end it; closed and opened again, it shows the layout as it always was. _Cost:_ 17 layouts are
   listed under every presentation.
-- **A slide is given a page in the layout picker** _(agent call, 2026-12-03, filling in the user's "add and
-  remove")_. The picker of the slide toolbar lists the pages the presentation keeps (`templatesAtom`) ahead of the
-  layouts, each thumbnail drawn on the page itself with its regions named. Picking a page sets the slide's
-  `template` (`Presentation.setSlideTemplate`) and writes nothing to the markdown; picking a layout clears the
-  `template` and writes `layout:` as before, since a slide that names a page ignores its layout. _Cost:_ the
-  change of page is a write to the slide and not to its text, so the editor's undo does not take it back.
+- **A slide is given a page in the layout picker** _(agent call, 2026-12-03; key decided by the user,
+  2026-12-04)_. The picker of the slide toolbar lists the pages the presentation keeps (`templatesAtom`) ahead of
+  the layouts, each thumbnail drawn on the page itself with its regions named. Picking a page writes its name (its
+  id where it has none) as the slide's `layout:`, as picking a layout writes the layout's, so the markdown always
+  says what the slide is drawn on and the editor's undo takes a pick back. `findTemplate` matches the name without
+  regard to case, and a kept page wins over a built-in layout of the same name, which is how an edited copy of a
+  layout (named after it) takes the layout's place. `Slide.template` is gone; no release shipped it, so nothing is
+  migrated.
+- **Every template has a URL** _(agent, 2026-12-04)_. A template in the `Templates` folder declares its own URL
+  binding, keyed `template`, whose resolver finds the template's presentation (a kept page's parent, or the
+  presentation id a built-in's `layout-<layout>.<presentationId>` segment carries) and builds the node path under
+  it. App-graph's `UrlBinding.represents` lets this binding claim a node under `collections` ahead of the space's
+  broader `object` binding, which would otherwise resolve the URL to the presentation.
 
 **The markdown table editor** _(user todo, 2026-12-03; built by `agent:claude-code` for `user:richburdon`)_
 
@@ -696,7 +703,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q18 | Edited equals presented?     | One renderer, guides as an overlay, a half-pixel story test                            | user |
 | Q19 | Region markup?               | Slidev slot markers for any cell; `::a+b::` merges; unmarked text fills `default`      | agent |
 | Q20 | Its own package?             | Yes, moved 2026-12-03 to `@dxos/react-ui-grid-layout`, with a React-free `/model` entry | agent |
-| Q21 | How does a slide name a page? | `Slide.template`, a reference to a `Presentation.Template` the presentation owns       | agent |
+| Q21 | How does a slide name a page? | Its frontmatter's `layout:`, by the page's name; a kept page wins over a built-in      | user  |
 | Q22 | Text whose marker names no cell? | Drawn after the leading cell's content, never dropped                              | agent |
 | Q23 | The deck's grids of cards?   | Templates from `gridTemplate`, cells named `a1`, `b2`; a slide joins cells it needs wide | agent |
 | Q24 | Remove the grid editor?      | Yes: `GridEditor` and `grid-edit.ts` go; the `<Grid>` markup and track lists stay for now | user |

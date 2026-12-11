@@ -11,6 +11,7 @@ import * as Schema from 'effect/Schema';
 import { ToolId } from '@dxos/ai';
 import { Annotation, Database, DXN, Filter, Format, Obj, Ref, Registry, Type, URI } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
+import { invariant } from '@dxos/invariant';
 import { Text } from '@dxos/schema';
 
 import * as Operation from '../Operation.ts';
@@ -149,14 +150,43 @@ export const loadResource = Effect.fnUntraced(function* (skill: Skill, name: str
   if (ref === undefined) {
     return undefined;
   }
-  // A resource in the registry (a plugin's spec) is linked by URI, which no database binds.
+  const target = yield* findResource(ref);
+  return target === undefined ? undefined : yield* resourceText(target);
+});
+
+/**
+ * The names of a skill's resources that can be read now. A plugin's spec is linked by registry URI before its asset
+ * loads, and where it never loads (a node host, an eval) listing it only sent the model to a read that failed.
+ */
+export const getAvailableResourceNames = Effect.fnUntraced(function* (skill: Skill) {
+  const names: string[] = [];
+  for (const [name, ref] of Object.entries(skill.resources ?? {})) {
+    if ((yield* findResource(ref)) !== undefined) {
+      names.push(name);
+    }
+  }
+  return names;
+});
+
+/**
+ * A resource's object: held by the ref, in the registry, or in a database; `undefined` for a registry link the
+ * registry does not hold, which no database can resolve either (loading one failed with "Resolver is not set").
+ */
+const findResource = Effect.fnUntraced(function* (ref: Ref.Ref<Obj.Unknown>) {
+  const peeked = ref.peek();
+  if (peeked !== undefined) {
+    return peeked;
+  }
   const registry = yield* Effect.serviceOption(Registry.Service);
   const registered = Option.flatMapNullishOr(registry, (registry) => registry.getByURI(ref.uri));
-  const target =
-    ref.peek() ??
-    (Option.isSome(registered) && Obj.isObject(registered.value) ? registered.value : undefined) ??
-    (yield* Database.load(ref));
-  return yield* resourceText(target);
+  if (Option.isSome(registered) && Obj.isObject(registered.value)) {
+    return registered.value;
+  }
+  // Registry links are `dxn:` names; an object in a database is linked by an `echo:` URI.
+  if (String(ref.uri).startsWith('dxn:')) {
+    return undefined;
+  }
+  return yield* Database.load(ref);
 });
 
 /** Fields a resource's readable text is held in, most specific first. */
@@ -230,7 +260,7 @@ export const getVersion = (skill: Skill): string | undefined => Obj.getMeta(skil
 
 /**
  * Util to create tool definitions for a skill.
- * Operation tool ids are the model-facing names (see {@link Operation.toolName}), so the skill's
+ * Operation tool ids are the model-facing names (see {@link toolName}), so the skill's
  * `tools` array and the session toolkit speak one identifier space.
  */
 export const toolDefinitions = ({
@@ -239,7 +269,7 @@ export const toolDefinitions = ({
 }: {
   tools?: readonly string[];
   operations?: readonly Operation.Definition.Any[];
-}) => [...operations.map((op) => ToolId.make(Operation.toolName(op))), ...tools.map((tool) => ToolId.make(tool))];
+}) => [...operations.map((op) => ToolId.make(toolName(op))), ...tools.map((tool) => ToolId.make(tool))];
 
 /**
  * Factory for the skills.
@@ -334,20 +364,75 @@ export const resolve = (key: string): Effect.Effect<Skill, NotFoundError, Regist
     return skill;
   });
 
-/**
- * Upserts a skill into the database.
- * If the skill already exists in the database, the local (possibly forked) copy is returned as-is.
- * Otherwise, a fresh copy is cloned from the registry and added.
- * @deprecated Since we're using a registry we no longer need to store skills in the database.
- */
-// TODO(dmaretskyi): Remove.
-export const upsert = (key: string): Effect.Effect<Skill, NotFoundError, Registry.Service | Database.Service> =>
-  Effect.gen(function* () {
-    const local = yield* Database.query(Filter.and(Filter.type(Skill), Filter.key(key))).run;
-    if (local.length > 0) {
-      return local[0];
-    }
-    return yield* Database.add(Obj.clone(yield* resolve(key), { deep: 'all' }));
-  });
-
 export class NotFoundError extends BaseError.extend('SkillNotFound', 'Skill not found') {}
+
+/**
+ * Constant namespace prefix elided from tool names; keys outside it (examples, third-party) keep every segment.
+ */
+const TOOL_NAME_KEY_PREFIX = 'org.dxos.operation.';
+
+/**
+ * Derives the model-facing tool name for an operation from its DXN key — never from `meta.name`,
+ * which is display copy and must stay freely editable without renaming the tool the model calls.
+ * The key's namespace segment prefixes the name, which is what removes the cross-skill collisions
+ * that a bare verb produced (three skills each claimed `create`).
+ *
+ * The mapping is not injective: kebab-casing makes a camelCase segment and an already-hyphenated one
+ * converge, so `webSearch` and `web-search` both yield `web-search`, and hyphenated segments are in
+ * live keys (`plugin-crm`, `web-search`). Registry-key uniqueness therefore does not by itself
+ * guarantee tool-name uniqueness. Two such keys are an authoring error, caught in the two places both
+ * keys are visible at once: {@link findToolNameCollisions} over a whole set, and the tool resolver.
+ *
+ * @example `org.dxos.operation.markdown.create` → `markdown-create`
+ * @example `org.dxos.operation.assistantToolkit.addArtifact` → `assistant-toolkit-add-artifact`
+ */
+export const toolName = (op: Operation.Definition.Any): string => toolNameFromKey(op.meta.key);
+
+/**
+ * {@link toolName} for a raw registry key (a DXN or bare NSID), e.g. a persisted record's meta key.
+ */
+export const toolNameFromKey = (key: string): string => {
+  const name = deriveToolName(key);
+  invariant(TOOL_NAME_REGEXP.test(name), `Invalid tool name: ${name}`);
+  return name;
+};
+
+/** Shape every derived tool name must have — the model-facing identifier contract. */
+const TOOL_NAME_REGEXP = /^[a-z][a-z0-9-_]*$/;
+
+const deriveToolName = (key: string): string => {
+  const nsid = DXN.isDXN(key) ? DXN.getName(key) : key;
+  const stripped = nsid.startsWith(TOOL_NAME_KEY_PREFIX) ? nsid.slice(TOOL_NAME_KEY_PREFIX.length) : nsid;
+  return stripped.split('.').map(kebabCase).join('-');
+};
+
+const kebabCase = (segment: string): string => segment.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+
+/**
+ * {@link toolNameFromKey} for a key that is not known to be well-formed — a record off the wire, whose
+ * `@meta.key` is untrusted JSON. Returns undefined instead of failing, so one malformed entry costs its
+ * own tool rather than every tool in the projection.
+ */
+export const tryToolNameFromKey = (key: string): string | undefined => {
+  const name = deriveToolName(key);
+  return TOOL_NAME_REGEXP.test(name) ? name : undefined;
+};
+
+/**
+ * Groups a set of operations by derived tool name, returning only the names claimed more than once.
+ *
+ * {@link toolName} is not injective (see its note), so a set of registry-unique keys can still
+ * collide. Call this wherever a complete operation set is assembled — the resolver sees keys one at a
+ * time and can only catch a collision once a colliding name is actually requested.
+ */
+export const findToolNameCollisions = (
+  operations: readonly Operation.Definition.Any[],
+): Map<string, readonly DXN.DXN[]> => {
+  // Keyed by key, not by occurrence: one operation bound by two skills is the same tool, not a clash.
+  const byName = new Map<string, Set<DXN.DXN>>();
+  for (const op of operations) {
+    const name = toolName(op);
+    byName.set(name, (byName.get(name) ?? new Set()).add(op.meta.key));
+  }
+  return new Map([...byName].filter(([, keys]) => keys.size > 1).map(([name, keys]) => [name, [...keys]]));
+};

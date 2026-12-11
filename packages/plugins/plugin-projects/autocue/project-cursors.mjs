@@ -560,6 +560,12 @@ export const steps = [
       await expectComment(featureField(alice.page, 'req[0].text'), footer, "Alice's requirement");
       await hold(alice);
 
+      // With the companion open, Editor view folds into the toolbar's overflow, where its submenu does not open.
+      const close = bob.page.getByTestId('plankHeading.closeCompanion').filter({ visible: true });
+      if ((await close.count()) > 0) {
+        await bob.click(close.first());
+      }
+      await specToolbar(bob.page).getByTestId('editor.toolbar.viewMode').waitFor({ timeout: 10_000 });
       await setView(bob, 'Preview');
       await expectComment(featureField(bob.page, '_prose'), dark, "Bob's feature description");
       await expectComment(featureField(bob.page, 'req[0].text'), footer, "Bob's requirement");

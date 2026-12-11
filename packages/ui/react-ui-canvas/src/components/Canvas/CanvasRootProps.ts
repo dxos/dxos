@@ -122,6 +122,8 @@ export type CanvasRootProps = Util.ThemedClassName<{
   background?: string;
   /** Overrides the background's grid; the theme bar picks it. */
   backgroundGrid?: BackgroundGrid;
+  /** How Views scale their scenes into their frames where the layout placing them sets nothing; `fit` when unset. */
+  viewScale?: Scene.ViewScale;
   /**
    * Called when the theme bar picks a theme, or `undefined` to take the default. Unset, a pick holds for this view
    * alone: the picker works whether or not the host stores the choice.

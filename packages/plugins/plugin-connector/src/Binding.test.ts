@@ -292,6 +292,7 @@ describe('Binding.sync', () => {
           })
         : Effect.fail(new Trigger.TriggerDisabledError(trigger.id)),
     resetTrigger: () => Effect.void,
+    runPending: () => Effect.void,
   };
 
   let progress: AppCapabilities.ProgressRegistry;
@@ -1070,6 +1071,7 @@ describe('Binding.syncAll', () => {
         recorded.wake();
       }),
     resetTrigger: () => Effect.void,
+    runPending: () => Effect.void,
   };
 
   test('fans out to each binding', async ({ expect }) => {

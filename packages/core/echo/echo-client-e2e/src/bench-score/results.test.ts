@@ -11,16 +11,17 @@ import { parseBudgets } from '@dxos/perf-harness/score';
 import { type BenchJsonReport, benchmarkId, proposeBudgets, toMeasurements } from './results.ts';
 
 const report: BenchJsonReport = {
-  files: [
+  testResults: [
     {
-      filepath: '/repo/packages/core/echo/echo-client-e2e/src/parent.bench.ts',
-      groups: [
+      name: '/repo/packages/core/echo/echo-client-e2e/src/parent.bench.ts',
+      assertionResults: [
         {
-          fullName: 'src/parent.bench.ts > parent edges',
-          benchmarks: [
-            { name: 'getParent', median: 0.02, mean: 0.03, rme: 1 },
-            { name: 'orderTree', mean: 2.5, rme: 40 },
-          ],
+          ancestorTitles: ['parent edges'],
+          benchmarks: [{ tasks: [{ name: 'getParent', latency: { p50: 0.02, mean: 0.03, rme: 1 } }] }],
+        },
+        {
+          ancestorTitles: ['parent edges'],
+          benchmarks: [{ tasks: [{ name: 'orderTree', latency: { mean: 2.5, rme: 40 } }] }],
         },
       ],
     },
@@ -28,8 +29,8 @@ const report: BenchJsonReport = {
 };
 
 describe('bench results', () => {
-  test('ids drop the file path vitest prefixes and keep the describe path', ({ expect }) => {
-    expect(benchmarkId('/a/src/parent.bench.ts', 'src/parent.bench.ts > parent edges', 'getParent')).toBe(
+  test('ids are the file name, the describe path and the benchmark name', ({ expect }) => {
+    expect(benchmarkId('/a/src/parent.bench.ts', ['parent edges'], 'getParent')).toBe(
       'parent > parent edges > getParent',
     );
   });

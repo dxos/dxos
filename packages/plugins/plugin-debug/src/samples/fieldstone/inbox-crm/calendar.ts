@@ -29,6 +29,7 @@ export type EventKey =
   | 'okapiFollowUp'
   | 'stripeSession'
   | 'hanaOnboarding'
+  | 'dashboardScoping'
   | 'meridianReview'
   | 'interviews'
   | 'release18'
@@ -337,6 +338,16 @@ export const makeCalendar = (
           attendees: ['astrid', 'hana', 'omar'],
           time: [13, 0],
           minutes: 120,
+        }),
+      ],
+      dashboardScoping: [
+        // Later on the reference day, so the call is still to come.
+        timed(0, {
+          title: 'Cairn dashboard plugin: scoping',
+          description: 'From issue #407: scope shipping the Cairn dashboard as a Composer plugin.',
+          attendees: ['astrid', 'lucia', 'ben', 'tomas'],
+          time: [17, 0],
+          minutes: 30,
         }),
       ],
       salesReview: pipeline

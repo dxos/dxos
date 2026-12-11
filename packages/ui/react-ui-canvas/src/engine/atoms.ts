@@ -201,6 +201,8 @@ export type CanvasAtoms = {
    * of the scene is drawn faded behind them. Unlike isolation this moves no camera and opens no view.
    */
   inside: Atom.Writable<Inside | undefined>;
+  /** Counts the cuts navigation made rather than zooming (a long jump), so the view fades the new scene in on each. */
+  cut: Atom.Writable<number>;
 };
 
 /**
@@ -231,4 +233,5 @@ export const createCanvasAtoms = (root: ViewId): CanvasAtoms => ({
   clock: createClock(),
   isolation: Atom.keepAlive(Atom.make<Isolation | undefined>(undefined)),
   inside: Atom.keepAlive(Atom.make<Inside | undefined>(undefined)),
+  cut: Atom.keepAlive(Atom.make<number>(0)),
 });

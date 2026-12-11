@@ -282,7 +282,8 @@ export const gridCellFits = (grid: Grid, placement: Placement, except?: string):
   grid.cells.every((cell) => cell.id === except || !placementsOverlap(cell, placement));
 
 const nextCellId = (grid: SizedGrid): string => {
-  const taken = new Set(grid.cells.map((cell) => cell.id));
+  // A cell goes by its name where it has one, so a name is as taken as an id.
+  const taken = new Set(grid.cells.flatMap((cell) => [cell.id, ...(cell.name === undefined ? [] : [cell.name])]));
   for (let index = 1; ; index++) {
     const id = `cell-${index}`;
     if (!taken.has(id)) {
@@ -298,9 +299,53 @@ export const addGridCell = (grid: SizedGrid, placement: Placement, name?: string
   }
   const id = nextCellId(grid);
   const { col, row, colSpan, rowSpan } = placement;
-  const named = name === undefined ? '' : toCellName(name);
+  const named = name === undefined ? '' : toSlug(name);
   const cell: GridCell = { id, ...(named.length > 0 && { name: named }), col, row, colSpan, rowSpan };
   return { grid: { ...grid, cells: [...grid.cells, cell] }, id };
+};
+
+/**
+ * The grid with a cell over each stretch of the track at `index` of an axis that no cell covers, between the first and
+ * last tracks of the main grid across it; a gutter at either end of a stretch is left out. A gutter track gets none.
+ */
+export const fillGridTrack = (grid: SizedGrid, axis: GridAxis, index: number): SizedGrid => {
+  const track = grid[axis][index];
+  if (!track || !isMain(track)) {
+    return grid;
+  }
+  const across: GridAxis = axis === 'cols' ? 'rows' : 'cols';
+  const tracks = grid[across];
+  const run = gridMainRun(grid, across);
+  const end = run.from + run.count;
+  const inside = (cell: Placement, at: number, on: GridAxis) =>
+    start(cell, on) <= at && at < start(cell, on) + span(cell, on);
+  const free = (at: number) => !grid.cells.some((cell) => inside(cell, index, axis) && inside(cell, at, across));
+  let next = grid;
+  let from: number | undefined;
+  for (let at = run.from; at <= end; at++) {
+    if (at < end && free(at)) {
+      from ??= at;
+      continue;
+    }
+    if (from !== undefined) {
+      let [first, last] = [from, at];
+      while (first < last && !isMain(tracks[first])) {
+        first++;
+      }
+      while (last > first && !isMain(tracks[last - 1])) {
+        last--;
+      }
+      if (last > first) {
+        const placement =
+          axis === 'rows'
+            ? { row: index, rowSpan: 1, col: first, colSpan: last - first }
+            : { col: index, colSpan: 1, row: first, rowSpan: last - first };
+        next = addGridCell(next, placement).grid;
+      }
+      from = undefined;
+    }
+  }
+  return next;
 };
 
 /** The cell `id` moved or resized to `placement`; unchanged where it may not stand. */
@@ -330,8 +375,8 @@ export const removeGridCells = (grid: SizedGrid, ids: readonly string[]): SizedG
 /** What a cell is filled by: its name where it has one, else its id. */
 export const gridCellKey = (cell: Pick<GridCell, 'id' | 'name'>): string => cell.name ?? cell.id;
 
-/** Text as a cell may be named: lower case, words joined by hyphens, nothing a marker could not carry. */
-export const toCellName = (text: string): string =>
+/** Text as an id a marker can carry, such as a cell's or a page's name: lower case, words joined by hyphens. */
+export const toSlug = (text: string): string =>
   text
     .trim()
     .toLowerCase()
@@ -343,7 +388,7 @@ export const toCellName = (text: string): string =>
  * another cell's name or id, which that cell goes by once it has no name.
  */
 export const renameGridCell = (grid: SizedGrid, id: string, text: string): SizedGrid => {
-  const name = toCellName(text);
+  const name = toSlug(text);
   const taken = grid.cells.some((cell) => cell.id !== id && (cell.id === name || cell.name === name));
   return taken ? grid : setGridCellProperties(grid, [id], { name: name.length > 0 ? name : undefined });
 };
@@ -449,6 +494,38 @@ export const removeGridTrack = <T extends Grid>(grid: T, axis: GridAxis, index: 
       return nextTo > nextFrom ? [along(cell, axis, nextFrom, nextTo)] : [];
     }),
   };
+};
+
+/**
+ * The grid with the track at `from` of an axis moved to `to`, the tracks between moving along by one. A cell goes with
+ * the tracks it covers, and covers whatever then lies between them; unchanged where a cell would then lie over another.
+ */
+export const moveGridTrack = <T extends Grid>(grid: T, axis: GridAxis, from: number, to: number): Grid & T => {
+  const tracks = grid[axis];
+  if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) {
+    return grid;
+  }
+  // Where the track at `index` ends up.
+  const place = (index: number): number =>
+    index === from
+      ? to
+      : from < to
+        ? index > from && index <= to
+          ? index - 1
+          : index
+        : index >= to && index < from
+          ? index + 1
+          : index;
+  const moved = tracks.filter((_, index) => index !== from);
+  moved.splice(to, 0, tracks[from]);
+  const cells = grid.cells.map((cell) => {
+    const first = start(cell, axis);
+    const placed = Array.from({ length: span(cell, axis) }, (_, offset) => place(first + offset));
+    const [nextFrom, nextTo] = [Math.min(...placed), Math.max(...placed) + 1];
+    return nextFrom === first && nextTo === first + span(cell, axis) ? cell : along(cell, axis, nextFrom, nextTo);
+  });
+  const next = { ...grid, [axis]: moved, cells };
+  return standingCells(next).length === cells.length ? next : grid;
 };
 
 /**

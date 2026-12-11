@@ -3,6 +3,15 @@
 //
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
+// An aggregate, recomputed on every run: it reads the WHOLE feed with `Feed.query` to recount each sender's email and
+// rewrites the table. Never copy this read for per-message work (a contact, a task, a summary, any model call):
+// that reads only the items past the routine's Cursor and advances it, so each message is processed once.
+// The recount still advances the Cursor when it is done, which is how the routine shows what it has read.
+
+import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };
+import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
+import Message from 'dxn:org.dxos.type.message' with { type: 'dx-type' };
+import Sheet from 'dxn:org.dxos.type.sheet' with { type: 'dx-type' };
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
@@ -12,43 +21,31 @@ import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
-import { URI } from '@dxos/keys';
-import { Pipeline } from '@dxos/pipeline';
+import { Cursor } from '@dxos/link';
+import { Pipeline, Source } from '@dxos/pipeline';
 import { EmailPipelineCtx, emptyStats, statsStage } from '@dxos/pipeline-email';
 
 const CountEmails = Operation.make({
   meta: { key: DXN.make('com.example.operation.countEmails'), name: 'Count emails' },
-  input: Schema.Any,
+  // The routine binds its position Cursor as `cursor`; a run outside a routine has none.
+  input: Source.Input.mapFields((fields) => ({ ...fields, cursor: Schema.optional(Ref.Ref(Cursor.Cursor)) })),
   output: Schema.Struct({ counted: Schema.Number, senders: Schema.Number }),
   services: [Database.Service],
+  // A deployed function's database knows only the types it declares, and the script writes the Cursor.
+  types: [Cursor.Cursor],
 });
 
-// An app operation, found by its key among the operations this app can run.
-const resolveOperation = (key: string) =>
-  Effect.gen(function* () {
-    const operation = yield* Database.resolve(URI.make(`dxn:${key}`));
-    if (!Operation.isOperationDefinition(operation)) {
-      return yield* Effect.die(new Error(`No operation ${key}.`));
-    }
-    return operation;
-  });
-
-// The mailbox field this script reads, since the mailbox type lives in its plugin.
-const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
-
 export default CountEmails.pipe(
-  Operation.withHandler(() =>
+  Operation.withHandler(({ cursor }) =>
     Effect.gen(function* () {
-      // Read as unknown, so the check below gives the mailbox the type of the field this script reads.
-      const [mailbox]: unknown[] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
-      const sheets = yield* Database.query(Filter.type(DXN.make('org.dxos.type.sheet'))).run;
+      const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
+      const sheets = yield* Database.query(Filter.type(Sheet)).run;
       const sheet = sheets.find((sheet) => sheet.name === 'Email counts');
-      if (!Schema.is(Mailbox)(mailbox) || sheet === undefined) {
+      if (mailbox === undefined || sheet === undefined) {
         return yield* Effect.die(new Error('This space needs a mailbox and an "Email counts" sheet.'));
       }
       const feed = yield* Database.load(mailbox.feed);
-      const SetRange = yield* resolveOperation('org.dxos.operation.sheet.setRange');
-      const messages = yield* Feed.query(feed, Filter.type(DXN.make('org.dxos.type.message'))).run;
+      const messages = yield* Feed.query(feed, Filter.type(Message)).run;
 
       // Run the mail through the email pipeline's stats stage, which tallies each sender.
       const { db } = yield* Database.Service;
@@ -74,6 +71,13 @@ export default CountEmails.pipe(
         { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count', ...cells } },
         { spaceId: yield* Database.spaceId },
       );
+
+      // Every message is in the table now, so the routine's position is the last one read.
+      if (cursor) {
+        const position = yield* Database.load(cursor);
+        Cursor.advance(position, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        yield* Database.flush();
+      }
 
       console.log('counted', messages.length, 'messages');
       return { counted: messages.length, senders: Object.keys(totals).length };

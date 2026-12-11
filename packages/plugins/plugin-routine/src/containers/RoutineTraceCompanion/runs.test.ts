@@ -9,7 +9,14 @@ import * as Trace from '@dxos/compute/Trace';
 import { Obj, Ref } from '@dxos/echo';
 import { EID, type EntityId } from '@dxos/keys';
 
-import { groupIntoRuns } from './runs.ts';
+import {
+  type RoutineRun,
+  STALE_RUN_FACTOR,
+  STALE_RUN_FLOOR_MS,
+  groupIntoRuns,
+  reconcileRuns,
+  staleRunTolerance,
+} from './runs.ts';
 
 const TRIGGER_ID = 'aaaaaaaa-0000-0000-0000-000000000001' as EntityId;
 const OTHER_TRIGGER_ID = 'bbbbbbbb-0000-0000-0000-000000000002' as EntityId;
@@ -199,6 +206,83 @@ describe('groupIntoRuns', () => {
     });
   });
 
+  test("a run carries each stage's counts, in the order the stages reported", ({ expect }) => {
+    const stages = [
+      { id: 'asks-a-question', kind: 'filter', in: 3, out: 1 },
+      { id: 'file', kind: 'map', in: 1, out: 1 },
+    ];
+    // The script runs as a child process of the routine's run, as it does when a manual run invokes it.
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      ...stages.map((stage, index) =>
+        makeMessage({
+          pid: 'script',
+          parentPid: 'root',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.PipelineStage.key,
+          eventData: stage,
+          timestamp: 1500 + index,
+        }),
+      ),
+      makeMessage({
+        pid: 'root',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'success',
+        timestamp: 2000,
+      }),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.status).toBe('success');
+    expect(run.stages).toEqual(stages);
+    expect(run.error).toBeUndefined();
+  });
+
+  test('stages that reported out of order are put in the order of the pipeline', ({ expect }) => {
+    // Stages report as they end, so the sink can report before the stage that feeds it.
+    const reported = [
+      { id: 'Tasks', kind: 'sink', in: 1, out: 1, downstream: 0 },
+      { id: 'asks-a-question', kind: 'filter', in: 3, out: 1, downstream: 2 },
+      { id: 'file', kind: 'map', in: 1, out: 1, downstream: 1 },
+    ];
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      ...reported.map((stage) =>
+        makeMessage({
+          pid: 'root',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.PipelineStage.key,
+          eventData: stage,
+          timestamp: 1500,
+        }),
+      ),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.stages?.map((stage) => stage.id)).toEqual(['asks-a-question', 'file', 'Tasks']);
+  });
+
+  test('a failed run carries its error', ({ expect }) => {
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      makeMessage({
+        pid: 'root',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'failure',
+        eventError: 'boom',
+        timestamp: 2000,
+      }),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.status).toBe('failure');
+    expect(run.error).toBe('boom');
+  });
+
+  test('a run that ran no pipeline has no stages', ({ expect }) => {
+    const [run] = groupIntoRuns([makeMessage({ pid: 'p1', triggerEntityId: TRIGGER_ID })], new Set([TRIGGER_ID]));
+    expect(run.stages).toBeUndefined();
+  });
+
   test('deep parent chain (>20 levels) resolves to root run', ({ expect }) => {
     const depth = 25;
     const messages: Trace.Message[] = [];
@@ -218,6 +302,94 @@ describe('groupIntoRuns', () => {
   });
 });
 
+describe('reconcileRuns', () => {
+  const NOW = 100_000_000;
+  const run = (opts: Partial<RoutineRun> & Pick<RoutineRun, 'pid' | 'status'>): RoutineRun => ({
+    startedAt: NOW - 60_000,
+    duration: 0,
+    events: [],
+    ...opts,
+  });
+
+  test('the tolerance is a few typical runs, and never below the floor', ({ expect }) => {
+    expect(staleRunTolerance([])).toBe(STALE_RUN_FLOOR_MS);
+    expect(staleRunTolerance([run({ pid: 'a', status: 'success', duration: 1_000 })])).toBe(STALE_RUN_FLOOR_MS);
+    const slow = [10, 20, 30].map((minutes, index) =>
+      run({ pid: `r${index}`, status: 'success', duration: minutes * 60_000 }),
+    );
+    // The median finished run, not the slowest; a running or lost run says nothing about how long runs take.
+    expect(staleRunTolerance([...slow, run({ pid: 'p', status: 'pending', duration: 999 * 60_000 })])).toBe(
+      STALE_RUN_FACTOR * 20 * 60_000,
+    );
+  });
+
+  test('a running run silent past the tolerance with no live process is lost', ({ expect }) => {
+    const stale = run({ pid: 'stale', status: 'pending', startedAt: NOW - 3_600_000, duration: 0 });
+    const [reconciled] = reconcileRuns([stale], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('lost');
+    // History is kept: the run and its events stay, only the status stops claiming it runs.
+    expect(reconciled.pid).toBe('stale');
+    expect(reconciled.duration).toBe(0);
+  });
+
+  test('a running run within the tolerance is still running', ({ expect }) => {
+    const recent = run({ pid: 'recent', status: 'pending', startedAt: NOW - 30_000 });
+    const [reconciled] = reconcileRuns([recent], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('pending');
+  });
+
+  test('staleness counts from the last event, not the start', ({ expect }) => {
+    const busy = run({ pid: 'busy', status: 'pending', startedAt: NOW - 3_600_000, duration: 3_600_000 - 1_000 });
+    const [reconciled] = reconcileRuns([busy], { livePids: new Set(), now: NOW, tolerance: 60_000 });
+    expect(reconciled.status).toBe('pending');
+  });
+
+  test('a run with a live process is running however long it has been silent', ({ expect }) => {
+    const old = run({
+      pid: 'root',
+      status: 'pending',
+      startedAt: NOW - 3_600_000,
+      events: [{ type: Trace.OperationStart.key, timestamp: NOW - 3_600_000, data: {}, pid: 'child' }],
+    });
+    expect(reconcileRuns([old], { livePids: new Set(['root']), now: NOW, tolerance: 60_000 })[0].status).toBe(
+      'pending',
+    );
+    expect(reconcileRuns([old], { livePids: new Set(['child']), now: NOW, tolerance: 60_000 })[0].status).toBe(
+      'pending',
+    );
+  });
+
+  test('finished runs are left alone', ({ expect }) => {
+    const runs = [
+      run({ pid: 'ok', status: 'success', startedAt: 0 }),
+      run({ pid: 'bad', status: 'failure', startedAt: 0 }),
+      run({ pid: 'again', status: 'incomplete', startedAt: 0 }),
+    ];
+    expect(reconcileRuns(runs, { livePids: new Set(), now: NOW, tolerance: 1 })).toEqual(runs);
+  });
+
+  test('grouped trace with a running, a stale and a finished run', ({ expect }) => {
+    const messages = [
+      makeMessage({ pid: 'finished', triggerEntityId: TRIGGER_ID, timestamp: NOW - 600_000 }),
+      makeMessage({
+        pid: 'finished',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'success',
+        timestamp: NOW - 598_000,
+      }),
+      makeMessage({ pid: 'stale', triggerEntityId: TRIGGER_ID, timestamp: NOW - 2 * 3_600_000 }),
+      makeMessage({ pid: 'running', triggerEntityId: TRIGGER_ID, timestamp: NOW - 5_000 }),
+    ];
+    const runs = reconcileRuns(groupIntoRuns(messages, new Set([TRIGGER_ID])), { livePids: new Set(), now: NOW });
+    expect(runs.map((run) => [run.pid, run.status])).toEqual([
+      ['running', 'pending'],
+      ['finished', 'success'],
+      ['stale', 'lost'],
+    ]);
+  });
+});
+
 // Minimal Ref whose `.uri` is a valid EID.
 // EntityId is a branded string — the cast on the caller's side is intentional for test fixtures.
 function makeRef(entityId: EntityId): Ref.Ref<never> {
@@ -234,19 +406,23 @@ function makeMessage(opts: {
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
+  /** The event's whole payload, for an event that is not an operation's start or end. */
+  eventData?: unknown;
   timestamp?: number;
 }): Trace.Message {
   const event = {
     type: opts.eventType ?? Trace.OperationStart.key,
     timestamp: opts.timestamp ?? Date.now(),
-    data: opts.eventOutcome
-      ? {
-          key: 'test',
-          outcome: opts.eventOutcome,
-          ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
-          ...(opts.eventError && { error: opts.eventError }),
-        }
-      : { key: 'test' },
+    data: opts.eventData
+      ? opts.eventData
+      : opts.eventOutcome
+        ? {
+            key: 'test',
+            outcome: opts.eventOutcome,
+            ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
+            ...(opts.eventError && { error: opts.eventError }),
+          }
+        : { key: 'test' },
   } as Trace.Event;
   return Obj.make(Trace.Message, {
     meta: {

@@ -91,6 +91,8 @@ const TemplateEditorRoot = ({
         size={template}
         rem={TEMPLATE_REM_SIZE}
         unit={template.unit ?? DEFAULT_TEMPLATE_UNIT}
+        // A page's cells are where a slide's content goes, so a track with no cell would hold nothing.
+        fillTracks
       >
         {children}
       </GridEditor.Root>

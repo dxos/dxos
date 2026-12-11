@@ -7,7 +7,11 @@ import * as Trace from '@dxos/compute/Trace';
 import { type Obj, type Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
-export type RunStatus = 'success' | 'failure' | 'incomplete' | 'pending';
+/**
+ * Where a run stands. `lost` is a run that never recorded an end, has no live process, and has been silent for
+ * longer than the routine's runs take (see {@link reconcileRuns}).
+ */
+export type RunStatus = 'success' | 'failure' | 'incomplete' | 'pending' | 'lost';
 
 export type RunEvent = {
   type: string;
@@ -17,6 +21,31 @@ export type RunEvent = {
   pid?: string;
   /** Human-readable process name, if provided by the runtime. */
   processName?: string;
+};
+
+/** One pipeline stage of a run: the items that reached it and the items it passed on. */
+export type RunStage = {
+  readonly id: string;
+  readonly kind: string;
+  readonly in: number;
+  readonly out: number;
+  /** The artifacts the stage said it created; absent when it created none. */
+  readonly created?: number;
+};
+
+/** Where one item stands in one stage of a run. */
+export type RunItemStage = {
+  readonly id: string;
+  readonly status: 'working' | 'success' | 'failed';
+  /** What the stage did, or why it failed. */
+  readonly detail?: string;
+};
+
+/** One item of a run and the stages it has reached, in the order it reached them. */
+export type RunItem = {
+  readonly id: string;
+  readonly title?: string;
+  readonly stages: readonly RunItemStage[];
 };
 
 export type RoutineRun = {
@@ -29,6 +58,12 @@ export type RoutineRun = {
   events: RunEvent[];
   /** Ref to the conversation (chat feed) created for this run, if any. */
   conversation?: Ref.Ref<Obj.Unknown>;
+  /** The stages of the pipelines the run ran, in order; absent for a run that ran none. */
+  stages?: readonly RunStage[];
+  /** The items the run's stages reported on, in the order they arrived; absent for a run that reported none. */
+  items?: readonly RunItem[];
+  /** Why the run failed, when it did. */
+  error?: string;
 };
 
 /**
@@ -154,10 +189,115 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    runs.push({ pid, startedAt, duration, status, events, conversation });
+    // Each stage reports once as it ends. A run that ran again reports per invocation, and the latest
+    // invocation stands for the run.
+    const reported = allEvents.flatMap((evt) =>
+      Trace.isOfType(Trace.PipelineStage, evt) &&
+      (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
+        ? [evt.data]
+        : [],
+    );
+    // Stages end in no fixed order, so the order they report in is not the pipeline's; each says how many follow it.
+    const stages = reported
+      .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
+      .map(({ downstream: _, ...stage }) => stage);
+    const items = itemsOf(
+      allEvents.flatMap((evt) =>
+        Trace.isOfType(Trace.PipelineItem, evt) &&
+        (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
+          ? [evt.data]
+          : [],
+      ),
+    );
+    const error =
+      status === 'failure'
+        ? allEvents.flatMap((evt) =>
+            Trace.isOfType(Trace.OperationEnd, evt) &&
+            evt.data.outcome === 'failure' &&
+            evt.data.error &&
+            !isRunAgain(evt.data)
+              ? [evt.data.error]
+              : [],
+          )[0]
+        : undefined;
+
+    runs.push({
+      pid,
+      startedAt,
+      duration,
+      status,
+      events,
+      conversation,
+      ...(stages.length > 0 ? { stages } : {}),
+      ...(items.length > 0 ? { items } : {}),
+      ...(error !== undefined ? { error } : {}),
+    });
   }
 
   // Newest first.
   runs.sort((left, right) => right.startedAt - left.startedAt);
   return runs;
 };
+
+/** Folds a run's item events into one entry per item, each stage holding the last status it reported. */
+const itemsOf = (events: readonly Trace.PayloadType<typeof Trace.PipelineItem>[]): RunItem[] => {
+  type Entry = { title?: string; stages: Map<string, RunItemStage> };
+  const items = new Map<string, Entry>();
+  for (const { item, title, stage, status, detail } of events) {
+    const entry: Entry = items.get(item) ?? { stages: new Map() };
+    items.set(item, { title: entry.title ?? title, stages: entry.stages });
+    entry.stages.set(stage, { id: stage, status, ...(detail !== undefined ? { detail } : {}) });
+  }
+  return [...items.entries()].map(([id, { title, stages }]) => ({
+    id,
+    ...(title !== undefined ? { title } : {}),
+    stages: [...stages.values()],
+  }));
+};
+
+/** The least silence after which a running run can be lost, however quick the routine's runs are. */
+export const STALE_RUN_FLOOR_MS = 5 * 60_000;
+
+/** How many of the routine's typical runs a running run may go silent for before it is lost. */
+export const STALE_RUN_FACTOR = 3;
+
+/**
+ * How long a running run may go silent before it is lost: {@link STALE_RUN_FACTOR} times the median
+ * duration of the routine's finished runs, and never less than {@link STALE_RUN_FLOOR_MS}.
+ */
+export const staleRunTolerance = (runs: readonly RoutineRun[]): number => {
+  const durations = runs
+    .filter((run) => run.status === 'success' || run.status === 'failure')
+    .map((run) => run.duration)
+    .sort((left, right) => left - right);
+  const median = durations.length > 0 ? durations[Math.floor(durations.length / 2)] : 0;
+  return Math.max(STALE_RUN_FLOOR_MS, STALE_RUN_FACTOR * median);
+};
+
+export type ReconcileRunsOptions = {
+  /** Pids of the processes still live on any runtime this client can see. */
+  livePids: ReadonlySet<string>;
+  now: number;
+  /** Defaults to {@link staleRunTolerance} of the runs themselves. */
+  tolerance?: number;
+};
+
+/**
+ * Joins the runs read from the trace with the live process tree. A run still `pending` whose processes
+ * are all gone, and that has been silent for longer than `tolerance`, is `lost`: whatever ran it died
+ * before it wrote its end. The run stays in the list, since its events are the only record of what
+ * happened; it just stops claiming to run.
+ */
+export const reconcileRuns = (
+  runs: readonly RoutineRun[],
+  { livePids, now, tolerance = staleRunTolerance(runs) }: ReconcileRunsOptions,
+): RoutineRun[] =>
+  runs.map((run) => {
+    if (run.status !== 'pending') {
+      return run;
+    }
+    const live =
+      livePids.has(run.pid) || run.events.some((event) => event.pid !== undefined && livePids.has(event.pid));
+    const lastActivity = run.startedAt + run.duration;
+    return live || now - lastActivity <= tolerance ? run : { ...run, status: 'lost' };
+  });

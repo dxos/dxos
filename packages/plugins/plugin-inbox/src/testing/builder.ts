@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { addDays, addMinutes, roundToNearestMinutes, startOfDay, subDays } from 'date-fns';
+import { addDays, addMinutes, max, roundToNearestMinutes, startOfDay, subDays, subHours } from 'date-fns';
 
 import { type Database, Ref } from '@dxos/echo';
 import { IdentityDid } from '@dxos/keys';
@@ -73,6 +73,8 @@ export type BuildResult = {
 // Constants
 //
 
+const RECENT_MESSAGE_SHARE = 0.25;
+const RECENT_MESSAGE_HOURS = 48;
 const WORK_START_MINUTES = 9 * 60; // 09:00
 const WORK_END_MINUTES = 17 * 60; // 17:00
 
@@ -135,8 +137,15 @@ export class Builder {
     return roundToNearestMinutes(addMinutes(startOfDay(randomDay), randomMinutes), { nearestTo: 15 });
   }
 
-  /** Returns a random timestamp within the message range (any time of day). */
+  /**
+   * Returns a random timestamp within the message range (any time of day), weighted so about a quarter
+   * of messages fall in the range's last 48 hours, as a real inbox does, so recent ages show in stories.
+   */
   private _nextMessageTime(): Date {
+    if (random.number.float({ min: 0, max: 1 }) < RECENT_MESSAGE_SHARE) {
+      const { start, end } = this._messageRange;
+      return this._randomTimeInRange({ start: max([start, subHours(end, RECENT_MESSAGE_HOURS)]), end });
+    }
     return this._randomTimeInRange(this._messageRange);
   }
 

@@ -42,6 +42,15 @@ export const CurrentThread: Context.Reference<string | undefined> = Context.Refe
 );
 
 /**
+ * The tool call the current fiber runs code for, stamped as {@link Meta.toolCallId} on the processes it spawns: an
+ * operation that code invokes runs as a process of the turn, and is attributed to the call only through this.
+ */
+export const CurrentToolCall: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentToolCall',
+  { defaultValue: () => undefined },
+);
+
+/**
  * Service that writes events to the trace.
  * Exposed to processes and operations to record events to the trace.
  */
@@ -530,6 +539,45 @@ export const OperationEnd = EventType('operation.end', {
 });
 
 /**
+ * What one stage of a pipeline did over a run: the items that reached it and the items it passed on. Written by the
+ * stage as it ends, so any code that runs a pipeline inside a process reports its stages with no host support.
+ */
+export const PipelineStage = EventType('pipeline.stage', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    id: Schema.String,
+    /** The constructor that built the stage: map, filter, batch or window. */
+    kind: Schema.String,
+    in: Schema.Number,
+    out: Schema.Number,
+    /** How many stages follow this one, the sink being 0; absent on events written before stages said so. */
+    downstream: Schema.optional(Schema.Number),
+    /** The artifacts the stage said it created. */
+    created: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * What one stage of a pipeline did with one item: written as the item enters the stage and again as it leaves, so
+ * a reader shows each item's progress through the stages.
+ */
+export const PipelineItem = EventType('pipeline.item', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    stage: Schema.String,
+    /** The item's id, the same in every stage it passes through. */
+    item: Schema.String,
+    /** What a person knows the item as, such as a message's subject. */
+    title: Schema.optional(Schema.String),
+    status: Schema.Literals(['working', 'success', 'failed']),
+    /** What the stage did, or why it failed. */
+    detail: Schema.optional(Schema.String),
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Operation input. Emitted as an ephemeral event alongside {@link OperationStart}
  * so subscribers (such as the undo/redo history tracker) can observe the raw
  * input payload without persisting it to long-lived sinks.
@@ -563,6 +611,20 @@ export const OperationOutput = EventType('operation.output', {
   }),
   isEphemeral: true,
 });
+
+/**
+ * One thing a script printed during a run: a line of text, or an image or file shown as content.
+ *
+ * Ephemeral because what a script prints is for whoever asked for the run: the caller collects these
+ * from the script's process while it runs, and a run with no caller (a trigger's) keeps none.
+ */
+export const ScriptPrint = EventType('script.print', {
+  schema: Schema.Union([ContentBlock.Text, ContentBlock.Image, ContentBlock.File]),
+  isEphemeral: true,
+});
+
+/** What one {@link ScriptPrint} event carries. */
+export type ScriptPrint = PayloadType<typeof ScriptPrint>;
 
 /**
  * Emitted when a task's status changes — a new task counts as a change from nothing.
@@ -710,12 +772,14 @@ export const AgentRequestEnd = EventType('assistant.agentRequestEnd', {
 });
 
 /**
- * The end-request hooks a request runs, resolved when it begins (see `Hook.resolve`): which ran by their plugin's
+ * The hooks of one event a request runs, resolved when it begins (see `Hook.resolve`): which ran by their plugin's
  * default, which a setting turned on but whose skill is unbound, and which plugins a setting turned on that this
  * host lacks. Written only when one of those is non-empty.
  */
 export const AgentHooksResolved = EventType('assistant.agentHooksResolved', {
   schema: Schema.Struct({
+    /** Absent on records written before `failed-request` hooks existed, which were all `end-request`. */
+    event: Schema.optional(Schema.Literals(['end-request', 'failed-request'])),
     run: Schema.Array(Schema.String),
     byDefault: Schema.Array(Schema.String),
     inactive: Schema.Array(Schema.String),
@@ -773,6 +837,28 @@ export const ModelCall = EventType('ai.modelCall', {
     outputTokens: Schema.Number,
     cacheReadTokens: Schema.Number,
     cacheWriteTokens: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * One call a script or agent made to a paid service through the broker, priced at the listing's rate. Durable so a
+ * run's spend can be read back from its trace, as {@link ModelCall} is for tokens.
+ */
+export const ServiceCall = EventType('service.call', {
+  schema: Schema.Struct({
+    /** The listing key the broker resolved (e.g. `cloudflare-ai/video`). */
+    service: Schema.String,
+    method: Schema.String,
+    /** The tool call whose code made the call, so the cost lands on that row. */
+    toolCallId: Schema.optional(Schema.String),
+    /** URI of the session the call's run works for, so the cost counts against that session's budget. */
+    subject: Schema.optional(Schema.String),
+    /** USD the call reported, else at the listing's price; zero for a free call. */
+    costUsd: Schema.Number,
     /** Epoch milliseconds. */
     start: Schema.Number,
     end: Schema.Number,

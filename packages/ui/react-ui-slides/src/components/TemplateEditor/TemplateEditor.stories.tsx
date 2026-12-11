@@ -445,19 +445,20 @@ export const MainGridTest: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(4));
-    // 1. Five columns: the main grid is even, the gutters keep their width, and the title and footer still span it.
+    // 1. Five columns: the main grid is even, the gutters keep their width, and the title and footer still span it;
+    // each new column comes with a cell over the rows between them.
     await userEvent.click(await canvas.findByTestId('grid-editor.columns'));
     await userEvent.click(await body.findByTestId('grid-editor.columns.5'));
     await waitFor(() =>
       expect(text(canvasElement, 'template-editor.story.cols')).toBe('10rem 1fr 1fr 1fr 1fr 1fr 10rem'),
     );
-    await expect(placements(canvasElement)).toEqual(['1 0 5 1', '1 1 2 2', '3 1 1 1', '1 3 5 1']);
+    await expect(placements(canvasElement)).toEqual(['1 0 5 1', '1 1 2 2', '3 1 1 1', '1 3 5 1', '4 1 1 2', '5 1 1 2']);
     // 2. One row: the body is one row high, and the footer follows the main grid up.
     await userEvent.click(await canvas.findByTestId('grid-editor.rows'));
     await userEvent.click(await body.findByTestId('grid-editor.rows.1'));
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.rows')).toBe('15rem 1fr 8rem'));
-    await expect(placements(canvasElement)).toEqual(['1 0 5 1', '1 1 2 1', '3 1 1 1', '1 2 5 1']);
-    // 3. Two columns: the aside's column is gone, and the aside with it.
+    await expect(placements(canvasElement)).toEqual(['1 0 5 1', '1 1 2 1', '3 1 1 1', '1 2 5 1', '4 1 1 1', '5 1 1 1']);
+    // 3. Two columns: the aside's column is gone, and the aside and the new columns' cells with it.
     await userEvent.click(await canvas.findByTestId('grid-editor.columns'));
     await userEvent.click(await body.findByTestId('grid-editor.columns.2'));
     await waitFor(() => expect(placements(canvasElement)).toEqual(['1 0 2 1', '1 1 2 1', '1 2 2 1']));
@@ -684,16 +685,19 @@ export const NestTest: Story = {
     await expect(cells(canvasElement)).toHaveLength(0);
     // The page around it is as it was.
     await expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS);
-    // 2. Every edit acts on the grid being edited: a third column, and a cell drawn over the first.
+    // 2. Every edit acts on the grid being edited: a third column, which comes with a cell, and a cell drawn over the
+    // first.
     await user.click(await canvas.findByTestId('grid-editor.columns'));
     await user.click(await within(canvasElement.ownerDocument.body).findByTestId('grid-editor.columns.3'));
     await waitFor(() => expect(query(canvasElement, 'grid-editor.track.cols')).toHaveLength(3));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(1));
+    const filled = cells(canvasElement)[0].dataset.cell;
     const surface = query(canvasElement, 'grid-editor.page')[0];
     const from = trackCenter(canvasElement, 0, 0);
     await drag(surface, { clientX: from.clientX + 12 }, from);
-    await waitFor(() => expect(cells(canvasElement)).toHaveLength(1));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
     // The cell is told apart from every cell of the page, and the markup holds the grid in the cell that has it.
-    const drawn = required(cells(canvasElement)[0].dataset.cell);
+    const drawn = required(cells(canvasElement).find((cell) => cell.dataset.cell !== filled)?.dataset.cell);
     await expect(['cell-1', 'cell-2', 'cell-3', 'cell-4']).not.toContain(drawn);
     await expect(html()).toContain(`data-region="${drawn}"`);
     await expect(html()).not.toContain('data-region="body"');

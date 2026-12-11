@@ -11,6 +11,8 @@ import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { type Fact } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { invariant } from '@dxos/invariant';
+import { Support } from '@dxos/pipeline-support';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { TagIndex, Text } from '@dxos/schema';
@@ -21,7 +23,7 @@ import { CORPUS, type CorpusMessage, Generator, type Seeded, seed } from '../gen
 import { makeEntityExtractor } from '../processors/entities.ts';
 import { makeResearcher } from '../processors/research.ts';
 import { makeResponder } from '../processors/responder.ts';
-import { Cites, Support } from '../types/index.ts';
+import { Cites } from '../types/index.ts';
 import * as SupportPipeline from './SupportPipeline.ts';
 
 const FAULT = CORPUS.filter((entry) => entry.fault === 'research').map((entry) => entry.text);
@@ -80,6 +82,7 @@ describe('SupportPipeline', () => {
       facts: 'success',
       research: 'success',
       respond: 'success',
+      update: 'success',
       triage: 'success',
     });
   });
@@ -164,6 +167,37 @@ describe('SupportPipeline', () => {
     expect(task.description).not.toContain('Research failed');
   });
 
+  test('a question the documents cannot answer is recorded in the document about its topic', async ({ expect }) => {
+    const { inputs, stages, envelopes } = await run(db, seeded, [CORPUS[1]]);
+
+    const documents = await db.query(Filter.type(Markdown.Document)).run();
+    const limits = documents.find((document) => document.name === 'Workers platform limits');
+    invariant(limits);
+    const { content } = await limits.content.load();
+    expect(content).toContain(`## Open questions\n\n- ${CORPUS[1].text} (Chen Wei, ${CORPUS[1].created.slice(0, 10)})`);
+    expect(envelopes[0].updated).toEqual([Obj.getURI(limits)]);
+    expect(finalStages(stages, inputs[0].message.id)).toMatchObject({ update: 'success' });
+
+    // The question is not evidence for itself: asked again, it is still left to a person, and recorded once.
+    const again = await run(db, seeded, [CORPUS[1]]);
+    expect(again.envelopes[0].outcomes.map(({ decision }) => decision.kind)).toEqual(['task']);
+    expect(again.envelopes[0].updated).toEqual([]);
+    expect((await limits.content.load()).content).toBe(content);
+  });
+
+  test('only the picked stages run', async ({ expect }) => {
+    const { inputs, stages } = await run(db, seeded, [CORPUS[0]], { stages: ['triage', 'facts'] });
+
+    expect(finalStages(stages, inputs[0].message.id)).toEqual({
+      ingest: 'success',
+      facts: 'success',
+      triage: 'success',
+    });
+    const messages = await db.query(Filter.type(Message.Message)).run();
+    expect(messages.filter((message) => DraftMessage.instanceOf(message))).toHaveLength(0);
+    expect((await db.query(Filter.type(Task.Task)).run()).map((task) => task.title)).toEqual([CORPUS[0].facts[0].text]);
+  });
+
   test('no draft is written when the cited document is not in the space', async ({ expect }) => {
     const responder = makeResponder({ db });
     const { inputs, stages } = await run(db, seeded, [CORPUS[0]], {
@@ -191,6 +225,7 @@ describe('SupportPipeline', () => {
 type Reported = Array<{ message: string; stage: Support.StageRun }>;
 
 type Overrides = {
+  stages?: SupportPipeline.Options['stages'];
   putFacts?: SupportPipeline.Options['putFacts'];
   responder?: Responder.Implementation;
 };
@@ -222,6 +257,7 @@ const run = async (db: EchoDatabase, seeded: Seeded, entries: readonly CorpusMes
           responder: overrides.responder ?? makeResponder(host),
         },
         putFacts: overrides.putFacts ?? ((found) => Effect.sync(() => void facts.push(...found))),
+        stages: overrides.stages,
         onStage: (message, stage) => stages.push({ message, stage }),
       },
       (envelope) => envelopes.push(envelope),

@@ -9,6 +9,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Registry, Type } from '@dxos/echo';
+import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
 
 /** An operation of a skill, as the lookups below describe it. */
@@ -54,15 +55,22 @@ const ListedType = Schema.Struct({
   dxn: Schema.String.annotate({ description: 'The versioned DXN the type resolves by.' }),
   kind: Schema.Literals(['object', 'relation']),
   fields: Schema.optional(Schema.String).annotate({ description: 'Its fields; given when looked up by typename.' }),
+  skills: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: 'Keys of the skills that manage this type; create its objects with their operations.',
+  }),
 });
 
 export interface ListedType extends Schema.Schema.Type<typeof ListedType> {}
 
-/** One hit of `search`: a skill, a passage of a skill's instructions or resource, an operation, or a type. */
+/**
+ * One hit of `search`: a skill, a passage of a skill's instructions or resource, an operation, a type, or a plugin
+ * installed but not enabled.
+ */
 const SearchHit = Schema.Struct({
-  kind: Schema.Literals(['skill', 'resource', 'operation', 'type']),
+  kind: Schema.Literals(['skill', 'resource', 'operation', 'type', 'plugin']),
   key: Schema.String.annotate({
-    description: "The skill's, operation's or type's key (a type's versioned DXN); a resource's skill key.",
+    description:
+      "The skill's, operation's or type's key (a type's versioned DXN); a resource's skill key; a plugin's id.",
   }),
   name: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
@@ -74,10 +82,17 @@ const SearchHit = Schema.Struct({
   tool: Schema.optional(Schema.String).annotate({ description: "An operation's tool name." }),
   input: Schema.optional(Schema.String).annotate({ description: "An operation's input." }),
   fields: Schema.optional(Schema.String).annotate({ description: "A type's fields with their types." }),
+  tags: Schema.optional(Schema.Array(Schema.String)).annotate({ description: "A plugin's tags." }),
   enabled: Schema.optional(Schema.Boolean).annotate({
-    description: "Whether the skill (or the operation's skill) is enabled in this conversation.",
+    description:
+      "Whether the skill (or the operation's skill) is enabled in this conversation; for a plugin always false, " +
+      'since its skills and operations are absent until the user enables it.',
   }),
   agentCanEnable: Schema.optional(Schema.Boolean),
+  hiddenInCodeMode: Schema.optional(Schema.Boolean).annotate({
+    description:
+      'An operation that code which reads and changes objects itself cannot call (`Operation.hiddenInCodeMode`).',
+  }),
 });
 
 export interface SearchHit extends Schema.Schema.Type<typeof SearchHit> {}
@@ -88,7 +103,8 @@ export const Search = Operation.make({
     name: 'Search',
     description:
       'Searches the documentation: skills, the passages of their instructions and resources, operations (with their ' +
-      'input) and types, best match first. Use it before guessing at an API or an operation.',
+      'input), types, and plugins installed but not enabled, best match first. Use it before guessing at an API or ' +
+      'an operation.',
     icon: 'ph--magnifying-glass--regular',
   },
   input: Schema.Struct({
@@ -96,7 +112,9 @@ export const Search = Operation.make({
     limit: Schema.optional(Schema.Number).annotate({ description: 'Hits at most; 10 by default.' }),
   }),
   output: Schema.Array(SearchHit),
-  services: [Registry.Service, Database.Service],
+  // A host gives an operation only the services it declares (EDGE does): without the agent's, search cannot tell
+  // which skills the conversation has enabled.
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
 });
 
 export const ReadSkill = Operation.make({
@@ -159,7 +177,10 @@ export const QueryTypes = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.assistantToolkit.queryTypes'),
     name: 'Query types',
-    description: 'Searches the registered object and relation types. Pass `typenames` to get their fields.',
+    description:
+      'Searches the registered object and relation types. Pass `typenames` to get their fields. A type that lists ' +
+      '`skills` is managed by them: enable one and create its objects with its operations, which also make the ' +
+      'objects they own, rather than writing them by hand.',
     icon: 'ph--shapes--regular',
   },
   input: Schema.Struct({
@@ -169,6 +190,68 @@ export const QueryTypes = Operation.make({
     }),
   }),
   output: Schema.Array(ListedType),
+  services: [Database.Service],
+});
+
+/** A key that already names a skill, in the registry or this space: a second would shadow or be shadowed by it. */
+export class SkillKeyTakenError extends BaseError.extend('SkillKeyTaken', 'Skill key is taken') {}
+
+export const CreateSkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.createSkill'),
+    name: 'Create skill',
+    description:
+      "Creates a skill in this space from markdown instructions, e.g. to record the user's preferences, and enables " +
+      'it in the current conversation. Add to it later with update-skill.',
+    icon: 'ph--student--regular',
+  },
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'Its name, e.g. "Portfolio preferences".' }),
+    description: Schema.String.annotate({
+      description: 'One sentence on when to use it; the skill list shows it, so it decides when the skill is enabled.',
+    }),
+    instructions: Schema.String.annotate({ description: 'The instructions, as markdown.' }),
+    key: Schema.optional(DXN.NameSchema).annotate({
+      description:
+        'Its key, e.g. `user.skill.portfolioPreferences` (final segment camelCase). Omit to derive one from the name. ' +
+        'A key a skill already has is refused.',
+    }),
+    agentCanEnable: Schema.optional(Schema.Boolean).annotate({
+      description: 'Whether an agent may enable it in other conversations; true by default.',
+    }),
+    tools: Schema.optional(Schema.Array(Schema.String)).annotate({
+      description: 'Keys of the operations it gives the agent, as search or query-operations list them.',
+    }),
+    enable: Schema.optional(Schema.Boolean).annotate({
+      description: 'Enable it in the current conversation; true by default.',
+    }),
+  }),
+  output: Schema.Struct({
+    key: Schema.String,
+    uri: Schema.String.annotate({ description: 'The skill object.' }),
+    enabled: Schema.Boolean.annotate({ description: 'Whether it is enabled in the current conversation.' }),
+  }),
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
+});
+
+export const UpdateSkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.updateSkill'),
+    name: 'Update skill',
+    description:
+      'Changes a skill in this space: `append` adds markdown to the end of its instructions (e.g. a preference the ' +
+      'user just stated), `instructions` replaces them. A conversation it is enabled in reads the change from its ' +
+      'next turn. Skills a plugin provides cannot be changed.',
+    icon: 'ph--student--regular',
+  },
+  input: Schema.Struct({
+    key: Schema.String.annotate({ description: 'The skill key.' }),
+    append: Schema.optional(Schema.String).annotate({ description: 'Markdown to add to the end of the instructions.' }),
+    instructions: Schema.optional(Schema.String).annotate({ description: 'Markdown that replaces the instructions.' }),
+    name: Schema.optional(Schema.String),
+    description: Schema.optional(Schema.String),
+  }),
+  output: Schema.Struct({ key: Schema.String, uri: Schema.String }),
   services: [Database.Service],
 });
 
@@ -197,6 +280,30 @@ export const EnableSkills = Operation.make({
     ),
   }),
   services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
+});
+
+export const AskToEnablePlugin = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.askToEnablePlugin'),
+    name: 'Ask to enable plugin',
+    description:
+      'Asks the user to enable a plugin that is installed but not enabled, as search lists it. It does not enable the ' +
+      'plugin: it returns a `prompt` to put in your reply verbatim, which shows the user a button to enable it. A ' +
+      'message saying the plugin was enabled arrives as the next user turn; then enable its skills.',
+    icon: 'ph--plugs--regular',
+  },
+  input: Schema.Struct({
+    plugin: Schema.String.annotate({ description: "The plugin's id, as search gives it." }),
+  }),
+  output: Schema.Struct({
+    status: Schema.Literals(['requested', 'unavailable']).annotate({
+      description:
+        '`requested`: put `prompt` in your reply and wait for the user. `unavailable`: the plugin is not among the ' +
+        "host's disabled plugins (already enabled, not installed, or this host has no plugin registry).",
+    }),
+    prompt: Schema.optional(Schema.String).annotate({ description: 'The prompt to put in your reply verbatim.' }),
+  }),
+  services: [Registry.Service, Database.Service],
 });
 
 const McpConnection = Schema.Struct({

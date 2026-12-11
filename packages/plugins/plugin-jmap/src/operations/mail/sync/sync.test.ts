@@ -29,7 +29,7 @@ import { JmapOperation } from '#types';
 import { JMAP_DOMAIN, JMAP_MAIL_CONNECTOR_ID } from '../../../constants.ts';
 import { generateJmapDataset } from '../../../testing/jmap-fixtures.ts';
 import { jmapSyncTestServices, runJmapSync } from '../../../testing/sync-fixture.ts';
-import { JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
+import { JMAP_ABSENT_KEYWORD_TAGS, JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
 
 /** Reads all synced messages from a seeded mailbox's feed. */
 const queryFeedMessages = (db: Database.Database, mailbox: Mailbox.Mailbox) =>
@@ -167,6 +167,7 @@ describe('runJmapSync against a mock JMAP API', () => {
         return id ? [id] : [];
       }),
       ...Object.values(JMAP_KEYWORD_TAGS).flatMap((id) => (id ? [id] : [])),
+      ...Object.values(JMAP_ABSENT_KEYWORD_TAGS).flatMap((id) => (id ? [id] : [])),
       'important' as const,
     ]);
     const customCount = dataset.folders.filter((folder) => !folder.role).length;
@@ -892,6 +893,74 @@ describe('runJmapSync against a mock JMAP API', () => {
       )!,
     ).toString();
     expect(TagIndex.bind(tagIndex).tags(target.id)).toContain(starredUri);
+  });
+
+  test('$seen is read state both ways: unseen mail arrives unread, a remote $seen and a local read clear it', async ({
+    expect,
+  }) => {
+    const now = new Date('2026-07-16T12:00:00.000Z');
+    const base = generateJmapDataset({ count: 3, seed: 95, start: subDays(now, 6), end: subDays(now, 2) });
+    const [seenEmail, readLocally, readRemotely] = base.emails;
+    const emails = base.emails.map((email) =>
+      email.id === seenEmail.id ? { ...email, keywords: { $seen: true } } : email,
+    );
+    const { db, mailbox, connection } = await seed({ options: { syncBackDays: 14 } });
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(jmapSyncTestServices(db, { ...base, emails, state: 'state-0' })),
+      ),
+    );
+
+    const tagIndex = await EffectEx.runPromise(Database.load(mailbox.tags).pipe(Effect.provide(Database.layer(db))));
+    const feedMessages = await queryFeedMessages(db, mailbox);
+    const messageFor = (emailId: string) => {
+      const message = feedMessages.find((message) => jmapKeyIds(message).includes(emailId));
+      expect(message).toBeDefined();
+      return message as Message.Message;
+    };
+    const tags = await db.query(Filter.type(Tag.Tag)).run();
+    const unreadTag = tags.find((tag) =>
+      Obj.getMeta(tag).keys.some((key) => key.source === SystemTags.SYSTEM_TAG_SOURCE && key.id === 'unread'),
+    );
+    expect(unreadTag).toBeDefined();
+    const unreadUri = Obj.getURI(unreadTag as Tag.Tag).toString();
+    const isUnread = (emailId: string) => TagIndex.bind(tagIndex).tags(messageFor(emailId).id).includes(unreadUri);
+    expect(isUnread(seenEmail.id)).toBe(false);
+    expect(isUnread(readLocally.id)).toBe(true);
+    expect(isUnread(readRemotely.id)).toBe(true);
+
+    // One message is opened here; another is read in a different client, which the delta reports.
+    await EffectEx.runPromise(
+      SystemTags.removeTag(mailbox, [messageFor(readLocally.id)], 'unread').pipe(Effect.provide(Database.layer(db))),
+    );
+    const run2: JmapDataset = {
+      ...base,
+      emails: emails.map((email) => (email.id === readRemotely.id ? { ...email, keywords: { $seen: true } } : email)),
+      state: 'state-1',
+      changeLog: [{ sinceState: 'state-0', newState: 'state-1', updated: [readRemotely.id] }],
+    };
+    const pushed: Record<string, Record<string, unknown>>[] = [];
+    const recordingApi = Layer.effect(
+      JmapMailApi,
+      Effect.gen(function* () {
+        const inner = yield* JmapMailApi;
+        return JmapMailApi.of({
+          ...inner,
+          emailSetUpdates: (target, updates) => {
+            pushed.push(updates);
+            return inner.emailSetUpdates(target, updates);
+          },
+        });
+      }),
+    ).pipe(Layer.provide(JmapMailApi.mock(run2)));
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(Layer.mergeAll(recordingApi, ambientSyncServices(db))),
+      ),
+    );
+
+    expect(isUnread(readRemotely.id)).toBe(false);
+    expect(pushed).toEqual([{ [readLocally.id]: { 'keywords/$seen': true } }]);
   });
 
   test('the time budget never cuts a delta short, so a spent budget still applies every reconcile in one run', async ({

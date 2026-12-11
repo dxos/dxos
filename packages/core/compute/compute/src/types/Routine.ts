@@ -8,6 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import { LabelAnnotation } from '@dxos/echo/internal';
+import { Cursor } from '@dxos/link';
 
 import * as Operation from '../Operation.ts';
 import * as Instructions from './Instructions.ts';
@@ -51,11 +52,28 @@ export class Routine extends Type.makeObject<Routine>(DXN.make('org.dxos.type.ro
     spec: RoutineSpec.pipe(Schema.optional),
 
     /**
+     * Marks the routine as a pipeline: it processes the items of a source and its article shows that progress.
+     * A field rather than a property of the action, since a script routine need not be a pipeline and a
+     * pipeline need not be a script.
+     */
+    pipeline: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+
+    /**
      * Explicit membership, bi-directional with `trigger.runnable → runnable`. Required (not derived by query)
      * because the runnable may be a shared registry operation referenced by multiple automations, which would
-     * conflate triggers. MVP enforces length <= 1.
+     * conflate triggers.
      */
     triggers: Schema.Array(Ref.Ref(Trigger.Trigger)).pipe(Annotation.SetParent.set()),
+
+    /**
+     * A pipeline's position in its feed, shared by every trigger: each binds it as its runnable's `cursor` input, so
+     * the script reads from it, whichever trigger fired. Owned by the routine: `SetParent` cascades it.
+     */
+    cursor: Ref.Ref(Cursor.Cursor).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
   }).pipe(
     LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--lightning--regular', hue: 'amber' }),

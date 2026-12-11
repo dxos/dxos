@@ -286,6 +286,10 @@ const withEmptyPlugins = withPluginManager({ plugins: [] });
 
 export const Default: Story = {
   decorators: [withEmptyPlugins],
+};
+
+export const PagingTest: Story = {
+  decorators: [withEmptyPlugins],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The client identity is created before the first story renders, which can outlast the default timeout.

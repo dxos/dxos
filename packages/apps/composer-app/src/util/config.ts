@@ -22,8 +22,26 @@ export const PARAM_LOG_LEVEL = 'log';
 /**
  * `?model=scripted` swaps every language model the assistant resolves for the offline script in
  * `util/scripted-model.ts`, so the perf flow drives a whole agent loop without a provider.
+ * `?model=scripted:<scene>` names another script: `service-discovery` plays the mocked demo in
+ * `demo/service-discovery/` in code mode, against mock registries and a mock video model.
  */
 export const PARAM_MODEL = 'model';
+
+/** The scripted scenes `?model=` can name. */
+export type ScriptedScene = 'perf' | 'service-discovery';
+
+/** The scene a `?model=` value names, or `undefined` for one that names no script. */
+export const parseScriptedModel = (value: string | null): ScriptedScene | undefined => {
+  switch (value) {
+    case 'scripted':
+    case 'scripted:perf':
+      return 'perf';
+    case 'scripted:service-discovery':
+      return 'service-discovery';
+    default:
+      return undefined;
+  }
+};
 
 export const setSafeModeUrl = (on: boolean) => {
   const url = new URL(window.location.href);

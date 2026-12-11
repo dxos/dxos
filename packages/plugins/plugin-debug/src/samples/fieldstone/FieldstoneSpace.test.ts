@@ -25,7 +25,7 @@ describe('Alien Labs template', () => {
     expect(countOf('type.person')).toBe(34);
     expect(countOf('type.agent:')).toBe(4);
     expect(countOf('type.project:')).toBe(4);
-    expect(countOf('type.event')).toBe(171);
+    expect(countOf('type.event')).toBe(172);
     // 15 Alien Labs documents, 5 project artifacts, 3 architecture guides and the ECHO design document.
     expect(countOf('type.document')).toBe(24);
     // 5 Alien Labs drawings and 15 architecture diagrams.
@@ -41,7 +41,9 @@ describe('Alien Labs template', () => {
         'content'?: string | { '/': string };
         'objects'?: Array<{ '/': string }>;
       }>;
-      feeds?: Array<{ messages?: Array<{ id: string }> }>;
+      feeds?: Array<{
+        messages?: Array<{ id: string; parentMessage?: string; blocks?: Array<{ text?: string }> }>;
+      }>;
     } = JSON.parse(json);
     const ids = new Set([
       ...archive.objects.map((object) => object.id),
@@ -68,6 +70,20 @@ describe('Alien Labs template', () => {
       (object) => object['@type']?.includes('type.collection') && object.name === 'Customers',
     );
     expect(customers?.objects?.[0]?.['/']).toBe(`echo:///${result.inboxCrm.pipeline.kanban.id}`);
+
+    // The summaries of the threads behind the projects link the projects' documents.
+    const entries = (archive.feeds ?? []).flatMap((feed) => feed.messages ?? []);
+    const { threads } = result.inboxCrm;
+    const { artifacts } = result.projects;
+    for (const [thread, artifact] of [
+      [threads.meridianSecurity, artifacts.soc2Policies],
+      [threads.okapiIncident, artifacts.releaseNotes],
+      [threads.stripeBilling, artifacts.billingPlan],
+    ] as const) {
+      const newest = thread[thread.length - 1];
+      const summary = entries.find((entry) => entry.parentMessage === newest.id)?.blocks?.[0]?.text;
+      expect(summary).toContain(`](echo:///${artifact.id})`);
+    }
 
     const subject = result.inboxCrm.threads.okapiIncident[0].properties?.subject;
     expect(result.projects.tasks.cacheKeyCollision.description).toContain(subject);

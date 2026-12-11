@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
@@ -21,6 +22,7 @@ import { type Space } from '@dxos/client/echo';
 import { createEdgeIdentity } from '@dxos/client/edge';
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import { createDidFromIdentityKey } from '@dxos/credentials';
@@ -537,9 +539,15 @@ export const runClaudeEval = async <T>(
     // `Ref` decoded with no database in context carries no resolver, and the handler then dies on
     // its first `Ref` load.
     const context = await app.runPromise(
-      Effect.context<Capabilities.ProcessManagerRuntimeServices>().pipe(
-        Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service)),
-      ),
+      Effect.gen(function* () {
+        // `runScript` spawns its script through the app's process manager, under the tag a script process reads.
+        const processes = yield* Capability.get(Capabilities.ProcessManager);
+        return Context.add(
+          yield* Effect.context<Capabilities.ProcessManagerRuntimeServices | Database.Service>(),
+          Process.ManagerService,
+          processes,
+        );
+      }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
     );
 
     // Scoped to this function rather than to a fiber: the listener has to outlive every turn and go

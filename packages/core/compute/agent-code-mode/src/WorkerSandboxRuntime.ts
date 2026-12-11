@@ -11,8 +11,11 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as RpcClient from 'effect/rpc/RpcClient';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, JsonSchema, Type } from '@dxos/echo';
 import { EchoClient } from '@dxos/echo-client';
@@ -20,6 +23,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, PublicKey, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
+import { type Attachment, takeAttachments } from './attachments.ts';
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import { type Dialect, type SandboxOperation } from './Dialect.ts';
@@ -84,7 +88,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
   Effect.gen(function* () {
     const echo = new EchoClient({});
     // The worker is simply another client of the host's services — the same connection the tab makes.
-    echo.connectToService({ dataService: client, queryService: client });
+    echo.connectToService({ dataService: client, queryService: client, ...(init.feeds && { feedService: client }) });
     yield* Effect.promise(() => echo.open());
 
     // The host's registered types, rebuilt and registered here, so queries and `make` name types exactly as on the host.
@@ -160,6 +164,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
 
     const runtime = Context.make(Database.Service, { db }).pipe(
       Context.add(Operation.Service, forwardOperations(invokeDefinition)),
+      Context.add(ServiceBroker.ServiceBroker, forwardServices(client)),
     );
 
     const dialect = DIALECTS[init.dialect];
@@ -167,6 +172,9 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       // Named rather than left to fail as `undefined.bindings`, since the host chose this value.
       return yield* Effect.fail(new ModelCodeFailed({ message: `Unknown dialect: ${init.dialect}` }));
     }
+    const attach = (attachment: Attachment) => {
+      Effect.runFork(client['Sandbox.attach']({ attachment }));
+    };
     const bindings = dialect.bindings({
       runtime,
       operations,
@@ -182,8 +190,9 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       // Sent as it happens rather than batched with the result, so output survives a worker that is
       // killed for outrunning its budget; sent formatted, since a live object cannot cross the port.
       print: (...values: unknown[]) => {
-        Effect.runFork(client['Sandbox.print']({ values: values.map(formatPrinted) }));
+        Effect.runFork(client['Sandbox.print']({ values: takeAttachments(values, attach).map(formatPrinted) }));
       },
+      attach,
     });
 
     return yield* Effect.tryPromise({
@@ -193,7 +202,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       Effect.match({
         // Formatted like printed output, which is all the host does with it.
         onSuccess: (value: unknown) => ({
-          value: value === undefined ? undefined : formatPrinted(value),
+          value: value === undefined ? undefined : formatPrinted(takeAttachments([value], attach)[0]),
           failure: null,
         }),
         onFailure: (error: ModelCodeFailed) => ({ value: undefined, failure: error.message }),
@@ -284,6 +293,59 @@ const forwardOperations = (
       (error: unknown) => ({ error: error instanceof Error ? error : new Error(describe(error)) }),
     ),
 });
+
+/**
+ * The process's service broker as the worker reaches it: its listing, its search (the host's, registries included), and
+ * the services `ServiceBroker.query` found by key, each called by method name on the host. A contract the code was written against cannot be, since the worker
+ * holds no contract's schemas.
+ */
+const forwardServices = (client: SandboxClient): ServiceBroker.ServiceBroker => {
+  const list = client['Sandbox.services']().pipe(Effect.orDie);
+  return ServiceBroker.make(
+    <I, S>(requested: Context.Key<I, S>) => {
+      const tag = requested;
+      if (!Service.isDynamic(tag)) {
+        return Effect.fail(
+          new ServiceBroker.ServiceNotAvailableError(tag.key, {
+            message: `Only a service found with ServiceBroker.query('<key>') can be called in the sandbox, not ${tag.key}.`,
+          }),
+        );
+      }
+      const call = (method: string) => (payload: unknown) => {
+        const context = { key: tag.key, member: method };
+        // The host's error already appended this context to its message, and the error made here appends it again.
+        const suffix = `: ${JSON.stringify(context)}`;
+        return client['Sandbox.serviceCall']({ key: tag.key, method, payload: toWire(payload) ?? null }).pipe(
+          Effect.orDie,
+          Effect.flatMap((outcome) =>
+            outcome._tag === 'Ok'
+              ? Effect.succeed(outcome.value)
+              : Effect.fail(
+                  new Service.CallError({
+                    message: outcome.message.endsWith(suffix)
+                      ? outcome.message.slice(0, -suffix.length)
+                      : outcome.message,
+                    context,
+                  }),
+                ),
+          ),
+        );
+      };
+      const methods = Object.fromEntries(Object.keys(tag.shape.methods).map((method) => [method, call(method)]));
+      // Looked up by the requested tag, so the client comes back as the type that tag names.
+      return Effect.fromOption(
+        Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, methods]])), requested),
+      ).pipe(Effect.mapError(() => new ServiceBroker.ServiceNotAvailableError(tag.key)));
+    },
+    {
+      services: { get: list, changes: Stream.fromEffect(list) },
+      search: ({ filter, ...request }) =>
+        client['Sandbox.search']({ ...request, ...(filter !== undefined ? { filter: filter.ast } : {}) }).pipe(
+          Effect.orDie,
+        ),
+    },
+  );
+};
 
 /**
  * A tool call's input as it crosses the thread: its JSON form, which is what the host's tool path

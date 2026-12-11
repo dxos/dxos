@@ -68,7 +68,13 @@ const ServiceNodeView = ({ node, selected }: NodeViewProps) => {
         className={mx('dx-cover overflow-hidden rounded-md', selected && 'ring-2 ring-accent-text')}
         data-testid='service-graph.node'
       >
-        <ServiceCard service={service} location={service.host === hostId ? 'local' : 'remote'} requirements={false} />
+        {/* Fills the node's box, so the arrows the canvas attaches to the box's edges meet the card's border. */}
+        <ServiceCard
+          classNames='h-full'
+          service={service}
+          location={service.host === hostId ? 'local' : 'remote'}
+          requirements={false}
+        />
       </div>
     );
   }
