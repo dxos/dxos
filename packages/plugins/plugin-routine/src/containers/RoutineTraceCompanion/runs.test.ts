@@ -270,7 +270,7 @@ describe('groupIntoRuns', () => {
       stages: { id: string; kind: string; in: number; out: number; downstream: number; created?: number }[];
       items?: string[];
       outcome?: string;
-      /** More of the feed waits past this batch. */
+      /** More of the feed waits past this batch, so its end says the run continues. */
       more?: boolean;
     }) => {
       const runId = opts.pid === 'b1' ? undefined : 'b1';
@@ -278,7 +278,6 @@ describe('groupIntoRuns', () => {
         makeMessage({
           pid: opts.pid,
           runId,
-          moreBatches: opts.more,
           triggerEntityId: TRIGGER_ID,
           timestamp: opts.start,
         }),
@@ -311,6 +310,7 @@ describe('groupIntoRuns', () => {
                 triggerEntityId: TRIGGER_ID,
                 eventType: Trace.OperationEnd.key,
                 eventOutcome: opts.outcome,
+                eventContinues: opts.more,
                 timestamp: opts.start + 500,
               }),
             ]),
@@ -531,12 +531,12 @@ function makeMessage(opts: {
   pid: string;
   parentPid?: string;
   runId?: string;
-  moreBatches?: boolean;
   triggerEntityId?: EntityId;
   eventType?: string;
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
+  eventContinues?: boolean;
   /** The event's whole payload, for an event that is not an operation's start or end. */
   eventData?: unknown;
   timestamp?: number;
@@ -552,6 +552,7 @@ function makeMessage(opts: {
             outcome: opts.eventOutcome,
             ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
             ...(opts.eventError && { error: opts.eventError }),
+            ...(opts.eventContinues && { continues: true }),
           }
         : { key: 'test' },
   } as Trace.Event;
@@ -560,7 +561,6 @@ function makeMessage(opts: {
       pid: opts.pid,
       parentPid: opts.parentPid,
       runId: opts.runId,
-      moreBatches: opts.moreBatches,
       trigger: opts.triggerEntityId ? makeRef(opts.triggerEntityId) : undefined,
     },
     isEphemeral: false,

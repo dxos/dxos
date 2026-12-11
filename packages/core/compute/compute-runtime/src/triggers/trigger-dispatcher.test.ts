@@ -276,6 +276,20 @@ const registerOperation = (operation: Operation.Definition.Any) =>
     return record;
   });
 
+/** The trace meta of each trigger invocation's start, in the order they were written. */
+const invocationStarts = (trace: readonly Trace.Message[]) =>
+  trace
+    .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
+    .map((message) => message.meta);
+
+/** Whether each invocation's end says its run continues, by the invocation's pid. */
+const continuesByPid = (trace: readonly Trace.Message[]) =>
+  new Map(
+    trace
+      .flatMap((message) => Trace.flatten(message))
+      .flatMap((event) => (Trace.isOfType(Trace.OperationEnd, event) ? [[event.meta.pid, event.data.continues]] : [])),
+  );
+
 describe('TriggerDispatcher', () => {
   describe('Time Control', () => {
     it.effect(
@@ -1083,12 +1097,6 @@ describe('TriggerDispatcher', () => {
       }, Effect.provide(TestLayer())),
     );
 
-    /** The trace meta of each trigger invocation's start, in the order they were written. */
-    const invocationStarts = (trace: readonly Trace.Message[]) =>
-      trace
-        .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
-        .map((message) => message.meta);
-
     // A catch-up's batches trace as one run: the first carries no `runId`, so its pid is the run's id, and
     // every later batch, of the same page or of the ticks that follow while pages come back full, names it.
     const catchUpTrace: Trace.Message[] = [];
@@ -1139,7 +1147,7 @@ describe('TriggerDispatcher', () => {
     // The feed here ends on a full page: the look-ahead still knows that page is the last.
     const backfillTrace: Trace.Message[] = [];
     it.effect(
-      'a catch-up batch marks that more batches follow it, except the last',
+      'a catch-up batch ends saying its run continues, except the last',
       Effect.fnUntraced(
         function* ({ expect }) {
           const feed = yield* Database.add(Feed.make());
@@ -1158,9 +1166,10 @@ describe('TriggerDispatcher', () => {
           const dispatcher = yield* TriggerDispatcher;
           yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], untilExhausted: true });
           const [first, last] = invocationStarts(backfillTrace);
-          expect(first.moreBatches).toBe(true);
           expect(last.runId).toBe(first.pid);
-          expect(last.moreBatches).toBeUndefined();
+          const continues = continuesByPid(backfillTrace);
+          expect(continues.get(first.pid)).toBe(true);
+          expect(continues.get(last.pid)).toBeUndefined();
         },
         Effect.provide(TestLayer({ traceSink: { write: (message) => backfillTrace.push(message) } })),
       ),
@@ -1868,6 +1877,12 @@ describe('TriggerDispatcher', () => {
             expect(retry.pid).not.toBe(first.pid);
             expect(retry.runId).toBe(first.pid);
           }
+          // Every invocation that asked to run again ends saying so; the one that finished does not.
+          const continues = continuesByPid(traced);
+          expect(starts.map(({ pid }) => continues.get(pid))).toEqual([
+            ...starts.slice(0, -1).map(() => true),
+            undefined,
+          ]);
         },
         Effect.provide(TestLayer({ traceSink: { write: (message) => traced.push(message) } })),
       ),

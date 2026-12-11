@@ -142,12 +142,6 @@ export const Meta = Schema.Struct({
    */
   runId: Schema.optional(Schema.String),
 
-  /**
-   * Set on an invocation of a feed trigger's catch-up when more of the feed waits past its batch, so a reader shows
-   * the run as still going between batches. Absent on the last batch and on an invocation that is no catch-up.
-   */
-  moreBatches: Schema.optional(Schema.Boolean),
-
   processName: Schema.optional(Schema.String),
 
   /**
@@ -540,6 +534,11 @@ export const OperationEnd = EventType('operation.end', {
      * Lets consumers match on the error kind (e.g. a run-again yield) without parsing the message.
      */
     errorCode: Schema.optional(Schema.String),
+    /**
+     * Another invocation continues the run after this one: set when the operation asked to run again, and when its
+     * dispatcher has more of the same run to deliver (the next batch of a feed trigger's catch-up).
+     */
+    continues: Schema.optional(Schema.Boolean),
   }),
   isEphemeral: false,
 });

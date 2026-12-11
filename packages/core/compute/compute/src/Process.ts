@@ -433,6 +433,12 @@ export interface SpawnOptions {
    */
   readonly traceMeta?: Trace.Meta;
 
+  /**
+   * The spawner continues this process's run in another invocation after it, so its successful end says the run
+   * continues (`Trace.OperationEnd.continues`), as an end that asks to run again does.
+   */
+  readonly continues?: boolean;
+
   readonly environment?: Environment;
 
   /**

@@ -3,6 +3,7 @@
 //
 
 import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
 
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
@@ -87,3 +88,17 @@ export const createProcessTraceService = (
     }
   },
 });
+
+/** Whether the spawner continues this process's run in another invocation (`Process.SpawnOptions.continues`). */
+export const Continues: Context.Reference<boolean> = Context.Reference<boolean>('@dxos/compute-runtime/Continues', {
+  defaultValue: () => false,
+});
+
+/** Writes an operation's end, saying the run continues when the operation asked to run again or its spawner goes on. */
+export const writeOperationEnd = (
+  data: Trace.PayloadType<typeof Trace.OperationEnd>,
+): Effect.Effect<void, never, Trace.TraceService> =>
+  Effect.gen(function* () {
+    const continues = data.outcome === 'success' ? yield* Continues : data.errorCode === Process.RUN_AGAIN_ERROR_CODE;
+    yield* Trace.write(Trace.OperationEnd, continues ? { ...data, continues } : data);
+  });

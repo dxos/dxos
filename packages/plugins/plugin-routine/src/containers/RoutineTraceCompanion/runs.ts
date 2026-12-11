@@ -159,9 +159,9 @@ export const groupIntoRuns = (
     const duration = lastTimestamp - startedAt;
 
     // Determine status from OperationEnd events. Precedence: failure beats incomplete beats success.
-    // A `RunAgainError` (Operation.runAgain) is recorded as a failure tagged with the run-again error
-    // code, but the run will be re-invoked — surface it as `incomplete`, neither success nor hard failure.
-    // Fall back to the legacy message for events persisted before `errorCode` existed.
+    // An end that says another invocation continues the run (`continues`: a run-again request, or a catch-up batch
+    // with more of the feed behind it) leaves the run `incomplete` while it is the latest. Ends written before
+    // `continues` existed say run-again by error code, or by the legacy message before `errorCode` existed.
     const isRunAgain = (data: { errorCode?: string; error?: string }): boolean =>
       data.errorCode === Process.RUN_AGAIN_ERROR_CODE ||
       (data.errorCode === undefined && data.error === Process.RUN_AGAIN_MESSAGE);
@@ -181,13 +181,13 @@ export const groupIntoRuns = (
     let status: RunStatus = 'pending';
     for (const evt of allEvents) {
       if (Trace.isOfType(Trace.OperationEnd, evt)) {
-        if (evt.data.outcome === 'failure') {
-          if (isRunAgain(evt.data)) {
-            if (evt.meta.pid === latestInvocation || latestInvocation === undefined) {
-              status = 'incomplete';
-            }
-            continue;
+        if (evt.data.continues === true || (evt.data.outcome === 'failure' && isRunAgain(evt.data))) {
+          if (evt.meta.pid === latestInvocation || latestInvocation === undefined) {
+            status = 'incomplete';
           }
+          continue;
+        }
+        if (evt.data.outcome === 'failure') {
           status = 'failure';
           break;
         }
@@ -199,11 +199,6 @@ export const groupIntoRuns = (
     // An invocation that ended says nothing about one beside it that is still running.
     if (status === 'success' && open.size > 0) {
       status = 'pending';
-    }
-    // A catch-up batch that ended with more of the feed behind it leaves the run to its next batch, as a run-again
-    // ending does.
-    if (status === 'success' && allEvents.some((evt) => evt.meta.pid === latestInvocation && evt.meta.moreBatches)) {
-      status = 'incomplete';
     }
 
     // Grab the conversation ref from any message in this run that has one.

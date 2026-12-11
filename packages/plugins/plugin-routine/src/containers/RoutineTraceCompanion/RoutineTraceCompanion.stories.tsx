@@ -45,7 +45,6 @@ const event = (type: string, offset: number, data: unknown = { key: 'summarize' 
 const runMessage = (opts: {
   pid: string;
   runId?: string;
-  moreBatches?: boolean;
   trigger: Ref.Ref<Trigger.Trigger>;
   events: Trace.Event[];
   processName?: string;
@@ -54,7 +53,6 @@ const runMessage = (opts: {
     meta: {
       pid: opts.pid,
       runId: opts.runId,
-      moreBatches: opts.moreBatches,
       processName: opts.processName,
       trigger: opts.trigger,
     },
@@ -149,8 +147,8 @@ const passed = (batch: number) => Math.floor(batch / 4);
 
 /**
  * A feed trigger catching up on a mailbox, as the dispatcher runs it: one process per batch, each after the first
- * carrying the first one's pid as `runId`, each reporting the stages of its own batch and all but the last marked
- * as having more batches behind it. Then one new message, a run of its own, which reports one item through the stages.
+ * carrying the first one's pid as `runId`, each reporting the stages of its own batch and all but the last ending
+ * with the run continuing. Then one new message, a run of its own, which reports one item through the stages.
  */
 const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
   const stages = (batch: number) => [
@@ -158,17 +156,20 @@ const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
     { id: 'file', kind: 'map', in: passed(batch), out: passed(batch), downstream: 1, created: passed(batch) },
     { id: 'Tasks', kind: 'sink', in: passed(batch), out: passed(batch), downstream: 0 },
   ];
-  const invocation = (pid: string, runId: string | undefined, start: number, batch: number, moreBatches?: boolean) =>
+  const invocation = (pid: string, runId: string | undefined, start: number, batch: number, continues?: boolean) =>
     runMessage({
       pid,
       runId,
-      moreBatches,
       trigger,
       processName: 'triage-mail',
       events: [
         event(Trace.OperationStart.key, start),
         ...stages(batch).map((stage) => event(Trace.PipelineStage.key, start + 5_000, stage)),
-        event(Trace.OperationEnd.key, start + 6_000, { key: 'triage', outcome: 'success' }),
+        event(Trace.OperationEnd.key, start + 6_000, {
+          key: 'triage',
+          outcome: 'success',
+          ...(continues && { continues }),
+        }),
       ],
     });
   return [
