@@ -9,6 +9,8 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
 import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
+import * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
+import * as MeetingEvents from '@dxos/plugin-meeting/MeetingEvents';
 import { trim } from '@dxos/util';
 
 import { TldrawNamespace } from './src/namespace.ts';
@@ -53,6 +55,16 @@ const config: Plugin.PluginConfig = Plugin.config({
         environments: ['browser', 'tauri'],
       },
       () => import('./src/capabilities/drawing-variant.ts', { with: { type: 'module-url' } }),
+    ),
+    // Browser-only: the tab is a React component.
+    Capability.lazyModule(
+      'meeting-tab',
+      {
+        provides: [MeetingCapabilities.Tab],
+        activatesOn: MeetingEvents.Start,
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/meeting-tab.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'plugin-asset',

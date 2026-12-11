@@ -39,7 +39,7 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
         }
       }
 
-      const serviceContainer = new ServiceContainer({}, env.DATA_SERVICE, env.QUEUE_SERVICE, env.FUNCTIONS_AI_SERVICE);
+      const serviceContainer = new ServiceContainer({}, env.DATA_SERVICE, env.QUEUE_SERVICE, env.AI_SERVICE);
       // The bridged in-process rpc clients live for the duration of a single invocation.
       const serviceScope = Effect.runSync(Scope.make());
       try {
@@ -47,7 +47,7 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
           serviceContainer,
           contextSpaceId: spaceId as SpaceId | undefined,
           serviceScope,
-          accessTokenService: env.ACCESS_TOKEN_SERVICE,
+          accessTokenService: env.CREDENTIALS_SERVICE,
         });
 
         return EdgeResponse.success(await invokeFunction(func, context, request));

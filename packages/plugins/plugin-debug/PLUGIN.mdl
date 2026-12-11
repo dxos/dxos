@@ -551,6 +551,83 @@ test QA-10: Ride Check — spec, diagram, deploy, edit a feature card, redeploy
       expect: the verdict reads MAYBE with "Gusts up to N km/h" and a highlighted Gusts row
 ```
 
+```mdl
+test QA-11: Availability Poll — plan from the spec, ship by milestone, change a requirement, revalidate
+  desc: |
+    The Availability Poll template as the development loop at the spec and feature level. The space holds a finished
+    spec staged as four milestones, its feature map, the flight options spec its last feature owns, design docs and
+    drawings, and no tasks. The reader asks the project's chat to plan a milestone, delegates the tasks it files and
+    watches the Gantt chart and the feature cards, tries each milestone's build and reads its review, then changes a
+    requirement and watches its card fail and recover. Time zones, daylight-saving time and flight options stay
+    planned. Recorded by autocue/availability-poll.mjs.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists, on a fresh profile, talking to an EDGE whose AI and sandbox services serve the chosen model
+    - plugin-debug, Code and Sandbox are enabled (dev-only defaults); Illustrator and Canvas are on by default
+  steps:
+    - name: Create a space from the Availability Poll template
+      do: Add a space and pick the "Availability Poll" template.
+      expect: the space opens with the "Availability Poll" project in the navtree
+    - name: Open the feature map
+      do: Open the project's Specs tab and switch it to the map.
+      expect: eight planned cards, "Create a poll" to "Flight options", and an empty Tasks tab
+    - name: Open the spec
+      do: Select "Heat map and best slot", then switch the Specs tab to the spec's text.
+      expect: the feature's requirements in the companion, and the spec's text with every feature embedded, the Milestones table's rows M-1 to M-4 and scenarios T-1 to T-3
+    - name: Open the flight options spec
+      do: Select "Flight options" and show its subfeatures on the map.
+      expect: the feature's own level, with four planned subfeatures from the flight options spec
+    - name: Plan M-1 from the spec
+      do: In the project's chat, ask the agent to plan M-1 from the spec.
+      expect: a milestone "M-1" with one task per feature, linked to "Create a poll", "Mark availability" and "Heat map and best slot", and a last task that checks M-1
+    - name: Delegate M-1
+      do: On Tasks, tick M-1's tasks and delegate them to the agent.
+      expect: the Gantt chart opens with a lane for each task
+    - name: Watch M-1 ship
+      do: Wait for M-1's tasks.
+      expect: each feature turns prototype as its task runs it in the sandbox; once T-1 passes there, the Worker is deployed, the three M-1 features are operational, and the check task records the Worker URL and T-1's checks
+    - name: Try M-1 locally
+      do: Pull M-1's code from the sandbox, serve it here with `wrangler dev` and run T-1 against it.
+      expect: T-1 passes, and the plain New poll page and the T-1 poll open in a window over the app
+    - name: Read the M-1 review
+      do: Open the review the check recorded in the Spec companion's Review view.
+      expect: a verdict for each requirement of M-1's features and for T-1
+    - name: Accept M-1
+      do: On Tasks, set each M-1 task in review to Done.
+      expect: every M-1 task done
+    - name: Plan and delegate M-2
+      do: Ask the chat to plan M-2, then delegate its tasks.
+      expect: a milestone "M-2" with its tasks linked to "New poll page" and "Poll page", and the Gantt chart running them
+    - name: Watch M-2 ship
+      do: Wait for M-2's tasks.
+      expect: "New poll page" and "Poll page" operational, with T-2's lines checked against both pages before the deploy
+    - name: Try M-2 locally
+      do: Serve M-2's code here and run T-1 against it.
+      expect: T-1 passes, and both pages open laid out to the Interface rules, with the poll's accent on its grids
+    - name: Read the M-2 review
+      do: Open the M-2 review in the Review view.
+      expect: a verdict for each requirement of M-2's features and for T-2
+    - name: Accept M-2
+      do: Set each M-2 task in review to Done.
+      expect: every M-2 task done
+    - name: Change the accent colour
+      do: On "Poll page", change F-5.7 so the accent is the theme's pink token, `--color-pink-bg`, in place of `--color-accent-bg`.
+      expect: the card and the spec show the new F-5.7
+    - name: Revalidate
+      do: Ask the chat to revalidate "Poll page".
+      expect: the feature turns failing and one fix task is filed
+    - name: Ship the fix
+      do: Delegate the fix task and wait for it, then accept it.
+      expect: T-2 passes in the sandbox, the Worker is redeployed, "Poll page" is operational again, and the fix task is accepted
+    - name: Try the fix locally
+      do: Serve the fixed code here and open the T-1 poll.
+      expect: T-1 passes, and the marked cells, the heat map and the best cell's outline are pink
+    - name: Hold on the feature map
+      do: Open the Specs tab, then the Structure companion's Board.
+      expect: five operational features, and "Time zones", "Daylight-saving time" and "Flight options" planned
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -684,4 +761,72 @@ decision D-14: Messages are spread over half an hour each, between two hours and
   why: A feed's cursor sits at or before its newest processed message, and a classifier reads only mail created after it, so backdated samples added to a processed mailbox were silently skipped.
   rejected:
     - Resetting the feed's cursor, which would make every pipeline on the feed reprocess the mail it already handled.
+```
+
+```mdl
+decision D-15: [QA-11] demos the development loop with the Availability Poll template: the spec is finished and no task exists, the agent plans each milestone from it, the delegated tasks run on the Gantt chart, and feature status is the validation the reader follows, including a requirement change that fails and recovers.
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: Specs and features are where a person works; tasks are where the agent works, so the take plans from the spec instead of seeding tasks.
+  rejected: Showing spec-review verdicts in the spec viewer, which reads a review only from a local checkout while the agent's code lives in its sandbox.
+```
+
+```mdl
+decision D-16: [QA-11] checks one scenario per milestone, plans one task per feature and a check task, sets each feature prototype as its task deploys it, and shows the showcase and a person accepting the tasks. Amends [D-15].
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: The first take ran 80 minutes with no feature moving until each milestone's last task; a short take can be re-recorded and tried by others, and the showcase shows what was deployed.
+  rejected: Opening the Worker in the take, which a Cloudflare challenge can block on the recording machine.
+```
+
+```mdl
+decision D-17: [QA-11] has the agent check each task and scenario on `wrangler dev` in its sandbox, exposed as a preview, and deploy only once the milestone's scenario passes; the take opens the preview on the scenario's poll instead of a showcase. Amends [D-16].
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: A local check is faster than a deploy per task, and the preview is served from the sandbox, so the take shows the running poll without the bot challenge a temporary account's `workers.dev` host can raise.
+  rejected: A showcase slide of the checks, which shows a table about the poll rather than the poll.
+```
+
+```mdl
+decision D-18: [QA-11] does not open the Worker: the take shows the spec, the tasks, the Gantt chart and the feature statuses, and a published cut edits a clip of the working poll in. The agent still checks on `wrangler dev` in its sandbox before it deploys. Amends [D-17].
+  date: 2026-11-04
+  by: user:wittjosiah
+  affects: [QA-11]
+  why: The take is about working with a project and its spec. The sandbox's preview host does not resolve on EDGE preview, and a temporary account's `workers.dev` host raises a bot challenge on the recording machine.
+  rejected: Serving the preview through the sandbox service's path, which breaks the poll page's absolute `/api` paths.
+```
+
+```mdl
+decision D-19: [QA-11] follows the template spec's four milestones: M-2 is the page design, so the take ships "New poll page" and "Poll page" and checks T-2 against both, and the requirement it changes is F-5.7, the Poll page's accent, from the theme's accent to pink. Time zones, daylight-saving time and flight options stay planned. Amends [D-15].
+  date: 2026-11-06
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: The template's spec gave the page design a milestone of its own and the accent a requirement of its own, so each milestone looks different on screen and a one-line change recolours the page.
+  rejected: Changing F-3.2's tie-break, whose effect shows only as a different best slot in a table.
+```
+
+```mdl
+decision D-20: [QA-11] tries each milestone on the recording machine: the take pulls the agent's code from its sandbox, serves it with `wrangler dev`, runs the milestone's scenario against it in a terminal window and opens its pages in a browser window, both drawn over the app; then it opens the spec review the check recorded before the person signs off. Amends [D-18].
+  date: 2026-11-18
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: The code is the agent's and runs anywhere; serving it locally shows the working poll in the take itself, without EDGE preview's sandbox host or a `workers.dev` bot challenge, and the review's verdicts show what the check covered.
+  rejected: A clip of the working poll edited in after the take, which every re-recording would have to redo by hand.
+```
+
+```mdl
+decision D-21: [QA-11] ends on the Specs tab's Structure Board, where the take shows the feature map; the project has no Features tab. Amends [D-20].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-11]
+  why: The step named a tab that does not exist, so a person running QA-11 by hand could not follow it.
 ```

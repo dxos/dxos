@@ -105,6 +105,16 @@ export const operationHandler: Maker<typeof Capabilities.OperationHandler> = Cap
 );
 
 /**
+ * Module maker contributing a {@link Capabilities.DurableOperation}. Only EDGE hosts a contributed process, so the
+ * module loads in `workerd` alone.
+ */
+export const durableOperation: Maker<typeof Capabilities.DurableOperation> = Capability$.moduleMaker(
+  'DurableOperation',
+  Capabilities.DurableOperation,
+  { activatesOn: ActivationEvents.Startup, environments: ['workerd'] },
+);
+
+/**
  * Module maker contributing a {@link Capabilities.ServiceProvider}.
  *
  * The process manager builds its service stack from the providers present at boot and adds any

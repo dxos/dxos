@@ -187,7 +187,7 @@ component PipelinePanel
     pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
     source?: string          # the feed's name, or that of the object that holds it
     total?: number           # items in the feed, processed or not; absent without a feed trigger
-    outputs?: number         # items the sink committed, over all runs
+    outputs?: number         # items the sink committed, since the latest pass over the whole feed began
 ```
 
 ```mdl
@@ -404,8 +404,11 @@ feat F-7: Pipeline State
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
              trace, and its error, read from the operation that failed.
   req F-7.5: Processed is the feed's items at or before the pipeline's position, the `max` of the routine's
-             Cursor, shown out of all the feed's items; outputs is the sum, over the runs, of the items the sink
-             committed; a stage's created count is what its `pipeline.stage` event carries.
+             Cursor, shown out of all the feed's items. The stage counts and outputs are summed over the runs since
+             the latest pass over the whole feed began: the newest run whose Cursor started at the feed's start (its
+             `pipeline.source` event), and every run after it. Without such a run (runs from before hosts wrote it), a
+             stage shows the latest run's counts and outputs sum all runs. A stage's created count is what its
+             `pipeline.stage` event carries.
   req F-7.6:
     when: the pipeline has a feed trigger
     then: a Reset action clears the cursor of every trigger the routine has and the routine's Cursor, so the
@@ -449,7 +452,8 @@ feat F-8: Article Tabs
 feat F-9: Run History
 
   req F-9.1: The runs companion lists the routine's runs from the space's trace feed, newest first, one row per
-             run with its start, its status and its duration; a run-again chain is one run.
+             run with its start, its status and its duration; a run-again chain is one run, and so is a feed
+             trigger's catch-up, whose stage counts are the sum of its batches.
   req F-9.2:
     when: a run recorded no end, no live process belongs to it, and it has been silent for longer than three
           times the median duration of the routine's finished runs, and never less than five minutes
@@ -926,6 +930,36 @@ decision D-37: A run that fails leaves `max` past the last page it finished, not
   affects: [F-7.9]
   why: The per-page advance is what keeps a failed run from asking the model about the same messages again.
   rejected: [rolling `max` back on failure — it would undo the reason for advancing per page]
+```
+
+```mdl
+decision D-38: The trigger dispatcher stamps every batch of a feed trigger's catch-up with the pid of its first invocation as `runId`, from a full page until the page that comes back short, a failed batch, or a moved cursor; the run sums each stage's counts across its invocations, except one that ran again, which counts only while it is the latest.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A 5,397-message catch-up traced as 54 runs, and the pipeline view showed the newest, an empty batch, as In 0 / Out 0. Only the dispatcher knows which invocations belong to one catch-up, since the feed batch is not persisted in the trace.
+  rejected: [grouping in the reader by trigger and time — the trace does not say where a catch-up ends]
+```
+
+```mdl
+decision D-39: A catch-up batch with more of the feed behind it carries `continues` on its trace meta, which the dispatcher sets at spawn, so the process writes it on every message without reading it. A run-again request says the same by its `operation.end`'s error code. The dispatcher keeps one continuation per trigger for both, and a run whose latest invocation ended in success under `continues`, or asked to run again, reads Incomplete. The dispatcher reads one item past each page to know whether more follow, so a feed that ends on a full page still ends the run. Fills in [D-38].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A batch ends in plain success, unlike a run-again ending, so without a mark a catch-up read Success for the seconds between ticks and then grew again. The dispatcher knows it at spawn, and trace meta is what the process manager stamps on every message from the spawn, so neither the operation nor its end needs to know.
+  rejected: [`continues` on `operation.end`, which the process wrote from a context entry — the process had to read what only its spawner knows; treating a full page as more to come — a feed that ends on a full page would leave the run Incomplete for good]
+```
+
+```mdl
+decision D-40: The script host writes a `pipeline.source` event as each run ends, failed or not, with where the routine's Cursor stood as the run began and as it ended. The pipeline article sums stage counts and outputs from the newest run that began at the feed's start, so a reset, a first run and a run that follows one that failed before saving all start the counts over. The Cursor and ResetRoutine are unchanged.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.5]
+  why: The article showed one run's counts, so a catch-up read as its last batch, and summing every run would count a replay twice. The template pipelines read and advance the Cursor themselves, so only the host sees every pipeline's range.
+  rejected: [reporting the range from `Source.feed` — deprecated, and no template pipeline calls it; a reset marker on the Cursor — the user preferred to leave the Cursor and ResetRoutine unchanged]
 ```
 
 

@@ -166,6 +166,8 @@ export type Options = {
   /** The calling invocation, which a call through the router names as its parent. */
   readonly pid?: string;
   readonly idSeed?: PluginProtocol.IdSeed;
+  /** What each call through `host` carries from the invocation. */
+  readonly context?: PluginProtocol.InvocationContext;
 };
 
 /** Sends one call of `contract`: a member and its payload out, the result's JSON text back. */
@@ -202,6 +204,7 @@ const send = (contract: Service.AnyContract, broker: ServiceBroker.ServiceBroker
     Effect.tryPromise({
       try: () =>
         host.call(contract.key, member, payload, {
+          ...RequestContext.contextFor(options.context, options.spaceId, options.spaceId),
           spaceId: options.spaceId,
           conversation: options.conversation,
           parentPid: options.pid,

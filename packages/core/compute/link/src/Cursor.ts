@@ -64,6 +64,18 @@ export const ExternalSpec = Schema.Struct({
    * a no-op without a feed lookup. Cleared whenever the token advances (see {@link writeSyncState}).
    */
   deltaIds: Schema.Array(Schema.String).pipe(Schema.optional),
+  /**
+   * Messages left in the backward window, as a provider counted them and less those committed since, for the
+   * `syncBackDays` and filter the window was resolved with (unset for the defaults). A provider that can only
+   * estimate a window's size counts it once; later runs read the count back. See {@link readBacklog}.
+   * The count may overstate what is left, never understate it: it drives a progress total, and an exact count
+   * would repeat every skip rule the fetch pipeline applies. It is cleared when backfill completes.
+   */
+  backlog: Schema.Struct({
+    count: Schema.Number,
+    syncBackDays: Schema.Number.pipe(Schema.optional),
+    filter: Schema.String.pipe(Schema.optional),
+  }).pipe(Schema.optional),
 });
 export type ExternalSpec = Schema.Schema.Type<typeof ExternalSpec>;
 
@@ -271,6 +283,49 @@ export const readTagHeads = (cursor: ExternalCursor): readonly string[] | undefi
 
 /** Reads the foreign ids the delta past the current token has already handled (see {@link ExternalSpec}). */
 export const readDeltaIds = (cursor: ExternalCursor): readonly string[] => cursor.spec.deltaIds ?? [];
+
+/** The window settings a backlog count holds for. */
+export type BacklogScope = { syncBackDays?: number; filter?: string };
+
+/**
+ * The backward window's remaining size as recorded by {@link writeBacklog}, or undefined when none was
+ * recorded or it was counted under another `syncBackDays` (which moves the horizon) or filter.
+ */
+export const readBacklog = (cursor: ExternalCursor, { syncBackDays, filter }: BacklogScope): number | undefined => {
+  const backlog = cursor.spec.backlog;
+  return backlog && backlog.syncBackDays === syncBackDays && backlog.filter === filter ? backlog.count : undefined;
+};
+
+/**
+ * Records the backward window's remaining size, or clears it (`undefined`) once backfill completes. Returns false
+ * when the cursor's stored type predates the field (on EDGE, a plugin bundle published before it), which rejects
+ * the write: the count is only progress bookkeeping, so the caller carries on and the next run counts again.
+ */
+export const writeBacklog = (
+  cursor: ExternalCursor,
+  backlog: ({ count: number } & BacklogScope) | undefined,
+): boolean => {
+  try {
+    Obj.update(cursor, (cursor) => {
+      if (cursor.spec.kind !== 'external') {
+        return;
+      }
+      cursor.spec.backlog = backlog
+        ? {
+            count: Math.max(0, backlog.count),
+            ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
+            ...(backlog.filter !== undefined ? { filter: backlog.filter } : {}),
+          }
+        : undefined;
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return false;
+    }
+    throw error;
+  }
+};
 
 /**
  * Advances the delta token and the tag-reconciliation base **together**, in one `Obj.update`.

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import { EID, EntityId, PublicKey, SpaceId } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { Config } from '@dxos/react-client';
@@ -61,6 +62,9 @@ const seededMedia: MediaService.MediaState = {
   speaking: false,
 };
 
+/** The seeded call's room: an object in a space, as a meeting's or a channel's call is. */
+export const STORY_ROOM_ID: string = EID.make({ spaceId: SpaceId.random(), entityId: EntityId.random() });
+
 /** Builds a mock participant. */
 export const makeUser = (
   id: string,
@@ -69,6 +73,7 @@ export const makeUser = (
 ): UserState => ({
   id,
   name,
+  identityKey: PublicKey.random().toHex(),
   raisedHand: opts.raisedHand,
   tracks: opts.tracks ?? { audioEnabled: true, videoEnabled: true },
 });
@@ -79,7 +84,7 @@ export const makeCallState = (
   users: UserState[],
   media?: Partial<MediaService.MediaState>,
 ): GlobalState => ({
-  call: { roomId: 'story-room', joined: true, self, users },
+  call: { roomId: STORY_ROOM_ID, joined: true, self, users },
   media: { ...seededMedia, ...media },
   tracks: { pulledAudioTracks: {}, pulledVideoStreams: {} },
 });

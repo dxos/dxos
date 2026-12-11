@@ -22,7 +22,7 @@ import { Meeting } from '#types';
 
 import reply from '../operations/reply.ts';
 import * as Addressing from '../process/Addressing.ts';
-import { SESSION_KEY_SOURCE, ensureSession } from '../process/meeting-session.ts';
+import * as MeetingSession from '../process/MeetingSession.ts';
 import { AgentStatusTracker } from './agent-status-tracker.ts';
 import { AgentWatcher } from './agent-watcher.ts';
 import * as AgentActivity from './AgentActivity.ts';
@@ -170,7 +170,7 @@ describe('AgentWatcher', () => {
       yield* Database.flush();
 
       // The first hand-off makes the session, as the participant process does.
-      const session = yield* ensureSession(meeting);
+      const session = yield* MeetingSession.ensureSession(meeting);
       const first = yield* handOff(session, 'Kai, what time is it?');
       yield* Effect.promise(() => expect.poll(() => working.length, { timeout: 5_000 }).toBe(1));
 
@@ -198,7 +198,7 @@ describe('AgentWatcher', () => {
     'announces nothing for the turns a session took before the watch began',
     Effect.fnUntraced(function* (_) {
       const { meeting } = yield* makeMeeting;
-      const session = yield* ensureSession(meeting);
+      const session = yield* MeetingSession.ensureSession(meeting);
       const earlier = new Date(Date.now() - 3_600_000).toISOString();
       yield* handOff(session, 'Kai, what time is it?', earlier);
 
@@ -219,7 +219,7 @@ describe('AgentWatcher', () => {
       const makeSession = Effect.gen(function* () {
         const feed = yield* Database.add(TrajectoryStore.makeFeed());
         return Agent.makeSession({
-          [Obj.Meta]: { keys: [{ source: SESSION_KEY_SOURCE, id: meeting.id }] },
+          [Obj.Meta]: { keys: [{ source: MeetingSession.SESSION_KEY_SOURCE, id: meeting.id }] },
           feed: Ref.make(feed),
         });
       });
@@ -333,7 +333,7 @@ describe('AgentStatus', () => {
     'follows a watched meeting: listening, working on a hand-off, listening on the reply, and nothing for history',
     Effect.fnUntraced(function* (_) {
       const { meeting } = yield* makeMeeting;
-      const session = yield* ensureSession(meeting);
+      const session = yield* MeetingSession.ensureSession(meeting);
       // A turn taken and never answered an hour ago: the watch must not find the agent still working on it.
       yield* handOff(session, 'Kai, what time is it?', new Date(Date.now() - 3_600_000).toISOString());
 

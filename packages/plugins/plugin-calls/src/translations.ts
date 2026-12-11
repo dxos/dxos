@@ -27,6 +27,8 @@ export const translations = [
         'self-name.label': '{{name}} (You)',
 
         'icon-pin.label': 'Pin video',
+        'go-to-participant.label': 'Go to',
+        'follow-participant.label': 'Follow',
         'icon-unpin.label': 'Unpin video',
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',

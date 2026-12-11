@@ -25,7 +25,7 @@ import { DraftMessage, Event, Message } from '@dxos/types';
 import { AI_ACTION_ICON } from '@dxos/ui-types';
 import { kebabize } from '@dxos/util';
 
-import { createSyncProgressKey, withPendingSyncMonitor } from '#sync';
+import { createSyncProgressKey } from '#sync';
 import { Calendar, DraftEvent, InboxOperation, Mailbox, SystemTags } from '#types';
 
 import { ATTACHMENT_NODE_TYPE, type AttachmentRef } from '../attachment-ref.ts';
@@ -527,8 +527,7 @@ export default Capability.makeModule(
             return [
               {
                 id: 'sync',
-                data: () =>
-                  withPendingSyncMonitor(mailbox, Option.getOrUndefined(progressRegistry), Binding.sync(mailbox)),
+                data: () => Binding.sync(mailbox),
                 properties: {
                   label: ['sync-mailbox.label', { ns: InboxNamespace.key }],
                   icon: isSyncing ? 'ph--spinner-gap--regular' : 'ph--arrows-clockwise--regular',

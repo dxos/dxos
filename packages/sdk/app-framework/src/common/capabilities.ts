@@ -291,6 +291,15 @@ export const OperationHandler = Capability$.make<OperationHandlerSet.OperationHa
   'org.dxos.app-framework.capability.operationHandler',
 );
 
+/**
+ * A durable operation (`Operation.Durable`) a plugin contributes, which a host spawns as a process by its key. On EDGE
+ * each process runs in a Durable Object facet of the plugin's bundle.
+ * @category Capability
+ */
+export const DurableOperation = Capability$.make<Operation.Durable.Any>()(
+  'org.dxos.app-framework.capability.durableOperation',
+);
+
 /** A service a host serves to a plugin's operations: every method takes and returns plain data. */
 export type HostServiceProxy = Readonly<Record<string, (...args: readonly unknown[]) => Effect.Effect<unknown, Error>>>;
 

@@ -149,9 +149,6 @@
       "path": "../plugin-graph"
     },
     {
-      "path": "../plugin-illustrator"
-    },
-    {
       "path": "../plugin-preview"
     },
     {
@@ -159,9 +156,6 @@
     },
     {
       "path": "../plugin-testing"
-    },
-    {
-      "path": "../plugin-tldraw"
     }
   ]
 }

@@ -7,22 +7,15 @@
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as FetchHttpClient from 'effect/http/FetchHttpClient';
-import * as HttpClient from 'effect/http/HttpClient';
-import * as HttpClientRequest from 'effect/http/HttpClientRequest';
-import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import type * as Rpc from 'effect/rpc/Rpc';
 import * as RpcClient from 'effect/rpc/RpcClient';
-import type * as RpcGroup from 'effect/rpc/RpcGroup';
-import * as RpcSerialization from 'effect/rpc/RpcSerialization';
 import * as Schema from 'effect/Schema';
-import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
-import { ProcessNotFoundError, type RemoteProcessManager } from '@dxos/compute-runtime';
+import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import { handOffWorkingSet } from '@dxos/compute-runtime';
 import { ProcessProtocolCodec, RemoteProcessHandle } from '@dxos/compute-runtime/remote-process';
 import * as Agent from '@dxos/compute/Agent';
@@ -30,15 +23,18 @@ import type * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, Feed, Obj, Ref, Type } from '@dxos/echo';
+import * as HostProcessManager from '@dxos/edge-compute/host-process-manager';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
 import { type SpaceId, URI } from '@dxos/keys';
 import { ErrorCodec, type PluginProtocol } from '@dxos/protocols';
 import { ContentBlock } from '@dxos/types';
 
 //
-// The bundle's `Agent.Service`: every verb is served by the EDGE process that hosts the invocation's session
-// (`PluginProtocol.AgentSession`), and the bundle only encodes the verb and resolves what it answers in its own space
-// database (EDGE spec `org.dxos.edge.agent-service-bridge`).
+// The bundle's `Agent.Service`: every session verb is served by the EDGE process that hosts the invocation's session
+// (`PluginProtocol.AgentService`), and process control by EDGE's process manager (EDGE spec D-24, D-26); the bundle
+// only encodes the verb and resolves what it answers in its own space database (spec
+// `org.dxos.edge.agent-service-bridge`).
 //
 
 export class AgentSessionError extends BaseError.extend('AgentSessionError', 'The agent session failed') {}
@@ -52,30 +48,34 @@ const decodeThread = Schema.decodeUnknownSync(Trajectory.ThreadId);
  */
 export const make = ({
   session,
+  processes,
   spaceId,
   database,
   refreshWorkingSet,
 }: {
-  session: PluginProtocol.AgentSession;
+  session: PluginProtocol.AgentService;
+  /** EDGE's process manager in the invocation's space; without it the verbs that drive processes die. */
+  processes: Capabilities.HostServiceProxy | undefined;
   spaceId: SpaceId;
   database: Context.Context<Database.Service>;
   /** Brings the invocation's documents up to date with what the session's host wrote (as after a nested call). */
   refreshWorkingSet?: () => Promise<void>;
 }): Agent.ServiceApi => {
   const registry = Registry.make();
-  const control = makeControl(session);
+  // A host that serves no process manager answers every control verb with a defect.
+  const control = HostProcessManager.makeControl(processes ?? {});
   const { db } = Context.get(database, Database.Service);
 
   /** Runs a verb on the session target; a failure keeps `NoCurrentSessionError`'s type and dies otherwise. */
-  const call = <Verb extends PluginProtocol.AgentVerb>(
+  const call = <Verb extends PluginProtocol.AgentSessionVerb>(
     verb: Verb,
     args: PluginProtocol.AgentVerbs[Verb]['args'],
   ): Effect.Effect<PluginProtocol.AgentVerbs[Verb]['result'], Agent.NoCurrentSessionError> =>
     Effect.tryPromise({
       try: () =>
         HANDOFF_VERBS.has(verb)
-          ? handOffWorkingSet(db, refreshWorkingSet, () => session.call(verb, args))
-          : session.call(verb, args),
+          ? handOffWorkingSet(db, refreshWorkingSet, () => session[verb](...args))
+          : session[verb](...args),
       catch: (cause) => new AgentSessionError({ cause, context: { verb } }),
     }).pipe(
       Effect.orDie,
@@ -87,8 +87,65 @@ export const make = ({
     );
 
   /** {@link call} for a verb that cannot fail on the session's own terms. */
-  const run = <Verb extends PluginProtocol.AgentVerb>(verb: Verb, args: PluginProtocol.AgentVerbs[Verb]['args']) =>
-    call(verb, args).pipe(Effect.orDie);
+  const run = <Verb extends PluginProtocol.AgentSessionVerb>(
+    verb: Verb,
+    args: PluginProtocol.AgentVerbs[Verb]['args'],
+  ) => call(verb, args).pipe(Effect.orDie);
+
+  /** Runs `effect` with the working set handed over around it, as a verb that exchanges ECHO state does. */
+  const handOff = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.flatMap(
+      Effect.promise(() => handOffWorkingSet(db, refreshWorkingSet, () => EffectEx.runPromise(Effect.exit(effect)))),
+      (exit) => exit,
+    );
+
+  /**
+   * The live process of the caller's session, which serves its control RPCs (`Agent.SessionControlRpcs`): what
+   * `enqueueMessage` and `setAlarm` reach through the process manager's `rpc` (EDGE spec D-26).
+   */
+  const sessionControl = <A>(
+    use: (client: RpcClient.RpcClient<Agent.SessionControlRpc>) => Effect.Effect<A>,
+  ): Effect.Effect<A, Agent.NoCurrentSessionError> =>
+    call('currentSession', []).pipe(
+      Effect.flatMap((uri) => run('sessionProcess', [uri])),
+      Effect.flatMap((info) =>
+        info === null
+          ? Effect.fail(new Agent.NoCurrentSessionError())
+          : control
+              .makeRpcClient({ spaceId, pid: Process.ID.make(info.pid), group: Agent.SessionControlRpcs })
+              .pipe(Effect.flatMap(use), Effect.scoped),
+      ),
+    );
+
+  /**
+   * The annotations a spawn carries for the caller, as `Agent.spawn` stamps them locally: the process works for the
+   * caller's session, its agent and thread, over what the caller passed.
+   */
+  const stampSpawn = (options: Agent.SpawnOptions | undefined): Effect.Effect<Annotation.Dictionary> =>
+    Effect.gen(function* () {
+      const session =
+        options?.session !== undefined
+          ? String(options.session)
+          : yield* call('currentSession', []).pipe(
+              Effect.map((uri): string | undefined => uri),
+              Effect.catchTag('NoCurrentSessionError', () => Effect.succeed(undefined)),
+            );
+      const agent = yield* run('currentAgent', []);
+      const thread = options?.thread ?? (yield* run('currentThread', []));
+      return Annotation.buildDictionary((dictionary) => {
+        Object.assign(dictionary, spawnAnnotations(options));
+        if (session !== undefined) {
+          Annotation.setDictionary(dictionary, Process.TargetAnnotation, URI.make(session));
+          Annotation.setDictionary(dictionary, Process.SessionAnnotation, URI.make(session));
+          if (agent !== null) {
+            Annotation.setDictionary(dictionary, Process.AgentAnnotation, URI.make(agent));
+          }
+        }
+        if (thread !== null) {
+          Annotation.setDictionary(dictionary, Process.ThreadAnnotation, decodeThread(thread));
+        }
+      });
+    });
 
   /**
    * Loads what a verb named. An object that is missing dies: the host just named it. One of another type is not the
@@ -180,13 +237,10 @@ export const make = ({
     ),
 
     enqueueMessage: ({ content: blocks }) =>
-      content(blocks).pipe(
-        Effect.flatMap((encoded) => call('enqueueMessage', [encoded])),
-        Effect.asVoid,
-      ),
+      handOff(sessionControl((client) => client.enqueueMessage({ content: [...blocks] }).pipe(Effect.orDie))),
 
     setAlarm: ({ at, message }) =>
-      call('setAlarm', [DateTime.formatIso(DateTime.toUtc(at)), message]).pipe(Effect.asVoid),
+      sessionControl((client) => client.setAlarm({ at: DateTime.toUtc(at), message }).pipe(Effect.orDie)),
 
     listSessions: (options) =>
       run('listSessions', [options?.agent !== undefined ? { agent: String(options.agent) } : {}]).pipe(
@@ -199,27 +253,23 @@ export const make = ({
       definition: Operation.Durable<I, O, any, Rpcs>,
       options?: Agent.SpawnOptions,
     ): Effect.Effect<Process.Process<I, O, Rpcs>> =>
-      run('spawn', [
-        ProcessProtocolCodec.toSpawnRequest({
-          key: definition.key,
-          ...(options?.name !== undefined ? { name: options.name } : {}),
-          ...(options?.parentProcessId !== undefined ? { parentPid: options.parentProcessId } : {}),
-          ...(options?.environment !== undefined ? { environment: options.environment } : {}),
-          annotations: spawnAnnotations(options),
-        }),
-        {
-          ...(options?.session !== undefined ? { session: String(options.session) } : {}),
-          ...(options?.thread !== undefined ? { thread: options.thread } : {}),
-        },
-      ]).pipe(
+      // EDGE spawns into the invocation's space, as a top-level process: the parent is the caller's session.
+      stampSpawn(options).pipe(
+        Effect.flatMap((annotations) =>
+          handOff(
+            control.spawn({
+              spaceId,
+              key: definition.key,
+              ...(options?.name !== undefined ? { name: options.name } : {}),
+              ...(options?.environment?.conversation !== undefined
+                ? { environment: { conversation: options.environment.conversation } }
+                : {}),
+              annotations,
+            }),
+          ),
+        ),
         Effect.map((info) =>
-          RemoteProcessHandle.RemoteProcessHandle.makeSync({
-            info: ProcessProtocolCodec.decodeSnapshot(info),
-            control,
-            spaceId,
-            definition,
-            registry,
-          }),
+          RemoteProcessHandle.RemoteProcessHandle.makeSync({ info, control, spaceId, definition, registry }),
         ),
       ),
 
@@ -275,91 +325,10 @@ const toError = (failure: PluginProtocol.Failure): Agent.NoCurrentSessionError |
       });
 
 /**
- * `RemoteProcessManager.Control` over the session target, for the handles of the processes a verb names. Spawning
- * and listing go through `Agent.spawn` and `Agent.listSessions`, which stamp the caller's session.
- */
-const makeControl = (session: PluginProtocol.AgentSession): RemoteProcessManager.Control => {
-  const process = <Op extends PluginProtocol.AgentProcessOp>(
-    request: PluginProtocol.AgentProcessRequests[Op]['request'] & { readonly op: Op },
-  ): Effect.Effect<PluginProtocol.AgentProcessRequests[Op]['result']> =>
-    Effect.tryPromise({
-      try: () => session.process(request),
-      catch: (cause) => new AgentSessionError({ cause, context: { op: request.op } }),
-    }).pipe(
-      Effect.flatMap((result) =>
-        result.ok
-          ? Effect.succeed(result.value)
-          : Effect.fail(
-              result.error.name === 'ProcessNotFoundError'
-                ? new ProcessNotFoundError({ message: result.error.message })
-                : toError(result.error),
-            ),
-      ),
-      Effect.orDie,
-    );
-
-  return {
-    spawn: () => Effect.die(new Error('A bundle spawns through Agent.spawn.')),
-    list: () => Effect.die(new Error('A bundle lists sessions through Agent.listSessions.')),
-    status: ({ spaceId, pid }) =>
-      process({ op: 'status', spaceId, pid }).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
-    submitInput: ({ spaceId, pid, input, idempotencyKey }) =>
-      process({
-        op: 'submitInput',
-        spaceId,
-        pid,
-        input,
-        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
-      }).pipe(Effect.asVoid),
-    terminate: ({ spaceId, pid, idempotencyKey }) =>
-      process({ op: 'terminate', spaceId, pid, ...(idempotencyKey !== undefined ? { idempotencyKey } : {}) }).pipe(
-        Effect.asVoid,
-      ),
-    readEvents: ({ spaceId, pid, cursor }) =>
-      process({ op: 'readEvents', spaceId, pid, cursor }).pipe(
-        Effect.map((page): RemoteProcessManager.EventPage => ({
-          events: page.events.map(ProcessProtocolCodec.decodeEvent),
-          cursor: page.cursor,
-          truncated: page.truncated,
-          snapshot: ProcessProtocolCodec.decodeSnapshot(page.info),
-        })),
-      ),
-    makeRpcClient: <Rpcs extends Rpc.Any>({
-      spaceId,
-      pid,
-      group,
-    }: RemoteProcessManager.ProcessTarget & { readonly group: RpcGroup.RpcGroup<Rpcs> }): Effect.Effect<
-      RpcClient.RpcClient<Rpcs>,
-      never,
-      Scope.Scope
-    > =>
-      // The process serves its group as effect-rpc over HTTP; the target forwards each request to that endpoint, so
-      // the URL only has to parse.
-      Effect.gen(function* () {
-        const httpClient = (yield* HttpClient.HttpClient).pipe(
-          HttpClient.mapRequest(HttpClientRequest.setUrl(PROCESS_RPC_URL)),
-          // The fetch client reads `Fetch` as each request runs, in the caller's fiber, so it is provided per request.
-          HttpClient.transform((response) =>
-            Effect.provideService(response, FetchHttpClient.Fetch, (input, init) => {
-              // Workers RPC cannot carry an `AbortSignal`, so the request crosses to the target without the one the
-              // client sets: an aborted call stops waiting here, while the process finishes the request it received.
-              const { signal: _signal, ...rest } = init ?? {};
-              return session.processRpc(spaceId, pid, new Request(input, rest));
-            }),
-          ),
-        );
-        return yield* RpcClient.make(group).pipe(
-          Effect.provideServiceEffect(RpcClient.Protocol, RpcClient.makeProtocolHttp(httpClient)),
-        );
-      }).pipe(Effect.provide(RpcHttpLayer), Effect.orDie),
-  };
-};
-
-/**
  * The verbs that exchange ECHO state with the host: they send refs or content it reads, or answer URIs the bundle
  * resolves. Each hands the working set over around the call, as a nested call does; the rest skip that round trip.
  */
-const HANDOFF_VERBS: ReadonlySet<PluginProtocol.AgentVerb> = new Set<PluginProtocol.AgentVerb>([
+const HANDOFF_VERBS: ReadonlySet<PluginProtocol.AgentSessionVerb> = new Set<PluginProtocol.AgentSessionVerb>([
   'open',
   'getContext',
   'addContext',
@@ -367,15 +336,7 @@ const HANDOFF_VERBS: ReadonlySet<PluginProtocol.AgentVerb> = new Set<PluginProto
   'currentSession',
   'currentFeed',
   'currentAgent',
-  'enqueueMessage',
   'listSessions',
   'listAgents',
-  'spawn',
   'delegate',
 ]);
-
-/** Where a process RPC request is addressed; the session target, not the URL, routes it. */
-const PROCESS_RPC_URL = 'https://process.invalid/rpc';
-
-/** The HTTP client and NDJSON serialization a process's RPC client runs on; each call provides the process's fetch. */
-const RpcHttpLayer = Layer.provideMerge(FetchHttpClient.layer, RpcSerialization.layerNdjson);

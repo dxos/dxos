@@ -128,6 +128,7 @@ const toJsonData = (run: RoutineRun) => ({
   duration: run.duration,
   status: run.status,
   ...(run.conversation && { conversation: run.conversation.uri }),
+  ...(run.stages && { stages: run.stages }),
   events: run.events.map((evt) => ({
     type: evt.type,
     timestamp: new Date(evt.timestamp).toISOString(),

@@ -8,6 +8,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -15,6 +16,7 @@ import * as Stream from 'effect/Stream';
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import { handOffWorkingSet } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
@@ -25,7 +27,7 @@ import { BaseError } from '@dxos/errors';
 import { DXN, EntityId, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ErrorCodec } from '@dxos/protocols';
-import type { PluginProtocol } from '@dxos/protocols';
+import type { EdgeFunctionEnv, PluginProtocol } from '@dxos/protocols';
 
 import * as Output from './Output.ts';
 import * as RequestContext from './RequestContext.ts';
@@ -121,6 +123,14 @@ const makeCallProxy = (key: string, host: PluginProtocol.ServiceHost): Capabilit
     },
   );
 
+/** EDGE's process manager among `services`, as each of its methods one call to EDGE; absent where EDGE serves none. */
+export const processManagerHost = (
+  services: PluginProtocol.HostServices | undefined,
+): Capabilities.HostServiceProxy | undefined =>
+  services?.descriptors.some(({ key }) => key === HostProcessManager.PROCESS_MANAGER_HOST_KEY)
+    ? makeCallProxy(HostProcessManager.PROCESS_MANAGER_HOST_KEY, services.host)
+    : undefined;
+
 /**
  * Adapters every bundle gets, after its own (so a plugin's adapter under the same service wins): EDGE's process control
  * as `Process.ManagerService`, so an operation drives processes through `@dxos/compute` alone.
@@ -165,6 +175,42 @@ export const providers = (
   });
 };
 
+/**
+ * The broker's services for one space and conversation, as an invocation's {@link PluginProtocol.HostServices}: what a
+ * process's facet, which holds no invocation, serves its operations.
+ */
+export const bind = async (
+  broker: PluginProtocol.ServiceBrokerHost,
+  options: PluginProtocol.ServiceBrokerOptions,
+): Promise<PluginProtocol.HostServices> => ({
+  descriptors: await broker.services(),
+  host: { call: (service, method, args) => broker.call(service, method, args, options) },
+});
+
+/** `CREDENTIALS_SERVICE`, which serves every space, as the service of one: each request names it (EDGE spec D-27). */
+export const credentials = (
+  service: EdgeFunctionEnv.AccessTokenService,
+  spaceId: string,
+): EdgeFunctionEnv.AccessTokenService => ({
+  getAccessToken: (ctx, request) => service.getAccessToken(ctx, { ...request, spaceId }),
+});
+
+/**
+ * The broker as EDGE's contract router: a member's call is one broker call of the contract's key with the payload's
+ * JSON text as its argument, and the result's JSON text as its value (EDGE spec D-14).
+ */
+export const contracts = (broker: PluginProtocol.ServiceBrokerHost): PluginProtocol.ContractHost => ({
+  call: async (service, member, payload, options) => {
+    const result = await broker.call(service, member, [payload], options);
+    if (!result.ok) {
+      return result;
+    }
+    return typeof result.value === 'string'
+      ? { ok: true, value: result.value }
+      : { ok: false, error: { code: 'failed', message: `${service} answered ${member} with no JSON text.` } };
+  },
+});
+
 /** The bare key EDGE routes by (`org.example.op`). */
 const bareKey = (key: string): string => (DXN.isDXN(key) ? DXN.getName(key) : key);
 
@@ -182,6 +228,8 @@ export type OperationsOptions = {
   /** The invocation's pid, every nested invocation's parent. */
   readonly pid: string;
   readonly idSeed: PluginProtocol.IdSeed | undefined;
+  /** What each call through `host` carries from the invocation; a process's facet has none. */
+  readonly context?: PluginProtocol.InvocationContext;
   /**
    * Brings the invocation's documents up to date with EDGE (`ServiceContainer.refreshWorkingSet`). Called when a
    * nested call to another invocation returns, since this invocation's data plane is pull-only and would otherwise
@@ -203,6 +251,7 @@ export const makeOperations = ({
   conversation,
   pid,
   idSeed,
+  context,
   refreshWorkingSet,
 }: OperationsOptions): Operation.OperationService => {
   const local = (op: Operation.Definition.Any): Handler | undefined => {
@@ -216,8 +265,10 @@ export const makeOperations = ({
         new Error(`${String(op.meta.key)} is not an operation of this plugin, and EDGE serves no others.`),
       );
     }
-    const nested = {
-      ...((options?.spaceId ?? spaceId) === undefined ? {} : { spaceId: options?.spaceId ?? spaceId }),
+    const target = options?.spaceId ?? spaceId;
+    const nested: PluginProtocol.OperationOptions = {
+      ...RequestContext.contextFor(context, spaceId, target),
+      ...(target === undefined ? {} : { spaceId: target }),
       ...((options?.conversation ?? conversation) === undefined
         ? {}
         : { conversation: options?.conversation ?? conversation }),
@@ -399,4 +450,54 @@ const collectEntities = (value: unknown, seen = new WeakSet<object>()): Entity.U
     return [];
   }
   return Object.values(value).flatMap((entry) => collectEntities(entry, seen));
+};
+
+/**
+ * A process's handler set: `local` first, then every other key through EDGE's router (`env.COMPUTE`), as an
+ * invocation's {@link makeOperations} reaches it. Resolved optimistically, since asking EDGE whether a plugin serves
+ * the key would cost an RPC per lookup; a key none serves fails the invocation there.
+ */
+export type OperationHostOptions = Pick<OperationsOptions, 'spaceId' | 'pid' | 'refreshWorkingSet'>;
+
+export const withOperationHost = (
+  local: OperationHandlerSet.OperationHandlerSet,
+  host: PluginProtocol.OperationHost,
+  options: OperationHostOptions,
+): OperationHandlerSet.OperationHandlerSet => ({
+  [OperationHandlerSet.TypeId]: OperationHandlerSet.TypeId,
+  definitions: () => local.definitions(),
+  getHandlers: () => local.getHandlers(),
+  handlers: local.handlers,
+  getHandlerFor: async (key) => (await local.getHandlerFor(key)) ?? remoteHandler(bareKey(key), host, options),
+});
+
+/** Runs `key` on EDGE with the calling process's database, which holds the entities its input refers to. */
+const remoteHandler = (
+  key: string,
+  host: PluginProtocol.OperationHost,
+  { spaceId, pid, refreshWorkingSet }: OperationHostOptions,
+): Handler => {
+  // Named by the caller's key, which only EDGE resolves; permissive schemas, since the caller holds the real definition
+  // and validates against it.
+  const meta = { key: DXN.make(key) };
+  const definition = Operation.make({ input: Schema.Unknown, output: Schema.Unknown, meta });
+  return Operation.withHandler(definition, (input) =>
+    Effect.flatMap(
+      Effect.all([Effect.serviceOption(Database.Service), Effect.serviceOption(Process.EnvironmentService)]),
+      ([database, environment]) =>
+        makeOperations({
+          // No local handlers, so nothing is built from the broker.
+          broker: ServiceBroker.empty,
+          database: Option.isSome(database) ? databaseOrUndefined(() => database.value.db) : undefined,
+          handlers: [],
+          host,
+          spaceId,
+          // The calling process's conversation, so the operation runs in the session the process works for.
+          conversation: Option.getOrUndefined(environment)?.conversation,
+          pid,
+          idSeed: undefined,
+          ...(refreshWorkingSet === undefined ? {} : { refreshWorkingSet }),
+        }).invoke(definition, input),
+    ),
+  );
 };

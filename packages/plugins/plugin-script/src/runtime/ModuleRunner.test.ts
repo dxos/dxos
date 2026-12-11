@@ -178,6 +178,12 @@ const takeStages = (): (string | number)[][] =>
     // A stage's created count follows its in and out only where the stage reported one.
     .map((stage) => [stage.id, stage.in, stage.out, ...(stage.created !== undefined ? [stage.created] : [])]);
 
+/** The Cursor ranges written since the last {@link takeStages} or {@link takeItems}, as `[from, to]`. */
+const ranges = (): string[][] =>
+  traced
+    .flatMap(Trace.flatten)
+    .flatMap((event) => (Trace.isOfType(Trace.PipelineSource, event) ? [[event.data.from, event.data.to]] : []));
+
 /** The item events written since the last call, as `[item, stage, status]`. */
 const takeItems = (): string[][] =>
   traced
@@ -817,6 +823,9 @@ console.log('unreachable');`),
         takeStages();
         const first = yield* run(FILE_FOLLOW_UPS, { cursor: Ref.make(cursor) });
         expect(first.error).toBeUndefined();
+        // The host writes how far the run moved the Cursor, though the script advances it itself.
+        const afterFirst = cursor.max;
+        expect(ranges()).toEqual([['', afterFirst]]);
         expect(takeStages()).toEqual([
           ['asks-a-question', 2, 1],
           ['not-filed', 1, 1],
@@ -835,6 +844,7 @@ console.log('unreachable');`),
         const second = yield* run(FILE_FOLLOW_UPS, { cursor: Ref.make(cursor) });
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
+        expect(ranges()).toEqual([[afterFirst, cursor.max]]);
         // The second run reads only the message that arrived since the first.
         expect(takeStages()).toEqual([
           ['asks-a-question', 1, 1],

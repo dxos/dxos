@@ -12,6 +12,7 @@ export const translations = [
       [TldrawNamespace.key]: {
         'plugin.name': 'tldraw',
         'settings.hover-tools.label': 'Auto hide controls',
+        'whiteboard.label': 'Whiteboard',
       },
     },
   },

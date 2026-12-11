@@ -13,7 +13,6 @@ export {
   type SessionProcessOptions,
   makeInputMessage,
 } from './session-process.ts';
-export { type SessionControlRpc, SessionControlRpcs } from './session-control.ts';
 export { type Delegation, type DelegationStrategy } from './delegation-strategy.ts';
 export {
   type AgentDelegationPlan,

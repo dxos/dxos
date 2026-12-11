@@ -40,7 +40,7 @@ export interface DataPlane {
 export type LoadOptions = {
   /** Serves the bundle's `DATA_SERVICE`; without it a space-scoped invocation is refused, as on a host with no data bindings. */
   readonly dataPlane?: DataPlane;
-  /** Serves the bundle's `TYPE_REGISTRY`, standing in for EDGE's registry of published types. */
+  /** Resolves the types of the bundle's `REGISTRY`, standing in for EDGE's registry; it lists no types or skills. */
   readonly typeRegistry?: PluginProtocol.TypeRegistry;
   /** Serves `scope.operations`, standing in for EDGE's router to other plugins' operations. */
   readonly operations?: PluginProtocol.OperationHost;
@@ -123,7 +123,9 @@ export class QueueService extends WorkerEntrypoint {
   }
 }
 
-export class TypeRegistry extends WorkerEntrypoint {
+export class Registry extends WorkerEntrypoint {
+  listTypes() { return []; }
+  listSkills() { return { skills: [], operations: [] }; }
   async resolveType(typename, version) {
     const response = await this.env.TYPE_PLANE.fetch('http://type-plane/', { method: 'POST', body: JSON.stringify({ typename, version }) });
     const body = await response.json();
@@ -153,8 +155,8 @@ export class Unavailable extends WorkerEntrypoint {
 const bindings = (env) => ({
   ...(env.DATA_SERVICE === undefined
     ? {}
-    : { DATA_SERVICE: env.DATA_SERVICE, QUEUE_SERVICE: env.QUEUE_SERVICE, FUNCTIONS_AI_SERVICE: env.FUNCTIONS_AI_SERVICE }),
-  ...(env.TYPE_REGISTRY === undefined ? {} : { TYPE_REGISTRY: env.TYPE_REGISTRY }),
+    : { DATA_SERVICE: env.DATA_SERVICE, QUEUE_SERVICE: env.QUEUE_SERVICE, AI_SERVICE: env.AI_SERVICE }),
+  ...(env.REGISTRY === undefined ? {} : { REGISTRY: env.REGISTRY }),
 });
 
 const load = (env, id, mainModule, main) =>
@@ -239,13 +241,13 @@ export const loadBundle = async (
             DATA_PLANE: (request: Request) => serveDataPlane(dataPlane, request),
             DATA_SERVICE: { name: LOADER_HOST_NAME, entrypoint: 'DataService' },
             QUEUE_SERVICE: { name: LOADER_HOST_NAME, entrypoint: 'QueueService' },
-            FUNCTIONS_AI_SERVICE: { name: LOADER_HOST_NAME, entrypoint: 'Unavailable' },
+            AI_SERVICE: { name: LOADER_HOST_NAME, entrypoint: 'Unavailable' },
           }
         : {}),
       ...(typeRegistry
         ? {
             TYPE_PLANE: (request: Request) => serveTypeRegistry(typeRegistry, request),
-            TYPE_REGISTRY: { name: LOADER_HOST_NAME, entrypoint: 'TypeRegistry' },
+            REGISTRY: { name: LOADER_HOST_NAME, entrypoint: 'Registry' },
           }
         : {}),
       ...(operations ? { OPERATION_PLANE: (request: Request) => serveOperations(operations, request) } : {}),
@@ -319,7 +321,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Answers one relayed `DATA_SERVICE` call; the arguments are checked, since they cross a JSON boundary. */
-/** Answers the loader host's `TypeRegistry` entrypoint from Node; an unknown type is `null` on the wire. */
+/** Answers the loader host's `Registry.resolveType` from Node; an unknown type is `null` on the wire. */
 const serveTypeRegistry = async (registry: PluginProtocol.TypeRegistry, request: Request): Promise<Response> => {
   try {
     const body: unknown = JSON.parse(await request.text());

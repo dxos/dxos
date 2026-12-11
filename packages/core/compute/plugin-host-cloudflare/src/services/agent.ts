@@ -21,17 +21,19 @@ const { HostContext } = EdgeServices;
  */
 export const agent = Service.provide(Agent.Service, {
   lifecycle: 'application',
-  requires: [Database.Service, HostContext.AgentSession, HostContext.Space],
+  requires: [Database.Service, HostContext.AgentService, HostContext.Space],
   make: () =>
     Layer.effect(
       Agent.Service,
       Effect.gen(function* () {
         const database = yield* Effect.context<Database.Service>();
-        const session = yield* HostContext.AgentSession;
+        const session = yield* HostContext.AgentService;
         const { spaceId } = yield* HostContext.Space;
         const refresh = yield* Effect.serviceOption(HostContext.WorkingSetRefresh);
+        const processes = yield* Effect.serviceOption(HostContext.ProcessManagerHost);
         return AgentSession.make({
           session,
+          processes: Option.getOrUndefined(processes),
           spaceId,
           database,
           refreshWorkingSet: Option.getOrUndefined(refresh)?.refresh,

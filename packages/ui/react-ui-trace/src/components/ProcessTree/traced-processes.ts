@@ -109,9 +109,7 @@ export const processesFromTrace = (
             timestamp: event.timestamp,
             outcome: event.data.outcome,
             error: event.data.error,
-            runAgain:
-              event.data.errorCode === Process.RUN_AGAIN_ERROR_CODE ||
-              (event.data.errorCode === undefined && event.data.error === Process.RUN_AGAIN_MESSAGE),
+            runAgain: isRunAgain(event.data),
           };
         }
       } else if (Trace.isOfType(Process.ExitedEvent, event)) {
@@ -130,6 +128,100 @@ export const processesFromTrace = (
   }
 
   return keepRecent(processes, historyLimit);
+};
+
+/** Ends written before `errorCode` existed say run-again by their message. */
+const isRunAgain = (data: Pick<Trace.PayloadType<typeof Trace.OperationEnd>, 'error' | 'errorCode'>): boolean =>
+  data.errorCode === Process.RUN_AGAIN_ERROR_CODE ||
+  (data.errorCode === undefined && data.error === Process.RUN_AGAIN_MESSAGE);
+
+/** One invocation of a run that spans several: a feed catch-up's batches, or `Operation.runAgain()` continuations. */
+export type ProcessRun = {
+  /** Pid of the run's first invocation (`Trace.Meta.runId`). */
+  runId: string;
+  /** Its latest end said another invocation carries the run on. */
+  continues: boolean;
+};
+
+/**
+ * The invocations of every run in the trace that spans several, by pid. An invocation the run has not
+ * reached yet is not in the trace, so a first invocation counts once its end says the run continues.
+ */
+export const runsFromTrace = (messages: readonly Trace.Message[]): Map<string, ProcessRun> => {
+  const runIds = new Map<string, string>();
+  const ends = new Map<string, { timestamp: number; continues: boolean }>();
+  for (const message of messages) {
+    const pid = message.meta.pid;
+    if (pid === undefined) {
+      continue;
+    }
+    // A first invocation's messages carry no `runId`: its own pid is the run's.
+    if (message.meta.runId !== undefined) {
+      runIds.set(pid, message.meta.runId);
+    } else if (!runIds.has(pid)) {
+      runIds.set(pid, pid);
+    }
+    for (const event of message.events) {
+      if (Trace.isOfType(Trace.OperationEnd, event)) {
+        const previous = ends.get(pid);
+        if (previous === undefined || event.timestamp >= previous.timestamp) {
+          ends.set(pid, {
+            timestamp: event.timestamp,
+            continues: event.data.outcome === 'success' ? message.meta.continues === true : isRunAgain(event.data),
+          });
+        }
+      }
+    }
+  }
+
+  const sizes = new Map<string, number>();
+  for (const runId of runIds.values()) {
+    sizes.set(runId, (sizes.get(runId) ?? 0) + 1);
+  }
+  const runs = new Map<string, ProcessRun>();
+  for (const [pid, runId] of runIds) {
+    const continues = ends.get(pid)?.continues ?? false;
+    if ((sizes.get(runId) ?? 0) > 1 || continues) {
+      runs.set(pid, { runId, continues });
+    }
+  }
+  return runs;
+};
+
+export type RunSummary = {
+  state: Process.State;
+  startedAt: number;
+  /** Absent while the run goes on. */
+  completedAt?: number;
+};
+
+/**
+ * A run's state across its invocations. It runs while any invocation does, and between invocations while the
+ * latest to end said another carries it on; once over, any failure fails it.
+ */
+export const summarizeRun = (
+  invocations: readonly Process.Process[],
+  runs: ReadonlyMap<string, ProcessRun>,
+): RunSummary => {
+  const startedAt = Math.min(...invocations.map((process) => process.startedAt));
+  const ended = invocations.filter((process) => Process.isExited(process.state));
+  const latest = ended.reduce<Process.Process | undefined>(
+    (current, process) =>
+      current === undefined ||
+      Option.getOrElse(process.completedAt, () => 0) > Option.getOrElse(current.completedAt, () => 0)
+        ? process
+        : current,
+    undefined,
+  );
+  if (ended.length < invocations.length || (latest !== undefined && runs.get(latest.pid)?.continues === true)) {
+    return { state: Process.State.RUNNING, startedAt };
+  }
+  const state = invocations.some((process) => process.state === Process.State.FAILED)
+    ? Process.State.FAILED
+    : invocations.some((process) => process.state === Process.State.TERMINATED)
+      ? Process.State.TERMINATED
+      : Process.State.SUCCEEDED;
+  return { state, startedAt, completedAt: latest && Option.getOrElse(latest.completedAt, () => startedAt) };
 };
 
 const toProcess = (

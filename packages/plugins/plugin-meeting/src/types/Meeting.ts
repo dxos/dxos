@@ -43,6 +43,12 @@ export class Meeting extends Type.makeObject<Meeting>(DXN.make('org.dxos.type.me
      * feed/queue event synced from the calendar — relation endpoints require live db objects.
      */
     event: Ref.Ref(Event.Event).pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+
+    /**
+     * Objects other plugins' tabs made for this meeting (e.g. a whiteboard); each tab finds its own by type.
+     * An array rather than a map keyed by tab, so two peers attaching at once both keep theirs.
+     */
+    attachments: Schema.Array(Ref.Ref(Obj.Unknown)).pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--handshake--regular', hue: 'yellow' }),

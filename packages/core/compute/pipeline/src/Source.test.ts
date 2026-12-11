@@ -207,4 +207,42 @@ describe('Source.feed', () => {
     expect(read).toBe(7);
     expect(result.read).toBe(7);
   });
+
+  test('withRange reports how far each run moved its Cursor, failed or not', async ({ expect }) => {
+    const position = makePosition();
+    const ranges: Source.Range[] = [];
+    /** A script run that moves the Cursor to `max`, as one that calls `Cursor.advance` does, and may then fail. */
+    const script = (input: unknown, { max, fail = false }: { max?: string; fail?: boolean } = {}) =>
+      provide(
+        Source.withRange(
+          input,
+          Effect.gen(function* () {
+            if (max !== undefined) {
+              Obj.update(position, (position) => {
+                position.max = max;
+              });
+            }
+            if (fail) {
+              return yield* Effect.fail('failed');
+            }
+          }),
+        ).pipe(Effect.provideService(Source.Reporter, (range) => Effect.sync(() => void ranges.push(range)))),
+      );
+    const input = { cursor: Ref.make(position) };
+
+    await script(input, { max: 'a' });
+    await script(input, { max: 'b' });
+    await expect(script(input, { fail: true })).rejects.toThrow();
+    await provide(Source.reset(position));
+    await script(input, { max: 'c' });
+    // A run whose input binds no Cursor reports nothing.
+    await script({}, { max: 'd' });
+
+    expect(ranges).toEqual([
+      { cursor: position.id, from: Feed.START, to: 'a' },
+      { cursor: position.id, from: 'a', to: 'b' },
+      { cursor: position.id, from: 'b', to: 'b' },
+      { cursor: position.id, from: Feed.START, to: 'c' },
+    ]);
+  });
 });

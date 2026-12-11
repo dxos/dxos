@@ -16,7 +16,7 @@ import { useObject, useQuery } from '@dxos/echo-react';
 import { type PipelineView } from '#components';
 
 import { pipelineState } from '../../util/index.ts';
-import { type RoutineRun } from '../RoutineTraceCompanion/runs.ts';
+import { type RoutineRun, pipelineStages, sinceReplay } from '../RoutineTraceCompanion/runs.ts';
 import { useRoutineRuns } from '../RoutineTraceCompanion/useRoutineRuns.ts';
 
 /** A pipeline's state, derived from its action, its trigger and its runs in the trace feed. */
@@ -39,12 +39,13 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
     deployed: trigger?.enabled === true,
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
-  const outputs = useMemo(() => committed(runs), [runs]);
+  // Counted since the latest pass over the whole feed began, so a reset starts the counts over. Runs from before hosts
+  // said where the Cursor started leave no such pass: the stages are then the latest run's, and outputs all runs'.
+  const window = useMemo(() => sinceReplay(runs), [runs]);
+  const outputs = useMemo(() => committed(window ?? runs), [window, runs]);
+  const stages = useMemo(() => pipelineStages(runs), [runs]);
   // Newest run first, and within a run the item that arrived last first, so the newest item is on top.
   const items = useMemo(() => runs.flatMap((run) => (run.items ?? []).toReversed()), [runs]);
-  // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
-  const staged = runs.find((run) => run.stages !== undefined);
-
   const { invokePromise } = Hooks.useOperationInvoker();
   const sourceObject = pending?.source;
   const sourceIcon = sourceObject ? Obj.getIcon(sourceObject) : undefined;
@@ -56,7 +57,7 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
 
   return {
     state,
-    stages: last?.stages ?? staged?.stages,
+    stages,
     error: last?.error,
     runs: runs.length,
     source: pending?.label,
