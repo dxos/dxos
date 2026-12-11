@@ -10,7 +10,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type * as Process from '@dxos/compute/Process';
 import { type Space } from '@dxos/react-client/echo';
 
-import { mergeTracedProcesses, processesFromTrace } from '../components/ProcessTree/traced-processes.ts';
+import {
+  type ProcessRun,
+  mergeTracedProcesses,
+  processesFromTrace,
+  runsFromTrace,
+} from '../components/ProcessTree/traced-processes.ts';
 import { TRACE_MESSAGE_WINDOW } from './useExecutionGraph.ts';
 import { getTraceMessagesAtom } from './useTraceMessages.ts';
 
@@ -47,5 +52,18 @@ export const useTracedProcessTree = (
     return Atom.make((get) => mergeTracedProcesses(get(live), get(traced)));
   }, [space, processesAtom, now]);
 
+  return useAtomValue(atom);
+};
+
+/** The invocations of the runs in the space's trace that span several, by pid, for `ProcessTree`'s `runs`. */
+export const useProcessRuns = (space: Space): ReadonlyMap<string, ProcessRun> => {
+  const atom = useMemo(
+    () =>
+      getTraceMessagesAtom(space, { limit: TRACE_MESSAGE_WINDOW }).pipe(
+        Atom.debounce(REBUILD_DEBOUNCE),
+        Atom.map((messages) => runsFromTrace(messages)),
+      ),
+    [space],
+  );
   return useAtomValue(atom);
 };
