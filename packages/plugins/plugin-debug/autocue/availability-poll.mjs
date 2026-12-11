@@ -829,6 +829,9 @@ const T1 = {
   best: { id: 's3', start: '2026-06-01T11:00Z' },
 };
 
+/** T-1's best slot, s3, is Monday at 11:00: the first day's third row. */
+const BEST_CELL = { column: 0, row: 2 };
+
 /**
  * Runs scenario T-1 against the local Worker as terminal lines, each a request or a check; `passed` says whether every
  * check held, and `id` is the poll it made.
@@ -1015,7 +1018,7 @@ const assertPinkAccent = async (page) => {
     missing = tagged
       ? await page
           .locator(inWindow('body'))
-          .evaluate((body) => {
+          .evaluate((body, best) => {
             const probe = body.ownerDocument.createElement('span');
             probe.style.background = 'var(--color-pink-bg)';
             probe.style.color = 'var(--color-pink-bg)';
@@ -1034,16 +1037,22 @@ const assertPinkAccent = async (page) => {
               'heat map': within('group').some((element) =>
                 /color-mix\([^;]*--color-pink-bg/.test(element.getAttribute('style') ?? ''),
               ),
-              "best slot's outline": [...within('yours'), ...within('group')].some((element) => {
-                const style = getComputedStyle(element);
+              "best slot's outline": [`yours-${best}`, `group-${best}`].some((id) => {
+                const cell = body.querySelector(`[data-autocue-cell="${id}"]`);
                 return (
-                  (style.outlineStyle !== 'none' && style.outlineColor === pink) ||
-                  (style.borderTopStyle !== 'none' && style.borderTopColor === pink)
+                  cell &&
+                  [cell, ...cell.querySelectorAll('*')].some((element) => {
+                    const style = getComputedStyle(element);
+                    return (
+                      (style.outlineStyle !== 'none' && style.outlineColor === pink) ||
+                      (style.borderTopStyle !== 'none' && style.borderTopColor === pink)
+                    );
+                  })
                 );
               }),
             };
             return Object.keys(accents).filter((accent) => !accents[accent]);
-          })
+          }, `${BEST_CELL.column}-${BEST_CELL.row}`)
           .catch((error) => [String(error)])
       : ['the two grids'];
     if (missing.length > 0) {
@@ -1173,8 +1182,7 @@ const showPoll = async (demo, page, milestone) => {
   );
   await page.waitForTimeout(BEAT * 4);
   if (group && !plain) {
-    // T-1's best slot, s3, is Monday at 11:00: the first day's third row.
-    await demo.hover({ selector: cell('group', 0, 2), label: 'Mon 11:00' });
+    await demo.hover({ selector: cell('group', BEST_CELL.column, BEST_CELL.row), label: 'Mon 11:00' });
     await demo.caption({
       value: 'Hover a slot to see who is free',
       subtitle: 'Mon 11:00: all three',
