@@ -23,7 +23,7 @@ import { resolveUri } from '../operations/resolve-uri.ts';
 import * as Addressing from '../process/Addressing.ts';
 import {
   AgentActivity,
-  type AgentStatus,
+  AgentStatus,
   AgentStatusTracker,
   AgentWatcher,
   TranscriptSink,
@@ -135,13 +135,22 @@ export default Capability.makeModule(
      * Whether `meeting` is the one this device's call is for: the room's own, else the one the call shares as its
      * activity. The tile and the cues are the call's; a meeting that is only watched raises its toast and nothing else.
      */
-    const isCallMeeting = (meeting: Meeting.Meeting) =>
-      registry.get(callManager.joinedAtom) && meeting.id === (roomMeeting ?? store.state.activeMeeting)?.id;
+    const callMeetingId = () =>
+      AgentStatus.callMeeting(registry.get(callManager.joinedAtom), roomMeeting, store.state.activeMeeting)?.id;
+    const isCallMeeting = (meeting: Meeting.Meeting) => meeting.id === callMeetingId();
+    /** The call's meeting the tracker's turns belong to. */
+    let trackedMeetingId: string | undefined;
     /** Set when this module ends: the room lookup is not in its scope, and may answer after the watcher is disposed. */
     let ended = false;
     const watchMeetings = () => {
       if (ended) {
         return;
+      }
+      const meetingId = callMeetingId();
+      if (meetingId !== trackedMeetingId) {
+        // A turn of the meeting the call was for is not this one's, and its reply is no longer watched for.
+        trackedMeetingId = meetingId;
+        agentStatus.reset();
       }
       agent.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
     };

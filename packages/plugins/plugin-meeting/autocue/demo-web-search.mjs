@@ -39,6 +39,12 @@ const seen = (page, scope, text, timeout) =>
 const played = ({ page }) =>
   page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
 
+/** Whether `text` shows inside the panel at `scope` now: a step whose result is already there is not replayed. */
+const shows =
+  (scope, text) =>
+  ({ page }) =>
+    page.locator(scope).getByText(text).first().isVisible();
+
 export const steps = [
   {
     name: 'Prep (off camera): seed Alien Labs and show the transcript',
@@ -75,6 +81,7 @@ export const steps = [
   },
   {
     name: 'Read what Kai found',
+    done: shows(CHAT, 'press.okapipay.example'),
     narration: 'The chat shows the search and what Kai read in its results, with a link to each page.',
     run: async ({ demo, page }) => {
       await seen(page, CHAT, 'led by Tidewater Ventures', 60_000);

@@ -173,32 +173,31 @@ export const openSession = async (token: string, onEvent: (event: SessionEvent) 
     await stopSession(token);
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expire: ReturnType<typeof setTimeout> | undefined;
+  // One deadline for the connect and the tracks, since the connect alone may outlast it.
+  const deadline = new Promise<never>((_resolve, reject) => {
+    expire = setTimeout(
+      () =>
+        reject(new Error(`The avatar did not appear in its room at ${data.livekit_url} within ${TRACKS_TIMEOUT} ms.`)),
+      TRACKS_TIMEOUT,
+    );
+  });
+  // Handled from the start, so a deadline that passes after the start failed is not reported as unhandled.
+  deadline.catch(() => {});
+  const tracks = new Promise<void>((resolve) => {
+    found = resolve;
+  });
   try {
-    const tracks = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new Error(`The avatar did not appear in its room at ${data.livekit_url} within ${TRACKS_TIMEOUT} ms.`),
-          ),
-        TRACKS_TIMEOUT,
-      );
-      found = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-    });
-    await room.connect(data.livekit_url, data.livekit_client_token);
-    await tracks;
+    await Promise.race([room.connect(data.livekit_url, data.livekit_client_token).then(() => tracks), deadline]);
     // Stopped by the service between connecting and publishing: nothing would renew a session returned now.
     if (closed) {
       throw new Error('The avatar session stopped while it started.');
     }
   } catch (error) {
-    // A connect that failed never awaits the tracks, whose timeout would then reject unhandled.
-    clearTimeout(timer);
     await close();
     throw error;
+  } finally {
+    clearTimeout(expire);
   }
   if (!audio || !video) {
     await close();

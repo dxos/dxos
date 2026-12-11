@@ -125,6 +125,12 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         const everything = space.db.query(Filter.everything());
         loaded.current = everything.subscribe();
         await everything.run();
+        // The demo's world is shared with the app that replaced this one, which has set its own space by now.
+        if (closed.current.has(call)) {
+          loaded.current?.();
+          loaded.current = undefined;
+          return;
+        }
         demo.world.db = space.db;
 
         // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the

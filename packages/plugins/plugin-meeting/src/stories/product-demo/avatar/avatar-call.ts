@@ -13,7 +13,7 @@ import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Message } from '@dxos/types';
 
 import * as ParticipantControl from '../../../process/ParticipantControl.ts';
-import { type DemoCall, type Scene, type SpeakerState } from '../call.ts';
+import { type DemoCall, type Scene, type SpeakerState, stopListening } from '../call.ts';
 import { type RealCallOptions } from '../real-call.ts';
 import * as AvatarProcess from './AvatarProcess.ts';
 import { NO_SESSIONS, type Sessions, loadSessions, makeStage } from './stage.ts';
@@ -58,6 +58,8 @@ export const makeAvatarCall = ({
   let process: Process.Process<AvatarProcess.Input, AvatarProcess.Output> | undefined;
   let watching: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+  /** The meeting whose participant process this call started. */
+  let listening: Scene['meeting'] | undefined;
   /** What the process last said of itself, and how long its last answer took to start. */
   let said: string | undefined;
   let lastReplyMs: number | undefined;
@@ -183,6 +185,7 @@ export const makeAvatarCall = ({
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
       );
+      listening = meeting;
       await watch(scene);
       // Not awaited: the user is in the call and can speak while the avatar's session starts.
       void submit({
@@ -219,6 +222,11 @@ export const makeAvatarCall = ({
         });
       }
       await callManager.leave();
+      // Last, so the media is released even when the process is slow to answer.
+      if (listening) {
+        await stopListening(processManager, listening);
+        listening = undefined;
+      }
       log('avatar call closed');
     },
   };

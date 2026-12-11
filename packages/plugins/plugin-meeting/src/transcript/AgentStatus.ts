@@ -91,3 +91,10 @@ export const status = (state: State): Status => (state.turns.length > 0 ? 'worki
 /** When the next turn expires, for a timer; nothing while the agent is only listening. */
 export const nextExpiry = (state: State): number | undefined =>
   state.turns.length > 0 ? Math.min(...state.turns.map(expiryOf)) : undefined;
+
+/**
+ * The meeting a device's call is for, which the agent's tile and cues follow: the room's own meeting, else the one the
+ * call shares as its activity; none when the device is in no call.
+ */
+export const callMeeting = <T>(joined: boolean, room: T | undefined, active: T | undefined): T | undefined =>
+  joined ? (room ?? active) : undefined;

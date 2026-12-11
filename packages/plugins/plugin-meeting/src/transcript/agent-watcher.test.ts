@@ -290,6 +290,13 @@ describe('AgentStatus', () => {
     expect(AgentStatus.nextExpiry(ahead)).toBe(NOW - 5_000 + AgentStatus.WORKING_TIMEOUT_MS);
   });
 
+  test("a call's meeting is its room's, else the one it shares, and none out of a call", ({ expect }) => {
+    expect(AgentStatus.callMeeting(true, 'room', 'active')).toBe('room');
+    expect(AgentStatus.callMeeting(true, undefined, 'active')).toBe('active');
+    expect(AgentStatus.callMeeting(true, undefined, undefined)).toBeUndefined();
+    expect(AgentStatus.callMeeting(false, 'room', 'active')).toBeUndefined();
+  });
+
   test('stops working when no reply comes within the bound', ({ expect }) => {
     const working = AgentStatus.handOff(AgentStatus.initial, turn('Kai, what time is it?').prompt, NOW);
     expect(AgentStatus.nextExpiry(working)).toBe(NOW + AgentStatus.WORKING_TIMEOUT_MS);

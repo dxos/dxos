@@ -38,6 +38,12 @@ const seen = (page, scope, text, timeout = 60_000) =>
 const played = ({ page }) =>
   page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
 
+/** Whether `text` shows inside the panel at `scope` now: a step whose result is already there is not replayed. */
+const shows =
+  (scope, text) =>
+  ({ page }) =>
+    page.locator(scope).getByText(text).first().isVisible();
+
 export const steps = [
   {
     name: 'Prep (off camera): seed Alien Labs and show the transcript',
@@ -63,6 +69,7 @@ export const steps = [
   },
   {
     name: 'Ask Kai to track both',
+    done: shows(MEETING, 'Tracked both'),
     narration: "Astrid asks Kai to track both. Kai files a task for each owner in the project's task list.",
     run: async ({ demo, page }) => {
       await seen(page, MEETING, 'track both of those');
@@ -75,6 +82,7 @@ export const steps = [
   },
   {
     name: 'Ask Kai to mark the first one done',
+    done: shows(MEETING, 'The Okapi invoice is marked complete'),
     narration: 'The invoice is paid, so Kofi asks Kai to mark the first one done. Kai closes that task.',
     run: async ({ demo, page }) => {
       await seen(page, MEETING, 'mark the first one done');

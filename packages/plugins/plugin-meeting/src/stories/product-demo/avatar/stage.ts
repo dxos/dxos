@@ -172,6 +172,16 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
     let labelled = false;
     const detail = () => (labelled ? describe() : `${describe()}. ${UNLABELLED}`);
 
+    /** The timers still to fire, so leaving the call clears them. */
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (run: () => void, delay: number) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        run();
+      }, delay);
+      timers.add(timer);
+    };
+
     const endGreeting = () => {
       if (greeting) {
         greeting = false;
@@ -202,7 +212,7 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
           }
           if (greeting) {
             if (event._tag === 'silent') {
-              setTimeout(() => number === count && endGreeting(), GREETING_TAIL_MS);
+              later(() => number === count && endGreeting(), GREETING_TAIL_MS);
             }
             return;
           }
@@ -218,7 +228,7 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
           greeting = true;
           await output.connect(session, false);
           await session.interrupt().catch((error) => log.warn('avatar greeting not interrupted', { error }));
-          setTimeout(() => number === count && endGreeting(), GREETING_MS);
+          later(() => number === count && endGreeting(), GREETING_MS);
           return session;
         } catch (error) {
           // A token whose session has run, or a session that did not come up: the next token may still start.
@@ -253,6 +263,8 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
 
     const release = async () => {
       left = true;
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
       window.removeEventListener('pagehide', onPageHide);
       const closing = current;
       current = undefined;
@@ -283,7 +295,7 @@ export const makeStage = ({ calls, sessions, introduction }: StageOptions): Avat
     }
     labelled = guest.labelled;
     log('avatar joined the call', { id, labelled });
-    setTimeout(async () => {
+    later(async () => {
       const session = await ready;
       if (session && !left) {
         endGreeting();
