@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 
@@ -24,6 +24,8 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
   const isSelf = self !== undefined && user.id.startsWith(self.id);
   const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
+  const silenced = useAtomValue(call.silencedAtom).has(user.id);
+  const handleSilence = useCallback(() => call.setSilenced(user.id, !silenced), [call, user.id, silenced]);
 
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
@@ -64,6 +66,9 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       mute={!agent && !user.tracks?.audioEnabled}
       wave={user.raisedHand}
       speaking={user.speaking}
+      silenced={silenced}
+      // A screen has no sound of its own, and the local user's is never played back.
+      onSilence={isSelf || isScreenshare ? undefined : handleSilence}
       debug={debug}
     >
       {agent ? (

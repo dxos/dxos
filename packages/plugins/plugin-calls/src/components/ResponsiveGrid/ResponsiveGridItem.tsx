@@ -26,8 +26,12 @@ export type ResponsiveGridItemProps<T extends object = any> = PropsWithChildren<
     mute?: boolean;
     wave?: boolean;
     speaking?: boolean;
+    /** Whether the local user has stopped this participant's sound on their own device. */
+    silenced?: boolean;
     debug?: boolean;
     onClick?: (item: T) => void;
+    /** Toggles `silenced`; without it the tile offers no control for it. */
+    onSilence?: () => void;
   }>
 >;
 
@@ -47,7 +51,9 @@ export const ResponsiveGridItem = <T extends object = any>({
   mute,
   wave,
   speaking,
+  silenced,
   onClick,
+  onSilence,
 }: ResponsiveGridItemProps<T>) => {
   const { t } = Hooks.useTranslation(CallsNamespace.key);
   const iconProps: Record<string, { icon: string; label: string; classNames?: string }> = {
@@ -94,16 +100,33 @@ export const ResponsiveGridItem = <T extends object = any>({
       {children}
 
       {/* Action. */}
-      {onClick && (
-        <Layout.Flex classNames='z-10 absolute top-1 right-1'>
-          <Button.Root
-            classNames={mx('p-1 min-h-1 rounded-sm transition-opacity duration-200', hoverableControlItem)}
-            iconOnly
-            icon={pinned ? 'ph--x--regular' : 'ph--arrows-out--regular'}
-            iconSize={pinned ? 'lg' : 'md'}
-            label={pinned ? t('icon-unpin.label') : t('icon-pin.label')}
-            onClick={() => onClick?.(item)}
-          />
+      {(onClick || onSilence) && (
+        <Layout.Flex gap='xs' classNames='z-10 absolute top-1 right-1'>
+          {onSilence && (
+            <Button.Root
+              // A silenced tile keeps its control in view, since nothing else says why it makes no sound.
+              classNames={mx(
+                'p-1 min-h-1 rounded-sm transition-opacity duration-200',
+                !silenced && hoverableControlItem,
+              )}
+              iconOnly
+              icon={silenced ? 'ph--speaker-slash--regular' : 'ph--speaker-high--regular'}
+              iconSize={pinned ? 'lg' : 'md'}
+              label={silenced ? t('icon-unsilence.label') : t('icon-silence.label')}
+              data-testid='calls.participant.silence'
+              onClick={onSilence}
+            />
+          )}
+          {onClick && (
+            <Button.Root
+              classNames={mx('p-1 min-h-1 rounded-sm transition-opacity duration-200', hoverableControlItem)}
+              iconOnly
+              icon={pinned ? 'ph--x--regular' : 'ph--arrows-out--regular'}
+              iconSize={pinned ? 'lg' : 'md'}
+              label={pinned ? t('icon-unpin.label') : t('icon-pin.label')}
+              onClick={() => onClick?.(item)}
+            />
+          )}
         </Layout.Flex>
       )}
 

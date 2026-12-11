@@ -106,6 +106,8 @@ export class CallManager extends Resource implements AtomEx.Owner {
   readonly #seed: Atom.Writable<GlobalState | undefined>;
   /** The latest snapshot of the simulated participants (see `simulate`), which the live call merges in. */
   readonly #simulated: Atom.Writable<SimulatedCall | undefined>;
+  /** Participants this device does not play: a choice of the local user that no one else sees. */
+  readonly #silenced: Atom.Writable<ReadonlySet<string>>;
 
   /** The live call: the manager's own state over `MediaService`'s atoms, with any simulated participants merged in. */
   readonly #live = Atom.make((get): GlobalState => {
@@ -150,9 +152,10 @@ export class CallManager extends Resource implements AtomEx.Owner {
   private readonly _noStreamAtom = Atom.make<MediaStream | undefined>(() => undefined);
   private readonly _audioTracksToPlayAtom = Atom.make((get) => {
     const state = get(this._stateAtom);
+    const silenced = get(this.#silenced);
     return (state.call.users ?? [])
       .map((user: UserState) =>
-        user.id && user.tracks?.audioEnabled
+        user.id && user.tracks?.audioEnabled && !silenced.has(user.id)
           ? state.tracks.pulledAudioTracks[remoteTrackKey(user.id, 'audio')]
           : undefined,
       )
@@ -243,6 +246,22 @@ export class CallManager extends Resource implements AtomEx.Owner {
     return this._audioTracksToPlayAtom;
   }
 
+  /** Ids of the participants this device does not play (see `setSilenced`). */
+  get silencedAtom(): Atom.Atom<ReadonlySet<string>> {
+    return this.#silenced;
+  }
+
+  /** Stops or resumes playing a participant's sound on this device; the participant and the others hear no change. */
+  setSilenced(id: string, silenced: boolean): void {
+    const next = new Set(this._registry.get(this.#silenced));
+    if (silenced) {
+      next.add(id);
+    } else {
+      next.delete(id);
+    }
+    this._registry.set(this.#silenced, next);
+  }
+
   /** Returns the full state atom for reactive subscriptions. */
   get stateAtom(): Atom.Atom<GlobalState> {
     return this._stateAtom;
@@ -327,6 +346,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
     this.#own = AtomEx.makeOwned(this, Atom.make<ManagerState>({ joined: false, raisedHand: false }));
     this.#seed = AtomEx.makeOwned(this, Atom.make<GlobalState | undefined>(undefined));
     this.#simulated = AtomEx.makeOwned(this, Atom.make<SimulatedCall | undefined>(undefined));
+    this.#silenced = AtomEx.makeOwned(this, Atom.make<ReadonlySet<string>>(new Set<string>()));
     this._haloIdentity = identity;
     this._session = session;
     this._media = media;

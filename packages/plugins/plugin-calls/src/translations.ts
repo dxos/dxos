@@ -28,6 +28,8 @@ export const translations = [
         'icon-unpin.label': 'Unpin video',
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',
+        'icon-silence.label': 'Mute for me',
+        'icon-unsilence.label': 'Unmute for me',
         'join-call.button': 'Join',
         'leave-call.button': 'Leave',
         'mic-on.button': 'Unmute',

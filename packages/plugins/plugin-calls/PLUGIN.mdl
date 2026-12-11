@@ -540,6 +540,11 @@ feat F-3: Participant Grid
     when: user clicks Pin on a tile
     then: that participant is promoted to the focus region; state is local
           to the current peer only
+  req F-3.4:
+    when: user clicks "Mute for me" on a remote participant's tile
+    then: this device stops playing that participant's sound until the user
+          clicks "Unmute for me"; the participant and the others hear no
+          change
 ```
 
 ```mdl
@@ -1105,6 +1110,17 @@ decision D-23: CallArticle builds the items into a menu at the `lg` icon size, s
   why: `MenuToolbarItem` honours every menu property (hidden, custom, text, spin, shortcut, toggle state) that a hand-written renderer dropped one by one; `MenuActions` already takes an icon size.
   rejected:
     - A size option added to the menu library: `iconSize` already exists.
+```
+
+```mdl
+decision D-24: A remote participant's tile has a "Mute for me" control, which stops that participant's sound on this device only. Adds [F-3.4].
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.4, ParticipantTile, CallManager]
+  why: The product demo's call needed a way to silence one speaker from the call itself, and a tile showed only the participant's own mute.
+  rejected:
+    - A mute switch in the demo story: it would silence a stand-in for the call, not the call.
 ```
 
 ## Appendix: Extension Definitions
