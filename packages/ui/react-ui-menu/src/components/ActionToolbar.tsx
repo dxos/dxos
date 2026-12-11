@@ -737,7 +737,14 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
     const overflow =
       rootItems?.find((item): item is MenuItemGroup => isMenuGroup(item) && item.id === TOOLBAR_OVERFLOW_ID) ??
       defaultOverflowGroup;
-    const units = useMemo(() => (rootItems ?? []).filter((item) => item.id !== TOOLBAR_OVERFLOW_ID), [rootItems]);
+    // Hidden items take no place, so they neither keep a separator nor open a row.
+    const units = useMemo(
+      () =>
+        (rootItems ?? []).filter(
+          (item) => item.id !== TOOLBAR_OVERFLOW_ID && (isSeparator(item) || !item.properties.hidden),
+        ),
+      [rootItems],
+    );
     const rows = useRef<(HTMLElement | null)[]>([]);
     const { moved: collapsed, folded, compacted } = useCollapse(menu, units, rows, bounds);
 
