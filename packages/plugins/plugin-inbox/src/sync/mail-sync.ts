@@ -37,16 +37,12 @@ import { type TagPushOp, createRemoteObserver, remoteFromBase, resolvePushOps, t
  */
 
 /**
- * Progress-registry key for a mailbox's mail-sync monitor — the mailbox URI plus `#sync` so distinct
- * monitor types (e.g. `#topics`) can coexist. `MailboxArticle` subscribes to show the sync meter.
+ * Progress-registry key for a mailbox's mail-sync monitor. `MailboxArticle` subscribes to show the sync
+ * meter, and the connector registers the same key when it fires the sync, before this run reports.
  */
-// Absolute form, matching the other pipeline keys: the producer (this module, running in an
-// operation) and the consumer (`MailboxArticle`) derive the key independently, so a hydration-
-// dependent URI form would silently hide the meter. See `InboxOperation.createProgressKey`.
-export const createSyncProgressKey = (mailbox: Mailbox.Mailbox) =>
-  Obj.getURI(mailbox, { prefer: 'absolute' }).toString() + '#sync';
+export const createSyncProgressKey = (mailbox: Mailbox.Mailbox) => Progress.createSyncKey(mailbox);
 
-/** Sync meter label, shared by the run and the pending meter it replaces so the handover keeps the text. */
+/** Label of a mailbox run's sync meter. */
 export const createSyncLabel = (mailbox: Mailbox.Mailbox) => `Syncing ${mailbox.name ?? 'mailbox'}`;
 
 /**
@@ -64,16 +60,22 @@ export type MailSyncSourceOptions = {
   readonly filter?: string;
   /** The mailbox's tag index — a provider's reconcile branch reads it to diff remote vs local tags. */
   readonly tagIndex: TagIndex.TagIndex;
-  /** Called with each enumeration page/chunk's id count, to accumulate the retrieval total. */
-  readonly onEnumerated: (count: number) => void;
+  /** Called with each enumeration page/chunk's id count, and the window it came from, to accumulate the retrieval total. */
+  readonly onEnumerated: (count: number, direction: Cursor.Direction) => void;
   /**
-   * Called with the provider's count, or estimate, of the messages a window holds, from the window's first
-   * query; a provider that sizes a window reports this in place of that window's `onEnumerated` counts. The
-   * backward window is the rest of the backfill, not just this run's share of it, so sizing it lets the
-   * meter's total cover every run of an `Operation.runAgain()` chain. Providers that cannot size a window
-   * leave it unused.
+   * Called with the number of messages a window holds; a provider that sizes a window reports this in place
+   * of that window's `onEnumerated` counts. The backward window is the rest of the backfill, not just this
+   * run's share of it, so sizing it lets the meter's total cover every run of an `Operation.runAgain()`
+   * chain. The harness keeps the backward count on the cursor and counts it down, so it must be exact: a
+   * provider whose API only estimates (Gmail's `resultSizeEstimate`) counts the window instead. Providers
+   * that cannot size a window leave it unused.
    */
-  readonly onEstimate: (count: number) => void;
+  readonly onEstimate: (count: number, direction: Cursor.Direction) => void;
+  /**
+   * The backward window's size is already known from an earlier run's count, so the provider reports neither
+   * {@link onEstimate} nor {@link onEnumerated} for it.
+   */
+  readonly backwardSized: boolean;
   /** Called once per item retrieved (full fetch), to advance progress. */
   readonly onRetrieved: () => void;
 };
@@ -556,20 +558,37 @@ export const runMailSync = (
     // The retrieval total: the ids each page/chunk enumerates (before any full fetch), plus the size of
     // every window the provider could size up front. Both lead the fetch, so the meter is determinate and
     // `total` leads `current`. A sized backward window is the whole remaining backfill, so the total spans
-    // the `runAgain` chain; each run re-sizes what is left, which corrects an estimate that was off.
+    // the `runAgain` chain. Its count is kept on the cursor (`backlog`) and counted down by each run, so
+    // the total stays the same across the chain rather than being re-sized, and re-estimated, every run.
     let enumerated = 0;
     let estimated = 0;
+    let backlog: number | undefined;
+    let backwardTaken = 0;
+    // Set while the backward window is still being sized: a total of the forward ids alone would read as nearly
+    // done, so no total is reported until the backward size arrives and the meter keeps the one it has.
+    let backwardSizePending = false;
     let retrieved = 0;
-    const reportTotal = () => reportStatus({ total: Math.max(progressCurrent, enumerated + estimated) });
-    const addToTotal = (count: number) => {
-      enumerated += count;
-      reportTotal();
-      log('mail sync enumerated page', { provider: provider.name, page: count, enumerated });
+    const reportTotal = () => {
+      if (!backwardSizePending) {
+        reportStatus({ total: Math.max(progressCurrent, enumerated + estimated) });
+      }
     };
-    const addEstimate = (count: number) => {
-      estimated += count;
+    const addToTotal = (count: number, direction: Cursor.Direction) => {
+      enumerated += count;
+      if (direction === 'backward') {
+        backwardSizePending = false;
+      }
       reportTotal();
-      log('mail sync sized window', { provider: provider.name, window: count, estimated });
+      log('mail sync enumerated page', { provider: provider.name, direction, page: count, enumerated });
+    };
+    const addEstimate = (count: number, direction: Cursor.Direction) => {
+      estimated += count;
+      if (direction === 'backward') {
+        backlog = count;
+        backwardSizePending = false;
+      }
+      reportTotal();
+      log('mail sync sized window', { provider: provider.name, direction, window: count, estimated });
     };
 
     const threads = new Set<string>();
@@ -699,12 +718,27 @@ export const runMailSync = (
     const deltaHandledAtStart = deltaHandled.size;
     // Delta items lead the additions, so a window item taken means none of the delta was cut.
     let windowItemTaken = false;
+    const backlogScope: Cursor.BacklogScope = {
+      syncBackDays: targetOptions.syncBackDays,
+      filter: targetOptions.filter,
+    };
+    const storedBacklog = windows.backward && !backfillHeld ? Cursor.readBacklog(binding, backlogScope) : undefined;
+    if (storedBacklog !== undefined) {
+      backlog = storedBacklog;
+      estimated += storedBacklog;
+      reportTotal();
+    } else if (windows.backward && !backfillHeld) {
+      backwardSizePending = true;
+    }
+    // Keys below the forward window's start belong to the backward window; with no forward window, all do.
+    const forwardStart = windows.forward?.start.getTime() ?? Number.POSITIVE_INFINITY;
     const { deltaAdditions, windowAdditions, reconciles } = source.buildSource({
       windows: backfillHeld ? { ...windows, backward: undefined } : windows,
       filter: targetOptions.filter,
       tagIndex,
       onEnumerated: addToTotal,
       onEstimate: addEstimate,
+      backwardSized: storedBacklog !== undefined,
       onRetrieved: () => {
         retrieved += 1;
       },
@@ -741,6 +775,9 @@ export const runMailSync = (
             deltaHandled.add(item.foreignId);
           } else {
             windowItemTaken = true;
+            if (item.key < forwardStart) {
+              backwardTaken += 1;
+            }
           }
           return item;
         }),
@@ -848,6 +885,8 @@ export const runMailSync = (
       mailbox: Obj.getURI(mailbox),
       enumerated,
       estimated,
+      backlog,
+      backwardTaken,
       retrieved,
       taken,
       processed,
@@ -865,8 +904,6 @@ export const runMailSync = (
     // finishedMs = Date.now();
     // finishedAt = new Date(finishedMs).toISOString();
     // publishStats();
-
-    reportStatus({ message: Progress.STATUS_COMPLETE });
 
     // Fold the run's observed key extent so the window advances even if every scanned message was
     // dedup-dropped (e.g. a crash orphaned feed appends) — prevents an identical re-scan / infinite re-run.
@@ -918,12 +955,29 @@ export const runMailSync = (
       // The token stays for the push to retry against, so the next run reads this delta again.
       Cursor.writeSyncState(binding, { deltaIds: [...deltaHandled] });
     }
+    if (backlog !== undefined) {
+      // A run that reached the horizon leaves no backlog; a capped one leaves what it did not take.
+      const written = Cursor.writeBacklog(
+        binding,
+        capped ? { count: backlog - backwardTaken, ...backlogScope } : undefined,
+      );
+      if (!written) {
+        log.warn('mail sync: cursor type cannot hold the backlog; the next run counts again', {
+          provider: provider.name,
+          mailbox: Obj.getURI(mailbox),
+        });
+      }
+    }
     if (capped || hasMoreDelta || tagPush.pending.length > 0) {
       // More to sync — either additions capped, or the delta had more chunks. A durable re-run (rather
       // than an in-process loop) keeps this invocation bounded and lets the runtime schedule the
       // continuation; committed progress + the advanced token/cursor mean the next run resumes forward.
+      // The status stays non-terminal: the continuation is the same sync, so its meter must not end here.
+      reportStatus();
       return yield* Operation.runAgain().pipe(Effect.orDie);
     }
+
+    reportStatus({ message: Progress.STATUS_COMPLETE });
 
     log('sync complete', {
       provider: provider.name,
