@@ -27,9 +27,9 @@ export const toParticipant = (
   screenshare: participant.screenShareEnabled ?? false,
 });
 
-/** RealtimeKit's `name` is the identity DID, so a participant that shares no name gets one generated from it. */
-const nameFromIdentity = (identity: string): string | undefined =>
-  IdentityDid.isValid(identity) ? generateName(arrayToHex(IdentityDid.decode(identity).buffer)) : undefined;
+/** RealtimeKit's `name` is the identity DID that calls-service verified. */
+const identityKeyFromDid = (identity: string): string | undefined =>
+  IdentityDid.isValid(identity) ? arrayToHex(IdentityDid.decode(identity).buffer) : undefined;
 
 export type ToCallUsersProps = {
   /** RealtimeKit's roster: who is in the call and what each publishes. */
@@ -54,11 +54,14 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
       continue;
     }
     const shared = presence[device];
+    const agent = CallsService.isAgentParticipant(device);
+    const identityKey = agent ? undefined : identityKeyFromDid(participant.identity);
+    // A participant that shares no name gets one generated from its identity.
+    const name = agent ? AGENT_NAME : (shared?.name ?? (identityKey && generateName(identityKey)));
     users.set(device, {
       id: device,
-      name: CallsService.isAgentParticipant(device)
-        ? AGENT_NAME
-        : (shared?.name ?? nameFromIdentity(participant.identity)),
+      name,
+      ...(identityKey && { identityKey }),
       raisedHand: shared?.raisedHand ?? false,
       // RealtimeKit keeps the last speaker active after they mute; a muted tile is not speaking.
       speaking: participant.audio && device === activeSpeaker,

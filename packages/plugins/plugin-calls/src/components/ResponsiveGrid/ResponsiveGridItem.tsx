@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { type CSSProperties, type PropsWithChildren, useEffect, useState } from 'react';
+import React, { type CSSProperties, type PropsWithChildren, type ReactNode, useEffect, useState } from 'react';
 
 import { Waveform } from '@dxos/react-ui-components';
 import * as Button from '@dxos/react-ui/Button';
@@ -27,6 +27,8 @@ export type ResponsiveGridItemProps<T extends object = any> = PropsWithChildren<
     wave?: boolean;
     speaking?: boolean;
     debug?: boolean;
+    /** Controls shown at the tile's top left while it is hovered. */
+    toolbar?: ReactNode;
     onClick?: (item: T) => void;
   }>
 >;
@@ -47,6 +49,7 @@ export const ResponsiveGridItem = <T extends object = any>({
   mute,
   wave,
   speaking,
+  toolbar,
   onClick,
 }: ResponsiveGridItemProps<T>) => {
   const { t } = Hooks.useTranslation(CallsNamespace.key);
@@ -92,6 +95,14 @@ export const ResponsiveGridItem = <T extends object = any>({
       style={style}
     >
       {children}
+
+      {toolbar && (
+        <Layout.Flex
+          classNames={mx('z-10 absolute top-1 left-1 transition-opacity duration-200', hoverableControlItem)}
+        >
+          {toolbar}
+        </Layout.Flex>
+      )}
 
       {/* Action. */}
       {onClick && (

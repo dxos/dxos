@@ -11,7 +11,7 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import { SpaceMember_Role, SpaceSchema } from '@dxos/client/echo';
 import { CancellableInvitationObservable, Invitation_AuthMethod, Invitation_Type } from '@dxos/client/invitations';
 import * as Operation from '@dxos/compute/Operation';
-import { Collection, Database, DXN, Entity, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
+import { Collection, Database, DXN, Entity, Key, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
 import { SpacesService } from '@dxos/protocols/rpc';
 
 // `Module` suffix because the client's `SpaceSchema` (the Space entity schema) already holds the
@@ -598,6 +598,36 @@ export const OpenMembers = Operation.make({
   input: Schema.Struct({
     space: SpaceSchema,
   }),
+  output: Schema.Void,
+});
+
+/** A peer in a space, by hex identity key. */
+const PeerInput = Schema.Struct({
+  spaceId: Key.SpaceId,
+  identityKey: Schema.String,
+});
+
+export const NavigateToPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.navigateToPeer'),
+    name: 'Navigate To Peer',
+    description: 'Open the object a peer is on in a space, where they are in it.',
+    icon: 'ph--arrow-right--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
+  output: Schema.Void,
+});
+
+export const StartFollowingPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.startFollowingPeer'),
+    name: 'Start Following Peer',
+    description: 'Follow a peer in a space, opening what they open until the follow stops.',
+    icon: 'ph--eye--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
   output: Schema.Void,
 });
 

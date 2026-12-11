@@ -9,6 +9,7 @@ import type * as Effect$ from 'effect/Effect';
 import type * as Layer$ from 'effect/Layer';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Schema$ from 'effect/Schema';
+import type { ComponentType } from 'react';
 
 import type { OpaqueToolkit, AiModelResolver as AiModelResolver$ } from '@dxos/ai';
 import * as Capability$ from '@dxos/app-framework/Capability';
@@ -456,6 +457,39 @@ export type CommentConfig = Readonly<{
  * @category Capability
  */
 export const CommentConfig = Capability$.make<CommentConfig>()('org.dxos.app-framework.capability.commentConfig');
+
+/** Props of an {@link ObjectTab}'s component. */
+export type ObjectTabProps = {
+  role?: string;
+  attendableId: string;
+  /** The object whose article shows the tab. */
+  subject: Obj.Unknown;
+  /** The host's attachment that the tab's `match` claims; absent until the tab attaches one. */
+  attachment?: Obj.Unknown;
+  /** Adds `object` to the host's database and to the host's attachments, after which it is the tab's `attachment`. */
+  attach: (object: Obj.Unknown) => void;
+};
+
+/**
+ * A tab a plugin adds to the article of another plugin's type (e.g. a whiteboard in a meeting), so the host need not
+ * know the plugin. The host keeps whatever the tab attaches.
+ */
+export type ObjectTab = Readonly<{
+  /** Typename of the objects whose article shows the tab. */
+  host: string;
+  /** Unique among the host's tabs. */
+  id: string;
+  label: Translations$.Label;
+  icon: string;
+  /** Whether one of the host's attachments is this tab's; the first match is the tab's `attachment`. */
+  match: (object: Obj.Unknown) => boolean;
+  component: ComponentType<ObjectTabProps>;
+}>;
+
+/**
+ * @category Capability
+ */
+export const ObjectTab = Capability$.make<ObjectTab>()('org.dxos.app-toolkit.capability.objectTab');
 
 /** Input of a {@link Locator}'s `reveal` operation. */
 export type RevealInput = {

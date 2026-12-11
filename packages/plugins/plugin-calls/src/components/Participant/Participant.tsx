@@ -6,6 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { memo, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { EID } from '@dxos/keys';
 
 import { CallsCapabilities, CallsService } from '#types';
 
@@ -13,6 +14,7 @@ import { type UserState } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 import { AgentAvatar } from './AgentAvatar.tsx';
+import { ParticipantToolbar } from './ParticipantToolbar.tsx';
 
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
@@ -22,6 +24,10 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
   const localVideoStream = useAtomValue(call.localVideoStreamAtom);
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
+  const roomId = useAtomValue(call.roomIdAtom);
+  // A call for an object (a meeting, a channel) is in that object's space, where the participant's presence is.
+  const roomKey = roomId ? EID.tryParse(roomId) : undefined;
+  const spaceId = roomKey && EID.getSpaceId(roomKey);
   const isSelf = self !== undefined && user.id.startsWith(self.id);
   const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
 
@@ -65,6 +71,11 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       wave={user.raisedHand}
       speaking={user.speaking}
       debug={debug}
+      toolbar={
+        !isSelf && !isScreenshare && spaceId && user.identityKey ? (
+          <ParticipantToolbar spaceId={spaceId} identityKey={user.identityKey} />
+        ) : undefined
+      }
     >
       {agent ? (
         <AgentAvatar />

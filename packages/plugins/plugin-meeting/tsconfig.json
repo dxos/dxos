@@ -110,6 +110,9 @@
       "path": "../plugin-debug"
     },
     {
+      "path": "../plugin-illustrator"
+    },
+    {
       "path": "../plugin-inbox"
     },
     {
@@ -129,6 +132,9 @@
     },
     {
       "path": "../plugin-testing"
+    },
+    {
+      "path": "../plugin-tldraw"
     },
     {
       "path": "../plugin-transcription"

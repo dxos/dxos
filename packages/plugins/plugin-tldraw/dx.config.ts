@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import * as ActivationEvent from '@dxos/app-framework/ActivationEvent';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
@@ -53,6 +54,17 @@ const config: Plugin.PluginConfig = Plugin.config({
         environments: ['browser', 'tauri'],
       },
       () => import('./src/capabilities/drawing-variant.ts', { with: { type: 'module-url' } }),
+    ),
+    // Browser-only: the tab is a React component. Gated on the meeting feature's start by key, since importing
+    // plugin-meeting would be a package cycle.
+    Capability.lazyModule(
+      'meeting-tab',
+      {
+        provides: [AppCapabilities.ObjectTab],
+        activatesOn: ActivationEvent.pluginStart('org.dxos.plugin.meeting'),
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/meeting-tab.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'plugin-asset',

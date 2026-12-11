@@ -40,6 +40,7 @@ type Meeting
     transcript?: Ref<Transcript>      # live transcript feed
     notes?: Ref<Text>                 # freeform markdown notes
     summary?: Ref<Text>               # AI-generated markdown summary
+    attachments?: Ref<any>[]          # objects other plugins' tabs made for the meeting (e.g. a whiteboard)
 ```
 
 ```mdl
@@ -298,6 +299,27 @@ feat F-7: Meetings from Events
     when: the user is joined to a Meeting's own call, whose room is the meeting's URI
     then: the meeting is offered as a companion, so the primary plank can hold the call while the meeting, and its
       Transcript tab, show beside it
+```
+
+```mdl
+feat F-8: Contributed Tabs
+  uses: [Meeting, MeetingArticle]
+
+  req F-8.1:
+    when: a plugin contributes an `AppCapabilities.ObjectTab` whose host is `org.dxos.type.meeting`
+    then: MeetingArticle shows it after its own tabs, with the tab's label and icon
+
+  req F-8.2:
+    when: a contributed tab is selected
+    then: its component renders with the meeting and the first of the meeting's attachments its `match` accepts
+
+  req F-8.3:
+    when: a contributed tab attaches an object
+    then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
+
+  req F-8.4:
+    when: an attachment is deleted
+    then: its tab no longer receives it
 ```
 
 ## Acceptance
@@ -830,6 +852,26 @@ decision D-30: In QA-2 the leader shares the Alien Labs "Cache hit rate, last 60
   for: user:wittjosiah
   affects: [QA-2]
   why: The DXOS Architecture template no longer has a Plugin metrics sheet (#14610), and the call is about cache hit rates per customer, which this sheet charts.
+```
+
+```mdl
+decision D-31: Other plugins add tabs to MeetingArticle through `AppCapabilities.ObjectTab` in app-toolkit, keyed by the host's typename, and keep what they make in the meeting's `attachments`, an array of refs each tab finds its own in by `match`.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [Meeting, MeetingArticle, F-8]
+  why: plugin-tldraw cannot import plugin-meeting without a package cycle (meeting reaches tldraw through transcription and markdown), so the capability lives below both. An array, not a map keyed by tab, keeps both objects when two peers attach at once.
+  rejected:
+    - `MeetingCapabilities.Tab` in plugin-meeting: a package cycle for every contributor plugin-meeting already reaches.
+    - A `HasSubject` relation from the attachment to the meeting: every lookup becomes a relation query, and the meeting itself would not name its attachments.
+```
+
+```mdl
+decision D-32: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [Meeting, F-8.3]
+  why: Two peers creating the array at once would each assign it, and one assignment would win; pushing onto an array that already exists merges.
 ```
 
 ## Appendix: Extension Definitions

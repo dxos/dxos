@@ -38,12 +38,15 @@ import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
+import * as Drawing from '@dxos/plugin-illustrator/Drawing';
+import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
 import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
+import * as TldrawPlugin from '@dxos/plugin-tldraw/TldrawPlugin';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
 import { EdgeReplicationSetting } from '@dxos/protocols/buf/dxos/echo/metadata_pb';
 import { Config } from '@dxos/react-client';
@@ -279,7 +282,15 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Feed.Feed, Transcript.Transcript, Meeting.Meeting, Text.Text, Trace.Message],
+          types: [
+            Drawing.Canvas,
+            Drawing.Drawing,
+            Feed.Feed,
+            Meeting.Meeting,
+            Text.Text,
+            Trace.Message,
+            Transcript.Transcript,
+          ],
           // As Composer sets them: an invited tab receives the space's objects and the transcript feed through the
           // replicators.
           config: new Config({
@@ -329,6 +340,9 @@ const meta = {
         MarkdownPlugin.make(),
         PreviewPlugin.make(),
         RoutinePlugin.make(),
+        // The Whiteboard tab.
+        IllustratorPlugin.make(),
+        TldrawPlugin.make(),
       ],
     })),
   ],

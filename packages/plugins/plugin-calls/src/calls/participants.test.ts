@@ -5,6 +5,7 @@
 import { describe, test } from 'vitest';
 
 import { IdentityDid } from '@dxos/keys';
+import { arrayToHex } from '@dxos/util';
 
 import { type CallsService } from '#types';
 
@@ -82,6 +83,17 @@ describe('toCallUsers', () => {
 
     expect(first.name).toMatch(/^\S+ \S+$/);
     expect(second.name).toBe(first.name);
+  });
+
+  test('carries the identity key of a participant, but not of the agent', ({ expect }) => {
+    const identity = IdentityDid.random();
+    const [user, agent] = toCallUsers({
+      participants: [participant('bob', { identity }), participant('dxos-agent-meeting-1', { identity })],
+      presence: {},
+    });
+
+    expect(user.identityKey).toBe(arrayToHex(IdentityDid.decode(identity).buffer));
+    expect(agent.identityKey).toBeUndefined();
   });
 
   test('shows the agent as Kai, with no presence', ({ expect }) => {

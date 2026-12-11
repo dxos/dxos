@@ -540,6 +540,11 @@ feat F-3: Participant Grid
     when: user clicks Pin on a tile
     then: that participant is promoted to the focus region; state is local
           to the current peer only
+  req F-3.4:
+    when: user hovers a remote participant's tile in a call for an object (a meeting, a channel)
+    then: an icon-only toolbar at the tile's top left offers Go to and Follow, which invoke
+          op:SpaceOperation.NavigateToPeer and op:SpaceOperation.StartFollowingPeer with the call's space and the
+          participant's identity key; self, screenshare and the agent's tiles have none
 ```
 
 ```mdl
@@ -1105,6 +1110,14 @@ decision D-23: CallArticle builds the items into a menu at the `lg` icon size, s
   why: `MenuToolbarItem` honours every menu property (hidden, custom, text, spin, shortcut, toggle state) that a hand-written renderer dropped one by one; `MenuActions` already takes an icon size.
   rejected:
     - A size option added to the menu library: `iconSize` already exists.
+```
+
+```mdl
+decision D-24: A tile carries its participant's hex identity key, decoded from the identity DID calls-service verified, and a remote tile's hover toolbar offers Go to and Follow through plugin-space's operations. The toolbar's items are fixed for now; letting other plugins add to it, as `CallMenu` does for the call's toolbar, is left for later.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [F-3.4]
+  why: Tiles were keyed only by device, which presence does not know; presence and follow are keyed by identity.
 ```
 
 ## Appendix: Extension Definitions

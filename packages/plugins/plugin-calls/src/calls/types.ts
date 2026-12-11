@@ -21,6 +21,8 @@ export const UserState = Schema.Struct({
   /** The participant's device (`customParticipantId`). */
   id: Schema.String,
   name: Schema.optional(Schema.String),
+  /** Hex identity key of a remote participant, from its verified identity DID; absent for self and the agent. */
+  identityKey: Schema.optional(Schema.String),
   raisedHand: Schema.optional(Schema.Boolean),
   speaking: Schema.optional(Schema.Boolean),
   tracks: Schema.optional(Tracks),

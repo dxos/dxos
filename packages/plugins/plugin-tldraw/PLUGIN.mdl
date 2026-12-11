@@ -294,6 +294,24 @@ feat F-9: Read-only Host
   req F-9.1: When the host contributes `ReadOnly`, every drawing opens in tldraw's read-only mode: the toolbar offers only select, hand and laser, there is no style panel, quick-action menu or comment tool, and the reader can still pan, zoom and select.
 ```
 
+```mdl
+feat F-10: Meeting Whiteboard
+
+  req F-10.1: Every meeting's article has a Whiteboard tab, contributed as an `AppCapabilities.ObjectTab` on `org.dxos.type.meeting`.
+
+  req F-10.2:
+    when: the meeting has no attached Drawing
+    then: the tab shows an empty tldraw drawing held only in memory, and opening the tab adds nothing to the space
+
+  req F-10.3:
+    when: the first shape is drawn on that in-memory drawing
+    then: the drawing and its canvas are added to the meeting's space and attached to the meeting, and the editor stays mounted through the change
+
+  req F-10.4:
+    when: the meeting has an attached Drawing
+    then: the tab shows it, and every peer sees the same whiteboard
+```
+
 ## Acceptance
 
 ```mdl
@@ -535,6 +553,23 @@ decision D-4: When the host contributes `ReadOnly`, every drawing opens in tldra
   affects: [SketchArticle, F-9.1]
   supersedes: D-2
   why: The capability lands at startup with no order against module activation, so the article reads it as it renders; tldraw's own read-only mode still hides every editing tool, and a reader still needs to pan and zoom.
+```
+
+```mdl
+decision D-5: plugin-tldraw contributes a Whiteboard tab to meetings, which holds a draft Drawing in memory and attaches it to the meeting when its canvas gets its first shape, since tldraw writes its document and page records on mount. It names the meeting by typename and gates on the meeting plugin's start event by key, without importing plugin-meeting.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [F-10]
+  why: An empty whiteboard per meeting opened would litter the space; plugin-meeting already reaches plugin-tldraw through its dependencies, so importing it would be a package cycle.
+```
+
+```mdl
+decision D-6: The article keys its canvas, and the canvas its tldraw editor, on ids rather than URIs.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-10.3]
+  why: An in-memory object's URI (`echo:///ID`) gains the space when it is added (`echo://SPACE/ID`), so a URI key would remount the editor right after the whiteboard's first stroke. The same holds for the canvas's key on the tldraw editor.
 ```
 
 ## Appendix: Extension Definitions

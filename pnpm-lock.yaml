@@ -10838,6 +10838,9 @@ importers:
       '@dxos/plugin-graph':
         specifier: workspace:*
         version: link:../plugin-graph
+      '@dxos/plugin-space':
+        specifier: workspace:*
+        version: link:../plugin-space
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
@@ -16573,6 +16576,9 @@ importers:
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../plugin-debug
+      '@dxos/plugin-illustrator':
+        specifier: workspace:*
+        version: link:../plugin-illustrator
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox
@@ -16591,6 +16597,9 @@ importers:
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
+      '@dxos/plugin-tldraw':
+        specifier: workspace:*
+        version: link:../plugin-tldraw
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -21386,6 +21395,9 @@ importers:
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/echo-react':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-react
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
