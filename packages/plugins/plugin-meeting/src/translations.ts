@@ -50,6 +50,8 @@ export const translations = [
         'generate-summary.label': 'Generate Summary',
 
         'transcript-companion.label': 'Meeting Transcript',
+
+        'open-meeting.label': 'Open meeting',
       },
     },
   },

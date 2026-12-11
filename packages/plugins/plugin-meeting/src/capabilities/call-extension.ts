@@ -6,17 +6,27 @@ import * as Effect from 'effect/Effect';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Obj } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 
-import { MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
+import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
 
-import { TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
+import { MeetingNamespace } from '../namespace.ts';
+import { resolveUri } from '../operations/resolve-uri.ts';
+import * as Addressing from '../process/Addressing.ts';
+import { AgentReply, ReplyWatcher, TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
+
+/** Long enough to read a reply of a few sentences while looking at something else. */
+const REPLY_TOAST_DURATION = 12_000;
 
 /**
- * Connects the call to the meeting it is for: follows the call's meeting activity, and writes a simulated call's
- * scripted lines into that meeting's feed. A live call's transcript is written by its Meeting Participant Process.
+ * Connects the call to the meeting it is for: follows the call's meeting activity, writes a simulated call's scripted
+ * lines into that meeting's feed, and shows the agent's replies as toasts. A live call's transcript is written by its
+ * Meeting Participant Process.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -40,9 +50,65 @@ export default Capability.makeModule(
     // A simulated call's scripted lines are written as spoken; a live call's are written by its participant process.
     const simulatedSink = new TranscriptSink({ resolveTarget });
 
+    // Read from the feed rather than raised by `Reply`: that operation runs with the agent, which may be on EDGE.
+    const replies = new ReplyWatcher({
+      onReply: (meeting, message) => {
+        const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+        const open: LayoutOperation.Toast['actionLabel'] = ['open-meeting.label', { ns: MeetingNamespace.key }];
+        void invokePromise(LayoutOperation.AddToast, {
+          // Keyed by the line, so a reply announced again replaces its toast.
+          id: `${MeetingNamespace.key}/reply/${message.id}`,
+          icon: 'ph--chat-circle-text--regular',
+          title: message.sender.name ?? Addressing.AGENT_NAME,
+          description: AgentReply.summarize(AgentReply.text(message)),
+          duration: REPLY_TOAST_DURATION,
+          actionLabel: open,
+          actionAlt: open,
+          onAction: () =>
+            void invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(meeting)] }).then(
+              ({ error }) => error && log.warn('failed to open the meeting from a reply toast', { error }),
+            ),
+        }).then(({ error }) => error && log.warn('failed to show a reply toast', { error }));
+      },
+    });
+
+    /** The joined call's own meeting: its room names it, whether or not this device started the transcript. */
+    let roomMeeting: Meeting.Meeting | undefined;
+    /** The room last looked up, so a late answer for a room the call has left is dropped. */
+    let watchedRoomId: string | undefined;
+    const watchMeetings = () => {
+      replies.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
+    };
+    const watchRoom = () => {
+      const roomId = registry.get(callManager.joinedAtom) ? registry.get(callManager.roomIdAtom) : undefined;
+      if (roomId === watchedRoomId) {
+        return;
+      }
+      watchedRoomId = roomId;
+      roomMeeting = undefined;
+      watchMeetings();
+      if (roomId === undefined) {
+        return;
+      }
+      void EffectEx.runAndForwardErrors(
+        resolveUri(roomId).pipe(Effect.provideService(Capability.Service, capabilities)),
+      )
+        .then((anchor) => {
+          if (watchedRoomId === roomId && Obj.instanceOf(Meeting.Meeting, anchor)) {
+            roomMeeting = anchor;
+            watchMeetings();
+          }
+        })
+        .catch((error) => log.catch(error));
+    };
+
     /** The meeting id last resolved from the call, so a rewrite of the same activity does not resolve it again. */
     let handledMeetingId: string | undefined;
     const unsubscribe = [
+      () => replies.dispose(),
+      registry.subscribe(callManager.joinedAtom, watchRoom, { immediate: true }),
+      registry.subscribe(callManager.roomIdAtom, watchRoom),
+      registry.subscribe(store.stateAtom, watchMeetings),
       callManager.simulatedUtterance.on(({ speaker, text }) => {
         const started = new Date().toISOString();
         void simulatedSink
