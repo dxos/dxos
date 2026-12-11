@@ -129,6 +129,11 @@ export interface AccessTokenService {
 export type GetAccessTokenRequest = {
   /** Id of the `AccessToken` object the grant was registered against. */
   accessTokenId: string;
+  /**
+   * The space the grant is stored in. Required by a binding that serves every space (a plugin isolate's); a function's
+   * binding is bound to its space and ignores it.
+   */
+  spaceId?: string;
   /** Exchange the grant now even if the stored token looks fresh, since the provider just refused it. */
   refresh?: boolean;
 };

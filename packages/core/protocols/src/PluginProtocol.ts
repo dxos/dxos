@@ -46,7 +46,9 @@ export const scopeFor = (version: number, scope: InvocationScope): InvocationSco
  * The bindings EDGE gives a bundle's isolate. They are the same for every space and caller, so one isolate serves them
  * all; each is optional, since an invocation outside a space, or a test, runs without them.
  */
-export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'AI_SERVICE'>> & {
+export type Env = Partial<
+  Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'AI_SERVICE' | 'CREDENTIALS_SERVICE'>
+> & {
   /**
    * EDGE's registry of what its enabled plugins publish — types, skills and operation records. The host makes it a
    * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI
@@ -151,13 +153,30 @@ export type InvocationScope = {
   /**
    * `Agent.Service` for the conversation the invocation works for, served by the EDGE process that hosts the session.
    * The bundle's operations get it as their `Agent.Service`; a bundle with none provides no `Agent.Service`. A host
-   * built before it ignores it.
+   * built before it ignores it. EDGE's also serves {@link AgentSession}, which hosts built before the session verbs
+   * were unflattened read (EDGE spec D-25, D-28).
    */
-  readonly agent?: AgentSession;
+  readonly agent?: AgentService;
 };
 
 /**
- * `Agent.Service` across the bundle boundary (EDGE spec `org.dxos.edge.agent-service-bridge`). Each verb crosses as one
+ * The `Agent.ServiceApi` verbs that are not process control: those go through the broker's process manager, which the
+ * bundle's host drives for `spawn`, `enqueueMessage` and `setAlarm` (EDGE spec D-24, D-26).
+ */
+export type AgentSessionVerb = Exclude<AgentVerb, 'enqueueMessage' | 'setAlarm' | 'spawn'>;
+
+/**
+ * `Agent.Service` across the bundle boundary (EDGE spec AgentService), one method per session verb (D-25), each with
+ * its arguments and result in JSON form and a failure as data.
+ */
+export type AgentService = {
+  readonly [Verb in AgentSessionVerb]: (
+    ...args: AgentVerbs[Verb]['args']
+  ) => Promise<AgentResult<AgentVerbs[Verb]['result']>>;
+};
+
+/**
+ * The flattened `Agent.Service` EDGE still serves to hosts built before {@link AgentService} (EDGE spec D-28). Each verb crosses as one
  * {@link AgentSession.call} with its arguments and result in JSON form (see {@link AgentVerbs}); the processes a verb
  * names (`spawn`, a session's live process) are driven through {@link AgentSession.process} and
  * {@link AgentSession.processRpc}, the `RemoteProcessManager.Control` surface in {@link ProcessProtocol} shapes.
@@ -334,11 +353,11 @@ export interface ServiceHost {
   call(service: string, method: string, args: readonly unknown[]): Promise<ServiceResult>;
 }
 
-/** What a {@link ServiceBrokerHost} call acts in: the space, and the conversation when there is one. */
-export type ServiceBrokerOptions = {
-  readonly spaceId?: string;
-  readonly conversation?: string;
-};
+/**
+ * What a {@link ServiceBrokerHost} call acts in, as for a nested operation: a contract's call runs as an invocation of
+ * the plugin that provides it.
+ */
+export type ServiceBrokerOptions = OperationOptions;
 
 /** {@link ServiceHost} for every space: the caller names the space and conversation each call acts in. */
 export interface ServiceBrokerHost {
@@ -357,8 +376,18 @@ export type ServiceResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: Failure };
 
-/** Options of a nested invocation; the caller, trace sink and cancellation are inherited from the outer one. */
-export type OperationOptions = {
+/**
+ * What a nested call carries from the invocation that makes it. `COMPUTE` and `SERVICE_BROKER` serve every space, so
+ * the bundle's host passes it on with each call; EDGE trusts it as it trusts the space (EDGE spec D-27, D-29). The
+ * space-bound services travel only to a call in the invocation's own space.
+ */
+export type InvocationContext = Pick<
+  InvocationScope,
+  'origin' | 'caller' | 'runId' | 'traceSink' | 'accessTokenService' | 'workingSet' | 'agent'
+>;
+
+/** Options of a nested invocation. */
+export type OperationOptions = InvocationContext & {
   readonly spaceId?: string;
   readonly conversation?: string;
   readonly parentPid?: string;

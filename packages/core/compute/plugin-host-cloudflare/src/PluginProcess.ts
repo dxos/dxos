@@ -174,6 +174,9 @@ export const make = (
       serviceContainer: container,
       contextSpaceId: spaceId,
       serviceScope: scope,
+      ...(env.CREDENTIALS_SERVICE === undefined || spaceId === undefined
+        ? {}
+        : { accessTokenService: HostServices.credentials(env.CREDENTIALS_SERVICE, spaceId) }),
     });
     const entities = InvocationRegistry.registryEntities(activation);
     const conversation = stored.environment?.conversation;
@@ -201,6 +204,7 @@ export const make = (
         scope: {
           operations: env.COMPUTE,
           ...(services === undefined ? {} : { services }),
+          ...(env.SERVICE_BROKER === undefined ? {} : { contracts: HostServices.contracts(env.SERVICE_BROKER) }),
           ...(stored.environment?.conversation === undefined ? {} : { conversation: stored.environment.conversation }),
         },
         spaceId,

@@ -10,7 +10,8 @@ import type * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import type * as Rpc from 'effect/rpc/Rpc';
+import * as Rpc from 'effect/rpc/Rpc';
+import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
@@ -20,7 +21,7 @@ import { BaseError } from '@dxos/errors';
 import { IdentityDid, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ArchivableAnnotation, feedUnreadAtom } from '@dxos/schema';
-import { type ContentBlock, Task } from '@dxos/types';
+import { ContentBlock, Task } from '@dxos/types';
 
 import type * as Operation from './Operation.ts';
 import type * as Process from './Process.ts';
@@ -781,3 +782,26 @@ export const delegate = (request: DelegateRequest) => Service.use((service) => s
 
 /** Waits until a thread of the current session has finished, and returns what it answered. */
 export const waitForThread = (thread: Thread) => Service.use((service) => service.waitForThread(thread));
+
+//
+// Session control.
+//
+
+/**
+ * The control RPCs of a live session process: what every session process serves as its `rpcs`, so a session drives
+ * whichever process runs it. Handlers run on the process's server fiber and write their durable effect, a queued
+ * message or an alarm, to the conversation feed. `Agent.Service` calls them through the process handle's `rpc`.
+ */
+export const SessionControlRpcs = RpcGroup.make(
+  Rpc.make('setAlarm', {
+    payload: Schema.Struct({ at: Schema.DateTimeUtc, message: Schema.NullOr(Schema.String) }),
+    success: Schema.Void,
+  }),
+  Rpc.make('enqueueMessage', {
+    payload: Schema.Struct({ content: Schema.Array(ContentBlock.Any) }),
+    success: Schema.Void,
+  }),
+);
+
+/** Union of the RPCs declared in {@link SessionControlRpcs}. */
+export type SessionControlRpc = RpcGroup.Rpcs<typeof SessionControlRpcs>;

@@ -27,7 +27,7 @@ import { BaseError } from '@dxos/errors';
 import { DXN, EntityId, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ErrorCodec } from '@dxos/protocols';
-import type { PluginProtocol } from '@dxos/protocols';
+import type { EdgeFunctionEnv, PluginProtocol } from '@dxos/protocols';
 
 import * as Output from './Output.ts';
 import * as RequestContext from './RequestContext.ts';
@@ -123,6 +123,14 @@ const makeCallProxy = (key: string, host: PluginProtocol.ServiceHost): Capabilit
     },
   );
 
+/** EDGE's process manager among `services`, as each of its methods one call to EDGE; absent where EDGE serves none. */
+export const processManagerHost = (
+  services: PluginProtocol.HostServices | undefined,
+): Capabilities.HostServiceProxy | undefined =>
+  services?.descriptors.some(({ key }) => key === HostProcessManager.PROCESS_MANAGER_HOST_KEY)
+    ? makeCallProxy(HostProcessManager.PROCESS_MANAGER_HOST_KEY, services.host)
+    : undefined;
+
 /**
  * Adapters every bundle gets, after its own (so a plugin's adapter under the same service wins): EDGE's process control
  * as `Process.ManagerService`, so an operation drives processes through `@dxos/compute` alone.
@@ -179,6 +187,30 @@ export const bind = async (
   host: { call: (service, method, args) => broker.call(service, method, args, options) },
 });
 
+/** `CREDENTIALS_SERVICE`, which serves every space, as the service of one: each request names it (EDGE spec D-27). */
+export const credentials = (
+  service: EdgeFunctionEnv.AccessTokenService,
+  spaceId: string,
+): EdgeFunctionEnv.AccessTokenService => ({
+  getAccessToken: (ctx, request) => service.getAccessToken(ctx, { ...request, spaceId }),
+});
+
+/**
+ * The broker as EDGE's contract router: a member's call is one broker call of the contract's key with the payload's
+ * JSON text as its argument, and the result's JSON text as its value (EDGE spec D-14).
+ */
+export const contracts = (broker: PluginProtocol.ServiceBrokerHost): PluginProtocol.ContractHost => ({
+  call: async (service, member, payload, options) => {
+    const result = await broker.call(service, member, [payload], options);
+    if (!result.ok) {
+      return result;
+    }
+    return typeof result.value === 'string'
+      ? { ok: true, value: result.value }
+      : { ok: false, error: { code: 'failed', message: `${service} answered ${member} with no JSON text.` } };
+  },
+});
+
 /** The bare key EDGE routes by (`org.example.op`). */
 const bareKey = (key: string): string => (DXN.isDXN(key) ? DXN.getName(key) : key);
 
@@ -196,6 +228,8 @@ export type OperationsOptions = {
   /** The invocation's pid, every nested invocation's parent. */
   readonly pid: string;
   readonly idSeed: PluginProtocol.IdSeed | undefined;
+  /** What each call through `host` carries from the invocation; a process's facet has none. */
+  readonly context?: PluginProtocol.InvocationContext;
   /**
    * Brings the invocation's documents up to date with EDGE (`ServiceContainer.refreshWorkingSet`). Called when a
    * nested call to another invocation returns, since this invocation's data plane is pull-only and would otherwise
@@ -217,6 +251,7 @@ export const makeOperations = ({
   conversation,
   pid,
   idSeed,
+  context,
   refreshWorkingSet,
 }: OperationsOptions): Operation.OperationService => {
   const local = (op: Operation.Definition.Any): Handler | undefined => {
@@ -230,8 +265,10 @@ export const makeOperations = ({
         new Error(`${String(op.meta.key)} is not an operation of this plugin, and EDGE serves no others.`),
       );
     }
-    const nested = {
-      ...((options?.spaceId ?? spaceId) === undefined ? {} : { spaceId: options?.spaceId ?? spaceId }),
+    const target = options?.spaceId ?? spaceId;
+    const nested: PluginProtocol.OperationOptions = {
+      ...RequestContext.contextFor(context, spaceId, target),
+      ...(target === undefined ? {} : { spaceId: target }),
       ...((options?.conversation ?? conversation) === undefined
         ? {}
         : { conversation: options?.conversation ?? conversation }),

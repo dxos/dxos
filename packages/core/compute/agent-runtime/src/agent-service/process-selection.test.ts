@@ -18,7 +18,6 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { Message } from '@dxos/types';
 
 import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
-import { SessionControlRpcs } from './session-control.ts';
 import { AgentInput, SESSION_PROCESS_KEY, type SessionProcessDefinition, makeInputMessage } from './session-process.ts';
 
 const ECHO_PROCESS_KEY = 'com.example.process.echo';
@@ -30,7 +29,7 @@ const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
   output: Schema.Void,
   types: [Agent.Session, Feed.Feed, Message.Message],
   services: [Database.Service],
-  rpcs: SessionControlRpcs,
+  rpcs: Agent.SessionControlRpcs,
 }).pipe(
   Operation.withDurableHandler((ctx) =>
     Effect.gen(function* () {
@@ -42,7 +41,7 @@ const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
           Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'text', text: `echo: ${text}` }] }),
         ]);
       return {
-        rpcHandlers: yield* SessionControlRpcs.toHandlers({
+        rpcHandlers: yield* Agent.SessionControlRpcs.toHandlers({
           setAlarm: () => Effect.void,
           enqueueMessage: () => Effect.void,
         }),

@@ -22,6 +22,7 @@ import { log } from '@dxos/log';
 import { ErrorCodec, type FunctionProtocol, PluginProtocol } from '@dxos/protocols';
 
 import * as FileStorage from './FileStorage.ts';
+import * as HostServices from './HostServices.ts';
 import * as InvocationRegistry from './InvocationRegistry.ts';
 import * as Output from './Output.ts';
 import * as PluginActivation from './PluginActivation.ts';
@@ -88,6 +89,44 @@ export const fromManifest = (manifest: unknown, loaders: Plugin.ManifestLoaders)
 };
 
 /**
+ * The routers an invocation's calls go through: `COMPUTE` and `SERVICE_BROKER` where EDGE binds them (EDGE spec D-14),
+ * each call carrying the invocation's context; else the call scope's own, from an EDGE that predates them.
+ */
+const stackScope = async (
+  env: PluginProtocol.Env,
+  scope: PluginProtocol.InvocationScope,
+  spaceId: string | undefined,
+): Promise<ServiceStack.Scope> => {
+  const context: PluginProtocol.InvocationContext = {
+    origin: scope.origin,
+    caller: scope.caller,
+    runId: scope.runId,
+    traceSink: scope.traceSink,
+    accessTokenService: scope.accessTokenService,
+    workingSet: scope.workingSet,
+    agent: scope.agent,
+  };
+  const broker = env.SERVICE_BROKER;
+  return {
+    agent: scope.agent,
+    conversation: scope.conversation,
+    idSeed: scope.idSeed,
+    context,
+    operations: env.COMPUTE ?? scope.operations,
+    ...(broker === undefined
+      ? { services: scope.services, contracts: scope.contracts }
+      : {
+          services: await HostServices.bind(broker, {
+            ...context,
+            ...(spaceId === undefined ? {} : { spaceId }),
+            ...(scope.conversation === undefined ? {} : { conversation: scope.conversation }),
+          }),
+          contracts: HostServices.contracts(broker),
+        }),
+  };
+};
+
+/**
  * Hosts plugins as the main module of an EDGE plugin release.
  *
  * `makePlugins` is called inside the first request, so plugin options may read request-scoped state.
@@ -149,7 +188,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
       let serviceContainer: ServiceContainer | undefined;
       const services = ServiceStack.make({
         activation,
-        scope,
+        scope: await stackScope(env, scope, spaceId),
         spaceId,
         pid,
         signal: cancellation.signal,
@@ -301,21 +340,26 @@ const makeContext = async (
   spaceId: SpaceId | undefined,
   serviceScope: Scope.Scope,
 ): Promise<{ context: FunctionProtocol.Context; serviceContainer?: ServiceContainer }> => {
-  const { DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE } = env;
+  const { DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE, CREDENTIALS_SERVICE } = env;
+  // The `env` binding where EDGE binds it (EDGE spec D-5); the call scope's from an EDGE that predates it.
+  const accessTokenService =
+    CREDENTIALS_SERVICE !== undefined && spaceId !== undefined
+      ? HostServices.credentials(CREDENTIALS_SERVICE, spaceId)
+      : scope.accessTokenService;
   if (DATA_SERVICE === undefined || QUEUE_SERVICE === undefined || AI_SERVICE === undefined) {
     if (spaceId !== undefined) {
       throw new InvalidRequestError({
         message: 'A space-scoped invocation needs DATA_SERVICE, QUEUE_SERVICE and AI_SERVICE',
       });
     }
-    return { context: { services: { accessTokenService: scope.accessTokenService } } };
+    return { context: { services: { accessTokenService } } };
   }
   const serviceContainer = new ServiceContainer({}, DATA_SERVICE, QUEUE_SERVICE, AI_SERVICE);
   const context = await createFunctionContext({
     serviceContainer,
     contextSpaceId: spaceId,
     serviceScope,
-    accessTokenService: scope.accessTokenService,
+    accessTokenService,
     workingSetService: scope.workingSet,
   });
   return { context, serviceContainer };
