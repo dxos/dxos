@@ -183,6 +183,9 @@ const fillPart = (
           : fillDeep(input, bindings),
     };
   }
+  if (part._tag === 'providerToolCall') {
+    return { ...part, input: fillDeep(part.input, bindings), result: fillDeep(part.result, bindings) };
+  }
   const { text } = part;
   return {
     ...part,
