@@ -409,6 +409,8 @@ const meta = {
       ],
     })),
   ],
+  // Shown in the controls, so each starts at the value the story runs with.
+  args: { edge: 'preview', processHost: 'edge', kai: false },
   parameters: {
     layout: 'fullscreen',
   },
