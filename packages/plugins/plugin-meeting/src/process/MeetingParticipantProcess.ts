@@ -199,8 +199,8 @@ export const make = ({
         let callMeetingId: CallsService.MeetingId | undefined;
 
         /** Hands an addressed turn to the meeting's agent session, as the Discord intake hands a message to its chat. */
-        const handOff = (turn: Addressing.Turn) =>
-          Effect.gen(function* () {
+        const handOff = Effect.fnUntraced(
+          function* (turn: Addressing.Turn) {
             const said = `${Addressing.AGENT_NAME} addressed by ${turn.speaker}: "${turn.lines.map((line) => line.text).join(' ')}"`;
             if (Option.isNone(agent) || callMeetingId === undefined) {
               log.info('line addressed to the agent, but this host serves no agent', { speaker: turn.speaker });
@@ -219,17 +219,20 @@ export const make = ({
             yield* service.open(session);
             yield* service.submitPrompt(session, prompt, { sender, annotations });
             yield* traceHandoff(`${said}; handed to session ${Obj.getURI(session)}.`);
-          }).pipe(
-            handoffs.withPermits(1),
-            Effect.catchCause((cause) =>
-              Effect.gen(function* () {
-                log.warn('handing a line to the agent failed', { cause: Cause.pretty(cause) });
-                yield* traceHandoff(
-                  `Handing a line from ${turn.speaker} to ${Addressing.AGENT_NAME} failed: ${Cause.squash(cause)}`,
-                );
-              }),
+          },
+          (effect, turn) =>
+            effect.pipe(
+              handoffs.withPermits(1),
+              Effect.catchCause((cause) =>
+                Effect.gen(function* () {
+                  log.warn('handing a line to the agent failed', { cause: Cause.pretty(cause) });
+                  yield* traceHandoff(
+                    `Handing a line from ${turn.speaker} to ${Addressing.AGENT_NAME} failed: ${Cause.squash(cause)}`,
+                  );
+                }),
+              ),
             ),
-          );
+        );
 
         /** Hands off the turn being collected, if any, now: its speaker went quiet, or the window is ending. */
         const flushTurn = Effect.gen(function* () {

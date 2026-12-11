@@ -155,15 +155,14 @@ const spawn = (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Opt
   });
 
 /** Resolves when the process reaches a terminal state, without polling. */
-const untilEnded = (handle: Process.Process) =>
-  Effect.gen(function* () {
-    const ended = yield* Deferred.make<void>();
-    const registry = yield* Registry.AtomRegistry;
-    const check = () => handle.status.exit._tag === 'Some' && Deferred.doneUnsafe(ended, Effect.void);
-    const unsubscribe = registry.subscribe(handle.statusAtom, check, { immediate: true });
-    yield* Deferred.await(ended).pipe(Effect.timeout('5 seconds'), Effect.ensuring(Effect.sync(unsubscribe)));
-    return handle.status.exit;
-  });
+const untilEnded = Effect.fnUntraced(function* (handle: Process.Process) {
+  const ended = yield* Deferred.make<void>();
+  const registry = yield* Registry.AtomRegistry;
+  const check = () => handle.status.exit._tag === 'Some' && Deferred.doneUnsafe(ended, Effect.void);
+  const unsubscribe = registry.subscribe(handle.statusAtom, check, { immediate: true });
+  yield* Deferred.await(ended).pipe(Effect.timeout('5 seconds'), Effect.ensuring(Effect.sync(unsubscribe)));
+  return handle.status.exit;
+});
 
 const line = (speaker: string, text: string, second: number): CallsService.SpeakerSegment => ({
   speaker,
