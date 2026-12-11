@@ -51,6 +51,11 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       turn do not show for EDGE processes; read from the start, as for local ones.
 - [ ] Kai story with `edge: dev`: on one of two loads Kai's EDGE agent joined the call but no transcript line reached
       the feed within 3 minutes. The stories' double join, which left the call right after joining, is fixed.
+- [ ] `Reply` takes its target meeting from the session (its bound meeting, or the `PromptSourceAnnotation` on the
+      triggering message) rather than the model's argument, so a forged header cannot redirect a reply (review on
+      dxos/dxos#14828).
+- [ ] Show a refused or failed participant process in the call menu, so Start transcription does not look like it
+      worked; prod EDGE refuses it until prod RealtimeKit has an agent preset (review on dxos/dxos#14828).
 - [ ] Deploy dxos/edge#1641 to preview, so the Kai story answers with its defaults (preview, process on EDGE).
 - [ ] Review the transcript feed's data types (review on dxos/dxos#14828). Today every line is a `Message`: speech has
       a `transcript` block and a DID or RealtimeKit name; a gap is a `status` block from the pseudo-speaker
