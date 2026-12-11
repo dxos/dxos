@@ -5,7 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type ThemeMode, between, gridPitch, modelIntentOf, moveWrites } from '@dxos/react-ui-canvas';
 import { Form, type FormFieldMap } from '@dxos/react-ui-form';
@@ -458,6 +458,9 @@ export const StylesSection = ({ catalogs = [] }: { catalogs?: readonly EditorCat
  * Drawing: the whole drawing's properties, as a form — the look, the grid and the aids this viewer sees, and (in 2D)
  * the lattice the layout is laid out on, which is the document's own and so is written as an intent.
  */
+/** The view scale the host draws a layout with that sets none; the drawing inspector shows and writes against it. */
+export const DefaultViewScaleContext = createContext<Scene.ViewScale>('fit');
+
 /**
  * Drawing: the open layout's own properties — its grid pitch and whether it is laid out on a lattice. What this
  * viewer sees (the look, the grid drawn, snapping, guides and axes) is the display panel's, so it is not repeated here.
@@ -469,6 +472,7 @@ export const DrawingSection = () => {
   const layout = useAtomValue(atoms.layout);
   const record = useOpenLayout('SceneEditor.Drawing');
   const drawing = record?.dim === '2d' ? record : undefined;
+  const fallback = useContext(DefaultViewScaleContext);
   // The lattice each layout last had while this editor has been open: a layout off its lattice stores none.
   const lattices = useRef(new Map<string, Scene.Lattice>());
   useEffect(() => {
@@ -478,11 +482,11 @@ export const DrawingSection = () => {
     // The pitch in force, so the field is never blank: a layout without one draws on its lattice's grid or the default.
     const grid = drawing ? gridPitch(drawing) : DEFAULT_GRID;
     const last = layout === undefined ? undefined : lattices.current.get(layout);
-    return { grid, ...latticeInForm(drawing?.lattice, last, grid) };
-  }, [drawing, layout]);
+    return { grid, ...latticeInForm(drawing?.lattice, last, grid), viewScale: drawing?.viewScale ?? fallback };
+  }, [drawing, layout, fallback]);
   const overrides = useMemo(() => drawingOverrides({ lattice: values.lattice === true }), [values.lattice]);
   const onSave = (next: DrawingValues) => {
-    const saves = layout === undefined ? [] : drawingSaves(document, layout, values, next);
+    const saves = layout === undefined ? [] : drawingSaves(document, layout, values, next, fallback);
     // A lattice that changes size moves the shapes on it, a hull's in its own layout: one step to undo.
     saves.length > 0 &&
       commands.transaction(() => {

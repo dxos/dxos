@@ -190,6 +190,11 @@
       "types": "./dist/types/src/types/SystemTags.d.ts",
       "import": "./dist/lib/SystemTags.mjs"
     },
+    "./Topics": {
+      "source": "./src/types/Topics.ts",
+      "types": "./dist/types/src/types/Topics.d.ts",
+      "import": "./dist/lib/Topics.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -241,6 +246,9 @@
       ],
       "SystemTags": [
         "dist/types/src/types/SystemTags.d.ts"
+      ],
+      "Topics": [
+        "dist/types/src/types/Topics.d.ts"
       ]
     }
   },

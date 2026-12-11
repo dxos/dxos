@@ -276,6 +276,172 @@ describe('buildSessionTimeline', () => {
   );
 
   it.effect(
+    'draws a live delegated run on the task in flight',
+    Effect.fnUntraced(function* ({ expect }) {
+      const first = Task.make({ title: 'First', status: 'review' });
+      const second = Task.make({ title: 'Second', status: 'started' });
+      const third = Task.make({ title: 'Third', status: 'started' });
+      const chat = makeChat('Live', [first, second, third]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* toolCall('Read file'); // 2.
+          yield* Trace.write(Trace.TaskStatusChanged, {
+            taskId: first.id,
+            title: 'First',
+            status: 'review',
+            previousStatus: 'started',
+          }); // 3.
+          yield* toolCall('Write file'); // 4.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [first, second, third],
+        now: 20,
+      });
+      const lane = (task: Task.Task) => timeline.lanes.find((candidate) => candidate.id === `task:${task.id}`);
+      expect(lane(first)).toMatchObject({ start: 1, end: 3 });
+      expect(lane(second)).toMatchObject({ start: 3, end: undefined });
+      expect(lane(third)?.start).toBeUndefined();
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Write file')).toBe(lane(second)?.id);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
+    "a task joining a session's later request is not credited with the earlier one",
+    Effect.fnUntraced(function* ({ expect }) {
+      const done = Task.make({ title: 'Done', status: 'done' });
+      const joined = Task.make({ title: 'Joined', status: 'started' });
+      const chat = makeChat('Joined', [done, joined]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* toolCall('Earlier work'); // 2.
+          yield* Trace.write(Trace.AgentRequestEnd, { status: 'success' }); // 3.
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 4.
+          yield* toolCall('Joined work'); // 5.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [done, joined],
+        // Started by its delegation between the two requests.
+        taskStatusChanges: new Map([[joined.id, [{ timestamp: 3, status: 'started', previousStatus: 'todo' }]]]),
+        now: 20,
+      });
+      const lane = timeline.lanes.find((candidate) => candidate.id === `task:${joined.id}`);
+      expect(lane).toMatchObject({ start: 3, end: undefined });
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Earlier work')).not.toBe(lane?.id);
+      expect(lanesByLabel.get('Joined work')).toBe(lane?.id);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
+    'a resumed task is not credited with work from before it was started again',
+    Effect.fnUntraced(function* ({ expect }) {
+      const resumed = Task.make({ title: 'Resumed', status: 'started' });
+      const later = Task.make({ title: 'Later', status: 'todo' });
+      const chat = makeChat('Resumed', [resumed, later]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* toolCall('Other work'); // 2.
+          yield* toolCall('Resumed work'); // 3.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [resumed, later],
+        taskStatusChanges: new Map([
+          [
+            resumed.id,
+            [
+              { timestamp: 0, status: 'started', previousStatus: 'todo' },
+              { timestamp: 0.5, status: 'blocked', previousStatus: 'started' },
+              { timestamp: 2.5, status: 'started', previousStatus: 'blocked' },
+            ],
+          ],
+        ]),
+        now: 20,
+      });
+      const lane = timeline.lanes.find((candidate) => candidate.id === `task:${resumed.id}`);
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Other work')).not.toBe(lane?.id);
+      expect(lanesByLabel.get('Resumed work')).toBe(lane?.id);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
+    'work after a second delegation goes to the delegated task, not one left started',
+    Effect.fnUntraced(function* ({ expect }) {
+      const earlier = Task.make({ title: 'Earlier', status: 'started' });
+      const delegated = Task.make({ title: 'Delegated', status: 'started' });
+      const chat = makeChat('Second delegation', [earlier, delegated]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* Trace.write(Trace.AgentRequestEnd, { status: 'success' }); // 2.
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 3.
+          yield* toolCall('Delegated work'); // 4.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        taskStatusChanges: new Map([
+          [earlier.id, [{ timestamp: 0.5, status: 'started', previousStatus: 'todo' }]],
+          [delegated.id, [{ timestamp: 2.5, status: 'started', previousStatus: 'todo' }]],
+        ]),
+        now: 20,
+      });
+      const lane = (task: Task.Task) => timeline.lanes.find((candidate) => candidate.id === `task:${task.id}`);
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Delegated work')).toBe(lane(delegated)?.id);
+
+      // A task with no history is not known to be this request's, so the delegated one still wins.
+      const withoutHistory = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        taskStatusChanges: new Map([[delegated.id, [{ timestamp: 2.5, status: 'started', previousStatus: 'todo' }]]]),
+        now: 20,
+      });
+      const markers = new Map(withoutHistory.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(markers.get('Delegated work')).toBe(`task:${delegated.id}`);
+
+      // With neither known, which task is worked is unknown, so the work stays off both.
+      const unknown = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [earlier, delegated],
+        now: 20,
+      });
+      const unknownMarkers = new Map(unknown.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(unknownMarkers.get('Delegated work')).not.toBe(`task:${earlier.id}`);
+      expect(unknownMarkers.get('Delegated work')).not.toBe(`task:${delegated.id}`);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
     'a task belonging to no lane on this chart cuts nothing',
     Effect.fnUntraced(function* ({ expect }) {
       const mine = Task.make({ title: 'Mine', status: 'done' });

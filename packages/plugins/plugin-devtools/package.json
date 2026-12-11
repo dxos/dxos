@@ -111,6 +111,7 @@
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui-canvas": "workspace:*",
     "@dxos/react-ui-canvas-editor": "workspace:*",
+    "@dxos/react-ui-explorer": "workspace:*",
     "@dxos/react-ui-introspect": "workspace:*",
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/react-ui-table": "workspace:*",

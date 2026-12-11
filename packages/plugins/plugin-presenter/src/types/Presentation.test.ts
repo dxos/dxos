@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { Annotation, Collection, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { gridTemplate, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
+import { frontmatterLayout, gridTemplate, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import * as Presentation from './Presentation.ts';
@@ -70,14 +70,73 @@ describe('Presentation', () => {
     await db.flush({ indexes: true });
     expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([template.id]);
     expect(Obj.getParent(template)?.id).toBe(presentation.id);
-    const slides = await slidesOf(presentation);
-    expect(slides.map((slide) => slide.template?.target?.id)).toEqual([undefined, template.id, template.id]);
+    // Each slide laid out on the page names it in its frontmatter, as a slide names a layout.
+    expect((await contents(presentation)).map((content) => content && frontmatterLayout(content))).toEqual([
+      undefined,
+      'cards',
+      'cards',
+    ]);
     // The stored page reads back as the page that was made.
     const { name, width, height, cols, rows, cells } = await Ref.make(template).load();
     expect(normalizeTemplate({ name, width, height, cols, rows, cells })).toEqual(
       gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
     );
-    expect(await contents(presentation)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('keepLayouts keeps each slide on its page as pages are renamed, and only then', async ({ expect }) => {
+    const { db } = await setup();
+    const first = Presentation.makeTemplate(gridTemplate({ name: 'Cards', cols: [1], rows: [1] }));
+    const second = Presentation.makeTemplate(gridTemplate({ name: 'Cards', cols: [1, 1], rows: [1] }));
+    const presentation = db.add(
+      Presentation.make({
+        slides: [
+          { content: '# A', template: first },
+          { content: '# B', template: second },
+        ],
+      }),
+    );
+    await db.flush({ indexes: true });
+    const pages = () => [first, second].map(({ id, name }) => ({ id, name }));
+    const layouts = async () => (await contents(presentation)).map((content) => content && frontmatterLayout(content));
+    const secondKey = Presentation.layoutName(second, pages());
+    expect(await layouts()).toEqual(['cards', secondKey]);
+
+    // 1. The first page renamed: its slide follows it, and the second's slide still finds the second by its id.
+    let before = pages();
+    Obj.update(first, (first) => {
+      first.name = 'Other';
+    });
+    await Presentation.keepLayouts(presentation, before, pages());
+    expect(await layouts()).toEqual(['other', secondKey]);
+
+    // 2. A page renamed that no other page shares a name with: its slide follows the new name.
+    before = pages();
+    Obj.update(second, (second) => {
+      second.name = 'Deck';
+    });
+    await Presentation.keepLayouts(presentation, before, pages());
+    expect(await layouts()).toEqual(['other', secondKey]);
+    Obj.update(first, (first) => {
+      first.name = 'Cover page';
+    });
+    await Presentation.keepLayouts(presentation, [{ id: first.id, name: 'Other' }, pages()[1]], pages());
+    expect(await layouts()).toEqual(['cover-page', secondKey]);
+
+    // 3. Pages that differ, as while one loads, rewrite nothing.
+    await Presentation.keepLayouts(presentation, [pages()[1]], pages());
+    await Presentation.keepLayouts(
+      presentation,
+      [{ id: first.id, name: 'Cards' }],
+      [{ id: first.id, name: 'Cards' }, pages()[1]],
+    );
+    expect(await layouts()).toEqual(['cover-page', secondKey]);
+  });
+
+  test('make refuses a page for a slide whose frontmatter cannot name it', ({ expect }) => {
+    const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1], rows: [1] }));
+    expect(() => Presentation.make({ slides: [{ content: '---\n- a list\n---\n# Title', template }] })).toThrow(
+      /frontmatter/,
+    );
   });
 
   test('addTemplate gives a presentation a page of its own, after those it has', async ({ expect }) => {
@@ -100,28 +159,6 @@ describe('Presentation', () => {
     await db.flush({ indexes: true });
     expect(Obj.isDeleted(first)).toBe(true);
     expect(Obj.isDeleted(second)).toBe(true);
-  });
-
-  test('setSlideTemplate lays a slide out on a page, and given none on its layout again', async ({ expect }) => {
-    const { db } = await setup();
-    const presentation = db.add(Presentation.make({ slides: ['a', 'b'] }));
-    await db.flush({ indexes: true });
-    const page = Presentation.addTemplate(
-      presentation,
-      gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
-    );
-    const [first, second] = await slidesOf(presentation);
-
-    Presentation.setSlideTemplate(first, page);
-    await db.flush({ indexes: true });
-    expect(first.template?.target?.id).toBe(page.id);
-    expect(second.template).toBeUndefined();
-    expect(await contents(presentation)).toEqual(['a', 'b']);
-
-    Presentation.setSlideTemplate(first, undefined);
-    await db.flush({ indexes: true });
-    expect(first.template).toBeUndefined();
-    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([page.id]);
   });
 
   test('a stored page keeps a grid in a cell, and the unit its guides are put on', async ({ expect }) => {

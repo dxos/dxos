@@ -46,7 +46,6 @@ import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
 import * as ResearchService from '../testing/ResearchService.ts';
 import * as AgentService from './AgentService.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
-import { type SessionControlRpc } from './session-control.ts';
 import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -355,7 +354,7 @@ const researchReplies: readonly Reply[] = [
   },
   {
     when: saying('Research'),
-    turn: { parts: [toolCall(Operation.toolName(Research), { website: 'https://cyberdyne.com' })] },
+    turn: { parts: [toolCall(Skill.toolName(Research), { website: 'https://cyberdyne.com' })] },
   },
 ];
 
@@ -1120,11 +1119,14 @@ describe('Agent Service', () => {
           const target = Obj.getURI(session.chat);
           // `list` erases the RPC group to `any`, which Effect 4 resolves to an `unknown` requirement
           // on every call; naming the group restores it.
-          const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-            yield* processManager.list({
-              target,
-              key: SESSION_PROCESS_KEY,
-            });
+          const handles: readonly Process.Process<
+            string | readonly ContentBlock.Any[],
+            void,
+            Agent.SessionControlRpc
+          >[] = yield* processManager.list({
+            target,
+            key: SESSION_PROCESS_KEY,
+          });
           const [handle] = handles;
 
           // The spawn stamped the harness-host annotation so the process is discoverable as the owner.
@@ -1296,7 +1298,7 @@ describe('Agent Service', () => {
                   when: (request) => answersTool(request) && latest(request).includes('pong'),
                   turn: { parts: [text('The service answered pong.')] },
                 },
-                { when: saying('Ping the service.'), turn: { parts: [toolCall(Operation.toolName(Ping), {})] } },
+                { when: saying('Ping the service.'), turn: { parts: [toolCall(Skill.toolName(Ping), {})] } },
               ]).script,
             ),
           ),
@@ -1374,7 +1376,7 @@ describe('Agent Service', () => {
             ScriptedTestLayer(
               makeScriptedModel([
                 ...franceReplies,
-                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Operation.toolName(Stall), {})] } },
+                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Skill.toolName(Stall), {})] } },
               ]).script,
             ),
           ),
@@ -1572,8 +1574,11 @@ describe('Agent Service', () => {
           function* (_) {
             const processManager = yield* ProcessManager.ProcessManagerService;
             const session = yield* AgentService.createSession();
-            const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-              yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
+            const handles: readonly Process.Process<
+              string | readonly ContentBlock.Any[],
+              void,
+              Agent.SessionControlRpc
+            >[] = yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
             const [handle] = handles;
 
             const now = yield* Clock.currentTimeMillis;
@@ -1612,14 +1617,14 @@ describe('Agent Service', () => {
         {
           when: saying('Hand off'),
           turn: (request) => ({
-            parts: [toolCall(Operation.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
+            parts: [toolCall(Skill.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
           }),
         },
         {
           when: saying('Ask'),
           turn: (request) => ({
             parts: [
-              toolCall(Operation.toolName(Delegate), {
+              toolCall(Skill.toolName(Delegate), {
                 purpose: 'Summary',
                 session: named(request, 'Ask'),
                 message: 'Summarize the plan.',
@@ -1753,7 +1758,7 @@ describe('Agent Service', () => {
             when: saying('Tell'),
             turn: (request) => ({
               parts: [
-                toolCall(Operation.toolName(Delegate), {
+                toolCall(Skill.toolName(Delegate), {
                   purpose: 'Summary',
                   agent: named(request, 'Tell'),
                   message: 'Summarize the plan.',

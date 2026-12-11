@@ -56,6 +56,7 @@ contract, and nothing in the contract knows about the rich service [F-4.7].
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
 | `question` | `org.dxos.mdl.question@1.0` |
+| `test`     | `org.dxos.mdl.test@1.0`     |
 
 ## Model
 
@@ -72,6 +73,7 @@ type Shape
     methods: Record<string, { payload: Schema, success: Schema, stream?: boolean }>
     properties: Record<string, Schema>
     events: Record<string, Schema>
+    metadata?: Record<string, Schema>   # what each provider states about itself [F-9.1]
 ```
 
 ```mdl
@@ -100,7 +102,42 @@ type Provider
     lifecycle: Lifecycle
     requires: (Contract | Tag)[]      # services and host features alike [F-6]
     eager: boolean
+    metadata?: unknown                # encoded by the contract's metadata schemas [F-9.1]
     make: (context) => Layer
+```
+
+```mdl
+type ServiceRegistry
+  desc: |
+    A catalog of services too large to list, such as an API directory, an MCP server registry or an actor
+    store. A plugin contributes one; a broker searches it and resolves the listings it returns [F-9.8].
+  fields:
+    id: string            # the host of every listing and the prefix of every key, e.g. `apis.guru`
+    name: string
+    size?: { count: number, exact: boolean }  # a lower bound when not exact; absent when it cannot be stated without reading the whole catalog
+    search: (request, context) => ServiceInfo[]
+    resolve: (listing, context) => Client     # one JSON method per listed method
+```
+
+```mdl
+type SearchResult
+  desc: What a broker's search found, each source's listings in order, and the sources that failed [F-9.7].
+  fields:
+    services: ServiceInfo[]
+    errors: { registry: string, message: string }[]
+```
+
+```mdl
+type Instance
+  desc: |
+    One provider of a contract, as a query finds it. It is an Effect: yielded, it gives the client
+    of that provider, by reference in its own host and over RPC in another [F-9.3].
+  fields:
+    id: string            # the id its provider was declared with
+    host: string
+    contract: Contract
+    metadata: object      # typed by the contract's metadata schemas
+    info: ServiceInfo     # as the host's catalog lists the provider
 ```
 
 ## Sketch
@@ -468,6 +505,61 @@ feat F-8: Between plugins on EDGE
           contract's key finds nothing
 ```
 
+```mdl
+feat F-9: Discovery
+
+  req F-9.1:
+    when: a contract declares metadata
+    then: it is a record of fields, each with a schema, as methods and properties are, and a provider
+          states a value for it that its host's catalog lists
+
+  req F-9.2:
+    when: several providers of a contract that declares metadata each state an id
+    then: a host builds and serves them all, each apart from the others
+
+  req F-9.3:
+    when: a consumer queries the broker by a contract
+    then: it gets an `Instance` for each provider the broker reaches, in its own host and in a linked
+          one, typed by the contract with no annotation
+
+  req F-9.4:
+    when: a query carries a filter
+    then: the filter is an ECHO filter over the contract's metadata, which is data, and only the
+          providers whose metadata matches it are returned
+
+  req F-9.5:
+    when: a consumer asks the broker for a contract that several providers serve
+    then: the broker picks the first one it lists, its own host before a linked one
+
+  req F-9.6:
+    when: a consumer lists the broker, or queries it by a contract's key rather than the contract
+    then: `list` gives every service the broker lists, and a query by key gives an `Instance` for each
+          provider of that key, whose contract is rebuilt from the listing with one JSON method per
+          listed method, so the consumer calls it by method name with plain values
+
+  req F-9.7:
+    when: a consumer searches the broker with text, a key, a filter and a limit
+    then: the broker answers from what it lists and from every registry behind it, asked in parallel;
+          the limit holds per source, and a registry that fails is reported in the result's `errors`
+          while the others still answer
+
+  req F-9.8:
+    when: a plugin contributes a `ServiceRegistry`, at boot or later
+    then: the app's broker searches it and resolves its listings without a rebuild, and never lists its
+          services
+
+  req F-9.9:
+    when: a consumer queries a key that only a registry holds, and yields the instance
+    then: the query finds the listing by a search for its key, and the registry resolves it under the
+          resolution context of the consumer's broker, which carries the space
+
+  req F-9.10:
+    when: code in code mode's worker sandbox lists, searches, queries or calls a service
+    then: it reaches the process's broker on the host through the sandbox's `services`, `search` and
+          `serviceCall` calls; a filter crosses as its AST, and a method name crosses as the registry
+          lists it, in lowerCamelCase
+```
+
 `Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
 the client. Plugins contribute providers through the `ServiceProvider` capability of app-framework.
 
@@ -520,6 +612,86 @@ Changes to the API that are agreed but not designed in full.
 3. Whether the client services stack keeps its lifecycle events or moves them into providers.
 4. The version compatibility rule.
 5. Grants and isolation, beyond [F-7.8].
+
+## QA
+
+```mdl
+test QA-1: Plan a weekend in Victoria, BC through the ServiceBroker within a budget
+  desc: |
+    The ServiceDiscovery story's Scripted session runs Composer's assistant on a scripted model. An agent with a $2
+    budget plans a weekend in Victoria, BC from services it finds through one ServiceBroker, which fans each search
+    out to the registries that plugins contribute: APIs.guru, the MCP Registry, the Apify Store and the services of
+    Composer's enabled plugins [F-9.7, F-9.8]. Only the model's words and programs are scripted, and each program reads
+    what the last one printed; every program runs through the real `eval` tool in code mode's worker sandbox, against
+    the real registries and services [F-9.10]. Each program is a card in the middle stack with a pill for each service
+    call it makes, each service it touches is a card below with its methods, calls and cost, and what it makes lands
+    on the right. The Apify run and the teaser are real and billed: the space holds an Apify token and a Cloudflare
+    grant, seeded from the environment the storybook was started with.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-assistant/services/ServiceDiscovery` `Scripted` in isolation mode
+    - the storybook was started with `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN`, so the story's space holds an
+      Apify access token and a Cloudflare grant
+  steps:
+    - name: See the registries
+      do: Open the story; the assistant starts on its own.
+      expect: |
+        The registries bar shows APIs.guru, the MCP Registry, the Apify Store and the Composer Plugin Registry, each
+        with the size it states as the story opens and the MCP Registry with no count, and the chat opens on the
+        request to plan a weekend in Victoria, BC for under $2.
+    - name: Locate Victoria
+      do: Wait for the first script to finish.
+      expect: |
+        Script 1, "Locate Victoria", is done, prints the geocoder search across the registries and the position of
+        Victoria, and its `getAddresses` pill reads ok; the Geocoder REST API card counts one `getAddresses` call.
+    - name: Find the weather across registries
+      do: Wait for the forecast.
+      expect: |
+        Script 2's search lists weather services from APIs.guru, the MCP Registry and the Apify Store; its
+        `dailyForecast` pill reads ok, the Sidetrip Weather card from the MCP Registry counts one call, and a Forecast
+        table appears.
+    - name: Look up holidays and the CAD rate
+      do: Wait for the third script to finish.
+      expect: Script 3 prints the BC holidays that weekend, if any, and the day's USD to CAD rate, with `province` and `getLatest` pills that read ok.
+    - name: Run the cheapest Apify scraper for ten attractions
+      do: Wait for the Apify run.
+      expect: |
+        Script 4 lists the Google Maps scrapers with their prices and runs the cheapest, capped at 10 places; its `run`
+        pill reads ok, the script prints the number of places and their cost at the listing's price, an Attractions
+        table appears, and the Google Maps Scraper card and the spend show that cost. Without an Apify token the pill
+        reads failed, the script prints "Add an Apify access token to this space", and script 5 finds places within
+        3 km from the free BC geocoder instead.
+    - name: Make the teaser, or show why not
+      do: Wait for the teaser.
+      expect: |
+        The next script lists the video generators under $0.03 a second and has the cheapest, P-Video, make a 3-second
+        clip at 720p. Its `generate` pill reads ok with its cost, the clip plays on the right and the spend rises by
+        that cost; without a Cloudflare grant or credit the pill reads failed, the script prints Cloudflare's refusal,
+        and no clip appears.
+    - name: Read the answer and the spend
+      do: Wait for the answer.
+      expect: |
+        The assistant's last message gives the weekend's forecast and the attractions, says whether the teaser was
+        made, and states what the session spent, the same total the budget strip shows.
+```
+
+```mdl
+test QA-2: Plan the same weekend on a real model
+  desc: |
+    The Live session is the same story on the model the story's config reaches through the EDGE AI service, with no
+    script: the model writes its own programs against the same broker.
+  actors: human
+  status: untested
+  given:
+    - storybook serves `stories/stories-assistant/services/ServiceDiscovery` `Live`, with a signed-in EDGE AI service
+  steps:
+    - name: Run the session
+      do: Open the story and wait for the assistant to finish.
+      expect: |
+        Every program the model writes is a script card with a pill per service call, each service it touches is a
+        card below, and the spend stays within $2.
+```
 
 ## Changelog
 
@@ -1057,4 +1229,217 @@ decision D-52: The client's layer stack does not build a provider with the `call
   for: user:dmaretskyi
   affects: [F-4.11]
   why: The stack scopes what it builds to the application, a space or a process, and has no notion of one call.
+```
+
+```mdl
+decision D-53: The service broker has a query by contract, which returns a typed list of the services that provide it, with their metadata.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.3]
+```
+
+```mdl
+decision D-54: A query's filter is serializable, since the broker may forward the query to EDGE: it reuses the ECHO Filter DSL.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.4]
+```
+
+```mdl
+decision D-55: A query returns `Service.Instance<T>`, which carries the service's metadata and can be yielded to get the service client. Its type is inferred from the contract passed to the query.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Instance, F-9.3]
+```
+
+```mdl
+decision D-56: A contract's metadata is declared as a record of schemas, the same as its methods and properties, with no struct around it.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Shape, F-9.1]
+```
+
+```mdl
+decision D-57: Several providers of one contract are declared with `Service.provide`; there is no `Service.provideInstance`.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Provider, F-9.2]
+```
+
+```mdl
+decision D-58: When several providers serve a contract and a consumer asks for the contract alone, the broker picks one automatically.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.5]
+```
+
+```mdl
+decision D-59: A provider is kept apart from the others of its contract when the contract declares metadata and the provider states an id; the one picked automatically is the first the broker lists, its own host before a linked one. Fills in [D-57] and [D-58].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2, F-9.5]
+  why: Providers already override the id of a contract that has one implementation, where the last contributed replaces the earlier ones, so an id alone cannot mean a second provider.
+  rejected: Keying every provider that states an id apart, which would stop a later provider replacing an earlier one of the same contract.
+```
+
+```mdl
+question Q-10: Should metadata collapse into properties, with the broker responsible for querying and caching them?
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Shape, F-9.1]
+  options:
+    - Collapse: a contract declares only properties, and the broker reads and caches each provider's values to answer a query.
+    - Keep apart: metadata stays a static value a provider states when it is declared, listed without building the provider.
+```
+
+```mdl
+decision D-60: Code discovers services through the ServiceBroker, not through operations.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-9.6, F-9.7]
+```
+
+```mdl
+decision D-61: Service registries are contributed by plugins, and the broker fans a search out to them.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [ServiceRegistry, F-9.7, F-9.8]
+```
+
+```mdl
+decision D-62: The Apify plugin reads its access token from the space a call runs in.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-9.9]
+```
+
+```mdl
+decision D-63: A query by a contract's key returns instances of a dynamic contract rebuilt from each listing, with one JSON rpc per method, and `list` returns what the broker lists. Fills in [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6]
+  why: Code written at run time holds no contract's schemas, so the provider decodes the JSON by its own contract in whichever host it runs.
+```
+
+```mdl
+decision D-64: `search` is a member of every broker. By default it narrows what the broker lists; `compose` and `bind` forward it; `ServiceBroker.fromRegistries` makes a broker that lists nothing and answers a search from its registries, and the app composes it after its own stack. A search answers `{ services, errors }`, and its limit holds per source. Fills in [D-61].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SearchResult, F-9.7, F-9.8]
+  why: A broker built from registries composes with any other broker like one, and one registry that is down must not cost a search the others' answers.
+  rejected: A limit over the whole answer, which would let the first registry's matches hide every later registry's.
+```
+
+```mdl
+decision D-65: A query by key that the broker does not list searches for the key, and the registry broker resolves the found listing under the resolution context the request names. Fills in [D-61] and [D-62].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.9]
+  why: A registry's services are never listed, and the Apify registry needs the space to read its token.
+```
+
+```mdl
+decision D-66: Code mode's worker sandbox reaches the process's broker through three host calls, `services`, `search` and `serviceCall`. A filter crosses as its AST, and a method name keeps the registry's own form, such as `GET /addresses.{outputFormat}` for an OpenAPI operation with no id. Fills in [D-60].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.10]
+  why: The worker is untrusted code with no broker of its own, and an rpc tag or an object key is any string, so a name needs no sanitising.
+  rejected: Sanitised method names in the APIs.guru plugin, which would stop matching the operation the API's own documentation names.
+```
+
+```mdl
+decision D-67: QA-1 walks the ServiceDiscovery story's recorded session in eight phases, from the registries and their sizes to the spend against the budget, and each phase ends on the event that completes it: a script finishing or failing, or an artifact appearing.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1]
+  why: The story replays on a timer, so a step is judged only once its phase's last event has rendered, and the Apify refusal is its own step because a blocked call that costs nothing is what the budget shows.
+  rejected: One step that plays the whole session, which could not tell a phase that never rendered from one that did.
+```
+
+```mdl
+decision D-68: The demo names the services that enabled plugins register with the app's runtime the Composer Plugin Registry, not Local.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Those services run wherever their plugin sends the call (the video generators on Cloudflare), so "Local" read as running on the machine; what they share is that an enabled Composer plugin provides them.
+  rejected: Local, Installed.
+```
+
+```mdl
+decision D-69: The ServiceDiscovery demo is two stories on Composer's own assistant: Scripted, on a scripted model, and Live, on a real one. In Scripted only the model's words and programs are scripted, and every program runs through the real `eval` tool, broker, registries and services.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1, QA-2]
+  why: A replay of a recorded session looked faker than it was; the assistant and the services the viewer sees should be the ones that ran.
+  rejected: A recorded session replayed on a timer.
+```
+
+```mdl
+decision D-70: The stories have no play controls. The Scripted session runs on load, in real time.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Play, pause and restart made the session look staged.
+```
+
+```mdl
+decision D-71: The registries bar shows each registry's size as the registry states it when the story opens, and the Composer Plugin Registry's as the number of services the app's broker lists. A registry that states no size, such as the MCP Registry, shows no count.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [ServiceRegistry, QA-1]
+  why: A number with a bound read as fake, and the MCP Registry cannot state its size without reading every page.
+  rejected: A lower bound shown with ≥; an estimate sampled from the registry; a number written into the story.
+```
+
+```mdl
+decision D-72: Code mode's worker sandbox reaches the process's broker through three host calls, `services`, `search` and `serviceCall`. A filter crosses as its AST, and a method name crosses as the registry lists it, in lowerCamelCase, the name the returned contract has. Fills in [D-60].
+  date: 2026-12-08
+  by: user:dmaretskyi
+  supersedes: D-66
+  affects: [F-9.10]
+  why: A card and a script should name a method as the contract the script calls does; the registry keeps the source's own name in the listing's metadata for the call.
+  rejected: The source's own name, such as `GET /addresses.{outputFormat}`, which no script can write as a property access.
+```
+
+```mdl
+decision D-73: Under each script card, one pill per service call the script makes, shown as the call starts, with the service, the method, its status (pending, ok, or failed in red) and its cost when it is not free. A call is attributed to the `eval` run that made it through a broker instrumented per run.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: Which program called which service is what the demo is about, and a pill per call shows it as it happens.
+```
+
+```mdl
+decision D-74: QA-1 follows the Scripted session live, and each step waits for the event that completes it: a script finishing, a call's pill settling, or an artifact appearing. The teaser step passes on a real clip or on Cloudflare's refusal shown as it came.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-67
+  affects: [QA-1]
+  why: The session runs on its own in real time, so a step can only wait for it; and whether a generation is billed depends on the account, not on the story.
+  rejected: A clip shown when the generation was refused.
+```
+
+```mdl
+decision D-75: QA-1 runs the Apify scraper and makes the teaser for real: the cheapest Google Maps scraper on the Apify Store runs, capped at 10 places, and P-Video makes a 3-second clip that plays in the artifacts; the budget strip shows what both cost.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [QA-1]
+  why: A demo of discovery by price is only convincing when the chosen services really run and the spend is real.
+```
+
+```mdl
+decision D-76: The story seeds its space with an Apify access token and a Cloudflare grant from `VITE_APIFY_TOKEN` and `VITE_CLOUDFLARE_API_TOKEN`, set only in the environment the dev storybook is started with; without them the story still renders and each billed call fails saying what is missing. The model follows the run: a failed scraper run is followed by the free BC geocoder. Fills in [D-75].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1]
+  why: A token in the launch environment never enters git, and Vite inlines `VITE_` values only into the modules the local dev server serves.
+  rejected: A token committed to the story or read from a file the browser fetches, either of which could be shared or deployed by mistake.
 ```

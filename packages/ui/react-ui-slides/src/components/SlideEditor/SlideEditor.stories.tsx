@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useLayoutEffect, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
+import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { addGridCell, setGridCellProperties } from '@dxos/react-ui-grid-layout';
 import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -16,7 +17,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import { type Template, makeTemplate } from '../../template/index.ts';
-import { useSplit } from '../../testing/TestContainer.tsx';
+import { SlideSourceEditor, useSplit } from '../../testing/TestContainer.tsx';
 import { SlideFrame } from '../canvas.tsx';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
 import { CANVAS } from '../MarkdownSlide/theme.ts';
@@ -60,12 +61,14 @@ const DefaultStory = ({ content, template }: StoryProps) => {
               <MarkdownSlide content={value} template={template} />
             </SlideFrame>
           </div>
-          <pre
+          {/* The value as written, for a test to read whole: the editor draws only the lines in view. */}
+          <div
             data-testid='slide-editor.story.markdown'
-            className='dx-grow overflow-auto p-2 text-sm font-mono whitespace-pre-wrap border-t border-separator'
+            data-value={value}
+            className='flex flex-col dx-grow border-t border-separator'
           >
-            {value}
-          </pre>
+            <SlideSourceEditor value={value} template={template} onChange={setValue} />
+          </div>
         </div>
       </Splitter.Panel>
     </Splitter.Root>
@@ -180,7 +183,7 @@ const meta = {
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...gridLayoutTranslations, ...menuTranslations],
+    translations: [...translations, ...editorTranslations, ...gridLayoutTranslations, ...menuTranslations],
   },
 } satisfies Meta<StoryProps>;
 
@@ -270,7 +273,7 @@ const frame = (canvasElement: HTMLElement, key: string) => {
 };
 
 const markdown = (canvasElement: HTMLElement) =>
-  canvasElement.querySelector('[data-testid="slide-editor.story.markdown"]')?.textContent ?? '';
+  canvasElement.querySelector<HTMLElement>('[data-testid="slide-editor.story.markdown"]')?.dataset.value ?? '';
 
 const slideOf = (root: Element | null) => {
   const slide = root?.querySelector<HTMLElement>('[data-slide]');
@@ -485,6 +488,32 @@ export const EditTest: Story = {
     await fireEvent.keyDown(frame(canvasElement, 'middle'), { key: 'Delete' });
     await waitFor(() => expect(markdown(canvasElement)).not.toContain('::middle::'));
     await expect(frames(canvasElement)).toHaveLength(5);
+  },
+};
+
+/** While a box is open the toolbar formats it, beside the slide's own tools; closed, the slide's tools stand alone. */
+export const FormatTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    await expect(canvas.queryByRole('button', { name: 'Bold' })).toBeNull();
+    // 1. Opening a box adds the formatting tools; the slide's tools stay.
+    await userEvent.dblClick(frame(canvasElement, 'middle'));
+    await opened(canvasElement);
+    const bold = await canvas.findByRole('button', { name: 'Bold' });
+    await expect(canvas.getByTestId('slide-editor.join')).toBeInTheDocument();
+    // 2. A tool formats what is selected in the box, which writes it to the slide.
+    await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-editing] .cm-content') ?? canvasElement);
+    await userEvent.keyboard('{Meta>}a{/Meta}');
+    await userEvent.click(bold);
+    await waitFor(() => expect(markdown(canvasElement)).toMatch(/::middle::\n\n.*\*\*/));
+    await opened(canvasElement);
+    // 3. Closed, the formatting tools go.
+    await escape(canvasElement);
+    await closed(canvasElement);
+    await expect(canvas.queryByRole('button', { name: 'Bold' })).toBeNull();
+    await expect(canvas.getByTestId('slide-editor.toolbar')).toBeInTheDocument();
   },
 };
 

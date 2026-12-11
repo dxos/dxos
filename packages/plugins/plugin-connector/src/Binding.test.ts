@@ -279,6 +279,7 @@ describe('Binding.sync', () => {
         ? Effect.sync(() => void fired.push(trigger.id))
         : Effect.fail(new Trigger.TriggerDisabledError(trigger.id)),
     resetTrigger: () => Effect.void,
+    runPending: () => Effect.void,
   };
 
   const toastHandler = LayoutOperation.AddToast.pipe(
@@ -825,6 +826,7 @@ describe('Binding.syncAll', () => {
         recorded.wake();
       }),
     resetTrigger: () => Effect.void,
+    runPending: () => Effect.void,
   };
 
   test('fans out to each binding', async ({ expect }) => {

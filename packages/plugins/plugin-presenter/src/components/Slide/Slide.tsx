@@ -26,7 +26,7 @@ import { type Text } from '@dxos/schema';
 
 import { type SlideSource } from '#deck';
 import { useSlideImage, useSlideTemplate } from '#hooks';
-import { type Presentation } from '#types';
+import { Presentation } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
 import { EmbedAncestor, EmbeddedSurface } from './EmbeddedSurface.tsx';
@@ -114,7 +114,7 @@ const TextContent = ({
 }: { text: Text.Text; slide?: Presentation.Slide } & MarkdownOptions) => {
   const [content] = useObject(text, 'content');
   const image = useSlideImage(slide);
-  const template = useSlideTemplate(slide);
+  const template = useSlideTemplate(slide && Presentation.getPresentation(slide), content);
   // Refs resolve against the owner's database so space-relative `echo:///<id>` refs find their target.
   return (
     <MarkdownContent content={content} db={Obj.getDatabase(text)} image={image} template={template} {...options} />

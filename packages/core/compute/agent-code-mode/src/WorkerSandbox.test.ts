@@ -5,22 +5,30 @@
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
+import { ServiceRuntime } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
+import { ContentBlock } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation as FindOperation, SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
@@ -86,6 +94,15 @@ const File = Operation.make({
 
 const FILE_KEY = String(File.meta.key);
 
+/** Removes the objects it is given and answers with them, as `RemoveObjects` does for its undo. */
+const Discard = Operation.make({
+  meta: { key: DXN.make('com.example.operation.discard'), name: 'Discard' },
+  input: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+  output: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+});
+
+const DISCARD_KEY = String(Discard.meta.key);
+
 /** Stands in for a skill-bound tool. Its handler stays here, which is the point of the call home. */
 const scored: string[] = [];
 const ScoreOperation: SandboxOperation = {
@@ -108,6 +125,14 @@ const FileOperation: SandboxOperation = {
   parameters: {},
   definition: File,
   // Reached only through `Operation.invoke`, which runs the definition rather than the tool.
+  invoke: () => Effect.die(new Error('not used')),
+};
+
+const DiscardOperation: SandboxOperation = {
+  name: 'discard',
+  description: 'Removes objects',
+  parameters: {},
+  definition: Discard,
   invoke: () => Effect.die(new Error('not used')),
 };
 
@@ -183,6 +208,17 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
       );
     },
   };
+  handlers[DISCARD_KEY] = (input) => {
+    if (!Schema.is(Discard.input)(input)) {
+      return Effect.die(new Error('Discard: bad input'));
+    }
+    input.objects.forEach((object) => db.remove(object));
+    // Held until the removal has reached the worker's replica, where a removed object no longer loads by default.
+    return Effect.promise(() => db.flush()).pipe(
+      Effect.andThen(Effect.sleep('500 millis')),
+      Effect.as({ objects: input.objects }),
+    );
+  };
   handlers[LATE_KEY] = (input) =>
     Schema.decodeUnknownEffect(Late.input)(input).pipe(
       Effect.map(({ title }) => title.length * 2),
@@ -200,6 +236,61 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
     invokePromise: () => Promise.resolve({ error: new Error('not used') }),
   };
 };
+
+/** A contract the code in the worker holds no definition of: it finds the providers by key and calls them by name. */
+const VideoGenerator = Service.make('com.example.service.videoGenerator', {
+  version: '0.1.0',
+  metadata: { pricePerSecond: Schema.Number },
+  methods: {
+    generate: {
+      payload: Schema.Struct({ prompt: Schema.String, duration: Schema.Number }),
+      success: Schema.Struct({ url: Schema.String }),
+    },
+  },
+  properties: {},
+  events: {},
+});
+
+const generatorProvider = (id: string, pricePerSecond: number) =>
+  Service.provide(VideoGenerator, {
+    id,
+    lifecycle: 'application',
+    metadata: { pricePerSecond },
+    make: () =>
+      Layer.succeed(VideoGenerator, {
+        generate: ({ prompt, duration }) => Effect.succeed({ url: `${id}://${duration}s/${prompt.length}` }),
+      }),
+  });
+
+/** A registry of one weather API whose method is named as an OpenAPI operation without an id is. */
+const weatherRegistry: ServiceRegistry.ServiceRegistry = (() => {
+  const info = ServiceRegistry.listing({
+    registry: 'weather.test',
+    name: 'forecast',
+    methods: ['GET /forecast.{format}', 'alerts'],
+    metadata: { title: 'Weather forecast', description: 'Daily weather by city.', source: 'weather.test', cost: 0 },
+  });
+  return {
+    id: 'weather.test',
+    name: 'Weather',
+    size: Effect.succeed({ count: 1, exact: true }),
+    search: (request) =>
+      Effect.succeed(
+        (request.key === undefined || request.key === info.key) &&
+          ServiceRegistry.matches(request.text, [info.key, 'weather forecast'])
+          ? [info]
+          : [],
+      ),
+    resolve: (listing) =>
+      Effect.succeed(
+        ServiceRegistry.client(listing, (method, payload) =>
+          method === 'alerts'
+            ? Effect.fail('The station is offline.')
+            : Effect.succeed({ method, payload, sky: 'clear' }),
+        ),
+      ),
+  };
+})();
 
 describe('worker sandbox', () => {
   test('reads and writes the host database from another thread', async () => {
@@ -261,6 +352,23 @@ describe('worker sandbox', () => {
     expect(output).toEqual('tasks 1 tagged Failure');
   }, 60_000);
 
+  test('a file printed in the worker reaches the model as a file block', async () => {
+    const { call } = await setup();
+    const url = `data:application/pdf;base64,${Buffer.from('%PDF-1.4').toString('base64')}`;
+    const file = `{ _tag: 'file', url: '${url}', name: 'a.pdf', mediaType: 'application/pdf' }`;
+    for (const [dialect, code] of [
+      [PlainDialect, `print({ _tag: '~@dxos/types/ContentBlock.ContentBlockResult', content: [${file}] });`],
+      [EffectDialect, `yield* print('statement', ${file});`],
+    ] as const) {
+      const result = await call(dialect, code);
+      expect(result.error).toBeUndefined();
+      expect(ContentBlock.isContentBlockResult(result.result)).toBe(true);
+      const content = ContentBlock.isContentBlockResult(result.result) ? result.result.content : [];
+      expect(content[0]?._tag === 'text' && content[0].text).toContain('[file "a.pdf" (application/pdf): attached');
+      expect(content[1]).toMatchObject({ _tag: 'file', url, name: 'a.pdf' });
+    }
+  }, 60_000);
+
   test('prints a live object as its card', async () => {
     const { db, run } = await setup();
     db.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));
@@ -303,18 +411,74 @@ describe('worker sandbox', () => {
     expect(output).toContain('  title: "Write the docs"');
   }, 60_000);
 
+  test("finds a service by key, filters it by metadata and calls it through the process's broker", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const services = yield* ServiceBroker.list;
+      const generators = yield* ServiceBroker.query(
+        '${VideoGenerator.key}',
+        Filter.props({ pricePerSecond: Filter.lte(0.03) }),
+      );
+      const cheapest = generators.toSorted((a, b) => a.metadata.pricePerSecond - b.metadata.pricePerSecond)[0];
+      const generator = yield* cheapest;
+      const clip = yield* generator.generate({ prompt: 'A paper boat on a pond', duration: 3 });
+      const refused = yield* Effect.flip(generator.generate({ prompt: 3 }));
+      yield* print(services.length, generators.map((found) => found.id).join(','), clip.url, refused._tag);
+    `,
+    );
+    expect(output).toEqual('3 cheap,cheaper cheaper://3s/22 ServiceCallError');
+  }, 60_000);
+
+  test("searches the broker's registries and calls a registry listing by a method name with spaces and braces", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const found = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.lte(0) }) });
+      yield* print(found.services.map((info) => info.key).join(','), found.errors.length);
+      const [forecast] = yield* ServiceBroker.query(found.services[0].key);
+      const client = yield* forecast;
+      const answer = yield* client['GET /forecast.{format}']({ city: 'Victoria', format: 'json' });
+      yield* print(forecast.host, JSON.stringify(answer));
+      const refused = yield* Effect.flip(client.alerts(null));
+      yield* print(refused._tag, refused.message);
+      const none = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.gt(0) }) });
+      yield* print(none.services.length);
+    `,
+    );
+    expect(output).toEqual(
+      [
+        'weather.test/forecast 0',
+        'weather.test {"method":"GET /forecast.{format}","payload":{"city":"Victoria","format":"json"},"sky":"clear"}',
+        // The context is stated once, though the failure crossed from the host.
+        'ServiceCallError The station is offline.: {"key":"weather.test/forecast","member":"alerts"}',
+        '0',
+      ].join('\n'),
+    );
+  }, 60_000);
+
   test('reports a throw in the worker as a failed tool call rather than failing the turn', async () => {
     const { run } = await setup();
     expect(await run("throw new Error('boom');")).toEqual('Error: boom');
   }, 60_000);
 
   test('reports a setup failure instead of waiting out the budget', async () => {
-    const { runWith } = await setup();
+    const { sandbox, runtime } = await setup();
     // An unknown dialect fails in the worker BEFORE it can run anything. Without a report the host
     // would wait for the whole timeout and then blame one, so the message is the assertion.
-    const output = await runWith({ ...PlainDialect, name: 'no-such-dialect' }, 'print("unreachable");');
-    expect(output).toContain('Unknown dialect: no-such-dialect');
-    expect(output).not.toContain('killed');
+    const { message } = await EffectEx.runPromise(
+      sandbox
+        .evaluate({
+          code: 'print("unreachable");',
+          dialect: { ...PlainDialect, name: 'no-such-dialect' },
+          context: { runtime, operations: [], print: () => {} },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(message).toContain('Unknown dialect: no-such-dialect');
+    expect(message).not.toContain('killed');
   }, 60_000);
 
   test('reports a worker that dies before the channel exists', async () => {
@@ -425,6 +589,26 @@ describe('worker sandbox', () => {
         .toEqual([['Write the docs', 'filed']]);
     }, 60_000);
 
+    test('reads the objects an operation removed and answered with', async () => {
+      const { db, runWith } = await setup();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const first = yield* Database.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));
+        const second = Obj.make(Task, { title: 'Ship the release', status: 'open' });
+        Obj.setParent(second, first);
+        yield* Database.add(second);
+        const result = yield* Operation.invoke((yield* Database.resolve('${DISCARD_KEY}')), { objects: [first, second] });
+        yield* print(result.objects.map((object) => object.id === first.id || object.id === second.id).join(' '));
+        yield* print(result.objects.map((object) => Obj.isDeleted(object)).join(' '));
+      `,
+      );
+      expect(output).toEqual('true true\ntrue true');
+      expect(await db.query(Filter.type(Task)).run()).toEqual([]);
+    }, 60_000);
+
     test('passes a detached object to an operation as an object of its type', async () => {
       const { db, runWith } = await setup();
 
@@ -459,6 +643,80 @@ describe('worker sandbox', () => {
       `,
       );
       expect(output).toEqual(`stored ${TASK_TYPENAME} open true`);
+    }, 60_000);
+
+    test('stores an update, an append and a removal of feed items', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [
+        Obj.make(Task, { title: 'Reply to Dana', status: 'open' }),
+        Obj.make(Task, { title: 'Archive the thread', status: 'open' }),
+      ]);
+      await db.flush();
+
+      const prelude = `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const tasks = yield* Feed.query(feed, Filter.type(Task)).run;
+        const titled = (title) => tasks.find((task) => task.title === title);
+      `;
+      const written = await runWith(
+        EffectDialect,
+        `${prelude}
+        Obj.update(titled('Reply to Dana'), (task) => { task.status = 'done'; });
+        yield* Feed.remove(feed, [titled('Archive the thread')]);
+        yield* Feed.append(feed, [Obj.make(Task, { title: 'Call Dana', status: 'open' })]);
+        yield* Database.flush();
+        yield* print('written');
+      `,
+      );
+      expect(written).toEqual('written');
+
+      // A second program has none of the first one's objects: it reads what was stored.
+      const stored = await runWith(
+        EffectDialect,
+        `${prelude}
+        yield* print(tasks.map((task) => task.title + ' ' + task.status).sort().join(', '));
+      `,
+      );
+      expect(stored).toEqual('Call Dana open, Reply to Dana done');
+    }, 60_000);
+
+    test('names Feed.remove when Database.remove is given a feed item', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        yield* Database.remove(task);
+      `,
+      );
+      expect(output).toContain('use `Feed.remove(feed, [item])`');
+    }, 60_000);
+
+    test('fails an update of a feed item when the host serves no feed service to store it', async () => {
+      const { db, runOn, sandboxWithoutFeeds } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runOn(
+        sandboxWithoutFeeds,
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        Obj.update(task, (task) => { task.status = 'done'; });
+        yield* print('updated');
+      `,
+      );
+      expect(output).toContain('Feed item cannot be changed');
+      expect(output).not.toContain('updated');
     }, 60_000);
 
     test('passes a reference to an operation as a reference', async () => {
@@ -524,12 +782,41 @@ const setup = async () => {
   const makeSandbox = (entry: URL) =>
     WorkerSandbox.make({
       entry,
-      echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+      echo: () => ({
+        DataService: peer.host.dataService,
+        QueryService: peer.host.queryService,
+        FeedService: peer.host.feedService,
+      }),
     });
 
   const sandbox = makeSandbox(BUILT_ENTRY);
 
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
+  /** A host that serves the data and query services only, as one without a feed service does. */
+  const sandboxWithoutFeeds = WorkerSandbox.make({
+    entry: BUILT_ENTRY,
+    echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+  });
+
+  const services = new ServiceRuntime.ServiceRuntime({
+    hostId: 'test',
+    providers: [
+      generatorProvider('cheap', 0.02),
+      generatorProvider('cheaper', 0.01),
+      generatorProvider('premium', 0.1),
+    ],
+  });
+  onTestFinished(() => EffectEx.runPromise(services.destroy()));
+  const { manager, dispose } = await makeProcessManager(
+    ServiceBroker.compose(services.broker, ServiceBroker.fromRegistries([weatherRegistry])),
+  );
+
+  onTestFinished(dispose);
+
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations(db)),
+
+    Context.add(Process.ManagerService, manager),
+  );
 
   /** Runs `code` in a worker exactly as a turn would, returning what it printed. */
   const run = (code: string, timeout?: Duration.Input) => runWith(PlainDialect, code, timeout);
@@ -543,7 +830,22 @@ const setup = async () => {
   const runWithLookup = (dialect: Dialect, code: string, lookupOperation: FindOperation) =>
     runOn(sandbox, dialect, code, undefined, lookupOperation);
 
-  const runOn = (
+  const runOn = async (
+    sandbox: Sandbox.Sandbox,
+    dialect: Dialect,
+    code: string,
+    timeout?: Duration.Input,
+    lookupOperation?: FindOperation,
+  ) => {
+    const result = await callOn(sandbox, dialect, code, timeout, lookupOperation);
+    // A failed call's text is what the model is shown in place of a result.
+    return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
+  };
+
+  /** The tool result itself, for a call whose result is content blocks rather than text. */
+  const call = (dialect: Dialect, code: string) => callOn(sandbox, dialect, code);
+
+  const callOn = (
     sandbox: Sandbox.Sandbox,
     dialect: Dialect,
     code: string,
@@ -556,21 +858,19 @@ const setup = async () => {
           dialect,
           sandbox,
           runtime,
-          operations: [ScoreOperation, FileOperation, WeatherTool, LookupOperation],
+          operations: [ScoreOperation, FileOperation, DiscardOperation, WeatherTool, LookupOperation],
           ...(lookupOperation !== undefined ? { lookupOperation } : {}),
           timeout,
         });
-        const result = yield* callTool(yield* toolkit.handlers, {
+        return yield* callTool(yield* toolkit.handlers, {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code }),
+          input: JSON.stringify({ title: 'Run the program', code }),
           providerExecuted: false,
         });
-        // A failed call's text is what the model is shown in place of a result.
-        return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
       }),
     );
 
-  return { db, run, runWith, runWithEntry, runWithLookup };
+  return { db, sandbox, runtime, run, runWith, runOn, runWithEntry, runWithLookup, call, sandboxWithoutFeeds };
 };

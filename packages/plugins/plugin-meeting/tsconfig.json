@@ -38,7 +38,19 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/assistant"
+    },
+    {
       "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/compute-runtime"
+    },
+    {
+      "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/pipeline"
     },
     {
       "path": "../../core/echo/echo"
@@ -86,13 +98,22 @@
       "path": "../../ui/react-ui-menu"
     },
     {
+      "path": "../../ui/react-ui-trace"
+    },
+    {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../plugin-assistant"
     },
     {
       "path": "../plugin-calls"
     },
     {
       "path": "../plugin-client"
+    },
+    {
+      "path": "../plugin-debug"
     },
     {
       "path": "../plugin-inbox"
@@ -102,6 +123,12 @@
     },
     {
       "path": "../plugin-preview"
+    },
+    {
+      "path": "../plugin-routine"
+    },
+    {
+      "path": "../plugin-script"
     },
     {
       "path": "../plugin-space"

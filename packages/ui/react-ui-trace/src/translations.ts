@@ -29,6 +29,10 @@ export const translations = [
         'trace-environment-app.label': 'App',
         'trace-environment-space.label': 'Space',
         'trace-environment-conversation.label': 'Conversation',
+
+        'process-remote.label': 'Runs on EDGE ({{runtime}})',
+        'process-traced.label': 'Known from the trace; not running in this client',
+        'process-lost.label': 'Lost: no end was recorded',
       },
     },
   },

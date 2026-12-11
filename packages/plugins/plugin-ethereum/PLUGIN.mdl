@@ -1,0 +1,561 @@
+---
+id: org.dxos.plugin.ethereum
+name: EthereumPlugin
+version: 0.1.0
+---
+
+Watch-only Ethereum accounts for `DXOS` Composer. An Ethereum account is a plugin-finance `Account` of kind `crypto`
+on chain `ethereum`, a child of a `Portfolio`, holding one or more public `0x` addresses — never keys, and nothing is
+ever signed. A sync reads each address's ether balance and its transactions, internal ether transfers and ERC-20
+transfers from an Etherscan-compatible block explorer (keyless Blockscout by default), appends the events not stored
+yet to the account's own feed, then materializes the account's ledger from every stored event: per asset, what it
+received and sent, and the gas fees it paid, as `Transaction`s on the ether or token `Instrument`, and each holding as
+an open `Lot` that plugin-finance's price cache values. plugin-finance renders the portfolio; this plugin adds the
+account dialog, the sync, the optional explorer connection and the assistant skill.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.finance: The `Portfolio`, `Account`, `Instrument`, `Lot` and `Transaction` types, `MaterializeInstrument`, the ledger helpers the chain data materializes through, and the price cache that values the holdings.
+```
+
+```mdl
+uses org.dxos.plugin.connector: The connection form through which the user sets the explorer's API URL and key.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                            |
+|-------------|--------------------------------|
+| `type`      | `org.dxos.mdl.type@1.0`       |
+| `feat`      | `org.dxos.mdl.feat@1.0`       |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`   |
+| `component` | `org.dxos.mdl.component@1.0`  |
+| `op`        | `org.dxos.mdl.op@1.1`         |
+| `service`   | `org.dxos.mdl.service@1.0`    |
+| `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
+
+## Architecture
+
+```mdl
+feat A-1: External access via operations
+
+  req A-1.1:
+    desc: |
+      Components and surfaces never call the explorer directly. All network I/O flows through op:SyncAccounts, whose
+      handler calls `service:Explorer`.
+```
+
+## Types
+
+```mdl
+type EthereumAccount
+  desc: |
+    Not a type of its own: a Finance.Account (org.dxos.type.finance.account) with `kind: crypto` and
+    `chain: ethereum`, a child of its portfolio. op:AddAccount creates one; the same address set in the same portfolio
+    is the same account.
+  fields:
+    name: string
+    institution: "Ethereum"
+    kind: "crypto"
+    chain: "ethereum"
+    addresses: string[]          # lower-case 0x addresses; ENS names are not resolved
+```
+
+```mdl
+type RawEvent
+  desc: |
+    DXN typename: org.dxos.type.ethereum.event@0.1.0.
+    One row of an address's explorer history — a transaction, an internal ether transfer or an ERC-20 transfer — with
+    the fields the plugin reads, appended to the owning account's own feed and keyed
+    `ethereum/<kind>/<hash>/<position>` (no position for a transaction, the trace for an internal transfer, the log
+    index for a token transfer), so an event two addresses share is stored once. The ledger is materialized from these,
+    never from the network.
+  fields:
+    kind: transaction | internal | token
+    hash: string                 # the transaction hash
+    address: string              # the address whose history listed it; that address's next sync starts at its block
+    json: string                 # explorer row JSON
+    blockNumber: number
+    timeStamp: number            # Unix seconds
+```
+
+```mdl
+type Movement
+  desc: |
+    Transient: one ledger row a transaction makes for an account, from the perspective of the account's addresses.
+    Per asset, the transaction's ether transfers (direct and internal, unless reverted) and token transfers net to one
+    deposit or withdrawal; when one of the account's addresses sent the transaction, its gas fee adds a fee row in
+    ether, even when it reverted.
+  fields:
+    kind: deposit | withdrawal | fee
+    hash: string
+    date: string                 # ISO block time
+    asset: { contract?: string, symbol: string, name: string, decimals: number }
+    quantity: number             # signed, in the asset's units: positive in, negative out
+    counterparty?: string        # first foreign address on the other side
+```
+
+## Components
+
+```mdl
+component PortfolioToolbarActions
+  desc: |
+    Not a React component: graph actions on every Finance.Portfolio node with the `toolbar` disposition, which
+    plugin-finance's portfolio Article merges into its toolbar. "Add Ethereum account" opens
+    component:AddAccountDialog; "Sync Ethereum", shown once the portfolio has an Ethereum account, invokes
+    op:SyncAccounts and reports the result in a toast.
+  props:
+    subject: Finance.Portfolio
+  actions:
+    addAccount()                 # opens AddAccountDialog for subject
+    sync()                       # op:SyncAccounts for subject
+```
+
+```mdl
+component AddAccountDialog
+  desc: |
+    A dialog with a name and a multi-line address field. Addresses are split on whitespace, commas and new lines and
+    checked as 0x addresses before submit. Submit invokes op:AddAccount, closes, then invokes op:SyncAccounts for the
+    new account and shows a toast with the transactions recorded and the holdings, or the failure.
+  props:
+    portfolio: Finance.Portfolio
+  layout: |
+    ┌ Add Ethereum account ─────────── × ┐
+    │ Watch-only: public addresses only… │
+    │ Name       [Ethereum            ]  │
+    │ Addresses  [0x…                 ]  │
+    │                 [Cancel] [Add and sync] │
+    └────────────────────────────────────┘
+```
+
+```mdl
+component ExplorerConnection
+  desc: |
+    Not a React component: a plugin-connector entry, "Ethereum block explorer", whose form takes an API URL and an
+    API key. The URL is stored as the AccessToken's account, the key as its token, under service
+    `ethereum-explorer`. Without a connection the sync uses keyless Blockscout.
+  props:
+    apiUrl: string               # e.g. https://api.etherscan.io/v2/api?chainid=1
+    apiKey: string               # required by Etherscan, optional for Blockscout
+```
+
+## Services
+
+```mdl
+service Explorer
+  desc: |
+    Client for an Etherscan-compatible account API (`https://eth.blockscout.com/api` by default; Etherscan v2 with a
+    key, or another Blockscout, through component:ExplorerConnection or `apiUrl`). Blockscout sends CORS headers, so
+    the browser calls it directly.
+  loading: lazy
+  ops:
+    fetchBalance(address: string) → string                                   # action=balance, wei
+    fetchTransactions(address: string, startBlock: number) → ExplorerTransaction[]   # action=txlist
+    fetchInternal(address: string, startBlock: number) → ExplorerInternal[]          # action=txlistinternal
+    fetchTokenTransfers(address: string, startBlock: number) → ExplorerTokenTransfer[]  # action=tokentx
+  errors:
+    EthereumSyncError: a request failed, answered an error message, or answered something unreadable after retries
+    EthereumRateLimitError: the explorer's request quota is spent; the message names the connection that raises it
+  effects: [http]
+  note: |
+    Lists are read oldest first, 1,000 rows a page; a full page continues from its last block, inclusive, and the
+    feed's keys drop the repeats. Requests are sequential, a second apart, and a transient failure is retried up to
+    five times with exponential backoff from two seconds. Keyless Blockscout allows 10 requests an hour, four per
+    address per sync.
+```
+
+## Operations
+
+```mdl
+op AddAccount
+  key: org.dxos.operation.ethereum.addAccount
+  desc: |
+    Adds a watch-only Ethereum account to a portfolio from its public addresses and creates the portfolio's daily sync
+    trigger if it has none, also when the account already exists. Syncs nothing itself.
+  input:
+    portfolio: Ref<Finance.Portfolio>
+    name?: string                # default "Ethereum"
+    addresses: string[]
+  output:
+    account: Ref<EthereumAccount>
+    created: boolean             # false when the portfolio already had an account with these addresses
+  errors:
+    EthereumAddressError: no address, or a string that is not a 0x address
+  effects: [echo:read, echo:write]
+  requires: [Database]
+```
+
+```mdl
+op SyncAccounts
+  key: org.dxos.operation.ethereum.syncAccounts
+  desc: |
+    Reads the ether balance and the new events of every address of the portfolio's Ethereum accounts (or of one
+    account), appends the new events to each account's feed as RawEvents, then materializes each account: its Movements
+    as Transactions and its holdings as open Lots. Driven by the portfolio's daily trigger, the toolbar, the dialog and
+    the assistant.
+  input:
+    portfolio: Ref<Finance.Portfolio>
+    account?: Ref<EthereumAccount>
+    apiUrl?: string              # default: the explorer connection's URL, else https://eth.blockscout.com/api
+  output:
+    accounts: number
+    fetched: number              # RawEvents newly stored
+    transactions: number         # Transactions newly recorded
+    balances: { account: string, symbol: string, quantity: number }[]
+  errors:
+    EthereumSyncError: the explorer failed after retries
+    EthereumRateLimitError: the explorer's request quota is spent
+  effects: [http, echo:read, echo:write]
+  requires: [Explorer, Credentials, Database, Operation]
+```
+
+## Features
+
+```mdl
+feat F-1: Watch-only accounts
+  uses: [AddAccount, AddAccountDialog, EthereumAccount, PortfolioToolbarActions]
+
+  req F-1.1:
+    when: the user chooses "Add Ethereum account" in a portfolio's toolbar and submits a name and addresses
+    then: an EthereumAccount is created as a child of the portfolio, and it syncs at once
+  req F-1.2:
+    desc: The plugin reads public chain data only. It never asks for, stores or uses a private key or seed, and never signs.
+  req F-1.3:
+    when: an address is not a 0x address of 40 hex digits
+    then: the dialog refuses it at the field, and op:AddAccount fails without creating anything
+```
+
+```mdl
+feat F-2: Sync
+  uses: [SyncAccounts, Explorer, RawEvent, ExplorerConnection]
+
+  req F-2.1:
+    when: an address is synced for the first time
+    then: its transactions, internal transfers and token transfers are each read from block 0, up to 20,000 rows a list
+  req F-2.2:
+    when: an address is synced again
+    then: each list is read from the newest block that address stored for it, so a sync with nothing new reads four requests per address
+  req F-2.3:
+    desc: Pending transactions are not read; they are recorded once a block includes them.
+  req F-2.4:
+    when: op:AddAccount adds or finds an Ethereum account of a portfolio that has no daily sync trigger
+    then: |
+      a timer trigger on cron 45 6 * * * (06:45 UTC), parented to the portfolio with its serialized
+      op:SyncAccounts, runs the sync with the portfolio as input; the local timer fires only while the app is open
+  req F-2.5:
+    when: the space has an explorer connection
+    then: the sync reads the connection's API URL with its key instead of keyless Blockscout
+```
+
+```mdl
+feat F-3: Materialization
+  uses: [SyncAccounts, Movement, RawEvent]
+
+  req F-3.1:
+    desc: |
+      Each Movement is a Finance.Transaction in the account's feed with kind deposit, withdrawal or fee, the signed
+      amount of its asset in `quantity`, `amount` 0 in USD, the asset's symbol, the account and the asset's
+      instrument; it is keyed `ethereum/<account id>/<hash>/<ETH or contract>` (fee rows `/fee`), so a re-sync adds
+      nothing and a payment between two accounts of one portfolio is recorded on both sides.
+  req F-3.2:
+    desc: A transfer between two addresses of one account records only its fee.
+  req F-3.3:
+    desc: |
+      Ether's Instrument is keyed `crypto/ETH` with symbol ETH; a token's is keyed `ethereum/<contract>` with the
+      token's symbol and name. Both have asset class crypto and currency USD, so plugin-finance's price cache quotes
+      them through the provider's dollar pair. NFT transfers and tokens without a symbol or decimals are skipped.
+  req F-3.4:
+    desc: |
+      Each asset the account holds is one open Finance.Lot keyed `ethereum/balance/<account id>/<ETH or contract>`:
+      updated in place on every sync and removed when the holding is gone. Ether's quantity is the explorer's
+      balance summed over the addresses; a token's is what its stored transfers add up to, left out when that is not
+      positive. A lot carries no price or cost; the price cache values it.
+```
+
+```mdl
+feat F-4: Assistant skill
+  uses: [AddAccount, SyncAccounts]
+
+  req F-4.1:
+    desc: The Ethereum skill exposes op:AddAccount and op:SyncAccounts and tells the assistant never to ask for keys.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: An account is added once
+  given: a portfolio
+  when: op:AddAccount runs twice with the same addresses, in another order and case
+  then:
+    - one crypto Account on chain ethereum exists, a child of the portfolio, with the addresses lower-cased
+    - the second call answers created false with the same account
+    - one daily timer trigger exists, parented to the portfolio
+    - an account of the same name with other addresses is a second account
+```
+
+```mdl
+scenario T-2: A sync is idempotent
+  given: an account holding a USDC forwarder's address, and its recorded explorer history (14 transactions, 3 internal transfers, 20 token transfers)
+  when: the history is recorded twice
+  then:
+    - 37 RawEvents and 37 Transactions (8 ether and 11 USDC deposits, 9 USDC withdrawals, 9 fees) exist after the first
+    - the second records nothing
+    - two Instruments exist, ETH and USDC, both of asset class crypto
+```
+
+```mdl
+scenario T-3: A self-transfer counts only its fee
+  given: an account holding a trader's address and the address it sent ether to
+  when: the send is materialized
+  then: the send is one fee Transaction, with no deposit or withdrawal
+```
+
+```mdl
+scenario T-4: Holdings are lots
+  given: an account holding the forwarder's address
+  when: it is synced twice, then synced with a zero ether balance
+  then:
+    - one open Lot per held asset exists after the syncs, USDC at 23.559635
+    - only the USDC Lot exists after the zero ether balance
+```
+
+```mdl
+scenario T-5: A payment between two accounts
+  given: two accounts of one portfolio, the forwarder and the address it forwards USDC to
+  when: both are synced
+  then: the forwarder's USDC withdrawals and the other account's USDC deposits are equal
+```
+
+## QA
+
+```mdl
+test QA-1: Add an Ethereum account and sync it
+  desc: The core round-trip — add a watch-only account to a portfolio from a public address, sync it, and see its history and holdings in the dashboard.
+  actors: both
+  covers: [F-1.1, F-2.1, F-3.1, F-3.4]
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open
+    - network access to https://eth.blockscout.com
+  steps:
+    - name: Create a portfolio
+      do: Create a new object of kind "Portfolio".
+      expect: an empty portfolio opens, with "Add Ethereum account" in its toolbar
+      capture: portfolio
+    - name: Add the account
+      do: Choose "Add Ethereum account", enter the name "Forwarder" and the address 0x12952fdb3664942d595f1288db96174979827100, and submit.
+      invoke: [op:AddAccount] { portfolio: $portfolio, name: "Forwarder", addresses: ["0x12952fdb3664942d595f1288db96174979827100"] }
+      capture: added
+      expect: the dialog closes and the account appears in the dashboard's account filter
+      assert: return $added.created === true
+    - name: Sync
+      do: Wait for the "Ethereum synced" toast, or choose "Sync Ethereum" in the toolbar.
+      invoke: [op:SyncAccounts] { portfolio: $portfolio }
+      capture: synced
+      expect: a USDC holding appears, and the ledger lists the USDC and ether received and sent and the gas fees
+      assert: return $synced.accounts === 1 && $synced.transactions >= 37
+  after:
+    - name: Remove the portfolio
+      do: Right-click the portfolio and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$portfolio] }
+      expect: the portfolio, its feed, its account, its lots and its daily trigger no longer exist
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `org.dxos.spec.changelog` for the attribution rules.
+
+```mdl
+decision D-1: The user creates a crypto account in a portfolio, and an Ethereum plugin syncs its transactions and balances from the Ethereum chain.
+  date: 2026-12-06
+  by: user:dmaretskyi
+  affects: [EthereumAccount, F-1.1, F-2.1]
+```
+
+```mdl
+decision D-2: An account is watch-only: public 0x addresses in, nothing signed, no keys or seed accepted, and ENS names not resolved. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2, F-1.3, AddAccount]
+  why: Balances and history are public chain data; holding a secret would make the space a wallet and its sync a signing surface.
+  rejected: Resolving ENS names, which needs an RPC endpoint the plugin does not otherwise use; recorded as a follow-up.
+```
+
+```mdl
+decision D-3: The chain is read from an Etherscan-compatible account API: keyless Blockscout by default, or any URL and key set in an "Ethereum block explorer" connection, such as Etherscan v2. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Explorer, ExplorerConnection, SyncAccounts, F-2.5]
+  why: The user asked for Blockscout with a configurable URL for Etherscan; a connection is how plugin-ibkr keeps a key out of operation input and traces, and the sync reads it wherever it runs.
+  rejected: A JSON-RPC node, which cannot list an address's history; Etherscan by default, which needs a key before anything works; an app setting, which a background trigger outside the app cannot read.
+```
+
+```mdl
+decision D-4: Explorer rows are stored raw in the account's own feed, keyed by account, kind, hash and position, and the ledger is materialized from them; each address's list is read again from its newest stored block. Every read and write of stored history goes through plugin-finance's Ledger in one module. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RawEvent, SyncAccounts, F-2.1, F-2.2]
+  why: Accounts own their history in plugin-finance, so an account moved between portfolios takes its raw events along; the block cursor needs no explorer state.
+  rejected: A portfolio-wide store, which ties an account's ledger to events another account stored.
+```
+
+```mdl
+decision D-5: A movement is a deposit, withdrawal or fee Transaction carrying the signed asset amount in `quantity` and no cash; ether's Instrument is keyed `crypto/ETH`, a token's by its contract with the token's own symbol, all of asset class crypto; NFT transfers are skipped. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.3, Movement]
+  why: It is plugin-bitcoin's representation, which plugin-finance's ledger replay and price cache already value; token symbols collide across contracts, so the contract is the identity and the symbol only the quote.
+  rejected: Keying tokens by symbol, which merges a spam token with the real one; recording NFTs, which have no quantity a price values.
+```
+
+```mdl
+decision D-6: Per transaction and asset, the account's direct, internal and token transfers net to one deposit or withdrawal, and the account pays the fee only for a transaction one of its addresses sent, even when it reverted. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Movement, F-3.2]
+  why: Netting is what keeps a transfer between one's own addresses, or a swap's legs, from reading as money leaving and arriving; a reverted transaction moves nothing but still burns its gas.
+```
+
+```mdl
+decision D-7: Ether's lot is the explorer's balance; a token's lot is what its stored transfers add up to, left out when not positive. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4]
+  why: The ether balance also moves through gas and rewards the account lists do not show, so the explorer's figure is the truth; token balances from transfers cost no request per token, which a keyless explorer would rate-limit.
+  rejected: A `tokenbalance` request per contract, a request per token on every sync; rebasing tokens, whose balance drifts from their transfers, are a follow-up.
+```
+
+```mdl
+decision D-8: AddAccount finds or creates the account through plugin-finance's `Ledger.resolveAccount`, keyed by the sorted address set, which is also its `number`. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AddAccount, EthereumAccount]
+  why: resolveAccount is how every connector matches accounts; without a number it would match two wallets of one name, so the address set serves as the number that tells them apart.
+  rejected: A lookup of this plugin's own, which drifts from how every other connector matches accounts.
+```
+
+```mdl
+decision D-9: Requests are sequential and a second apart; a transient failure is retried five times with backoff from two seconds, and a spent quota fails at once with a message naming the explorer connection. Fills in [D-3].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Explorer, SyncAccounts]
+  why: Keyless Blockscout allows 10 requests an hour — two single-address syncs, or one of two addresses — which no backoff within a sync outlasts, so the useful answer is how to raise it.
+  rejected: Defaulting to another keyless explorer, which the user did not ask for and whose quota is no more certain.
+```
+
+```mdl
+decision D-10: "Add Ethereum account" is a toolbar action on every portfolio that opens a dialog; adding an account creates the portfolio's daily sync trigger at 06:45 UTC, and the dialog syncs the new account at once. Fills in [D-1].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AddAccountDialog, PortfolioToolbarActions, F-1.1, F-2.4]
+  why: It matches plugin-bitcoin, so both chains are added the same way; a quarter hour after its sync keeps the two from running together.
+```
+
+```mdl
+decision D-11: op:AddAccount ensures the daily sync trigger also when the account already exists, on the portfolio that holds the account. Amends [D-10].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AddAccount, F-2.4]
+  why: Accounts created by an import rather than the dialog had no trigger and never synced; re-adding one is how its trigger is restored, as in plugin-bitcoin. An account found in another portfolio is synced by that portfolio's trigger, so that is the one ensured.
+  rejected: A separate operation to schedule the sync, which an assistant would have to know to call.
+```
+
+## Appendix: Extension Definitions
+
+Extension block types used in this document are defined below using
+the core `ext` primitive — the only construct the base language provides.
+
+```mdl
+ext type
+  uri: org.dxos.mdl.type@1.0
+  desc: A named data structure with typed fields and optional literals.
+  fields:
+    desc?: Prose
+    fields?: FieldMap        # name[?]: TypeExpr  (# inline comment)
+    literals?: UnionList     # a | b | c
+    extends?: TypeRef[]
+```
+
+```mdl
+ext feat
+  uri: org.dxos.mdl.feat@1.0
+  desc: A named feature grouping one or more requirements.
+  fields:
+    desc?: Prose
+    req: RequirementList
+  nesting: self              # feat blocks may contain feat blocks
+```
+
+```mdl
+ext scenario
+  uri: org.dxos.mdl.scenario@1.0
+  desc: An acceptance scenario expressed as given / when / then steps.
+  fields:
+    given?: Step | Step[]
+    when?: Step | Step[]
+    then: Step | Step[]
+    tags?: TagList
+```
+
+```mdl
+ext component
+  uri: org.dxos.mdl.component@1.0
+  desc: A UI component with props, internal state, slots, actions, and events.
+  fields:
+    desc?: Prose
+    props?: FieldMap            # external inputs (immutable inside component)
+    state?: FieldMap            # internal reactive state
+    slots?: FieldMap            # named ReactNode injection points
+    actions?: ActionMap         # methods the component exposes or handles
+    emits?: EventMap            # events the component raises to its parent
+    layout?: CodeBlock          # ASCII sketch of visual structure (non-normative)
+```
+
+```mdl
+ext op
+  uri: org.dxos.mdl.op@1.1
+  desc: |
+    A named operation with typed inputs, outputs, and declared errors.
+    Pure ops have no effects or requires. Effectful ops declare both.
+  fields:
+    key?: NSID                  # runtime operation key — what the invoker receives
+    desc?: Prose
+    input?: FieldMap            # named input parameters
+    output?: TypeExpr           # return type
+    errors?: ErrorMap           # name: Prose  (when this error occurs)
+    effects?: EffectList        # echo:read | echo:write | http | fs | ...
+    requires?: ServiceList      # injected service dependencies
+    note?: Prose                # implementation guidance (non-normative)
+```
+
+```mdl
+ext service
+  uri: org.dxos.mdl.service@1.0
+  desc: An external or system-level dependency providing named operations.
+  fields:
+    desc?: Prose
+    loading?: eager | lazy
+    ops?: OpMap                 # name(params) → ReturnType
+    errors?: ErrorMap
+    note?: Prose
+```

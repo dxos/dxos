@@ -7,7 +7,6 @@
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
-import { DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 import { DiscordAgentOperation, DiscordChannel } from '#types';
@@ -18,7 +17,10 @@ export const operations: readonly Operation.Definition.Any[] = [
   DiscordAgentOperation.React,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
+
+/** plugin-space's operation that turns an object into a Composer URL, named by key: this plugin does not depend on it. */
+const GET_OBJECT_LINK = 'dxn:org.dxos.operation.space.getObjectLink';
 
 export const key = DiscordChannel.SKILL_KEY;
 
@@ -26,12 +28,17 @@ export const make = (): Skill.Skill =>
   Skill.make({
     key,
     name: 'Discord',
-    // Code mode puts only the description in the prompt, so it carries the one rule every Discord turn needs.
+    // Code mode puts only the description in the prompt, so it carries the rules every Discord turn needs.
     description:
       'Acts in Discord: replies in a channel or thread, sends direct messages, reacts to messages. ' +
       'Text you only write is never posted: answer a Discord message with ' +
-      `\`${DXN.getName(DiscordAgentOperation.Reply.meta.key)}\`, setting its \`channel\` to the header's \`thread\` ` +
-      "(or to the header's `channel` when it names no thread) and its `text` to your reply.",
+      `\`dxn:${DiscordAgentOperation.Reply.meta.key}\`, setting its \`channel\` (a string) to the header's \`thread\` ` +
+      "(or to the header's `channel` when it names no thread) and its `text` to your reply. " +
+      `An \`echo://\` reference does not open in Discord: link an object by the \`url\` that \`${GET_OBJECT_LINK}\` ` +
+      'returns for `{ object: <its echo:// reference> }` (enable `org.dxos.skill.database` for it). ' +
+      'Every `eval` costs the person seconds of waiting: when you know the operations a request takes, do it in ' +
+      'one `eval` that makes or changes what was asked, gets its link and posts your reply, and check a result ' +
+      'again only when the operation reports a failure.',
     tools: Skill.toolDefinitions({ operations }),
     instructions: Template.make({
       source: trim`
@@ -56,6 +63,10 @@ export const make = (): Skill.Skill =>
         Pick what the request needs, and it may be somewhere other than where it came from: "tell Rich the agent is
         ready" is a direct message to Rich, perhaps with a 👍 on the request. Do one thing per intent, never post the
         same text twice, and when you were not addressed, do nothing.
+
+        Every round of tool calls costs the person seconds of waiting: make the calls a request needs in as few
+        rounds as you can, waiting for a result only when a later call needs it, and check a result again only when
+        the tool reports a failure.
       `,
     }),
   });

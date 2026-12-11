@@ -34,6 +34,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
@@ -48,7 +49,6 @@ import { markWork, trim } from '@dxos/util';
 import { mcpServerTypes } from '../mcp-server-types.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
 import { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
-import { type SessionControlRpc, SessionControlRpcs } from './session-control.ts';
 import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
 import { type MakeTurnProducer, type TurnProducer, makeAiSessionTurnProducer } from './turn-producer.ts';
 import { withTurnStatus } from './turn-status.ts';
@@ -163,10 +163,10 @@ export const makeInputMessage = (input: AgentInput): Message.Message => {
 
 /**
  * A process that can run a chat in place of {@link SessionProcess}: it takes the same input and serves
- * the same {@link SessionControlRpcs}, so a session drives it without knowing which one it is. Its
+ * the same {@link Agent.SessionControlRpcs}, so a session drives it without knowing which one it is. Its
  * requirements are its own; the host resolves them when it spawns the process.
  */
-export type SessionProcessDefinition = Operation.Durable<AgentInput, void, any, SessionControlRpc>;
+export type SessionProcessDefinition = Operation.Durable<AgentInput, void, any, Agent.SessionControlRpc>;
 
 /**
  * How long to wait before re-reading a queue that contradicts a write this process just made, and
@@ -178,6 +178,12 @@ const UNSEEN_WRITE_RETRY_MS = 250;
 
 /** How much of a sub-agent's result the trace keeps: enough to read, never the whole payload. */
 const RESULT_PREVIEW_LENGTH = 200;
+
+/**
+ * How long a failed-request hook may run: the turn's failure waits on it, so a stalled hook (e.g. a channel that never
+ * answers a send) would otherwise keep the failed request open.
+ */
+export const FAILED_REQUEST_HOOK_TIMEOUT = Duration.seconds(30);
 
 /**
  * A short, safe rendering of a sub-agent's result for the trace.
@@ -232,10 +238,12 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       AiService.AiService,
       // Needed in the fiber's context — `Header.byokLayer`'s per-request callback reads it.
       Credential.CredentialsService,
+      // Bound to this process: code-mode `eval` resolves a service no operation exposes with `ServiceBroker.get`.
+      ServiceBroker.ServiceBroker,
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
     optionalServices: [SqlService.SqlService],
-    rpcs: SessionControlRpcs,
+    rpcs: Agent.SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -412,28 +420,51 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           yield* AsyncHookKeysCell.set(asyncHookKeys);
         }, Effect.provide(childServices));
 
-        // Snapshots the end-request hooks for the request now beginning, and records why each runs and any plugin a
-        // setting turns on that this host lacks, so a hook that did not run is still on file.
+        // Snapshots the end-request and failed-request hooks for the request now beginning, and records why each runs
+        // and any plugin a setting turns on that this host lacks, so a hook that did not run is still on file. Returns
+        // the request's failed-request hooks, kept by its own turn since another request's turn can begin before this
+        // one fails.
         const resolveRequestHooks = Effect.gen(function* () {
           const [properties] = yield* Database.query(Filter.type(DXN.make(SPACE_PROPERTIES_TYPENAME))).run;
-          const resolution = Hook.resolve({
-            catalog: options.hooks?.() ?? [],
-            event: 'end-request',
-            space: properties && Annotation.get(properties, Hook.SettingsAnnotation).pipe(Option.getOrUndefined),
-            instructions:
-              instructions && Annotation.get(instructions, Hook.SettingsAnnotation).pipe(Option.getOrUndefined),
-            skillKeys: new Set(session.getSkills().flatMap((skill) => Obj.getMeta(skill).key ?? [])),
+          const resolve = (event: Hook.Definition['event']) =>
+            Hook.resolve({
+              catalog: options.hooks?.() ?? [],
+              event,
+              space: properties && Annotation.get(properties, Hook.SettingsAnnotation).pipe(Option.getOrUndefined),
+              instructions:
+                instructions && Annotation.get(instructions, Hook.SettingsAnnotation).pipe(Option.getOrUndefined),
+              skillKeys: new Set(session.getSkills().flatMap((skill) => Obj.getMeta(skill).key ?? [])),
+            });
+          const record = Effect.fnUntraced(function* (event: Hook.Definition['event']) {
+            const resolution = resolve(event);
+            const run = resolution.run.map((hook) => hook.key);
+            if (run.length + resolution.inactive.length + resolution.missing.length > 0) {
+              yield* Trace.write(Trace.AgentHooksResolved, { ...resolution, run, event });
+            }
+            return { hooks: resolution.run, run };
           });
-          const run = resolution.run.map((hook) => hook.key);
-          if (run.length + resolution.inactive.length + resolution.missing.length > 0) {
-            yield* Trace.write(Trace.AgentHooksResolved, { ...resolution, run });
-          }
-          yield* RequestHooksCell.set(run);
+          yield* RequestHooksCell.set((yield* record('end-request')).run);
+          return (yield* record('failed-request')).hooks;
         });
 
-        // Fires the end-request hooks snapshotted when the request began, each as a child operation with
-        // `conversation` set so it can read the conversation. Returns whether one queued a follow-up, which
-        // continues the request instead of ending it. A failing hook is logged and skipped, so it cannot abort
+        // Runs `hook` as a child operation with `conversation` set so it can read the conversation, and returns its
+        // output. A wait cut short (a failed-request hook past its deadline) stops the child too, so a stalled send
+        // cannot post later, after the person has asked again and been answered.
+        const runHook = (hook: Hook.Definition) =>
+          Effect.gen(function* () {
+            const handle = yield* Process.spawn(
+              OperationProcess.make(hook.operation),
+              { ...hook.input },
+              {
+                environment: { conversation: Obj.getURI(feed) },
+                traceMeta: { conversation: Ref.make(feed) },
+              },
+            );
+            return yield* Process.awaitOutput(handle).pipe(Effect.onInterrupt(() => handle.terminate()));
+          });
+
+        // Fires the end-request hooks snapshotted when the request began. Returns whether one queued a follow-up,
+        // which continues the request instead of ending it. A failing hook is logged and skipped, so it cannot abort
         // the request or its sibling hooks.
         const runEndRequestHooks = Effect.gen(function* () {
           const catalog = options.hooks?.() ?? [];
@@ -447,15 +478,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                 yield* startAsyncHook(hook);
                 return;
               }
-              const handle = yield* Process.spawn(
-                OperationProcess.make(hook.operation),
-                { ...hook.input },
-                {
-                  environment: { conversation: Obj.getURI(feed) },
-                  traceMeta: { conversation: Ref.make(feed) },
-                },
-              );
-              const followUp = Hook.followUp(yield* Process.awaitOutput(handle));
+              const followUp = Hook.followUp(yield* runHook(hook));
               if (followUp !== undefined) {
                 yield* enqueueFollowUp(followUp);
                 followedUp = true;
@@ -469,6 +492,25 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           }
           return followedUp;
         });
+
+        // Fires the failed-request hooks, each awaited, even an async one: the process ends with the failure, so
+        // nothing would await it later. A hook that fails or outlasts its deadline is logged and skipped, so the
+        // failure still ends the process.
+        const runFailedRequestHooks = (hooks: readonly Hook.Definition[]) =>
+          Effect.forEach(
+            hooks,
+            (hook) =>
+              runHook(hook).pipe(
+                Effect.timeout(FAILED_REQUEST_HOOK_TIMEOUT),
+                Effect.provide(childServices),
+                Effect.catchCause((cause) =>
+                  Effect.sync(() =>
+                    log.warn('failed-request hook failed', { operation: hook.operation.meta.key, cause }),
+                  ),
+                ),
+              ),
+            { discard: true },
+          );
 
         // Whether this incarnation has actually run a turn. An empty queue means two different things:
         // after a turn it means the work drained and the process should finish, but on a fresh spawn
@@ -587,6 +629,29 @@ export const SessionProcess = (options: SessionProcessOptions) =>
 
         const maybeComplete = Effect.flatMap(sessionStore.loadPending(feed), maybeCompleteWith);
 
+        // The reader's prompts queued since the running turn began, which it takes up at its next step boundary. A
+        // follow-up this process queued for itself waits for the turn to end, as it asked to.
+        // Each prompt taken is recorded in `taken`, the running turn's, so once the turn ends it is acked like the
+        // turn's own prompt.
+        const steer = (taken: string[]) =>
+          Effect.gen(function* () {
+            const queued = yield* sessionStore.loadQueued(feed);
+            const prompts = queued.filter(
+              (message) => isUserPrompt(message) && !selfQueued.has(message.id) && !ackedEntries.includes(message.id),
+            );
+            for (const message of prompts) {
+              // Read back: the completion check need not wait for it any more.
+              unseenWriteIds.delete(message.id);
+              taken.push(message.id);
+            }
+            // The reader spoke, so the agent's self-wake budget starts over, as it does for a dequeued prompt; the turn
+            // saves it when it ends.
+            if (prompts.length > 0) {
+              selfWakes = 0;
+            }
+            return prompts;
+          });
+
         // One turn, answering a dequeued message or alarm (or a tool result, with none); in `thread` when it runs in a
         // light thread. Acks what it answered.
         const executeTurn = Effect.fnUntraced(function* ({
@@ -607,11 +672,15 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           log('begin request', { prompt });
           log('trace agent request begin');
           yield* Trace.write(Trace.AgentRequestBegin, {});
-          yield* resolveRequestHooks;
+          const failedRequestHooks = yield* resolveRequestHooks;
           const mcpContext = yield* Effect.context<
             Database.Service | Registry.Service | Credential.CredentialsService
           >();
           markWork('agent.turn-begin');
+          // Lanes give every queued prompt a turn of its own, and a tenant's turn answers only what was addressed to
+          // it, so only the process's own turn on main takes up what the reader queued while it runs.
+          const steerable = threading === undefined && thread === undefined && tenant === undefined;
+          const steered: string[] = [];
           yield* (tenant?.producer ?? session)
             .runTurn({
               prompt,
@@ -630,6 +699,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
               model: tenant?.model ?? model,
               thread,
               delegation,
+              steer: steerable ? steer(steered) : undefined,
             })
             .pipe(
               withTurnStatus(chat),
@@ -642,8 +712,15 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                   // The failure ends the process below, skipping the reconcile, so the strategy
                   // hears of it here or not at all. A stop the reader asked for is not a failure.
                   const onTurnFailed = Option.isSome(strategy) ? strategy.value.onTurnFailed : undefined;
-                  if (onTurnFailed && Exit.isFailure(exit) && !Cause.hasInterrupts(exit.cause)) {
-                    yield* onTurnFailed(chat, exit.cause);
+                  if (Exit.isFailure(exit) && !Cause.hasInterrupts(exit.cause)) {
+                    // The hooks run first, since each is bounded and a strategy that stalls or dies would skip them.
+                    // A subagent's failure skips them: the main lane runs on and still answers or fails for itself.
+                    if (!(thread !== undefined && subagentThreads.has(thread))) {
+                      yield* runFailedRequestHooks(failedRequestHooks);
+                    }
+                    if (onTurnFailed) {
+                      yield* onTurnFailed(chat, exit.cause);
+                    }
                   }
                 }),
               ),
@@ -659,6 +736,12 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             yield* sessionStore.ack(feed, dequeued);
             ackedEntries = [...ackedEntries, dequeued.id];
             yield* AckedEntriesCell.set(ackedEntries);
+          }
+          // The prompts it took up mid-turn are consumed too, and a lagging read must not hand them out again either.
+          if (steered.length > 0) {
+            ackedEntries = [...ackedEntries, ...steered];
+            yield* AckedEntriesCell.set(ackedEntries);
+            yield* SelfWakesCell.set(selfWakes);
           }
         });
 
@@ -679,7 +762,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           }),
           // Control plane (§4.3): handlers run on the host process's server fiber, writing their
           // durable effect to the feed inline.
-          rpcHandlers: yield* SessionControlRpcs.toHandlers({
+          rpcHandlers: yield* Agent.SessionControlRpcs.toHandlers({
             setAlarm: Effect.fn(function* ({ at, message }) {
               const alarm = yield* sessionStore.setAlarm(feed, {
                 wakeAt: DateTime.toEpochMillis(at),

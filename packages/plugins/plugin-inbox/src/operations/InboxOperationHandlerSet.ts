@@ -14,6 +14,7 @@ import { InboxOperation } from '#types';
 
 export const handlers = OperationHandlerSet.lazy([
   InboxOperation.AddMailbox.pipe(Operation.lazyHandler(() => import('./add-mailbox.ts'))),
+  InboxOperation.AddSummary.pipe(Operation.lazyHandler(() => import('./add-summary.ts'))),
   InboxOperation.CreateProjectFromMessage.pipe(Operation.lazyHandler(() => import('./create-project-from-message.ts'))),
   InboxOperation.ClassifyEmail.pipe(Operation.lazyHandler(() => import('./classify-email.ts'))),
   InboxOperation.ResetFeedCursor.pipe(Operation.lazyHandler(() => import('./reset-feed-cursor.ts'))),

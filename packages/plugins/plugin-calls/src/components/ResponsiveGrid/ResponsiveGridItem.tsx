@@ -84,7 +84,8 @@ export const ResponsiveGridItem = <T extends object = any>({
         'dx-expand relative',
         hoverableControls,
         hoverableFocusedWithinControls,
-        'rounded-md outline outline-2 outline-neutral-900 transition-[outline-color] duration-500',
+        // The surface marks the tile's bounds before its video has a frame, or when its camera is off.
+        'rounded-md bg-card-surface outline outline-2 outline-neutral-900 transition-[outline-color] duration-500',
         speakingIndicator ? 'outline-green-border' : !video && 'outline-separator',
         classNames,
       )}

@@ -57,6 +57,11 @@
       "types": "./dist/types/src/samples/architecture/ArchitectureSpace.d.ts",
       "import": "./dist/lib/ArchitectureSpace.mjs"
     },
+    "./AvailabilityPollSpace": {
+      "source": "./src/samples/availability-poll/AvailabilityPollSpace.ts",
+      "types": "./dist/types/src/samples/availability-poll/AvailabilityPollSpace.d.ts",
+      "import": "./dist/lib/AvailabilityPollSpace.mjs"
+    },
     "./Debug": {
       "source": "./src/types/Debug.ts",
       "types": "./dist/types/src/types/Debug.d.ts",
@@ -94,10 +99,10 @@
       "types": "./dist/types/src/samples/demo/DemoSpace.d.ts",
       "import": "./dist/lib/DemoSpace.mjs"
     },
-    "./EmailCountsSpace": {
-      "source": "./src/samples/email-counts/EmailCountsSpace.ts",
-      "types": "./dist/types/src/samples/email-counts/EmailCountsSpace.d.ts",
-      "import": "./dist/lib/EmailCountsSpace.mjs"
+    "./FollowUpsSpace": {
+      "source": "./src/samples/follow-ups/FollowUpsSpace.ts",
+      "types": "./dist/types/src/samples/follow-ups/FollowUpsSpace.d.ts",
+      "import": "./dist/lib/FollowUpsSpace.mjs"
     },
     "./FieldstoneSpace": {
       "source": "./src/samples/fieldstone/FieldstoneSpace.ts",

@@ -85,6 +85,11 @@
       "types": "./dist/types/src/types/MeetingOperation.d.ts",
       "import": "./dist/lib/MeetingOperation.mjs"
     },
+    "./MeetingParticipantProcess": {
+      "source": "./src/process/MeetingParticipantProcess.ts",
+      "types": "./dist/types/src/process/MeetingParticipantProcess.d.ts",
+      "import": "./dist/lib/MeetingParticipantProcess.mjs"
+    },
     "./MeetingPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
@@ -131,6 +136,7 @@
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
@@ -156,13 +162,21 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/errors": "workspace:*",
+    "@dxos/link": "workspace:*",
+    "@dxos/pipeline": "workspace:*",
+    "@dxos/plugin-assistant": "workspace:*",
+    "@dxos/plugin-debug": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
+    "@dxos/plugin-routine": "workspace:*",
+    "@dxos/plugin-script": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-client": "workspace:*",
+    "@dxos/react-ui-trace": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@effect/atom-react": "catalog:",
     "@effect/vitest": "catalog:",

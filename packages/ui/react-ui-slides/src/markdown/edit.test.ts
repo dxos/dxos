@@ -8,6 +8,7 @@ import {
   SNIPPETS,
   applyEdit,
   columnSnippet,
+  frontmatterLayout,
   frontmatterTitle,
   insertSnippet,
   isHiddenSlide,
@@ -68,6 +69,15 @@ describe('frontmatterTitle', () => {
     expect(frontmatterTitle("---\ntitle: '  '\n---\n\n# Slide")).toBeUndefined();
     expect(frontmatterTitle('---\nlayout: cover\n---\n\n# Slide')).toBeUndefined();
     expect(frontmatterTitle('# Slide\n\ntitle: Body text')).toBeUndefined();
+  });
+});
+
+describe('frontmatterLayout', () => {
+  test('reads `layout` as written, a built-in layout or not', () => {
+    expect(frontmatterLayout('---\nlayout: cover\n---\n\n# Slide')).toBe('cover');
+    expect(frontmatterLayout('---\nlayout: My Cards\n---\n')).toBe('My Cards');
+    expect(frontmatterLayout('---\ntitle: Road map\n---\n')).toBeUndefined();
+    expect(frontmatterLayout('# Slide\n\nlayout: cover')).toBeUndefined();
   });
 });
 

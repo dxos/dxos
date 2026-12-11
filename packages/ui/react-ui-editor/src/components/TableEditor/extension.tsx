@@ -36,13 +36,13 @@ const inMenuOf = (owner: Element, target: EventTarget | null): boolean => {
   return !!opener && (owner.contains(opener) || inMenuOf(owner, opener));
 };
 
-type TableEditorFrameProps = {
+export type TableEditorFrameProps = {
   /** Whether the table starts the document, where nothing can be drawn above it. */
-  first: boolean;
+  first?: boolean;
   /** The host's own toolbar actions. */
-  actions: GridEditor.MenuExtension;
+  actions?: GridEditor.MenuExtension;
   /** Whether the table takes the focus as it is first drawn, in its first cell: one the user has just made. */
-  enter: boolean;
+  enter?: boolean;
 };
 
 /**
@@ -89,8 +89,12 @@ const useTableInUse = (frame: HTMLElement | null): boolean => {
   return used;
 };
 
-/** The table, which is all that takes space in the document: its toolbar and its handles lie over what is around it. */
-const TableEditorFrame = ({ first, actions, enter }: TableEditorFrameProps) => {
+/**
+ * The table, which scrolls in its own box when it is larger than the document allows, with a band above and beside it
+ * for its handles; its toolbar lies over what is around it.
+ * Used inside a `TableEditor.Root` by any host that draws a table in a document.
+ */
+export const TableEditorFrame = ({ first = false, actions, enter = false }: TableEditorFrameProps) => {
   const toolbarKeys = TableEditor.useToolbarKeys();
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const used = useTableInUse(frame);
@@ -101,8 +105,11 @@ const TableEditorFrame = ({ first, actions, enter }: TableEditorFrameProps) => {
   }, [frame, enter]);
   return (
     <div ref={setFrame} className='relative w-fit max-w-full' data-testid='table-editor'>
-      {/* Over the toolbar, whose padding lies under the columns' handles: a press there is the handle's. */}
-      <TableEditor.Content classNames='relative z-20' />
+      {/*
+        Over the toolbar, and its own scroller, so a table larger than the document scrolls in place; its padding is
+        the band the tracks' handles are drawn in, which a scroller would otherwise cut off.
+      */}
+      <TableEditor.Content classNames='relative z-20 max-w-full max-h-[32rem] overflow-auto pt-6 pe-6' />
       <div
         data-testid='table-editor.bar'
         className={mx(
@@ -110,9 +117,8 @@ const TableEditorFrame = ({ first, actions, enter }: TableEditorFrameProps) => {
           // table, which may be what is being typed in.
           'absolute start-0 z-10 w-max',
           used ? 'visible' : 'invisible',
-          // Nothing can be drawn above the start of the document, where it would be cut off. Its padding is the
-          // room between it and the table that the columns' handles are drawn in.
-          first ? 'top-full pt-1' : 'bottom-full pb-6',
+          // Nothing can be drawn above the start of the document, where it would be cut off.
+          first ? 'top-full pt-1' : 'bottom-full pb-1',
         )}
         {...toolbarKeys}
       >

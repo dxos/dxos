@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { Client } from '@dxos/client';
 import { Config } from '@dxos/config';
-import { Database, Feed, Filter } from '@dxos/echo';
+import { type Database, Feed } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import * as Subscription from '@dxos/plugin-magazine/Subscription';
 
@@ -57,15 +57,3 @@ export const open = (dataRoot: string): Effect.Effect<FinanceSpace, never, Scope
     }),
     ({ client }) => Effect.promise(() => client.destroy()),
   );
-
-/** The feed a source writes to, created on first use. */
-export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Database.Service> =>
-  Effect.gen(function* () {
-    const kind = Finance.feedKind(source);
-    const feeds = yield* Database.query(Filter.type(Feed.Feed)).run;
-    const existing = feeds.find((feed) => feed.kind === kind);
-    if (existing) {
-      return existing;
-    }
-    return yield* Database.add(Feed.make({ name: source, kind }));
-  });

@@ -12,3 +12,4 @@ export * from './summarize.ts';
 export * from './tag.ts';
 
 export * as EmailStage from './EmailStage.ts';
+export * as InboxStage from './InboxStage.ts';

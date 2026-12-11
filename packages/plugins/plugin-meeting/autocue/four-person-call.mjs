@@ -3,12 +3,14 @@
 //
 
 /**
- * Alien Labs scopes the Cairn dashboard plugin on a four-person call: Astrid (the local user) joins a Meeting's
- * call after Lucía, Ben and Tomás have started, waves and is greeted; Lucía shares the Plugin metrics sheet, which Astrid
- * maximizes, and Astrid writes the action items into the meeting notes.
+ * Alien Labs scopes the Cairn dashboard plugin on a four-person call: Astrid (the local user) finds the scoping call in
+ * the Alien Labs calendar, creates its meeting and opens it from the event's heading, and joins the call after Lucía,
+ * Ben and Tomás have started. She waves and is greeted; the meeting opens beside the call, Lucía shares the cache hit
+ * rate sheet, which Astrid maximizes, and Astrid writes the action items into the meeting notes.
  *
+ * @title From a calendar event to a four-person call
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-2
- * @app composer-app dev build (plugin-debug's Alien Labs template, Calls and Meetings on), via
+ * @app composer-app dev build (plugin-debug's Alien Labs template, Calls, Inbox and Meetings on), via
  *   `DX_ENVIRONMENT=dev DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
  *
  * The colleagues are plugin-calls' simulated participants and Astrid's camera and microphone are a video too, so
@@ -29,16 +31,24 @@ const TIMELINE = JSON.parse(readFileSync(path.join(TRACKS, 'timeline.json'), 'ut
 
 const LOCAL = 'astrid';
 const COLLEAGUES = ['lucia', 'ben', 'tomas'];
-const MEETING_NAME = 'Cairn dashboard plugin: scoping';
+/** The calendar event the call is for; the meeting created from it takes its title. */
+const EVENT = 'Cairn dashboard plugin: scoping';
 const TEMPLATE = 'Alien Labs';
 const ACTION_ITEMS = ['Ben: share the sketch', 'Tomás: build the plank', 'Lucía: check it with Okapi'];
 
 const CALLS = 'org.dxos.plugin.calls';
-const MEETINGS = 'org.dxos.plugin.meeting';
 /** Contributes the Alien Labs space template. */
 const DEBUG = 'org.dxos.plugin.debug';
+/** Contributes calendars and events. */
+const INBOX = 'org.dxos.plugin.inbox';
+const MEETINGS = 'org.dxos.plugin.meeting';
+const PLUGINS = [CALLS, DEBUG, INBOX, MEETINGS];
+const SIDEBAR = '[data-testid="deck.sidebar"]';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
+const EVENT_CARD = `${PLANK} [role=button][data-object-id]:has-text("${EVENT}")`;
+/** The button at the end of the event's heading, labelled with the meeting's name, that opens the event's meeting. */
+const EVENT_MEETING = `${COMPANION} button[aria-label="${EVENT}"]:has([data-icon="ph--handshake--regular"])`;
 /** The expand (pin) button on the tile a participant's screenshare plays in, marked by its broadcast icon. */
 const SCREENSHARE_EXPAND = `${PLANK} .dx-expand:has([data-icon="ph--broadcast--regular"]) button[aria-label="Pin video"]`;
 /** Seconds the shared screen shows in the grid before it is maximized. */
@@ -62,12 +72,23 @@ const appears = (locator, timeout) =>
     () => false,
   );
 
-/** The meeting's id and its space, recorded by setup for the later steps. */
+/** The id of the newest Alien Labs space's meeting named after the event, or undefined. */
+const findMeeting = (page) =>
+  page.evaluate(
+    async ([spaceId, name]) => {
+      const objects = await dxos.client.spaces.get(spaceId).db.query(dxos.Filter.everything()).run();
+      return objects.find((object) => dxos.Obj.getTypename(object) === 'org.dxos.type.meeting' && object.name === name)
+        ?.id;
+    },
+    [state.spaceId, EVENT],
+  );
+
+/** The space, the meeting and the media sources, recorded by the steps for the later ones. */
 const state = {};
 
 export const steps = [
   {
-    name: 'Prep (off camera): fake media, plugins, profile, the Alien Labs space and the meeting',
+    name: 'Prep (off camera): fake media, plugins, profile and the Alien Labs space',
     setup: true,
     run: async ({ demo, page }) => {
       // Init scripts apply from the next navigation, so install them and reload before anything else.
@@ -102,14 +123,11 @@ export const steps = [
           .catch(() => {});
       }
 
-      await page.evaluate(
-        (ids) => composer.invoke('org.dxos.operation.registry.enablePlugins', { ids }),
-        [CALLS, MEETINGS, DEBUG],
-      );
+      await page.evaluate((ids) => composer.invoke('org.dxos.operation.registry.enablePlugins', { ids }), PLUGINS);
       await waitForPage(
         page,
         (ids) => composer.plugins().filter((plugin) => ids.includes(plugin.id) && plugin.enabled).length === ids.length,
-        [CALLS, MEETINGS, DEBUG],
+        PLUGINS,
       );
       await demo.invoke({
         key: 'org.dxos.operation.client.updateProfile',
@@ -164,33 +182,86 @@ export const steps = [
         TEMPLATE,
       );
 
-      // plugin-meeting has no create-object entry in the space's menu; the recorder plugin creates and opens a
-      // meeting with the same two operations.
-      state.meetingId = await page.evaluate(
-        async ([spaceId, name]) => {
-          const db = dxos.client.spaces.get(spaceId).db;
-          const { object } = await composer.invoke('org.dxos.operation.meeting.create', { name, db }, { spaceId });
-          return object.id;
-        },
-        [state.spaceId, MEETING_NAME],
-      );
       await page.evaluate(
         (spaceId) => composer.invoke('org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` }),
         state.spaceId,
       );
-      await page.evaluate(
-        ([spaceId, meetingId]) =>
-          composer.invoke('org.dxos.operation.appToolkit.open', {
-            subject: [`root/${spaceId}/system/database/org.dxos.type.meeting/${meetingId}`],
-          }),
-        [state.spaceId, state.meetingId],
-      );
-      await page.locator(`${PLANK} button[aria-label="Call"]`).first().waitFor({ state: 'visible', timeout: 30_000 });
       const closeCompanion = page.locator('role=button[name="Close companion"]').first();
       if (await appears(closeCompanion, 4_000)) {
         await closeCompanion.click();
       }
-
+      await page.waitForTimeout(BEAT);
+      await demo.cut();
+    },
+  },
+  {
+    name: 'Open the calendar',
+    narration: 'Astrid opens the Alien Labs calendar.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Open the Alien Labs calendar');
+      const calendar = page.locator(`${SIDEBAR} [role=treeitem]:has-text("${TEMPLATE}")`).first();
+      if (!(await appears(calendar, 1_000))) {
+        await demo.click({
+          selector: `${SIDEBAR} [data-part="branch-control"]:has(:text-is("Calendars"))`,
+          label: 'Calendars',
+        });
+      }
+      await demo.click({ selector: `${SIDEBAR} [role=treeitem]:has-text("${TEMPLATE}") >> nth=0`, label: TEMPLATE });
+      await page
+        .locator(`${PLANK} [role=button][data-object-id]`)
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 });
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'Find the event',
+    narration: 'She finds the scoping call in it.',
+    run: async ({ demo, page }) => {
+      await caption(demo, `Find the ${EVENT} call`);
+      // The list opens at the newest event; only this one's title has "scoping".
+      await demo.type({ selector: `${PLANK} [role=toolbar] .cm-content >> nth=0`, value: 'scoping', label: 'Filter' });
+      await page.locator(EVENT_CARD).first().waitFor({ state: 'visible', timeout: 15_000 });
+      await page.waitForTimeout(BEAT / 2);
+      await demo.click({ selector: `${EVENT_CARD} >> nth=0`, label: EVENT });
+      await page.locator(COMPANION).getByText(EVENT, { exact: true }).first().waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: "Create the event's meeting",
+    narration: 'She creates a meeting for it from the event’s menu.',
+    done: async ({ page }) => Boolean(await findMeeting(page)),
+    run: async ({ demo, page }) => {
+      await caption(demo, "Create the event's meeting from its toolbar");
+      await demo.click({ selector: `${COMPANION} button[aria-label="More"] >> nth=0`, label: 'More' });
+      await demo.click({ selector: 'role=menuitem[name="Create meeting"]', label: 'Create meeting' });
+      await page.locator(EVENT_MEETING).first().waitFor({ state: 'visible', timeout: 15_000 });
+      state.meetingId = await findMeeting(page);
+      if (!state.meetingId) {
+        throw new Error(`no meeting named "${EVENT}" was created`);
+      }
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'Open the meeting',
+    narration: 'The event’s heading now links to the meeting, and she opens it.',
+    run: async ({ demo, page }) => {
+      await caption(demo, "The event's heading now links to its meeting");
+      await demo.click({ selector: EVENT_MEETING, label: 'Meeting' });
+      await page.locator(`${PLANK} button[aria-label="Call"]`).first().waitFor({ state: 'visible', timeout: 30_000 });
+      await page.waitForTimeout(BEAT);
+      // The companion falls back to the assistant; the meeting takes it over once the call is joined.
+      if (await appears(page.locator('role=button[name="Close companion"]').first(), 2_000)) {
+        await demo.click({ selector: 'role=button[name="Close companion"]', label: 'Close companion' });
+      }
+    },
+  },
+  {
+    name: 'Fill the call',
+    run: async ({ demo, page }) => {
+      state.meetingId ??= await findMeeting(page);
       // The active meeting receives the simulated transcript.
       await page.evaluate(
         async ([spaceId, meetingId]) => {
@@ -216,15 +287,13 @@ export const steps = [
         },
         hud: false,
       });
-      await page.waitForTimeout(BEAT);
-      await demo.cut();
     },
   },
   {
     name: 'Join with camera and microphone on',
-    narration: 'Astrid opens the meeting and joins its call. Lucía, Ben and Tomás are already there.',
+    narration: 'Astrid joins the call. Lucía, Ben and Tomás are already there.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Alien Labs scopes the Cairn dashboard plugin');
+      await caption(demo, "Join the meeting's call");
       await demo.click({ selector: `${PLANK} button[aria-label="Call"]`, label: 'Call' });
       await demo.click({ selector: `${PLANK} button[aria-label="Turn camera on"]`, label: 'Camera on' });
       await demo.click({ selector: `${PLANK} button[aria-label="Unmute"]`, label: 'Unmute' });
@@ -251,26 +320,42 @@ export const steps = [
   {
     name: 'The conversation runs',
     narration:
-      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the Plugin metrics sheet.',
+      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the cache hit rate sheet.',
     run: async ({ demo, page }) => {
       // Each line is captioned as it is spoken, and each shared screen maximized once it appears, from the timeline
       // the tracks were cut to.
+      // A line's caption is held until the next event: still tiles give the trimmer nothing that moves, and without
+      // the hold it would cut the pauses and the sound laid under the take would drift.
+      const at = (seconds) => state.joinedAt + seconds * 1_000;
+      let spoken;
+      const hold = (line, until) =>
+        demo.caption({
+          value: line.text,
+          subtitle: CONVERSATION.participants[line.speaker].name,
+          hold: Math.max(0, at(until) - Date.now() - 100),
+        });
       const events = [
         ...TIMELINE.lines.map((line) => ({
           at: line.start,
-          run: () => caption(demo, line.text, CONVERSATION.participants[line.speaker].name),
+          run: (until) => hold((spoken = line), until),
         })),
+        // The shared screen opens on a still frame, so the line being spoken keeps its hold past the click.
         ...(TIMELINE.screenshares ?? []).map(({ start }) => ({
           at: start + SCREENSHARE_SETTLE,
-          run: () => demo.click({ selector: SCREENSHARE_EXPAND, label: 'Expand' }),
+          run: async (until) => {
+            await demo.click({ selector: SCREENSHARE_EXPAND, label: 'Expand' });
+            if (spoken) {
+              await hold(spoken, until);
+            }
+          },
         })),
       ].sort((a, b) => a.at - b.at);
-      for (const event of events) {
-        const wait = state.joinedAt + event.at * 1_000 - Date.now();
+      for (const [index, event] of events.entries()) {
+        const wait = at(event.at) - Date.now();
         if (wait > 0) {
           await page.waitForTimeout(wait);
         }
-        await event.run();
+        await event.run(events[index + 1]?.at ?? TIMELINE.lines.at(-1).end + 0.5);
       }
       const wait = state.joinedAt + (TIMELINE.lines.at(-1).end + 0.5) * 1_000 - Date.now();
       if (wait > 0) {

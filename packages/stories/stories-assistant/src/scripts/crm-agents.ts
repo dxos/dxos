@@ -4,13 +4,13 @@
 
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import { CRM_ACCOUNT, CrmWrite, LEDGER, SCOUT, SetOrganizationStatus } from '../testing/crm.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
 
-const SET_STATUS = Operation.toolName(SetOrganizationStatus);
-const AGENT_DELEGATE = Operation.toolName(DelegationSkill.Operations.AgentDelegate);
+const SET_STATUS = Skill.toolName(SetOrganizationStatus);
+const AGENT_DELEGATE = Skill.toolName(DelegationSkill.Operations.AgentDelegate);
 
 /** What the reader asks Scout, which holds no grant to change the CRM. */
 export const SCOUT_REQUEST = `${CRM_ACCOUNT} signed the contract. Mark them active in the CRM.`;

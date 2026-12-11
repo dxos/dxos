@@ -61,7 +61,6 @@ type Seeded = {
   readonly mailbox: Mailbox.Mailbox;
   readonly feed: Feed.Feed;
   readonly portfolio: Finance.Portfolio;
-  readonly ledger: Feed.Feed;
   readonly script: Script.Script;
 };
 
@@ -170,12 +169,22 @@ const MailModule = () => {
 /** The Bank portfolio's transactions, newest first; and the control that runs the script on new mail. */
 const TransfersModule = () => {
   const db = seeded?.space.db;
-  const transactions = useQuery(
+  // Each account owns the feed its transfers are in, so the list reads the feeds of the portfolio's accounts.
+  const accounts = useQuery(
     db,
     seeded
-      ? Query.select(Filter.type(Finance.Transaction))
-          .from(Scope.feed(Obj.getURI(seeded.ledger)))
-          .orderBy(Order.property('date', 'desc'))
+      ? Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(seeded.portfolio)))
+      : Query.select(Filter.nothing()),
+  );
+  const feeds = useQuery(db, Filter.type(Feed.Feed));
+  const ledgers = useMemo(() => {
+    const owned = new Set(accounts.flatMap((account) => (account.feed ? [Ledger.targetId(account.feed)] : [])));
+    return feeds.filter((candidate) => owned.has(candidate.id));
+  }, [accounts, feeds]);
+  const transactions = useQuery(
+    db,
+    ledgers.length > 0
+      ? Query.select(Filter.type(Finance.Transaction)).from(ledgers).orderBy(Order.property('date', 'desc'))
       : Query.select(Filter.nothing()),
   );
   const routines = useQuery(db, Filter.type(Routine.Routine));
@@ -301,9 +310,8 @@ const decorators = () =>
         ),
       );
       const portfolio = space.db.add(Finance.makePortfolio({ name: BANK_PORTFOLIO }));
-      const ledger = await portfolio.feed.load();
       const script = await seedBankTransfers(space.db);
-      seeded = { space, mailbox, feed, portfolio, ledger, script };
+      seeded = { space, mailbox, feed, portfolio, script };
       return [[BankRole.Mail], [Cell.article(script)], [BankRole.Transfers]];
     },
   });
@@ -342,9 +350,9 @@ const recordedKinds = async (): Promise<string[]> => {
   if (!seeded) {
     throw new Error('Story space not seeded.');
   }
-  const { space, ledger } = seeded;
+  const { space, portfolio } = seeded;
   const transactions = await EffectEx.runAndForwardErrors(
-    Ledger.items(ledger, Finance.Transaction).pipe(Effect.provide(Database.layer(space.db))),
+    Ledger.items(portfolio, Finance.Transaction).pipe(Effect.provide(Database.layer(space.db))),
   );
   return transactions.map(({ kind }) => kind);
 };

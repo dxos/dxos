@@ -46,7 +46,9 @@ const handler: Operation.WithHandler<typeof SpaceOperation.AddObject> = SpaceOpe
       // A caller error, so a failure with the reason rather than the defect `ContainerModel.add` raises.
       if (!ContainerModel.canAdd({ object, target: parent })) {
         return yield* Effect.fail(
-          new SpaceOperationError({ message: `A collection does not take ${Obj.getTypename(object)} objects.` }),
+          new SpaceOperationError({
+            message: `A collection does not take ${Obj.getTypename(object)} objects: the type is not user-facing. Add it with no target to store it in the space without listing it.`,
+          }),
         );
       }
       yield* ContainerModel.add({ object, target: parent });

@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 
+import { IbkrUnexpectedFormatError } from '../errors.ts';
 import {
   cashTransactionKind,
   fetchFlexReport,
@@ -17,9 +18,13 @@ import {
   parsePositions,
   parseStatements,
   parseTrades,
+  parseTransfers,
 } from './flex-client.ts';
 
 const xml = readFileSync(fileURLToPath(new URL('./__fixtures__/flex-report.xml', import.meta.url)), 'utf8');
+
+// What GetStatement answers for a query whose delivery format is CSV: one header row per section.
+const csv = readFileSync(fileURLToPath(new URL('./__fixtures__/flex-report.csv', import.meta.url)), 'utf8');
 
 // A report that DOES carry the optional levelOfDetail column, to prove it still wins when present.
 const levelOfDetailXml = `<FlexQueryResponse><FlexStatements count="1"><FlexStatement>
@@ -132,6 +137,20 @@ describe('flex parsers', () => {
       ['U0000002', 'withdrawal', -200, '6101'],
     ]);
     expect(rows[0]).toMatchObject({ symbol: 'ACME', conid: '1000001', date: '20250315;202000', currency: 'USD' });
+  });
+
+  test('parseTransfers reads position transfers, signed by direction, and skips cash-only rows', ({ expect }) => {
+    const rows = parseTransfers(`<Transfers>
+<Transfer accountId="U0000001" currency="EUR" fxRateToBase="1.1" assetCategory="STK" symbol="GLBX" conid="1000002" listingExchange="IBIS" date="20251120" type="FOP" direction="IN" quantity="827" transferPrice="50" positionAmount="41350" cashTransfer="0" transactionID="8001" />
+<Transfer accountId="U0000001" currency="USD" assetCategory="STK" symbol="ACME" conid="1000001" dateTime="20251121;120000" type="ACATS" direction="OUT" quantity="2" positionAmount="-400" transactionID="8002" />
+<Transfer accountId="U0000001" currency="USD" assetCategory="CASH" date="20251122" type="INTERNAL" direction="IN" quantity="0" cashTransfer="500" transactionID="8003" />
+</Transfers>`);
+    expect(rows.map((row) => [row.symbol, row.date, row.quantity, row.price, row.type, row.transactionId])).toEqual([
+      ['GLBX', '20251120', 827, 50, 'FOP', '8001'],
+      ['ACME', '20251121;120000', -2, 200, 'ACATS', '8002'],
+    ]);
+    expect(rows[0]).toMatchObject({ accountId: 'U0000001', conid: '1000002', currency: 'EUR', fxRateToBase: 1.1 });
+    expect(parseTransfers(xml)).toEqual([]);
   });
 
   test('cashTransactionKind covers the remaining IBKR types', ({ expect }) => {
@@ -248,5 +267,52 @@ describe('fetchFlexReport', () => {
     await expect(fetchFlexReport({ token: 't', queryId: 'q', fetchImpl, delayMs: 0, maxAttempts: 2 })).rejects.toThrow(
       /unrecognized: .*Access Denied/,
     );
+  });
+
+  // SendRequest succeeds, then every GetStatement answers `statement`; counts the polls made.
+  const fetchStatement = (statement: string) => {
+    const polls: string[] = [];
+    const fetchImpl = async (url: string): Promise<Response> => {
+      if (url.includes('SendRequest')) {
+        return new Response(
+          '<FlexStatementResponse><Status>Success</Status><ReferenceCode>REF1</ReferenceCode></FlexStatementResponse>',
+        );
+      }
+      polls.push(url);
+      return new Response(statement);
+    };
+    return { polls, result: fetchFlexReport({ token: 't', queryId: 'q', fetchImpl, delayMs: 0 }) };
+  };
+
+  test('a statement delivered as CSV fails at once, naming the query setting to change', async ({ expect }) => {
+    const { polls, result } = fetchStatement(csv);
+    const error = await result.catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(IbkrUnexpectedFormatError);
+    expect(error).toMatchObject({
+      name: 'IbkrUnexpectedFormatError',
+      message: expect.stringMatching(/deliver CSV.*format to XML in Flex Queries → Delivery Configuration/),
+    });
+    expect(String(error)).not.toMatch(/never returned a statement/);
+    expect(polls).toHaveLength(1);
+  });
+
+  test('a CSV statement is recognized behind a byte-order mark and with unquoted or piped columns', async ({
+    expect,
+  }) => {
+    for (const statement of [
+      `﻿${csv}`,
+      'ClientAccountID,CurrencyPrimary,Cash\nU0000001,USD,12500.5\n',
+      'ClientAccountID|CurrencyPrimary|Cash\nU0000001|USD|12500.5\n',
+    ]) {
+      const { polls, result } = fetchStatement(statement);
+      await expect(result).rejects.toThrow(/deliver CSV/);
+      expect(polls).toHaveLength(1);
+    }
+  });
+
+  test('other non-XML text also stops the polls and quotes what arrived', async ({ expect }) => {
+    const { polls, result } = fetchStatement('Statement for U0000001\nGenerated 2026-12-05\n');
+    await expect(result).rejects.toThrow(/other than XML: Statement for U0000001.*format to XML/);
+    expect(polls).toHaveLength(1);
   });
 });

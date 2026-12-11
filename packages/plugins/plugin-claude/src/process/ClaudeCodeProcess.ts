@@ -23,7 +23,6 @@ import {
   mcpServerTypes,
   withTurnStatus,
 } from '@dxos/agent-runtime';
-import { SessionControlRpcs } from '@dxos/agent-runtime';
 import { Alarm, type PendingState, SessionStore, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
@@ -76,7 +75,7 @@ export const make = (options: Options): SessionProcessDefinition =>
     services: [Database.Service, Registry.Service, Credential.CredentialsService, MachineService.MachineService],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
     optionalServices: [SqlService.SqlService],
-    rpcs: SessionControlRpcs,
+    rpcs: Agent.SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -189,7 +188,7 @@ export const make = (options: Options): SessionProcessDefinition =>
             const { pendingMessages } = yield* store.loadPending(feed);
             yield* Effect.forEach(pendingMessages, (message) => store.ack(feed, message), { discard: true });
           }),
-          rpcHandlers: yield* SessionControlRpcs.toHandlers({
+          rpcHandlers: yield* Agent.SessionControlRpcs.toHandlers({
             setAlarm: Effect.fn(function* ({ at, message }) {
               yield* store.setAlarm(feed, { wakeAt: DateTime.toEpochMillis(at), message: message ?? undefined });
               yield* rearm;

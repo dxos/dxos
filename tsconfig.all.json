@@ -397,6 +397,9 @@
       "path": "packages/core/compute/pipeline-rdf/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/pipeline-support/tsconfig.json"
+    },
+    {
       "path": "packages/core/compute/pipeline-transcription/tsconfig.json"
     },
     {
@@ -404,6 +407,12 @@
     },
     {
       "path": "packages/plugins/plugin-animator/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apify/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apis-guru/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-assistant/tsconfig.json"
@@ -416,6 +425,9 @@
     },
     {
       "path": "packages/plugins/plugin-autocue/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-bitcoin/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
@@ -431,6 +443,9 @@
     },
     {
       "path": "packages/plugins/plugin-brain/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-budget/tsconfig.json"
     },
     {
       "path": "packages/core/compute/plugin-builder/tsconfig.json"
@@ -455,6 +470,9 @@
     },
     {
       "path": "packages/plugins/plugin-cloudflare/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-cloudflare-ai/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-cloudflare-os/tsconfig.json"
@@ -506,6 +524,9 @@
     },
     {
       "path": "packages/plugins/plugin-edgar/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ethereum/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
@@ -614,6 +635,9 @@
     },
     {
       "path": "packages/plugins/plugin-mobile/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-modelcontextprotocol/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-native/tsconfig.json"
@@ -772,6 +796,9 @@
       "path": "packages/plugins/plugin-video/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-viewport/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-voxel/tsconfig.json"
     },
     {
@@ -872,6 +899,9 @@
     },
     {
       "path": "packages/ui/react-ui-dnd/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-document/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-editor/tsconfig.json"
@@ -1025,6 +1055,9 @@
     },
     {
       "path": "packages/stories/stories-lens/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-meeting/tsconfig.json"
     },
     {
       "path": "packages/stories/stories-projects/tsconfig.json"

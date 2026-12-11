@@ -20,8 +20,16 @@ import { type WorkingSetService } from './working-set.ts';
  *
  * - 1: `describe` and `invoke`; the scope holds `accessTokenService` only; output as structured clone returns it.
  * - 2: the scope's request context, host services and nested operations; output encoded as JSON.
+ * - 3: the catalog lists the plugin's durable processes, and the main module exports {@link PROCESS_CLASS}, which EDGE
+ *   runs as a Durable Object facet per process.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+
+/** The first {@link PROTOCOL_VERSION} whose bundle can host a durable process. */
+export const PROCESS_SINCE = 3;
+
+/** The Durable Object class a bundle's main module exports to host one durable process ({@link ProcessFacet}). */
+export const PROCESS_CLASS = 'PluginProcess';
 
 /** The version of a host that reports none, which predates versioning. */
 export const UNVERSIONED = 1;
@@ -38,20 +46,30 @@ export const scopeFor = (version: number, scope: InvocationScope): InvocationSco
  * The bindings EDGE gives a bundle's isolate. They are the same for every space and caller, so one isolate serves them
  * all; each is optional, since an invocation outside a space, or a test, runs without them.
  */
-export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'FUNCTIONS_AI_SERVICE'>> & {
-  /** EDGE's registry of the types every published plugin contributes; resolves a type the bundle does not hold. */
-  readonly TYPE_REGISTRY?: TypeRegistry;
+export type Env = Partial<
+  Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERVICE' | 'AI_SERVICE' | 'CREDENTIALS_SERVICE'>
+> & {
   /**
    * EDGE's registry of what its enabled plugins publish — types, skills and operation records. The host makes it a
-   * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI reaches whichever
-   * plugin contributes the entity. Supersedes {@link TYPE_REGISTRY}, which EDGE keeps for hosts published before it.
+   * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI
+   * reaches whichever plugin contributes the entity.
    */
   readonly REGISTRY?: Registry;
+  /**
+   * EDGE's router for the operations of every enabled plugin, bound for the isolate's life: a process's facet holds no
+   * invocation, so it has no {@link InvocationScope.operations} to reach another plugin's operation through.
+   */
+  readonly COMPUTE?: OperationHost;
   /**
    * EDGE's hosted blob store, the default file storage of every bundle: the host registers it as the `edge` blob
    * backend and offers it as a file backend, so no plugin contributes one on EDGE. Without it a bundle stores inline.
    */
   readonly BLOB_SERVICE?: BlobService;
+  /**
+   * EDGE's service broker, bound for the isolate's life: the services only EDGE holds, by key. A process's facet holds
+   * no invocation, so it has no {@link InvocationScope.services}; it binds this one to its process's space instead.
+   */
+  readonly SERVICE_BROKER?: ServiceBrokerHost;
 };
 
 /**
@@ -83,6 +101,8 @@ export interface Registry extends TypeRegistry {
 export type SkillCatalog = {
   readonly skills: readonly SkillRecord[];
   readonly operations: readonly object[];
+  /** Every enabled plugin's hooks; absent from an EDGE that predates listing them. */
+  readonly hooks?: readonly HookRecord[];
 };
 
 /** One invocation of an operation the bundle's primary plugin handles. */
@@ -133,13 +153,30 @@ export type InvocationScope = {
   /**
    * `Agent.Service` for the conversation the invocation works for, served by the EDGE process that hosts the session.
    * The bundle's operations get it as their `Agent.Service`; a bundle with none provides no `Agent.Service`. A host
-   * built before it ignores it.
+   * built before it ignores it. EDGE's also serves {@link AgentSession}, which hosts built before the session verbs
+   * were unflattened read (EDGE spec D-25, D-28).
    */
-  readonly agent?: AgentSession;
+  readonly agent?: AgentService;
 };
 
 /**
- * `Agent.Service` across the bundle boundary (EDGE spec `org.dxos.edge.agent-service-bridge`). Each verb crosses as one
+ * The `Agent.ServiceApi` verbs that are not process control: those go through the broker's process manager, which the
+ * bundle's host drives for `spawn`, `enqueueMessage` and `setAlarm` (EDGE spec D-24, D-26).
+ */
+export type AgentSessionVerb = Exclude<AgentVerb, 'enqueueMessage' | 'setAlarm' | 'spawn'>;
+
+/**
+ * `Agent.Service` across the bundle boundary (EDGE spec AgentService), one method per session verb (D-25), each with
+ * its arguments and result in JSON form and a failure as data.
+ */
+export type AgentService = {
+  readonly [Verb in AgentSessionVerb]: (
+    ...args: AgentVerbs[Verb]['args']
+  ) => Promise<AgentResult<AgentVerbs[Verb]['result']>>;
+};
+
+/**
+ * The flattened `Agent.Service` EDGE still serves to hosts built before {@link AgentService} (EDGE spec D-28). Each verb crosses as one
  * {@link AgentSession.call} with its arguments and result in JSON form (see {@link AgentVerbs}); the processes a verb
  * names (`spawn`, a session's live process) are driven through {@link AgentSession.process} and
  * {@link AgentSession.processRpc}, the `RemoteProcessManager.Control` surface in {@link ProcessProtocol} shapes.
@@ -180,7 +217,12 @@ export type AgentVerbs = {
     args: [
       session: Uri,
       prompt: string | ContentJson,
-      options?: { sender?: { name?: string; identityDid?: string; email?: string }; thread?: string },
+      options?: {
+        sender?: { name?: string; identityDid?: string; email?: string };
+        thread?: string;
+        /** The encoded `Agent.SubmitPromptOptions.annotations`, copied into the appended message's `properties`. */
+        annotations?: Record<string, unknown>;
+      },
     ];
     result: null;
   };
@@ -316,13 +358,41 @@ export interface ServiceHost {
   call(service: string, method: string, args: readonly unknown[]): Promise<ServiceResult>;
 }
 
+/**
+ * What a {@link ServiceBrokerHost} call acts in, as for a nested operation: a contract's call runs as an invocation of
+ * the plugin that provides it.
+ */
+export type ServiceBrokerOptions = OperationOptions;
+
+/** {@link ServiceHost} for every space: the caller names the space and conversation each call acts in. */
+export interface ServiceBrokerHost {
+  /** The services the broker serves. */
+  services(): Promise<ServiceDescriptor[]>;
+  call(
+    service: string,
+    method: string,
+    args: readonly unknown[],
+    options: ServiceBrokerOptions,
+  ): Promise<ServiceResult>;
+}
+
 /** A method's result, a stream's items as an array; a failure is data, as for `invoke`. */
 export type ServiceResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: Failure };
 
-/** Options of a nested invocation; the caller, trace sink and cancellation are inherited from the outer one. */
-export type OperationOptions = {
+/**
+ * What a nested call carries from the invocation that makes it. `COMPUTE` and `SERVICE_BROKER` serve every space, so
+ * the bundle's host passes it on with each call; EDGE trusts it as it trusts the space (EDGE spec D-27, D-29). The
+ * space-bound services travel only to a call in the invocation's own space.
+ */
+export type InvocationContext = Pick<
+  InvocationScope,
+  'origin' | 'caller' | 'runId' | 'traceSink' | 'accessTokenService' | 'workingSet' | 'agent'
+>;
+
+/** Options of a nested invocation. */
+export type OperationOptions = InvocationContext & {
   readonly spaceId?: string;
   readonly conversation?: string;
   readonly parentPid?: string;
@@ -419,7 +489,7 @@ export type HookRecord = {
   readonly key: string;
   /** Id of the plugin that contributes the hook; settings turn hooks on and off by plugin. */
   readonly plugin: string;
-  readonly event: 'end-request';
+  readonly event: 'end-request' | 'failed-request';
   /** Key of the skill that must be bound for the hook to fire; absent fires for every conversation. */
   readonly skill?: string;
   /** Key of the operation the hook runs. */
@@ -444,6 +514,15 @@ export type ServiceRecord = {
   /** The id of the provider, which is the contract's key unless the provider names itself. */
   readonly provider: string;
   readonly lifecycle: string;
+};
+
+/**
+ * A durable operation (`Operation.Durable`) the bundle's plugin contributes. EDGE indexes it by `key` and hosts each
+ * process spawned under it in a facet running the bundle's {@link PROCESS_CLASS}.
+ */
+export type ProcessRecord = {
+  readonly key: string;
+  readonly name?: string;
 };
 
 /** An ECHO type the bundle contributes. */
@@ -474,6 +553,8 @@ export type Catalog = {
   readonly hooks?: readonly HookRecord[];
   /** Absent from a catalog written by a host published before services were listed. */
   readonly services?: readonly ServiceRecord[];
+  /** Absent from a catalog written by a host published before processes were listed ({@link PROCESS_SINCE}). */
+  readonly processes?: readonly ProcessRecord[];
   readonly types: readonly TypeRecord[];
   readonly failures: readonly FailureRecord[];
   /** The {@link PROTOCOL_VERSION} of the host that produced the catalog; absent before versioning. */
@@ -493,4 +574,84 @@ export interface Entrypoint {
   callService(request: ServiceCallRequest, scope?: InvocationScope): Promise<ServiceCallResult>;
   /** The {@link PROTOCOL_VERSION} of the bundle's host, without activating the plugin. */
   protocolVersion(): Promise<number>;
+}
+
+/** What EDGE asks a facet to host: one process of the bundle's plugin, named by the pid EDGE minted. */
+export type ProcessDescriptor = {
+  readonly spaceId: string;
+  readonly pid: string;
+  /** A key of the catalog's {@link ProcessRecord}s. */
+  readonly key: string;
+  readonly name?: string;
+  /** The process that spawned this one, as EDGE reports it; the facet's runtime does not supervise it. */
+  readonly parentPid?: string;
+  readonly environment?: ProcessProtocol.ProcessEnvironment;
+  /** The pre-encoded annotation values. */
+  readonly annotations?: CloneableRecord;
+};
+
+/**
+ * A value a process encodes (an output, a trace message, an annotation), which crosses the facet boundary by
+ * structured clone. Typed shallow because Workers RPC maps an `unknown` field to `never`.
+ */
+export type Cloneable = object | string | number | boolean | null;
+
+/** Annotation values by key; see {@link Cloneable}. */
+export type CloneableRecord = { readonly [key: string]: Cloneable };
+
+/** `value` as a {@link Cloneable}; `undefined`, functions and symbols, which do not cross, become `null`. */
+export const toCloneable = (value: unknown): Cloneable =>
+  typeof value === 'object' || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? value
+    : null;
+
+/** A process as EDGE's process routes answer it: `ProcessProtocol.ProcessInfo` with the failure as its message. */
+export type HostedProcessInfo = Omit<ProcessProtocol.ProcessInfo, 'error' | 'params'> & {
+  readonly params: { readonly name: string | null; readonly annotations: CloneableRecord };
+  readonly error: string | null;
+};
+
+/** A `ProcessProtocol.ProcessEvent` a facet records; the process exiting shows in {@link HostedProcessInfo}. */
+export type HostedProcessEvent =
+  | { readonly _tag: 'output'; readonly seq: number; readonly data: Cloneable }
+  | { readonly _tag: 'trace'; readonly seq: number; readonly message: Cloneable };
+
+/** A page of the process's event log; see `ProcessProtocol.ProcessEventsResponse`. */
+export type ProcessEventsPage = {
+  readonly events: readonly HostedProcessEvent[];
+  readonly cursor: number;
+  readonly truncated: boolean;
+  readonly info: HostedProcessInfo | undefined;
+};
+
+/** Outcome of {@link ProcessFacet.drain}. */
+export type ProcessDrainResult = {
+  /** Handler rounds actually run. */
+  readonly rounds: number;
+  /** True when the process stopped making progress before the round cap. */
+  readonly exhausted: boolean;
+  readonly info: HostedProcessInfo;
+};
+
+/**
+ * The RPC surface of {@link PROCESS_CLASS}, one instance per process, run by EDGE as a facet of the Durable Object that
+ * supervises the process. The facet owns the process runtime, its event log and its storage.
+ *
+ * A facet cannot set a platform alarm, so every answer carries the process's `alarmDueAt` and the supervisor sets the
+ * alarm for it, then calls {@link runAlarm} when it fires. Every verb but {@link start} answers `undefined` (or 404 for
+ * `rpcFetch`) when the facet hosts nothing, which it learns from its own storage after a restart.
+ */
+export interface ProcessFacet {
+  /** Spawns the process, or revives the one this facet already hosts. */
+  start(descriptor: ProcessDescriptor): Promise<HostedProcessInfo>;
+  status(): Promise<HostedProcessInfo | undefined>;
+  /** Records an input (decoded with the process's own input codec) and waits for the turn it starts to settle. */
+  submitInput(input: unknown): Promise<HostedProcessInfo | undefined>;
+  readEvents(cursor: number): Promise<ProcessEventsPage>;
+  drain(options?: { untilIdle?: boolean; maxRounds?: number }): Promise<ProcessDrainResult | undefined>;
+  terminate(): Promise<HostedProcessInfo | undefined>;
+  /** Serves the process's RPC group as effect-rpc over HTTP (NDJSON). */
+  rpcFetch(request: Request): Promise<Response>;
+  /** Runs the work due when the supervisor's platform alarm fires. */
+  runAlarm(): Promise<HostedProcessInfo | undefined>;
 }

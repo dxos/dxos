@@ -60,6 +60,8 @@ import { createOverlay } from './overlay.mjs';
 import { hasFullFfmpeg, startRecorder } from './recorder.mjs';
 import { recordingInfo } from './recording.mjs';
 import { launchTauri } from './tauri/launch.mjs';
+import { startX11Recorder } from './tauri/recorder.mjs';
+import { CHROME_ALLOWANCE, canGrabX11, locatePage, startScreen } from './x11.mjs';
 
 const parseArgs = () => {
   const args = process.argv.slice(2);
@@ -123,6 +125,9 @@ const parseArgs = () => {
     // Extra Chromium flags, comma-separated, e.g. a fake microphone fed from a voice file:
     // `--use-fake-device-for-media-stream,--use-fake-ui-for-media-stream,--use-file-for-fake-audio-capture=/tmp/voice.wav`.
     'chromium-args': '',
+    // `screencast` takes Chromium's screencast frames; `x11` runs Chromium headed on an Xvfb screen and grabs it at a
+    // steady `--fps`, for motion the screencast's few frames a second would stutter through (Linux only).
+    'capture': 'screencast',
   };
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index].replace(/^--/, '');
@@ -170,6 +175,15 @@ if (
 }
 const manual = options.mode === 'manual';
 const tauri = options.target === 'tauri';
+if (!['screencast', 'x11'].includes(options.capture)) {
+  console.error(`--capture must be screencast or x11, not ${JSON.stringify(options.capture)}`);
+  process.exit(1);
+}
+const x11 = !manual && !tauri && options.capture === 'x11';
+if (x11 && !canGrabX11()) {
+  console.error('--capture x11 needs Xvfb and an ffmpeg with x11grab and libx264 on the path');
+  process.exit(1);
+}
 mkdirSync(options.out, { recursive: true });
 
 /**
@@ -192,8 +206,15 @@ if (!manual && !hires) {
 }
 const scale = hires ? options.scale : 1;
 
+// Tall enough for the window's chrome above the page, which the grab leaves out.
+const screenSize = { width: viewport.width * scale, height: (viewport.height + CHROME_ALLOWANCE) * scale };
+const screen = x11 ? await startScreen(screenSize) : undefined;
+// A driver that dies must not leave its Xvfb holding the display for the next take.
+process.on('exit', () => screen?.close());
+
 const launchOptions = {
-  headless: !manual && options.headed !== 'on',
+  headless: !manual && options.headed !== 'on' && !x11,
+  ...(screen ? { env: { ...process.env, DISPLAY: screen.display } } : {}),
   // The default headless shell renders WebGL in software (SwiftShader), so a 3D plugin records at a few frames a
   // second and starves the page; full Chromium's headless mode (`--gpu on`) uses the GPU.
   ...(options.gpu === 'on' && !sandbox ? { channel: 'chromium' } : {}),
@@ -202,6 +223,8 @@ const launchOptions = {
     // The page follows the window, so a person can resize it for their capture without a fixed viewport
     // leaving dead space or scrollbars.
     ...(manual || options.headed === 'on' ? [`--window-size=${options.width},${options.height}`] : []),
+    // No window manager on Xvfb, so the window is placed and sized here, with room for its chrome above the page.
+    ...(x11 ? ['--window-position=0,0', `--window-size=${options.width},${options.height + CHROME_ALLOWANCE}`] : []),
     ...(sandbox
       ? [
           '--no-sandbox',
@@ -321,23 +344,33 @@ const idle = () => options['idle-timeout'] > 0 && opsInFlight === 0 && Date.now(
 
 const recorder = !hires
   ? undefined
-  : native
-    ? await native.record({
+  : screen
+    ? await startX11Recorder({
+        display: screen.display,
         dir: options.out,
         file: path.join(options.out, 'session.webm'),
         size: { width: viewport.width * scale, height: viewport.height * scale },
         fps: options.fps,
         crf: options.crf,
+        offset: await locatePage(page, { display: screen.display, screen: screenSize }),
       })
-    : await startRecorder(page, {
-        dir: options.out,
-        file: path.join(options.out, 'session.webm'),
-        size: { width: viewport.width * scale, height: viewport.height * scale },
-        fps: options.fps,
-        crf: options.crf,
-        quality: options.quality,
-        idle,
-      });
+    : native
+      ? await native.record({
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+        })
+      : await startRecorder(page, {
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+          quality: options.quality,
+          idle,
+        });
 
 /**
  * When each caption went up, measured from the first frame of the recording. `trim-static.mjs` remaps
@@ -466,19 +499,33 @@ let lastGesture = 0;
 /**
  * Holds a gesture until `--cadence` has passed since the previous one, so back-to-back clicks read as a
  * person's rather than a script's; a gesture after a long wait goes at once. Off-camera gestures skip it.
+ * A flow's gesture whose run was aborted during the wait throws rather than reach the page.
  */
 const cadence = async (command) => {
-  if (command.hud === false) {
-    return;
-  }
-  const wait = (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
+  const wait = command.hud === false ? 0 : (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
   if (wait > 0) {
     await page.waitForTimeout(wait);
+  }
+  stillLive(command);
+};
+
+/** Throws when a flow's run was aborted or superseded: called right before input reaches the page. */
+const stillLive = (command) => {
+  if (command.live?.() === false) {
+    throw new Aborted('aborted');
   }
 };
 
 const gestured = () => {
   lastGesture = Date.now();
+};
+
+/** Input dispatched to the page and not yet done; a `run` waits for it, so an aborted step's last key is not a retry's. */
+const pendingInput = new Set();
+const dispatch = (input) => {
+  pendingInput.add(input);
+  void input.finally(() => pendingInput.delete(input)).catch(() => {});
+  return input;
 };
 
 /**
@@ -568,6 +615,7 @@ const flow = {
   next: 0,
   aborted: false,
   interrupt: undefined,
+  run: 0,
   state: 'idle',
   step: undefined,
   result: undefined,
@@ -579,15 +627,20 @@ class Aborted extends Error {}
  * Races a step against `abort`, so a step blocked on a long wait (an agent run can take many minutes)
  * stops now rather than when its wait expires; the abandoned wait times out on its own later.
  */
-const interruptible = (promise) =>
-  Promise.race([
+const interruptible = (promise) => {
+  let interrupt;
+  return Promise.race([
     promise,
     new Promise((_, reject) => {
-      flow.interrupt = () => reject(new Aborted('aborted'));
+      interrupt = flow.interrupt = () => reject(new Aborted('aborted'));
     }),
   ]).finally(() => {
-    flow.interrupt = undefined;
+    // A newer run may have installed its own by now; `abort` must still reach it.
+    if (flow.interrupt === interrupt) {
+      flow.interrupt = undefined;
+    }
   });
+};
 
 const slug = (text) =>
   String(text)
@@ -617,14 +670,18 @@ const stepIndex = (steps, ref, fallback) => {
   return index;
 };
 
-/** The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. */
-const runFlow = async (command) => {
+/**
+ * The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. `run` is this request's
+ * generation: once a newer `run` starts, this one leaves the shared state to it and only returns its own result.
+ */
+const runFlow = async (command, run) => {
+  const current = () => flow.run === run;
   if (!command.file && !flow.file) {
     throw new Error('no flow script: pass "file"');
   }
   const file = path.resolve(command.file ?? flow.file);
   const steps = await loadFlow(file);
-  if (file !== flow.file) {
+  if (file !== flow.file && current()) {
     flow.file = file;
     flow.next = 0;
   }
@@ -652,19 +709,35 @@ const runFlow = async (command) => {
 
   // Steps call the same handlers as the HTTP ops, so the cursor and pills behave identically. The
   // quiet variant is for replay: no cursor, no pills, no captions, since none of it is the demo.
+  // A step abandoned by `abort` keeps running, so its calls throw once its run is aborted or superseded:
+  // before a call, before a gesture reaches the page, and when a call returns, so input the step sends
+  // after a `sleep` cannot land in a newer run.
+  const live = () => !flow.aborted && current();
   const makeDemo = (quiet) =>
     Object.fromEntries(
       Object.entries(handlers)
         .filter(([op]) => !['run', 'abort', 'steps', 'status', 'stop'].includes(op))
         .map(([op, handler]) => [
           op,
-          quiet && (op === 'caption' || op === 'title')
-            ? async () => ({})
-            : (args = {}) => handler({ op, ...args, ...(quiet ? { hud: false } : {}) }),
+          async (args = {}) => {
+            if (!live()) {
+              throw new Aborted('aborted');
+            }
+            const result =
+              quiet && (op === 'caption' || op === 'title')
+                ? {}
+                : await handler({ op, ...args, ...(quiet ? { hud: false } : {}), live });
+            if (!live()) {
+              throw new Aborted('aborted');
+            }
+            return result;
+          },
         ]),
     );
+  if (!live()) {
+    return { replayed: [], steps: [], aborted: true, next: from + 1, of: steps.length };
+  }
   const demo = makeDemo(false);
-  flow.aborted = false;
 
   const replayed = [];
   if (command.restart || command.replay) {
@@ -684,7 +757,12 @@ const runFlow = async (command) => {
         await step.run({ page, demo: quiet });
         replayed.push({ step: index + 1, name: step.name, ok: true });
       } catch (error) {
-        flow.next = index;
+        if (current()) {
+          flow.next = index;
+        }
+        if (error instanceof Aborted) {
+          return { replayed, steps: [], aborted: true, next: index + 1, of: steps.length };
+        }
         replayed.push({
           step: index + 1,
           name: step.name,
@@ -699,7 +777,7 @@ const runFlow = async (command) => {
 
   const results = [];
   for (let index = from; index <= until; index++) {
-    if (flow.aborted) {
+    if (flow.aborted || !current()) {
       return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
     }
     const step = steps[index];
@@ -712,6 +790,9 @@ const runFlow = async (command) => {
       if (opening && index > 0 && command.countdown !== false) {
         flow.state = 'cued';
         await interruptible(overlay.countdown({ wait: command.wait ?? manual }));
+        if (!current()) {
+          return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
+        }
         flow.state = 'running';
       }
       // `title` opens the take with the Frame's open: the title alone, centred, held until it hands off. It is a
@@ -739,9 +820,13 @@ const runFlow = async (command) => {
         timeline.push(mark);
       }
       results.push({ step: index + 1, name: step.name, ok: true, screenshot: await screenshot(index) });
-      flow.next = index + 1;
+      if (current()) {
+        flow.next = index + 1;
+      }
     } catch (error) {
-      flow.next = index;
+      if (current()) {
+        flow.next = index;
+      }
       if (error instanceof Aborted) {
         return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
       }
@@ -798,7 +883,10 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'click');
-    await target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' });
+    stillLive(command);
+    await dispatch(
+      target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' }),
+    );
     gestured();
     return {};
   },
@@ -814,7 +902,18 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'type');
-    await target.pressSequentially(command.value, { delay: command.delay ?? 60 });
+    if (command.live) {
+      // A flow's text goes a key at a time, checking its run before each, so an aborted take stops mid-word.
+      stillLive(command);
+      await dispatch(target.focus());
+      for (const key of command.value) {
+        stillLive(command);
+        await dispatch(page.keyboard.type(key));
+        await page.waitForTimeout(command.delay ?? 60);
+      }
+    } else {
+      await dispatch(target.pressSequentially(command.value, { delay: command.delay ?? 60 }));
+    }
     gestured();
     return {};
   },
@@ -824,7 +923,8 @@ const handlers = {
     if (command.hud !== false) {
       await overlay.event({ kind: 'key', label: keyLabel(command.key), keys: true });
     }
-    await page.keyboard.press(command.key);
+    stillLive(command);
+    await dispatch(page.keyboard.press(command.key));
     gestured();
     return {};
   },
@@ -956,16 +1056,24 @@ const handlers = {
    * already holds — so a flow can be picked up at any step after a reload, a crash or a new session.
    */
   run: async (command) => {
+    const run = ++flow.run;
     flow.state = 'running';
     flow.result = undefined;
+    // Cleared before the drain, so an `abort` while earlier input settles still stops this run.
+    flow.aborted = false;
     try {
-      const result = await runFlow(command);
-      flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
-      flow.result = result;
+      await Promise.allSettled([...pendingInput]);
+      const result = await runFlow(command, run);
+      if (flow.run === run) {
+        flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
+        flow.result = result;
+      }
       return result;
     } catch (error) {
-      flow.state = 'failed';
-      flow.result = { error: String(error?.message ?? error) };
+      if (flow.run === run) {
+        flow.state = 'failed';
+        flow.result = { error: String(error?.message ?? error) };
+      }
       throw error;
     }
   },
@@ -1094,6 +1202,7 @@ const handlers = {
       await context?.close();
       await browser?.close();
       await native?.close();
+      screen?.close();
     }
     // `recorded.file` already carries the output directory; only the fallback's bare name needs it.
     const fallback = recorded ? undefined : readdirSync(options.out).find((entry) => entry.endsWith('.webm'));

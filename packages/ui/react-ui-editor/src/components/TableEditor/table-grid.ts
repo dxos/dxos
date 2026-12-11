@@ -3,7 +3,7 @@
 //
 
 import { type Grid, type GridCellAlign } from '@dxos/react-ui-grid-layout/model';
-import { type MarkdownTable, type TableAlign } from '@dxos/ui-editor';
+import { type MarkdownTable, type TableAlign, type TableEdit, tableRowCount } from '@dxos/ui-editor';
 
 /** A place in a table: the row, the header being row 0, and the column. */
 export type TablePosition = { row: number; col: number };
@@ -102,3 +102,17 @@ export const tableToGrid = ({ header, align, rows }: MarkdownTable): Grid => ({
 /** What of a table its grid depends on, so the grid is the same one for as long as only text changes. */
 export const tableShape = ({ header, align, rows }: MarkdownTable): string =>
   [header.length, rows.length, ...align.map((value) => value ?? '')].join(' ');
+
+/**
+ * The edit, kept within the limits as the table it is made of has it: an edit that would add a row past `maxRows`
+ * (the header included) or a column past `maxColumns` leaves the table as it was. A table already past a limit may
+ * still be edited in every other way.
+ */
+export const limitTableEdit =
+  (edit: TableEdit, { maxRows, maxColumns }: { maxRows: number; maxColumns: number }): TableEdit =>
+  (table) => {
+    const next = edit(table);
+    const addsRow = tableRowCount(next) > tableRowCount(table) && tableRowCount(next) > maxRows;
+    const addsColumn = next.header.length > table.header.length && next.header.length > maxColumns;
+    return addsRow || addsColumn ? table : next;
+  };

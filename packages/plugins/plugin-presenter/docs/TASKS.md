@@ -91,7 +91,7 @@ Design: [DESIGN.md](./DESIGN.md).
 ## Phase 6: Slide editor
 
 - [x] **Toolbar** — `EditorToolbar` formatting; layout picker (writes `layout:`); insert click step, column break, object, background, notes; view controls.
-- [x] **Preview modes** — vertical split (editor above, slide below) and companion; mode and split position in view state.
+- [x] **Preview modes** — vertical split (editor above, slide below) and companion; mode and split position in view state. (Replaced 2026-12-04 by markdown or slide.)
 - [x] **Editor → preview** — cursor inside a click group reveals up to its step; the cursor's slot is outlined.
 - [x] **Preview → editor** — rendered elements carry `data-source` ranges from mdast positions; a click selects the source.
 - [x] **Present from here** and previous/next slide from the editor.
@@ -217,6 +217,32 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 ## Phase 11: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.
+- [x] **One article for every page** (user, 2026-12-04): `TemplateArticle` edits a kept page or a layout, which
+  it copies on the first edit; `DefaultTemplateArticle` is gone (D-161). Story tests `StoredTest`,
+  `LayoutCopyTest`, `LayoutSwitchTest`.
+- [x] **A renamed page keeps its slides** (user, 2026-12-04): `Presentation.keepLayouts` rewrites the `layout:` of a
+  slide whose page a rename moves; `useKeptLayouts` runs it from `PresentationArticle`, `SlideEditorArticle` and
+  `TemplateArticle` on a rename only (D-165). Not covered: a rename while none of them is open. Story
+  `TemplateRenameTest`.
+- [x] **Slug layout names, region completion, real markdown editor in stories** (user, 2026-12-04): `layout:`
+  names a kept page by `toSlug(name)` (`layoutName`, `findTemplate`); `::` completes to the slide page's regions
+  (`regionCompletion`, `regionNames`, `slideCompletion` `template`); `slideMarkdown` is the one editor setup the slide
+  editor, `SlideSourceEditor` and the presenter stories' `SourceEditor` share (D-164). Story `RegionCompletion`.
+- [x] **A new row or column comes with a cell** (user, 2026-12-04): `GridEditor.Root` `fillTracks` (set by
+  `TemplateEditor.Root`) runs `fillGridTrack` on each track the count menus or a ruler add, so the slide editor shows
+  an empty box for it at once (D-163). Story `TemplateRowTest`.
+- [x] **Edit the slide's template from the slide editor** (user, 2026-12-04): a third mode (markdown / slide /
+  template) shows the slide's page in the page editor; a layout's first edit adds a copy and names it in the slide's
+  `layout:` (D-162). The slide and the page stand in the same place (`GridEditor.PAGE_INSET`, `SlideEditor.Content`
+  `rulers`), and an open box's formatting tools join the slide editor's toolbar row. Stories `Template`,
+  `TemplateCopyTest`, `TemplateKeptTest`; react-ui-slides `FormatTest`.
+- [ ] **Content of a deleted cell** — `::c1::` text whose cell was removed from the page is appended to the leading
+  cell (`layRegions`), where it overflows a short title cell onto the cells below. Decide whether the editor should
+  offer to move it into a cell.
+- [ ] **Auto size font** — user todo, 2026-12-04: "Auto size font". A region's heading runs past its cell (a
+  three-column slide titled `Collaboration`). `autosize: true` (F-15.21) fits a slide only when its frontmatter
+  asks; decide whether fitting becomes the default, whether it fits each region on its own, and that the region
+  editor shows the fitted size while typing.
 - [x] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
   react-ui-editor markdown table editor". Built 2026-12-03 as `TableEditor` and the `tableEditor()` extension in
   `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`
@@ -266,13 +292,13 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Templates are added and removed in the app** (user, 2026-12-03): every presentation has the `Templates`
   folder, which lists its pages and then the layouts; `New template` adds a page and opens it; a page is deleted by
   the space's Delete, which undo takes back; the first edit of a layout adds a copy the plank then writes to
-  (`DefaultTemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
-  `delete-slide.test.ts` (`deleting a page`), story test `CopyTest`. Not tried in Composer itself.
-- [x] **Give a slide a page the presentation keeps** (agent, for the user's "add and remove", 2026-12-03): the
-  layout picker of the slide toolbar lists the presentation's pages ahead of the layouts, each drawn with its own
-  regions. Picking a page sets the slide's `template` (`Presentation.setSlideTemplate`) and leaves the markdown as
-  it is; picking a layout clears it and writes `layout:`. Tests: `Presentation.test.ts` (`setSlideTemplate`), story
-  test `TemplatePick`. Not tried in Composer itself. Open: the change of page is not a step of the editor's undo.
+  (`TemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
+  `delete-slide.test.ts` (`deleting a page`), story test `LayoutCopyTest`. Not tried in Composer itself.
+- [x] **Give a slide a page the presentation keeps** (agent, for the user's "add and remove", 2026-12-03; key
+  decided by the user, 2026-12-04): the layout picker of the slide toolbar lists the presentation's pages ahead of
+  the layouts, each drawn with its own regions. Picking a page writes its name as the slide's `layout:`, one step
+  of the editor's undo; `Slide.template` is gone. Tests: `templatesAtom.test.ts`, `edit.test.ts`
+  (`frontmatterLayout`), `Presentation.test.ts`, story test `TemplatePick`.
 - [x] **Columns start at the top** (user, 2026-12-03): the columns of `two-cols`, with or without `bleed`, no
   longer centre what they hold; the text beside the picture of `image-left` and `image-right` still does. Test:
   `layout-templates.test.ts`.
@@ -284,4 +310,12 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   the tracks after it move along, and the other shares give way together; a gutter's right edge sizes the gutter and the columns
   keep their ratio. Tests: `layout.test.ts`, `template.test.ts`, story tests `GuideTest`
   (`ui-react-ui-grid-layout-grideditor--gapped`) and `GuideTest`, `SnapTest`, `DistributeTest`, `UnitTest` of the
-  template editor. Tried by hand in `DefaultTemplateArticle`'s story; not tried in Composer itself.
+  template editor. Tried by hand in `TemplateArticle`'s `Layout` story; not tried in Composer itself.
+- [x] **A template clicked in the navtree opens** (user, 2026-12-04): each template has a URL of its own that
+  resolves back to it (`represents` on app-graph's `UrlBinding`). Tests: `path-resolution.test.ts`,
+  `app-graph-builder.test.ts`.
+- [x] **Markdown or slide** (user, 2026-12-04): the slide editor shows the markdown or the slide's region editor,
+  switched in the toolbar; the split is gone. Story tests of `SlideEditorArticle`.
+- [x] **A track's context menu** (user, 2026-12-04): right-click, the context-menu key or Shift+F10 on a track's
+  handle opens insert, move and remove, labelled as in the markdown table editor. Tests: `grid.test.ts`, story
+  tests of `GridEditor`.

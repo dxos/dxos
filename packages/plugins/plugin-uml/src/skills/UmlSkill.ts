@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as DrawingOperation from '@dxos/plugin-illustrator/DrawingOperation';
@@ -30,7 +29,7 @@ export const make = () =>
         {{! UML }}
 
         You can create UML class diagrams from source code and render them on a shared canvas.
-        The ${Operation.toolName(DrawingOperation.Draw)} tool lays out semantic diagram statements —
+        The ${Skill.toolName(DrawingOperation.Draw)} tool lays out semantic diagram statements —
         you state the classes and how they relate, the engine owns the layout.
 
         ## Workflow
@@ -59,7 +58,7 @@ export const make = () =>
            edge Dog depends-on Bone "chews"
            \`\`\`
         4. If no drawing exists in context, create one first; then call
-           ${Operation.toolName(DrawingOperation.Draw)} with the statements. Layout is automatic.
+           ${Skill.toolName(DrawingOperation.Draw)} with the statements. Layout is automatic.
         5. Read \`problems\` and \`diagnostics\` in the result. Every \`error\` (nodes overlapping, a
            connector drawn through a node, a label that does not fit) means the picture is wrong:
            shorten labels, drop or split nodes, or reduce edges, then draw again. \`warning\`s
@@ -68,14 +67,14 @@ export const make = () =>
            scene and apply targeted edit commands; each class is a world object whose id is the
            node id.
 
-        ${Operation.toolName(DrawingOperation.Generate)} still compiles a mermaid classDiagram, which
+        ${Skill.toolName(DrawingOperation.Generate)} still compiles a mermaid classDiagram, which
         can show each class's attributes and methods. It is DEPRECATED: use it only when the user
         asks for members in the boxes, and say that the semantic statements cannot show them yet.
 
         ## Refining a diagram
 
-        After each ${Operation.toolName(DrawingOperation.Draw)}, call
-        ${Operation.toolName(DrawingOperation.Score)} and improve the diagram over several rounds
+        After each ${Skill.toolName(DrawingOperation.Draw)}, call
+        ${Skill.toolName(DrawingOperation.Score)} and improve the diagram over several rounds
         (about five, or until the overall score stops rising). Each round, say in one line what the
         scores and diagnostics showed and what you are changing, then draw again. Change only what is
         true of the code:

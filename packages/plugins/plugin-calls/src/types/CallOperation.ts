@@ -12,7 +12,7 @@ import { DXN } from '@dxos/keys';
 
 /**
  * Test seam for stories, tests and demo recordings: fills the call with participants played from video files,
- * with no swarm or SFU behind them. Invoke before joining; an empty list removes them.
+ * with no RealtimeKit meeting behind them. Invoke before joining; an empty list removes them.
  */
 export const SetSimulatedParticipants = Operation.make({
   meta: {
@@ -43,6 +43,8 @@ export const SetSimulatedParticipants = Operation.make({
             }),
           ]),
         ),
+        /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
+        agent: Schema.optional(Schema.Boolean),
       }),
     ),
     /** The conversation's lines, local user's included, timed in seconds from the top of the files. */

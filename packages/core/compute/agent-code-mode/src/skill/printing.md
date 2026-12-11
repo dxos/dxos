@@ -41,6 +41,32 @@ com.example.type.task 01J… "Write"
 A list of objects prints one card per object, without the counts; print an object on its own to get
 them.
 
+## A file or image is shown to you
+
+A file or image block — what `file.read` returns — prints as a line naming it, and the file itself is
+shown to you after the program's output, where you read it as you read any attachment:
+
+```js
+const Read = yield* Database.resolve('dxn:org.dxos.operation.file.read');
+yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));
+```
+
+`file.read` shows every file the way it can be read: a spreadsheet prints as its rows, text as text,
+and a zip archive with every entry shown the same way (a large one as the list of its entries). To
+compute with a spreadsheet, read its rows as data — typed cells, dates as ISO strings — and pass
+`entry` to reach a file inside a zip:
+
+```js
+const ReadTable = yield* Database.resolve('dxn:org.dxos.operation.file.readTable');
+const { header, rows } = yield* Operation.invoke(ReadTable, { file: Ref.make(file), entry: 'cash.xlsx' });
+```
+
+`dxn:org.dxos.operation.file.listEntries` returns a zip's entries as data, and `file.read` with
+`{ file, entry }` shows one entry as a file of its own.
+
+Never fetch a file's URL or decode its bytes: a PDF, an image, a workbook or an archive cannot be read
+from its bytes. A file over 10 MB is not shown; the output says so.
+
 ## Everything else prints as JSON
 
 Effect values print by their real fields:
