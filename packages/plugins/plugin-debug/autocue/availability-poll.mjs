@@ -435,12 +435,17 @@ const planned = (milestone) => (state) => {
   const check = tasks.find((task) => /^check/i.test(task.title));
   const others = tasks.filter((task) => task !== check);
   const keys = milestone.features.map((name) => state.features[name]?.key);
+  // Each feature needs a task of its own: one task linked to every feature does not plan them.
+  const distinct = (index, used) =>
+    index === keys.length ||
+    others.some(
+      (task) => !used.has(task) && task.features.includes(keys[index]) && distinct(index + 1, new Set([...used, task])),
+    );
   return (
     state.ok &&
     check !== undefined &&
-    keys.every(
-      (key) => key !== undefined && check.features.includes(key) && others.some((task) => task.features.includes(key)),
-    ) &&
+    keys.every((key) => key !== undefined && check.features.includes(key)) &&
+    distinct(0, new Set()) &&
     others.every((task) => task.features.length > 0)
   );
 };
@@ -1613,12 +1618,9 @@ export const steps = [
         .evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'smooth' }));
       await page.waitForTimeout(BEAT * 2);
       await demo.click({ selector: `${editor} >> nth=0`, label: ACCENT });
-      // Through `demo`, whose calls throw once the take is aborted or superseded, so a click that lands late writes nothing.
+      // Through `demo`, which stops between keys once the take is aborted or superseded, so a retry's input is its own.
       await demo.press({ key: 'ControlOrMeta+A', hud: false });
-      for (const word of NEW_ACCENT.match(/\S+\s*/g)) {
-        await demo.sleep({ ms: 0 });
-        await page.keyboard.type(word, { delay: 20 });
-      }
+      await demo.type({ selector: `${editor} >> nth=0`, value: NEW_ACCENT, delay: 20, hud: false });
       await waitFor(
         demo,
         page,

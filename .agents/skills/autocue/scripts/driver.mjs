@@ -884,7 +884,19 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'type');
-    await target.pressSequentially(command.value, { delay: command.delay ?? 60 });
+    if (command.live) {
+      // A flow's text goes a key at a time, checking its run before each, so an aborted take stops mid-word.
+      await target.focus();
+      for (const key of command.value) {
+        if (!command.live()) {
+          throw new Aborted('aborted');
+        }
+        await page.keyboard.type(key);
+        await page.waitForTimeout(command.delay ?? 60);
+      }
+    } else {
+      await target.pressSequentially(command.value, { delay: command.delay ?? 60 });
+    }
     gestured();
     return {};
   },
