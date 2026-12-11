@@ -20,14 +20,13 @@
  * stack. `processHost` picks where the process runs: on that EDGE (the default) or in this tab.
  *
  * The Kai story adds the assistant, so the participant process hands each line that names Kai to the meeting's agent
- * session, which answers in the same transcript. Its audio file asks Kai a question, and the story joins the call,
- * unmutes and starts transcription by itself, so the loop runs with nobody at the keyboard; the trace panel shows the
- * handoff and the session's turn.
+ * session, which answers in the same transcript. Its audio file asks Kai a question once you join, unmute and start
+ * transcription; the trace panel shows the handoff and the session's turn.
  */
-import { useAtomSet, useAtomValue } from '@effect/atom-react/Hooks';
+import { useAtomSet } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -47,7 +46,6 @@ import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
-import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
@@ -76,7 +74,7 @@ import { Text } from '@dxos/schema';
 import { Transcript } from '@dxos/types';
 
 import * as MeetingPlugin from '#meta';
-import { Meeting, MeetingCapabilities, MeetingOperation } from '#types';
+import { Meeting, MeetingCapabilities } from '#types';
 
 // Google Translate's text-to-speech of the question, padded with silence.
 import KAI_AUDIO_URL from './assets/kai-question.m4a?url';
@@ -168,38 +166,6 @@ const useMeetingSpace = (invitation?: string): Space | undefined => {
     : spaces.find((space) => space.properties.name === MEETING_SPACE_NAME);
 };
 
-/**
- * Joins the meeting's call and starts transcription once, as a person would from the Call tab and the call's menu, so
- * the Kai story runs with nobody at the keyboard.
- */
-const AutoTranscribe = ({ meeting }: { meeting: Meeting.Meeting }) => {
-  const callManager = Hooks.useCapability(CallsCapabilities.Manager);
-  const media = Hooks.useCapability(CallsCapabilities.MediaService);
-  const [provider] = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider);
-  const { invokePromise } = Hooks.useOperationInvoker();
-  // Transcription listens to the device's RealtimeKit meeting, which exists only once the session has joined it.
-  const { meetingId } = useAtomValue(media.state);
-  const started = useRef(false);
-  // As the Call tab names the meeting's room.
-  const roomId = Obj.getURI(meeting);
-  useEffect(() => {
-    // Strict mode and remounts run this again; a second join would leave the call and rejoin, failing a local process.
-    if (!provider || callManager.joined) {
-      return;
-    }
-    void provider.join(roomId);
-  }, [provider, callManager, roomId]);
-  useEffect(() => {
-    if (meetingId && !started.current) {
-      started.current = true;
-      // A call is joined muted; the audio file is the microphone, so it speaks only once unmuted.
-      void callManager.turnAudioOn();
-      void invokePromise(MeetingOperation.SetTranscription, { enabled: true, roomId });
-    }
-  }, [meetingId, callManager, invokePromise, roomId]);
-  return null;
-};
-
 /** Writes the story's `processHost` into the meeting setting that Start transcription reads. */
 const ProcessHostSetting = ({ processHost }: { processHost: NonNullable<StoryArgs['processHost']> }) => {
   const setSettings = useAtomSet(Hooks.useCapability(MeetingCapabilities.SettingsAtom));
@@ -210,11 +176,7 @@ const ProcessHostSetting = ({ processHost }: { processHost: NonNullable<StoryArg
 };
 
 /** The meeting with the device's microphone, or with an audio file as the microphone when `microphone` is set. */
-const MeetingView = ({
-  microphone,
-  autoTranscribe,
-  ...args
-}: StoryArgs & { microphone?: string; autoTranscribe?: boolean }) => {
+const MeetingView = ({ microphone, ...args }: StoryArgs & { microphone?: string }) => {
   const { invitation } = args;
   const microphoneState = useAudioFileMicrophone(microphone);
   const account = useTestAccount(new URL('hub/', edgeUrl(args)).href);
@@ -246,7 +208,6 @@ const MeetingView = ({
         <ProcessTracePanel space={space} />
       </div>
       <ProcessHostSetting processHost={args.processHost ?? 'edge'} />
-      {autoTranscribe && <AutoTranscribe meeting={meeting} />}
       {/* Story-only controls float over the article, so the article keeps the layout it has in the app. */}
       <div className='fixed bottom-2 left-2 z-10'>
         <Toolbar.Root classNames='w-fit rounded-sm bg-modal-surface shadow-md'>
@@ -444,14 +405,14 @@ export const AudioFile: Story = {
 
 /**
  * Kai in the meeting: the audio file asks "Kai, what are the three primary colors?" after 6 s of silence, the
- * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript. The
- * story joins the call, unmutes and starts transcription by itself. The session runs where the process runs: on the
+ * participant process hands that line to the meeting's agent session, and Kai's answer lands in the same transcript.
+ * Join the call, unmute and start transcription in the call's menu. The session runs where the process runs: on the
  * EDGE, which needs one that serves the process `Agent.Service` (dev; preview once dxos/edge#1641 is deployed there), or
  * in this tab with `processHost: local`.
  */
 export const Kai: Story = {
   name: 'Kai',
-  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} autoTranscribe />,
+  render: (args) => <MeetingView {...args} microphone={microphoneUrl(args, KAI_AUDIO_URL)} />,
   args: { kai: true },
   argTypes: { ...argTypes, audioFile: { control: { type: 'file', accept: 'audio/*' } } },
 };
