@@ -83,6 +83,9 @@ const reportCells = (): Record<string, string | number> => {
   return cells;
 };
 
+/** The receipts the seed writes: one for each month a customer paid. */
+const RECEIPT_COUNT = SALES.flatMap(({ monthly }) => monthly).filter((amount) => amount > 0).length;
+
 const reportTurns = ({ db, header }: JobContext): Turn[] => [
   {
     delay: PACE,
@@ -105,9 +108,9 @@ const reportTurns = ({ db, header }: JobContext): Turn[] => [
     delay: PACE,
     parts: [
       reasoning(
-        'Thirteen Stripe receipts from July to September, from five customers. One row each, one column a month.',
+        `${RECEIPT_COUNT} Stripe receipts from July to September, from ${SALES.length} customers. One row each, one column a month.`,
       ),
-      text('Thirteen receipts from five customers. Creating the sheet.'),
+      text(`${RECEIPT_COUNT} receipts from ${SALES.length} customers. Creating the sheet.`),
       toolCall(CREATE_SHEET, { name: REPORT.sheet, rows: 20, columns: 8 }),
     ],
   },

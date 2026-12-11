@@ -126,10 +126,18 @@ export type LoadedTimeline = { timeline: Timeline; media?: string };
  * hosted ones its manifest names, else a silent timeline derived from the script.
  */
 export const loadTimeline = async (script: Script, name?: string): Promise<LoadedTimeline> => {
-  const local = await localTimeline(name);
-  const rendered = local && timelineOf(script, local);
-  if (local && rendered) {
-    return { timeline: rendered, media: local.media ?? mediaPath(name) };
+  // Optional, so a local file that cannot be read or is not a timeline falls through to the manifest.
+  const local = await localTimeline(name)
+    .then((rendered) => {
+      const timeline = rendered && timelineOf(script, rendered);
+      return rendered && timeline ? { timeline, media: rendered.media ?? mediaPath(name) } : undefined;
+    })
+    .catch((error) => {
+      log.warn('local tracks ignored', { story: name, error });
+      return undefined;
+    });
+  if (local) {
+    return local;
   }
   const manifest = MANIFESTS[name ?? ''];
   const hosted = manifest && timelineOf(script, manifest);

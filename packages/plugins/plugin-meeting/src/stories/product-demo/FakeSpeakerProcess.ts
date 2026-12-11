@@ -116,8 +116,16 @@ export const make = (stage: Stage) =>
             : Effect.void;
         });
 
+        /** Set once the process's scope closes, after which nothing is left to leave a seat. */
+        let closed = false;
+
         // A process terminated without a `stop` must not stay in the call.
-        yield* Effect.addFinalizer(() => leave);
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            closed = true;
+            return leave;
+          }),
+        );
 
         /** Wakes the process for the next change of the part. */
         const arm = Effect.suspend(() =>
@@ -133,14 +141,20 @@ export const make = (stage: Stage) =>
                     return;
                   }
                   yield* report('joining');
-                  const entered = yield* Effect.tryPromise(() => stage.enter(input.speaker)).pipe(
-                    Effect.match({ onFailure: ({ cause }) => toError(cause), onSuccess: (entered) => entered }),
-                  );
-                  if (entered instanceof Error) {
-                    yield* fail(entered);
+                  const refused = yield* Effect.tryPromise(() =>
+                    // Interrupting this wait does not stop the entry, so the seat is kept or left where it arrives.
+                    stage.enter(input.speaker).then(async (entered) => {
+                      if (closed) {
+                        await entered.leave();
+                      } else {
+                        seat = entered;
+                      }
+                    }),
+                  ).pipe(Effect.match({ onFailure: ({ cause }) => toError(cause), onSuccess: () => undefined }));
+                  if (refused) {
+                    yield* fail(refused);
                     return;
                   }
-                  seat = entered;
                   // A `stop` that arrived while the speaker was entering: it leaves at once.
                   if (stopped) {
                     yield* leave;

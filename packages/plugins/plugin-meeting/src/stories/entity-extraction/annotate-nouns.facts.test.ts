@@ -23,24 +23,9 @@ import AnnotateNouns from './annotate-nouns.script.ts';
 
 const TYPES = [Cursor.Cursor, Feed.Feed, Message.Message, Organization.Organization, Person.Person];
 
-const line = (speaker: string, text: string, minute: number) => {
-  const created = new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString();
-  return Message.make({ sender: { name: speaker }, created, blocks: [{ _tag: 'transcript', started: created, text }] });
-};
-
-/** A fact as the extraction model answers it. */
-const answer = (subject: string, predicate: string, object: string, extra: Record<string, unknown> = {}) => ({
-  subject,
-  predicate,
-  object,
-  factuality: 'CT+',
-  polarity: '+',
-  ...extra,
-});
-
 /** A space that knows Omar and Okapi, and a transcript feed of two lines with the routine's position Cursor. */
 const seed = Effect.gen(function* () {
-  const omar = yield* Database.add(Obj.make(Person.Person, { fullName: 'Omar Haddad' }));
+  const omar = yield* Database.add(Obj.make(Person.Person, { fullName: 'Omar Haddad', preferredName: 'Omar' }));
   const okapi = yield* Database.add(Obj.make(Organization.Organization, { name: 'Okapi Payments' }));
   const feed = yield* Database.add(Feed.make());
   const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(omar) }));
@@ -53,25 +38,12 @@ const seed = Effect.gen(function* () {
   return { omar, okapi, feed, cursor, lines };
 });
 
-/** The source a line's facts cite. */
-const sourceOf = (message: Message.Message): string => Obj.getURI(message);
-
-const messagesOf = (feed: Feed.Feed) => Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
-
-/** The annotation messages of a feed. */
-const annotationsOf = (feed: Feed.Feed) =>
-  Effect.map(messagesOf(feed), (messages) =>
-    messages.filter((message) => message.blocks.some((block) => block._tag === 'annotation')),
-  );
-
 const storedFacts = Effect.gen(function* () {
   const memory = yield* MemoryService.MemoryService;
   return yield* memory.query(MemoryQuery.facts());
 });
 
 const database = TestDatabaseLayer({ types: TYPES });
-
-const withMemory = (ai: Layer.Layer<AiService.AiService>) => Layer.mergeAll(database, MemorySqlite.layerMemory, ai);
 
 describe('Annotate nouns: facts', () => {
   it.effect(
@@ -186,16 +158,6 @@ describe('Annotate nouns: facts', () => {
 });
 
 describe('Annotate nouns: links', () => {
-  /** What each quote of the feed's annotations links to, by object id; nothing for a noun left unlinked. */
-  const linksOf = (feed: Feed.Feed) =>
-    Effect.map(annotationsOf(feed), (annotations) =>
-      Object.fromEntries(
-        annotations.flatMap(({ blocks }) =>
-          blocks.flatMap((block) => (block._tag === 'annotation' ? [[block.quote, block.reference?.target?.id]] : [])),
-        ),
-      ),
-    );
-
   it.effect(
     'links the meeting agent and the documents the space holds by title',
     Effect.fnUntraced(
@@ -237,3 +199,41 @@ describe('Annotate nouns: links', () => {
     ),
   );
 });
+
+const line = (speaker: string, text: string, minute: number) => {
+  const created = new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString();
+  return Message.make({ sender: { name: speaker }, created, blocks: [{ _tag: 'transcript', started: created, text }] });
+};
+
+/** A fact as the extraction model answers it. */
+const answer = (subject: string, predicate: string, object: string, extra: Record<string, unknown> = {}) => ({
+  subject,
+  predicate,
+  object,
+  factuality: 'CT+',
+  polarity: '+',
+  ...extra,
+});
+
+/** The source a line's facts cite. */
+const sourceOf = (message: Message.Message): string => Obj.getURI(message);
+
+const messagesOf = (feed: Feed.Feed) => Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
+
+/** The annotation messages of a feed. */
+const annotationsOf = (feed: Feed.Feed) =>
+  Effect.map(messagesOf(feed), (messages) =>
+    messages.filter((message) => message.blocks.some((block) => block._tag === 'annotation')),
+  );
+
+const withMemory = (ai: Layer.Layer<AiService.AiService>) => Layer.mergeAll(database, MemorySqlite.layerMemory, ai);
+
+/** What each quote of the feed's annotations links to, by object id; nothing for a noun left unlinked. */
+const linksOf = (feed: Feed.Feed) =>
+  Effect.map(annotationsOf(feed), (annotations) =>
+    Object.fromEntries(
+      annotations.flatMap(({ blocks }) =>
+        blocks.flatMap((block) => (block._tag === 'annotation' ? [[block.quote, block.reference?.target?.id]] : [])),
+      ),
+    ),
+  );

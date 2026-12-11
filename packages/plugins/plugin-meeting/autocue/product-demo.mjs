@@ -24,10 +24,15 @@ const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
 /** Waits for `text` to show anywhere on the page: a transcript line, a chat message, a sheet's title. */
 const seen = (page, text, timeout) => page.getByText(text).first().waitFor({ state: 'visible', timeout });
 
+/** Whether the call has been played: a replay on the same page then skips seeding it and pressing Play. */
+const played = ({ page }) =>
+  page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
+
 export const steps = [
   {
     name: 'Prep (off camera): seed Alien Labs and open the meeting',
     setup: true,
+    done: played,
     run: async ({ demo, page }) => {
       await page.locator(`${CONTROL}[data-status="ready"]`).waitFor({ state: 'visible', timeout: 180_000 });
       // The meeting opens on its notes; the transcript is the second of its three views.
@@ -36,6 +41,7 @@ export const steps = [
   },
   {
     name: 'Play the call',
+    done: played,
     narration: 'A revenue review call. Each line is transcribed, and the people and companies it names become links.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'top' });
@@ -49,7 +55,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await seen(page, 'put together a report of third quarter sales', 60_000);
       await demo.caption({ value: 'Astrid asks Kai for a sales report', subtitle: SOURCE, position: 'top' });
-      await seen(page, 'Thirteen receipts from five customers', 60_000);
+      await seen(page, '12 receipts from 5 customers', 60_000);
     },
   },
   {

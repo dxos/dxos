@@ -18,7 +18,7 @@ import type * as CallManager from '@dxos/plugin-calls/CallManager';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as ParticipantControl from '../../process/ParticipantControl.ts';
-import { type DemoCall } from './call.ts';
+import { type DemoCall, type Scene, stopListening } from './call.ts';
 import { SILENT, makeCast } from './cast.ts';
 import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
 import { AGENT_NAME, SPEAKERS } from './script.ts';
@@ -77,9 +77,12 @@ export const makeSimulatedCall = ({ callManager, processManager, requireTracks }
   };
   const cast = makeCast({ processManager, stage, withoutTrack: requireTracks ? 'failed' : 'silent' });
 
+  let listening: Scene['meeting'] | undefined;
+
   return {
     prepare: async (scene) => {
       const { meeting, media } = scene;
+      listening = meeting;
       // In this tab, as the `processHost: local` setting has Start transcription do.
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, {
@@ -122,6 +125,11 @@ export const makeSimulatedCall = ({ callManager, processManager, requireTracks }
     close: async () => {
       await cast.close();
       await callManager.simulate(undefined);
+      // Last, so the media is released even when the process is slow to answer.
+      if (listening) {
+        await stopListening(processManager, listening);
+        listening = undefined;
+      }
     },
   };
 };

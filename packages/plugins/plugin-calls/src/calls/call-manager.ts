@@ -27,6 +27,7 @@ import {
   type SimulatedParticipantHandle,
   type SimulatedParticipantProps,
   type SimulatedUtterance,
+  isSimulatedId,
   mergeSimulation,
 } from './call-simulation.ts';
 import { toCallUsers } from './participants.ts';
@@ -629,6 +630,11 @@ export class CallManager extends Resource implements AtomEx.Owner {
     this.#simulation = undefined;
     await simulation?.ctx.dispose();
     await simulation?.call.close();
+    if (simulation) {
+      // The next simulation numbers its participants from zero again, so a kept choice would silence a stranger.
+      const silenced = this._registry.get(this.#silenced);
+      this._registry.set(this.#silenced, new Set([...silenced].filter((id) => !isSimulatedId(id))));
+    }
   }
 
   #updateOwn(change: Partial<ManagerState>): void {

@@ -74,6 +74,7 @@ import {
   demoAssistantPlugin,
   demoCapabilities,
   demoClientPlugin,
+  remountOnArgs,
   useDemo,
 } from './product-demo/harness.ts';
 import { followUpJob, reportJob } from './product-demo/jobs.ts';
@@ -148,43 +149,46 @@ const meta = {
   title: 'plugins/plugin-meeting/stories/ProductDemo',
   render: DefaultStory,
   decorators: [
-    withPluginManager<StoryArgs>(({ args }) => ({
-      capabilities: demoCapabilities(demo, toArgs(args.kind)),
-      plugins: [
-        // Core: what the deck and navtree need, without onboarding, observability or the PWA.
-        AttentionPlugin.make(),
-        demoClientPlugin(toArgs(args.kind)),
-        ConnectorPlugin.make(),
-        DeckPlugin.make({ platform: 'desktop' }),
-        GraphPlugin.make(),
-        NavTreePlugin.make(),
-        PreviewPlugin.make(),
-        ProcessManagerPlugin.make(),
-        RoutinePlugin.make(),
-        SettingsPlugin.make(),
-        SpacePlugin.make({}),
-        ThemePlugin.make({ appName: 'Composer', platform: 'desktop', followDocument: true }),
+    remountOnArgs(
+      withPluginManager<StoryArgs>(({ args }) => ({
+        capabilities: demoCapabilities(demo, toArgs(args.kind)),
+        plugins: [
+          // Core: what the deck and navtree need, without onboarding, observability or the PWA.
+          AttentionPlugin.make(),
+          demoClientPlugin(toArgs(args.kind)),
+          ConnectorPlugin.make(),
+          DeckPlugin.make({ platform: 'desktop' }),
+          GraphPlugin.make(),
+          NavTreePlugin.make(),
+          PreviewPlugin.make(),
+          ProcessManagerPlugin.make(),
+          RoutinePlugin.make(),
+          SettingsPlugin.make(),
+          SpacePlugin.make({}),
+          ThemePlugin.make({ appName: 'Composer', platform: 'desktop', followDocument: true }),
 
-        // Content: the plugins behind the objects Alien Labs holds and the ones the call makes.
-        demoAssistantPlugin(demo, toArgs(args.kind)),
-        // The call itself: its tiles in the meeting's Call tab, and its sound.
-        CallsPlugin.make(),
-        CanvasPlugin.make(),
-        CrmPlugin.make(),
-        InboxPlugin.make(),
-        KanbanPlugin.make(),
-        MarkdownPlugin.make(),
-        MeetingPlugin.make(),
-        ProjectsPlugin.make(),
-        // Runs the routine's script in this page, as the app does when EDGE does not host it.
-        ScriptPlugin.make(),
-        SheetPlugin.make(),
-        TablePlugin.make(),
-        TasksPlugin.make(),
-        ThreadPlugin.make(),
-        TranscriptionPlugin.make(),
-      ],
-    })),
+          // Content: the plugins behind the objects Alien Labs holds and the ones the call makes.
+          demoAssistantPlugin(demo, toArgs(args.kind)),
+          // The call itself: its tiles in the meeting's Call tab, and its sound.
+          CallsPlugin.make(),
+          CanvasPlugin.make(),
+          CrmPlugin.make(),
+          InboxPlugin.make(),
+          KanbanPlugin.make(),
+          MarkdownPlugin.make(),
+          MeetingPlugin.make(),
+          ProjectsPlugin.make(),
+          // Runs the routine's script in this page, as the app does when EDGE does not host it.
+          ScriptPlugin.make(),
+          SheetPlugin.make(),
+          TablePlugin.make(),
+          TasksPlugin.make(),
+          ThreadPlugin.make(),
+          TranscriptionPlugin.make(),
+        ],
+      })),
+      ['kind'],
+    ),
     withIframePath,
   ],
   parameters: {

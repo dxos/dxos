@@ -18,7 +18,8 @@ const ROOM_TAG_LENGTH = 16;
 
 /**
  * The participant id (`deviceKey` of `CallsService.joinRoom`) of the guest `key` in `roomId`: the same on every join,
- * so a returning guest reuses its roster entry, and different in every room.
+ * so a returning guest reuses its roster entry, and different in every room. Only the letters and digits of `key`
+ * count, so two guests of one room need keys that differ in those.
  */
 export const guestParticipantId = (roomId: string, key: string): string => {
   const slug = (text: string) => text.replace(/[^A-Za-z0-9]/g, '');

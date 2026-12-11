@@ -23,7 +23,14 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 
 import { EntitiesPanels, toDemoArgs } from './product-demo/entities/EntitiesPanels.tsx';
 import { SCRIPT } from './product-demo/entities/script.ts';
-import { type CallKind, defineDemo, demoArgTypes, demoCapabilities, demoPlugins } from './product-demo/harness.ts';
+import {
+  type CallKind,
+  defineDemo,
+  demoArgTypes,
+  demoCapabilities,
+  demoPlugins,
+  remountOnArgs,
+} from './product-demo/harness.ts';
 import { TEMPLATE_ID, makeTemplate } from './product-demo/seed.ts';
 
 const demo = defineDemo({
@@ -44,10 +51,13 @@ const meta = {
   title: 'plugins/plugin-meeting/stories/demos/Entities',
   render: DefaultStory,
   decorators: [
-    withPluginManager<StoryArgs>(({ args }) => ({
-      capabilities: demoCapabilities(demo, toDemoArgs(args.call)),
-      plugins: demoPlugins(demo, toDemoArgs(args.call)),
-    })),
+    remountOnArgs(
+      withPluginManager<StoryArgs>(({ args }) => ({
+        capabilities: demoCapabilities(demo, toDemoArgs(args.call)),
+        plugins: demoPlugins(demo, toDemoArgs(args.call)),
+      })),
+      ['call'],
+    ),
   ],
   args: { call: 'simulated' },
   argTypes: { call: demoArgTypes.call },

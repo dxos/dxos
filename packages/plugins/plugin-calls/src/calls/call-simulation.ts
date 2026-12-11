@@ -96,6 +96,13 @@ type SimulatedParticipant = {
 
 const CLOCK_INTERVAL = 100;
 
+/** Marks a simulated participant's id, which is numbered from zero in every simulation. */
+const SIMULATED_ID_TAG = 'simulated-';
+
+/** Whether `id` is a simulated participant's, an agent's included. */
+export const isSimulatedId = (id: string): boolean =>
+  id.startsWith(SIMULATED_ID_TAG) || id.startsWith(`${CallsService.AGENT_ID_PREFIX}${SIMULATED_ID_TAG}`);
+
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
  * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
@@ -174,7 +181,8 @@ export class CallSimulation extends Resource {
 
   /**
    * Adds a participant while the simulation runs, paused on its first frame: the simulation's next {@link join} plays
-   * it with the others, and its handle plays it alone when it arrives after that.
+   * it with the others, and its handle plays it alone when it arrives after that. A `screenshare` of a participant
+   * added after the join is never started: only that join's clock schedules screenshares.
    */
   async add(props: SimulatedParticipantProps): Promise<SimulatedParticipantHandle> {
     const participant = await this.#load(this.#nextIndex++, props);
@@ -339,7 +347,7 @@ export class CallSimulation extends Resource {
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}simulated-${index}`;
+    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}${SIMULATED_ID_TAG}${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');

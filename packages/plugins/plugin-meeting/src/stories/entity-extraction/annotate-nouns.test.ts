@@ -40,11 +40,25 @@ const aliases = [
   ...ORGANIZATIONS.flatMap((name) => organizationAliases(name, name)),
 ];
 
-/** The name a quote resolves to, `ambiguous`, or `none`. */
-const resolve = (quote: string): string => {
-  const match = matchName(aliases, quote);
-  return match._tag === 'match' ? match.entity : match._tag;
-};
+// The titles of the DXOS Architecture sample space, and two that are everyday words.
+const TITLES = [
+  'Composer',
+  'DXOS',
+  'EDGE',
+  'ECHO design',
+  'Plugin metrics',
+  'Overview',
+  'Review',
+  'Stripe',
+  'DXOS: Composer to EDGE',
+];
+const [whole, words] = TITLES.map((title) => titleAliases(title, title)).reduce<[typeof aliases, typeof aliases]>(
+  ([whole, words], [full, capitals]) => [
+    [...whole, ...full],
+    [...words, ...capitals],
+  ],
+  [[], []],
+);
 
 describe('matchName', () => {
   test('normalizes accents, case and possessives', ({ expect }) => {
@@ -96,32 +110,6 @@ describe('matchName', () => {
 });
 
 describe('matchNoun', () => {
-  // The titles of the DXOS Architecture sample space, and two that are everyday words.
-  const TITLES = [
-    'Composer',
-    'DXOS',
-    'EDGE',
-    'ECHO design',
-    'Plugin metrics',
-    'Overview',
-    'Review',
-    'Stripe',
-    'DXOS: Composer to EDGE',
-  ];
-  const [whole, words] = TITLES.map((title) => titleAliases(title, title)).reduce<[typeof aliases, typeof aliases]>(
-    ([whole, words], [full, capitals]) => [
-      [...whole, ...full],
-      [...words, ...capitals],
-    ],
-    [[], []],
-  );
-
-  /** The title or name a quote resolves to, `ambiguous`, or `none`. */
-  const resolveNoun = (quote: string, initial = false): string => {
-    const match = matchNoun(aliases, [whole, words], quote, initial);
-    return match._tag === 'match' ? match.entity : match._tag;
-  };
-
   test.for([
     ['Composer', 'Composer'],
     ["Composer's", 'Composer'],
@@ -174,3 +162,15 @@ describe('matchNoun', () => {
     expect(matchNoun([], [[], [...design, ...queries]], 'ECHO')).toMatchObject({ _tag: 'ambiguous' });
   });
 });
+
+/** The name a quote resolves to, `ambiguous`, or `none`. */
+const resolve = (quote: string): string => {
+  const match = matchName(aliases, quote);
+  return match._tag === 'match' ? match.entity : match._tag;
+};
+
+/** The title or name a quote resolves to, `ambiguous`, or `none`. */
+const resolveNoun = (quote: string, initial = false): string => {
+  const match = matchNoun(aliases, [whole, words], quote, initial);
+  return match._tag === 'match' ? match.entity : match._tag;
+};

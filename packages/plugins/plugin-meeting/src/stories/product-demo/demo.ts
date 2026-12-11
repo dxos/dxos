@@ -3,6 +3,7 @@
 //
 
 import { type Decorator } from '@storybook/react-vite';
+import { createElement } from 'react';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -36,7 +37,7 @@ import { scriptedCallsProvider } from './simulated-call.ts';
 // the boundaries named here, chosen by one option, so a story runs the same over the fake and the real thing:
 //
 // - Call (`DemoCall`, `call.ts`): `simulated` plays plugin-calls' simulated participants and serves the scripted
-//   lines as the `CallsService` transcript; `real` is a RealtimeKit call with each speaker a peer.
+//   lines as the `CallsService` transcript; `real` is a RealtimeKit call with each speaker a guest.
 // - Model (the AI service): `scripted` puts `ScriptedLanguageModel` behind the assistant plugin; `real` leaves the
 //   plugin's own model.
 // - Services (`Boundary`, e.g. web search): another provider of that service's own contract, contributed by the story.
@@ -123,7 +124,7 @@ const OFFLINE = new Config({ runtime: { services: { edge: { url: 'https://edge.i
 
 const EDGE_URL = 'https://preview.dxos.network/';
 
-// As Composer sets them: the speakers' peers receive the space through the replicators.
+// The EDGE features Composer sets.
 const ONLINE = new Config({
   runtime: {
     client: { edgeFeatures: { signaling: true, subductionReplicator: true, feedReplicator: true } },
@@ -196,10 +197,39 @@ export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
   ...(demo.plugins?.() ?? []),
 ];
 
+type DecoratorHostProps = {
+  decorator: Decorator;
+  story: Parameters<Decorator>[0];
+  context: Parameters<Decorator>[1];
+};
+
+const DecoratorHost = ({ decorator, story, context }: DecoratorHostProps) => decorator(story, context);
+
+/**
+ * Remounts everything under `decorator` when one of the story args named in `names` changes. `withPluginManager`
+ * builds its plugins once per story, so without this a changed boundary arg leaves the previous model, call and
+ * EDGE config running under a legend that says otherwise.
+ */
+export const remountOnArgs =
+  (decorator: Decorator, names: readonly string[]): Decorator =>
+  (story, context) =>
+    createElement(DecoratorHost, {
+      key: names.map((name) => String(context.args[name])).join(':'),
+      decorator,
+      story,
+      context,
+    });
+
+/** The story args that choose a boundary's implementation, as {@link remountOnArgs} takes them. */
+export const BOUNDARY_ARGS: readonly (keyof DemoArgs)[] = ['call', 'model'];
+
 /** The decorators of a narrow story: a plugin manager with {@link demoPlugins} and {@link demoCapabilities}. */
 export const demoDecorators = (demo: Demo): Decorator[] => [
-  withPluginManager<DemoArgs>(({ args }) => ({
-    capabilities: demoCapabilities(demo, args),
-    plugins: demoPlugins(demo, args),
-  })),
+  remountOnArgs(
+    withPluginManager<DemoArgs>(({ args }) => ({
+      capabilities: demoCapabilities(demo, args),
+      plugins: demoPlugins(demo, args),
+    })),
+    BOUNDARY_ARGS,
+  ),
 ];

@@ -3,11 +3,15 @@
 //
 
 import type * as Agent from '@dxos/compute/Agent';
-import { type Feed } from '@dxos/echo';
+import type * as Process from '@dxos/compute/Process';
+import { type Feed, Obj } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { log } from '@dxos/log';
 import { type Space } from '@dxos/react-client/echo';
 
 import { type Meeting } from '#types';
 
+import * as ParticipantControl from '../../process/ParticipantControl.ts';
 import { type Job, type Speaker } from './script.ts';
 
 /** One line of the call on the tracks' clock, in seconds from the moment the speakers start. */
@@ -73,3 +77,12 @@ export interface DemoCall {
   /** Leaves the call and releases what {@link prepare} and {@link start} made. */
   close(): Promise<void>;
 }
+
+/**
+ * Stops the participant process a call started for `meeting`, which also drops its entry in `ParticipantControl`.
+ * A story that is closing may already have shut the process manager down, so a failure is only logged.
+ */
+export const stopListening = (processManager: Process.Manager, meeting: Meeting.Meeting): Promise<void> =>
+  EffectEx.runAndForwardErrors(ParticipantControl.stop(processManager, { roomId: Obj.getURI(meeting), meeting })).catch(
+    (error) => log.warn('participant process not stopped', { error }),
+  );

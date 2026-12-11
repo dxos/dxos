@@ -38,10 +38,15 @@ const seen = (page, scope, text, timeout) =>
 const linked = (page, quote, name, timeout = 60_000) =>
   page.locator(ARTIFACT_LABEL).getByText(`“${quote}” is ${name}`).waitFor({ state: 'visible', timeout });
 
+/** Whether the call has been played: a replay on the same page then skips seeding it and pressing Play. */
+const played = ({ page }) =>
+  page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
+
 export const steps = [
   {
     name: 'Prep (off camera): seed Alien Labs and show the transcript',
     setup: true,
+    done: played,
     run: async ({ demo, page }) => {
       await page.locator(`${CONTROL}[data-status="ready"]`).waitFor({ state: 'visible', timeout: 180_000 });
       await demo.click({ selector: TRANSCRIPT_VIEW, hud: false });
@@ -50,6 +55,7 @@ export const steps = [
   },
   {
     name: 'Play the call',
+    done: played,
     narration: 'A revenue review call. Each line is transcribed into the meeting on the left.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Play the call', subtitle: SOURCE, position: 'top' });

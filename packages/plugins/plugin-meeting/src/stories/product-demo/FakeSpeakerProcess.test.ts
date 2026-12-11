@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
 import { expect } from 'vitest';
@@ -41,45 +42,15 @@ const layer = ProcessOperationInvoker.layer.pipe(
 
 const SPEAKER: FakeSpeakerProcess.Speaker = { roomId: 'echo://room', id: 'astrid', name: 'Astrid Holm', src: 'a.webm' };
 
-/** A stage with nothing behind it that records what a speaker does on it. */
-const recordingStage = (enter?: () => Promise<void>) => {
-  const record: string[] = [];
-  const stage: FakeSpeakerProcess.Stage = {
-    enter: async (speaker) => {
-      await enter?.();
-      record.push(`enter ${speaker.name}`);
-      return {
-        detail: 'seated',
-        play: async () => void record.push('play'),
-        pause: () => void record.push('pause'),
-        leave: async () => void record.push('leave'),
-      };
-    },
-  };
-  return { stage, record };
-};
-
-/** Spawns a speaker and collects the statuses it reports until it ends. */
-const spawn = (stage: FakeSpeakerProcess.Stage) =>
-  Effect.gen(function* () {
-    const manager = yield* ProcessManager.Service;
-    const handle = yield* manager.spawn(FakeSpeakerProcess.make(stage));
-    const statuses = yield* handle.subscribeOutputs().pipe(Stream.runCollect, Effect.forkChild);
-    return { handle, statuses };
-  });
-
 describe('FakeSpeakerProcess', () => {
   it.live('enters, speaks its lines on the clock, pauses at the cut and leaves on stop', () =>
     Effect.gen(function* () {
       const { stage, record } = recordingStage();
-      const { handle, statuses } = yield* spawn(stage);
+      const { handle, statuses, reached } = yield* spawn(stage);
 
       yield* handle.submitInput({ _tag: 'join', speaker: SPEAKER });
       // A speaker plays once it is in the call, as the cast waits for it to be.
-      for (let turn = 0; turn < 200 && record.length === 0; turn++) {
-        yield* Effect.sleep('5 millis');
-      }
-      yield* Effect.sleep('20 millis');
+      yield* reached('live');
       yield* handle.submitInput({
         _tag: 'play',
         // The second line runs past the cut, so it is never heard to its end.
@@ -91,7 +62,9 @@ describe('FakeSpeakerProcess', () => {
           duration: 0.2,
         },
       });
-      yield* Effect.sleep('400 millis');
+      // After the first line, then at the cut.
+      yield* reached('live');
+      yield* reached('live');
       yield* handle.submitInput({ _tag: 'stop' });
 
       expect([...(yield* Fiber.join(statuses))]).toEqual([
@@ -124,4 +97,62 @@ describe('FakeSpeakerProcess', () => {
       expect(record).toEqual([]);
     }).pipe(Effect.provide(layer)),
   );
+
+  it.live('a speaker whose process ends while it is entering leaves the seat it is then given', () =>
+    Effect.gen(function* () {
+      const gate = Promise.withResolvers<void>();
+      const { stage, record, left } = recordingStage(() => gate.promise);
+      const { handle, reached } = yield* spawn(stage);
+
+      yield* handle.submitInput({ _tag: 'join', speaker: SPEAKER });
+      yield* reached('joining');
+      yield* handle.terminate();
+      gate.resolve();
+      yield* Effect.promise(() => left);
+
+      expect(record).toEqual(['enter Astrid Holm', 'leave']);
+    }).pipe(Effect.provide(layer)),
+  );
 });
+
+/** A stage with nothing behind it that records what a speaker does on it; `left` resolves when the speaker leaves. */
+const recordingStage = (enter?: () => Promise<void>) => {
+  const record: string[] = [];
+  const leaving = Promise.withResolvers<void>();
+  const stage: FakeSpeakerProcess.Stage = {
+    enter: async (speaker) => {
+      await enter?.();
+      record.push(`enter ${speaker.name}`);
+      return {
+        detail: 'seated',
+        play: async () => void record.push('play'),
+        pause: () => void record.push('pause'),
+        leave: async () => {
+          record.push('leave');
+          leaving.resolve();
+        },
+      };
+    },
+  };
+  return { stage, record, left: leaving.promise };
+};
+
+/** Spawns a speaker and collects the statuses it reports until it ends; `reached` waits for the next one of a kind. */
+const spawn = (stage: FakeSpeakerProcess.Stage) =>
+  Effect.gen(function* () {
+    const manager = yield* ProcessManager.Service;
+    const handle = yield* manager.spawn(FakeSpeakerProcess.make(stage));
+    const reported = yield* Queue.unbounded<FakeSpeakerProcess.Output>();
+    const statuses = yield* handle.subscribeOutputs().pipe(
+      Stream.tap((output) => Queue.offer(reported, output)),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    const reached = (status: FakeSpeakerProcess.Output['status']) =>
+      Effect.gen(function* () {
+        while ((yield* Queue.take(reported)).status !== status) {
+          // Not this one.
+        }
+      });
+    return { handle, statuses, reached };
+  });

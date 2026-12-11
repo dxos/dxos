@@ -762,9 +762,10 @@ test QA-11: Facts are extracted from a call into the space's memory
 ```mdl
 test QA-12: Speakers played from files join a real call and are transcribed
   desc: |
-    The Speakers demo story on EDGE preview. Each speaker is a peer in the page with its own identity, admitted to the
-    meeting's space, joined to the room's RealtimeKit meeting through calls-service and publishing a media file as its
-    camera and microphone. The transcript is RealtimeKit's transcription of that sound. Nothing is scripted but who speaks.
+    The Speakers demo story on EDGE preview. Each speaker is a process on the page's one client that joins the room's
+    RealtimeKit meeting through calls-service as a guest of the user's identity, under a participant id and name of its
+    own, and publishes a media file as its camera and microphone. The transcript is RealtimeKit's transcription of that
+    sound. Nothing is scripted but who speaks.
   actors: human
   covers: [F-3.5]
   status: unverified
@@ -1144,7 +1145,7 @@ decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool i
 ```mdl
 decision D-32: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-6]
 ```
@@ -1152,7 +1153,7 @@ decision D-32: QA-6 walks the product demo story, where the call's lines reach t
 ```mdl
 decision D-33: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-32].
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-6]
   why: The story spoke the lines itself with a mute switch of its own, where the call's own controls should do it.
@@ -1161,7 +1162,7 @@ decision D-33: In the product demo the speakers and Kai are plugin-calls' simula
 ```mdl
 decision D-34: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-6]
   why: A meeting's transcript fed the space's links but not its memory, so what was said on a call could not be asked for later.
@@ -1170,7 +1171,7 @@ decision D-34: The noun routine's pipeline has a `facts` stage that extracts eac
 ```mdl
 decision D-35: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
   why: One long story could not show which piece works; fakes placed ad hoc made it unclear what a run proved, and could not be exchanged for the real thing.
@@ -1179,7 +1180,7 @@ decision D-35: The product demo is also distilled into narrow two-panel stories,
 ```mdl
 decision D-36: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-3.8, Reply]
   why: The reply was only a transcript line, so it went unnoticed while the user looked at something else. The agent's session runs on EDGE by default, where there is no app to show a toast, and the feed is the one place every device sees the reply.
@@ -1191,7 +1192,7 @@ decision D-36: Kai's reply in a meeting is also shown as a toast on each device 
 ```mdl
 decision D-37: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   supersedes: D-16
   affects: [F-6.1, F-6.3]
@@ -1204,7 +1205,7 @@ decision D-37: A mention is linked to a person, an organization or the meeting's
 ```mdl
 decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-6, QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
   why: Only two stories' tracks had ever been rendered, on one machine, so elsewhere every other story played silent with no tiles and a real call could not be seeded. The user asked for one male speaker with a deep British voice, for the voices to be cached per story in R2, and for speaking faces instead of still headshots.
@@ -1217,7 +1218,7 @@ decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm 
 ```mdl
 decision D-39: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-3.9]
   why: Between a line addressed to Kai and its reply nothing told the call that Kai had heard it. The session's queued prompt is written once per hand-off by whichever host runs the session, so every device sees it wherever the participant process and the session run, and it is the first thing a hand-off writes to ECHO.
@@ -1230,7 +1231,7 @@ decision D-39: A device in a meeting's call plays a cue when Kai starts on a tur
 ```mdl
 decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-39].
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-3.9, F-3.10]
   why: The user found the cue too quiet against the speakers and asked for Kai's tile to show that Kai is working. Deriving the status on each device writes nothing new to the space or the call.
@@ -1239,7 +1240,7 @@ decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which 
 ```mdl
 decision D-41: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-15]
   why: The user asked for a story with only themselves and a realtime talking head on a real call, with transcription and entity extraction on both sides. Routing through the transcript exercises both, keeps one microphone path, and measured one to three seconds from a line landing to the avatar speaking.

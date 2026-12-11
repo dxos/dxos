@@ -392,10 +392,12 @@ export default AnnotateNouns.pipe(
         const label = Obj.getLabel(entity);
         return label ? [{ iri: Obj.getURI(entity), label, type }] : [];
       });
-      const speakers = people.flatMap((person) => {
-        const name = Obj.getLabel(person);
-        return name ? personAliases(Obj.getURI(person), name).slice(0, 1) : [];
-      });
+      // The full name beside the label: a transcript names its speaker in full, and the label is the preferred name.
+      const speakers = people.flatMap((person) =>
+        [person.fullName, Obj.getLabel(person)]
+          .filter((name): name is string => !!name)
+          .flatMap((name) => personAliases(Obj.getURI(person), name).slice(0, 1)),
+      );
       /** The speaker's person: the sender's contact, else the one person whose full name the sender carries. */
       const speakerOf = ({ sender }: Message.Message): string | undefined => {
         const match = sender.name ? matchName(speakers, sender.name) : undefined;

@@ -5,7 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { SessionStore, TrajectoryStore } from '@dxos/assistant';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
@@ -43,74 +43,8 @@ const TestLayer = TestDatabaseLayer({
 
 const NOW = Date.parse('2026-12-11T10:00:00.000Z');
 
-const at = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
-
-const line = (text: string, created: string, options: { agent?: boolean; speaker?: string } = {}) =>
-  Obj.make(Message.Message, {
-    created,
-    sender: { name: options.speaker ?? 'Kai' },
-    blocks: [{ _tag: 'transcript', started: created, text }],
-    ...(options.agent ? { properties: { meeting: { agent: true } } } : {}),
-  });
-
-/** The prompt of a turn addressed to the agent, as the participant process hands it to the meeting's session. */
-const handOffPrompt = (text: string) =>
-  Addressing.toAgentPrompt(
-    {
-      speaker: 'Astrid Holm',
-      lines: [{ id: EntityId.random(), speaker: 'Astrid Holm', text, started: new Date().toISOString() }],
-      context: [],
-    },
-    {
-      meeting: URI.make('echo://space/meeting'),
-      callMeetingId: CallsService.MeetingId.make('rtk-1'),
-      agentName: 'Kai',
-    },
-  );
-
-/** The event a session queues for a prompt: `created` is when it took the prompt, `annotations` where it came from. */
-const promptEvent = (created: string, source?: Addressing.AgentPrompt) =>
-  Trajectory.make({
-    payload: {
-      _tag: 'message',
-      blocks: source?.prompt ?? [{ _tag: 'text', text: 'Typed into the chat.' }],
-      ...(source ? { properties: { ...source.annotations } } : {}),
-    },
-    sender: { role: 'user' },
-    created,
-  });
-
-const makeMeeting = Effect.gen(function* () {
-  const feed = yield* Database.add(Feed.make());
-  const transcript = yield* Database.add(Transcript.make(Ref.make(feed)));
-  const meeting = yield* Database.add(
-    Obj.make(Meeting.Meeting, {
-      name: 'Standup',
-      participants: [],
-      transcript: Ref.make(transcript),
-      notes: Ref.make(yield* Database.add(Text.make({ content: '' }))),
-      summary: Ref.make(yield* Database.add(Text.make({ content: '' }))),
-    }),
-  );
-  return { meeting, feed };
-});
-
-/** Queues a hand-off in the session's feed as the session process does when it takes one. */
-const handOff = Effect.fnUntraced(function* (session: Agent.Session, text: string, created?: string) {
-  const { prompt, sender, annotations } = handOffPrompt(text);
-  const message = Message.make({
-    sender: { role: 'user', ...sender },
-    blocks: prompt,
-    properties: { ...annotations },
-    ...(created ? { created } : {}),
-  });
-  yield* new SessionStore().enqueueMessage(yield* Database.load(session.feed), message);
-  yield* Database.flush();
-  return message.id;
-});
-
 describe('AgentActivity', () => {
-  it('selects only the replies the agent wrote since the watch began', ({ expect }) => {
+  test('selects only the replies the agent wrote since the watch began', ({ expect }) => {
     const old = line('An hour ago.', at(-3_600_000), { agent: true });
     const spoken = line('Kai, what time is it?', at(1_000), { speaker: 'Astrid Holm' });
     // A person named like the agent is a speaker: only `Reply` marks a line as the agent's.
@@ -125,23 +59,23 @@ describe('AgentActivity', () => {
     expect(selected.map((message) => message.id)).toEqual([fresh.id, later.id]);
   });
 
-  it('never selects a reply twice', ({ expect }) => {
+  test('never selects a reply twice', ({ expect }) => {
     const fresh = line('It is ten.', at(2_000), { agent: true });
     expect(AgentActivity.selectReplies([fresh], { since: NOW, seen: new Set([fresh.id]) })).toEqual([]);
   });
 
-  it("allows for the clock of the agent's host, and no more", ({ expect }) => {
+  test("allows for the clock of the agent's host, and no more", ({ expect }) => {
     const skewed = line('Stamped by a slow clock.', at(-AgentActivity.CLOCK_SKEW_MS), { agent: true });
     const stale = line('Said before the watch.', at(-AgentActivity.CLOCK_SKEW_MS - 1), { agent: true });
     expect(AgentActivity.selectReplies([skewed, stale], { since: NOW, seen: new Set() })).toEqual([skewed]);
   });
 
-  it('skips a reply with nothing to show', ({ expect }) => {
+  test('skips a reply with nothing to show', ({ expect }) => {
     const empty = line('  ', at(1_000), { agent: true });
     expect(AgentActivity.selectReplies([empty], { since: NOW, seen: new Set() })).toEqual([]);
   });
 
-  it('summarizes a long reply at a word boundary', ({ expect }) => {
+  test('summarizes a long reply at a word boundary', ({ expect }) => {
     expect(AgentActivity.summarize('It is ten.')).toBe('It is ten.');
     const summary = AgentActivity.summarize('The report is ready: revenue by customer, quarter by quarter.', 30);
     expect(summary).toBe('The report is ready: revenue…');
@@ -149,11 +83,11 @@ describe('AgentActivity', () => {
     expect(AgentActivity.summarize('a'.repeat(40), 10)).toBe(`${'a'.repeat(9)}…`);
   });
 
-  it('reads the reply as one line', ({ expect }) => {
+  test('reads the reply as one line', ({ expect }) => {
     expect(AgentActivity.text(line('It is\n  ten. ', at(0), { agent: true }))).toBe('It is ten.');
   });
 
-  it('selects only the hand-offs queued since the watch began, each once', ({ expect }) => {
+  test('selects only the hand-offs queued since the watch began, each once', ({ expect }) => {
     const source = handOffPrompt('Kai, what time is it?');
     const old = promptEvent(at(-3_600_000), source);
     const fresh = promptEvent(at(2_000), source);
@@ -295,7 +229,7 @@ describe('AgentStatus', () => {
       properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
     });
 
-  it('is working from a hand-off until its reply', ({ expect }) => {
+  test('is working from a hand-off until its reply', ({ expect }) => {
     const { prompt, line } = turn('Kai, what time is it?');
     expect(AgentStatus.status(AgentStatus.initial)).toBe('listening');
     const working = AgentStatus.handOff(AgentStatus.initial, prompt, NOW);
@@ -305,7 +239,7 @@ describe('AgentStatus', () => {
     expect(AgentStatus.status(AgentStatus.reply(working, answer(line)))).toBe('listening');
   });
 
-  it('keeps working on a second turn when the first is answered', ({ expect }) => {
+  test('keeps working on a second turn when the first is answered', ({ expect }) => {
     const first = turn('Kai, what time is it?');
     const second = turn('Kai, and the date?');
     const both = AgentStatus.handOff(AgentStatus.handOff(AgentStatus.initial, first.prompt, NOW), second.prompt, NOW);
@@ -316,11 +250,11 @@ describe('AgentStatus', () => {
     expect(AgentStatus.status(AgentStatus.reply(one, answer()))).toBe('listening');
   });
 
-  it('a reply with no turn taken leaves the agent listening', ({ expect }) => {
+  test('a reply with no turn taken leaves the agent listening', ({ expect }) => {
     expect(AgentStatus.reply(AgentStatus.initial, answer())).toEqual(AgentStatus.initial);
   });
 
-  it('stops working when no reply comes within the bound', ({ expect }) => {
+  test('stops working when no reply comes within the bound', ({ expect }) => {
     const working = AgentStatus.handOff(AgentStatus.initial, turn('Kai, what time is it?').prompt, NOW);
     expect(AgentStatus.nextExpiry(working)).toBe(NOW + AgentStatus.WORKING_TIMEOUT_MS);
     expect(AgentStatus.expire(working, NOW + AgentStatus.WORKING_TIMEOUT_MS - 1)).toBe(working);
@@ -373,4 +307,70 @@ describe('AgentStatus', () => {
       watcher.dispose();
     }, Effect.provide(TestLayer)),
   );
+});
+
+const at = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
+
+const line = (text: string, created: string, options: { agent?: boolean; speaker?: string } = {}) =>
+  Obj.make(Message.Message, {
+    created,
+    sender: { name: options.speaker ?? 'Kai' },
+    blocks: [{ _tag: 'transcript', started: created, text }],
+    ...(options.agent ? { properties: { meeting: { agent: true } } } : {}),
+  });
+
+/** The prompt of a turn addressed to the agent, as the participant process hands it to the meeting's session. */
+const handOffPrompt = (text: string) =>
+  Addressing.toAgentPrompt(
+    {
+      speaker: 'Astrid Holm',
+      lines: [{ id: EntityId.random(), speaker: 'Astrid Holm', text, started: new Date().toISOString() }],
+      context: [],
+    },
+    {
+      meeting: URI.make('echo://space/meeting'),
+      callMeetingId: CallsService.MeetingId.make('rtk-1'),
+      agentName: 'Kai',
+    },
+  );
+
+/** The event a session queues for a prompt: `created` is when it took the prompt, `annotations` where it came from. */
+const promptEvent = (created: string, source?: Addressing.AgentPrompt) =>
+  Trajectory.make({
+    payload: {
+      _tag: 'message',
+      blocks: source?.prompt ?? [{ _tag: 'text', text: 'Typed into the chat.' }],
+      ...(source ? { properties: { ...source.annotations } } : {}),
+    },
+    sender: { role: 'user' },
+    created,
+  });
+
+const makeMeeting = Effect.gen(function* () {
+  const feed = yield* Database.add(Feed.make());
+  const transcript = yield* Database.add(Transcript.make(Ref.make(feed)));
+  const meeting = yield* Database.add(
+    Obj.make(Meeting.Meeting, {
+      name: 'Standup',
+      participants: [],
+      transcript: Ref.make(transcript),
+      notes: Ref.make(yield* Database.add(Text.make({ content: '' }))),
+      summary: Ref.make(yield* Database.add(Text.make({ content: '' }))),
+    }),
+  );
+  return { meeting, feed };
+});
+
+/** Queues a hand-off in the session's feed as the session process does when it takes one. */
+const handOff = Effect.fnUntraced(function* (session: Agent.Session, text: string, created?: string) {
+  const { prompt, sender, annotations } = handOffPrompt(text);
+  const message = Message.make({
+    sender: { role: 'user', ...sender },
+    blocks: prompt,
+    properties: { ...annotations },
+    ...(created ? { created } : {}),
+  });
+  yield* new SessionStore().enqueueMessage(yield* Database.load(session.feed), message);
+  yield* Database.flush();
+  return message.id;
 });

@@ -26,7 +26,7 @@ routines, surfaces and ECHO writes. Never fake those.
 | Services  | the story's own arg            | another provider of that service's contract, via `capabilities`         | the plugin's provider              | `<name>/…`, listed in `services` for the legend   |
 | Seed data | —                              | not a fake: a `SpaceTemplate`                                           |                                    | `seed.ts`                                         |
 
-`DemoLegend`, at the foot of the call simulator, shows the split on screen from the same options. `real` for either option puts the client on EDGE preview.
+`DemoLegend`, at the foot of the call simulator, shows the split on screen from the same options. `real` for either option puts the client on EDGE preview. Changing either option in the story's controls rebuilds the whole app, plugins and scene included (`remountOnArgs` in `demo.ts`), so what runs is always what the legend says.
 
 Under either call the speakers are fake: one `FakeSpeakerProcess` per speaker of the script, on the page's one client
 and in its process manager (`cast.ts`). The process enters the call through a `Stage`, which is all that differs: a
@@ -62,7 +62,7 @@ const demo = defineDemo({
   skills: [ProjectSkill.key, Sheet.SKILL_KEY, Mailbox.SKILL_KEY], // bound to the meeting's session, real
   templateId: TEMPLATE_ID,
   template: makeTemplate, // must hold the meeting named MEETING_NAME
-  plugins: () => [InboxPlugin.make(), SheetPlugin.make()], // only what the artifact needs
+  plugins: () => [ConnectorPlugin.make(), InboxPlugin.make(), ProjectsPlugin.make(), SheetPlugin.make(), TasksPlugin.make()], // what the job's tools and the artifact need
 });
 const SHEET: DemoArtifact = { label: 'Sheet', filter: Filter.type(Sheet.Sheet) };
 

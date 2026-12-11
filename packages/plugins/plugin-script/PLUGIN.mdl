@@ -2154,7 +2154,7 @@ decision D-107: An aggregate that recounts the whole feed still takes the routin
 
 decision D-108: A script may also import `@dxos/pipeline-rdf`, in the app and on EDGE, so a pipeline extracts RDF facts into the space's memory with `indexFactsBatch` over `FactStoreMemory`, as the Discord crawl does. Extends [D-21].
   date: 2026-12-11
-  by: agent:claude
+  by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-10]
   why: plugin-meeting's noun routine extracts a transcript line's facts, and `@dxos/pipeline-email`, which a script could already import, bundles the package without exporting its extractor.

@@ -101,6 +101,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
   const started = useRef(false);
   const abort = useRef<AbortController>(undefined);
   const loaded = useRef<() => void>(undefined);
+  const closed = useRef(new WeakSet<DemoCall>());
   const sceneHandler = useRef(onScene);
   sceneHandler.current = onScene;
 
@@ -148,7 +149,15 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
           log.warn('the call has no tracks', { story: demo.name });
         }
         const scene: Scene = { space, meeting, feed, session, timeline, media };
+        // The story can close the call while the scene is seeding; a call prepared after that would never be closed.
+        if (closed.current.has(call)) {
+          return;
+        }
         await call.prepare(scene);
+        if (closed.current.has(call)) {
+          await call.close();
+          return;
+        }
         await sceneHandler.current?.(scene);
         setScene(scene);
         setStatus('ready');
@@ -242,6 +251,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
           const speaker = SPEAKERS[line.speaker];
           setSpeaking(`${speaker} is speaking`);
           await until(line.end);
+          if (signal.aborted) {
+            return;
+          }
           // After the line is said: transcription delivers a segment once its sentence ends.
           call.said(line);
         }
@@ -263,15 +275,19 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     return call.onSpeakers(setSpeakers);
   }, [call]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Strict mode runs this cleanup and then the effect again over the same call, which is then still in use.
+    call && closed.current.delete(call);
+    return () => {
       abort.current?.abort();
       loaded.current?.();
       loaded.current = undefined;
-      void call?.close();
-    },
-    [call],
-  );
+      if (call) {
+        closed.current.add(call);
+        void call.close();
+      }
+    };
+  }, [call]);
 
   return { status, scene, speaking, speakers, play, playLabel: call?.live?.join };
 };

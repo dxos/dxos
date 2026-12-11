@@ -3,14 +3,15 @@
 //
 
 /**
- * A real RealtimeKit call on EDGE preview in which the other participants are peers running in the page: Astrid and
- * Kofi each have their own DXOS identity, are members of the meeting's space, join the room through calls-service and
- * publish a pre-rendered track as camera and microphone. The call is on the right; on the left the meeting's
+ * A real RealtimeKit call on EDGE preview in which the other participants are guests played from the page: Astrid and
+ * Kofi are speaker processes on the page's one client, each joins the room through calls-service as a guest of the
+ * user's identity under a participant id and name of its own, and each publishes a pre-rendered track as camera and
+ * microphone. The call is on the right; on the left the meeting's
  * transcript fills with what RealtimeKit's transcription heard them say.
  *
  * Nothing is faked: the legend reads `Call: real`, and no line names Kai, so the model is never asked.
  *
- * @title Scripted speakers join a real call as peers
+ * @title Scripted speakers join a real call as guests
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-12
  * @app storybook-react via `VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve-nodeps -- --port=9012`
  * @template Revenue call (the story's own: one meeting)
@@ -48,10 +49,15 @@ const reaches = async (page, status, timeout) => {
   }
 };
 
+/** Whether the call has been played: a replay on the same page then skips seeding it and pressing Play. */
+const played = ({ page }) =>
+  page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
+
 export const steps = [
   {
-    name: 'Prep (off camera): seed the meeting, make the two speakers peers and admit them to its space',
+    name: 'Prep (off camera): seed the meeting and start a process for each of the two speakers',
     setup: true,
+    done: played,
     run: async ({ demo, page }) => {
       await reaches(page, 'ready', 180_000);
       await demo.click({ selector: TRANSCRIPT_VIEW, hud: false });
@@ -59,8 +65,10 @@ export const steps = [
     },
   },
   {
-    name: 'Play: join the call, and the speakers join as peers',
-    narration: 'Play joins the meeting’s RealtimeKit room. Astrid and Kofi join it too, each as its own identity.',
+    name: 'Play: join the call, and the speakers join as guests',
+    done: played,
+    narration:
+      'Play joins the meeting’s RealtimeKit room. Astrid and Kofi join it too, each as a guest under its own name.',
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Join a real call', subtitle: SOURCE, position: 'top' });
       await demo.click({ selector: '[data-testid="product-demo.play"]', label: 'Play the call' });
@@ -68,7 +76,7 @@ export const steps = [
       for (const name of SPEAKERS) {
         await page.locator(CALL).getByText(name).first().waitFor({ state: 'visible', timeout: 90_000 });
       }
-      await demo.caption({ value: 'Astrid and Kofi are peers in the call', subtitle: SOURCE, position: 'top' });
+      await demo.caption({ value: 'Astrid and Kofi are guests in the call', subtitle: SOURCE, position: 'top' });
     },
   },
   {

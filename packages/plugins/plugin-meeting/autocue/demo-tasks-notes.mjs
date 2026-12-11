@@ -36,10 +36,15 @@ const SPEAKER_IN_CALL =
 const seen = (page, scope, text, timeout = 60_000) =>
   page.locator(scope).getByText(text).first().waitFor({ state: 'visible', timeout });
 
+/** Whether the call has been played: a replay on the same page then skips seeding it and pressing Play. */
+const played = ({ page }) =>
+  page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible();
+
 export const steps = [
   {
     name: 'Prep (off camera): seed Alien Labs and show the transcript',
     setup: true,
+    done: played,
     run: async ({ demo, page }) => {
       await page.locator(`${CONTROL}[data-status="ready"]`).waitFor({ state: 'visible', timeout: 180_000 });
       await demo.click({ selector: TRANSCRIPT_VIEW, hud: false });
@@ -49,6 +54,7 @@ export const steps = [
   },
   {
     name: 'Play the call',
+    done: played,
     narration:
       'A revenue review call. The meeting notes on the right are empty, and each line is transcribed on the left.',
     run: async ({ demo, page }) => {

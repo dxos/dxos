@@ -127,7 +127,12 @@ export default Capability.makeModule(
     let roomMeeting: Meeting.Meeting | undefined;
     /** The room last looked up, so a late answer for a room the call has left is dropped. */
     let watchedRoomId: string | undefined;
+    /** Set when this module ends: the room lookup is not in its scope, and may answer after the watcher is disposed. */
+    let ended = false;
     const watchMeetings = () => {
+      if (ended) {
+        return;
+      }
       agent.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
     };
     const watchRoom = () => {
@@ -158,7 +163,10 @@ export default Capability.makeModule(
     /** The meeting id last resolved from the call, so a rewrite of the same activity does not resolve it again. */
     let handledMeetingId: string | undefined;
     const unsubscribe = [
-      () => agent.dispose(),
+      () => {
+        ended = true;
+        agent.dispose();
+      },
       // Clears the timer of a turn in progress.
       () => agentStatus.reset(),
       registry.subscribe(callManager.joinedAtom, watchRoom, { immediate: true }),

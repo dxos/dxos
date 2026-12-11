@@ -12,7 +12,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 
 import {
   ProcessManager,
@@ -239,7 +239,7 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
-  it('attributes a line to the identity calls-service verified, and a guest to its label', () => {
+  test('attributes a line to the identity calls-service verified, and a guest to its label', () => {
     expect(MeetingParticipantProcess.toSender(ALICE)).toEqual({ identityDid: ALICE });
     expect(MeetingParticipantProcess.toSender(`${ALICE}/Astrid Holm`)).toEqual({ name: 'Astrid Holm' });
     expect(MeetingParticipantProcess.toSender('Astrid Holm')).toEqual({ name: 'Astrid Holm' });
@@ -254,7 +254,7 @@ describe('MeetingParticipantProcess', () => {
     expect(member.sender).toEqual({ identityDid: ALICE });
   });
 
-  it('dedupes on speaker, start and text', () => {
+  test('dedupes on speaker, start and text', () => {
     const line = segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z');
     expect(MeetingParticipantProcess.dedupeKey(line)).toBe(MeetingParticipantProcess.dedupeKey({ ...line }));
     expect(MeetingParticipantProcess.dedupeKey(line)).not.toBe(

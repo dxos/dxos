@@ -11,7 +11,7 @@ import type * as CallManager from '@dxos/plugin-calls/CallManager';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as ParticipantControl from '../../process/ParticipantControl.ts';
-import { type DemoCall } from './call.ts';
+import { type DemoCall, type Scene, stopListening } from './call.ts';
 import { NO_TRACK, makeCast } from './cast.ts';
 import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
 
@@ -57,6 +57,8 @@ export const makeRealCall = ({ callManager, processManager, calls }: RealCallOpt
   };
   const cast = makeCast({ processManager, stage, withoutTrack: 'failed' });
 
+  let listening: Scene['meeting'] | undefined;
+
   return {
     prepare: async (scene) => {
       callManager.setRoomId(Obj.getURI(scene.meeting));
@@ -76,6 +78,7 @@ export const makeRealCall = ({ callManager, processManager, calls }: RealCallOpt
         throw new Error('The room has no meeting after the join.');
       }
       log('room meeting found', { meetingId });
+      listening = meeting;
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
       );
@@ -94,6 +97,11 @@ export const makeRealCall = ({ callManager, processManager, calls }: RealCallOpt
       await cast.close();
       await callManager.leave();
       log('call closed');
+      // Last, so the media is released even when the process is slow to answer.
+      if (listening) {
+        await stopListening(processManager, listening);
+        listening = undefined;
+      }
     },
   };
 };
