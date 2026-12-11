@@ -139,6 +139,7 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
     }
     listener.process = process;
     if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+      log.warn('the new participant process refused to listen', { roomId, pid: process.pid, location });
       return false;
     }
   }

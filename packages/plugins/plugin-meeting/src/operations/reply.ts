@@ -15,7 +15,8 @@ import * as Addressing from '../process/Addressing.ts';
 const handler: Operation.WithHandler<typeof MeetingOperation.Reply> = MeetingOperation.Reply.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ meeting: meetingRef, text, replyTo }) {
-      const meeting = yield* Database.load(meetingRef).pipe(Effect.orDie);
+      // A typed failure, not a defect: the agent sees a bad `meeting` in the tool result and can retry.
+      const meeting = yield* Database.load(meetingRef);
       const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
       const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
       const started = new Date().toISOString();

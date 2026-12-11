@@ -58,7 +58,11 @@ export const initial: State = { recent: [] };
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Matches any of `names` as a whole word, case-insensitive, as the Discord intake matches the agent's name. */
+/**
+ * Matches any of `names` as a whole word, case-insensitive, as the Discord intake matches the agent's name. A known
+ * limit: it cannot tell the agent from a person of the same name, so "Kai, share your screen" to a human Kai triggers the
+ * agent, and {@link isAgentSpeaker} drops that person's lines; a model classifier is to replace it.
+ */
 export const namedClassifier = (names: readonly string[]): Classifier => {
   const patterns = names
     .filter((name) => name.length > 0)
@@ -137,6 +141,9 @@ export const PromptSourceAnnotation = Annotation.make({
   }),
 });
 
+/** A participant-controlled value in the header, without the `;`, `[` or `]` that would let it forge a header field. */
+const headerField = (value: string): string => value.replace(/[;[\]\n]/g, ' ');
+
 /** An addressed turn as the agent receives it: the shape the Discord intake sends (`AgentInput`). */
 export type AgentPrompt = {
   readonly prompt: ContentBlock.Text[];
@@ -150,7 +157,7 @@ export type AgentPrompt = {
  * recent lines when there are any, then what the speaker said; the same facts in {@link PromptSourceAnnotation} for tools.
  */
 export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
-  const where = source.name ?? 'the meeting';
+  const where = headerField(source.name ?? 'the meeting');
   const last = turn.lines[turn.lines.length - 1];
   const header = [
     `meeting ${where}`,
@@ -158,7 +165,7 @@ export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
     `meeting ${source.meeting}`,
     `call ${source.callMeetingId}`,
     `line ${last.id}`,
-    `from ${turn.speaker}`,
+    `from ${headerField(turn.speaker)}`,
     'addressed: named',
   ].join('; ');
   const prompt: ContentBlock.Text[] = [{ _tag: 'text', text: `[${header}]`, disposition: 'synthetic' }];
@@ -166,7 +173,10 @@ export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
     prompt.push({
       _tag: 'text',
       disposition: 'synthetic',
-      text: [`Recent lines in ${where}:`, ...turn.context.map((line) => `[${line.speaker}]: ${line.text}`)].join('\n'),
+      text: [
+        `Recent lines in ${where}:`,
+        ...turn.context.map((line) => `[${headerField(line.speaker)}]: ${line.text}`),
+      ].join('\n'),
     });
   }
   prompt.push({ _tag: 'text', text: turn.lines.map((line) => line.text).join(' ') });

@@ -50,14 +50,19 @@ export const ensureSession = Effect.fnUntraced(function* (meeting: Meeting.Meeti
   );
 
   const runtime = yield* Effect.context<Database.Service>();
-  const AiContext = yield* Effect.promise(aiContextRuntime);
-  const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-  yield* Effect.promise(() =>
-    binder.bind({
-      // By registry URI, so EDGE resolves the skill from the published plugin as the tab resolves it from its own.
-      skills: [Ref.fromURI(Skill.registryURI(MeetingSkill.key))],
-      objects: [Ref.make<Obj.Unknown>(meeting)],
-    }),
+  yield* Effect.gen(function* () {
+    const AiContext = yield* Effect.promise(aiContextRuntime);
+    const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
+    yield* Effect.promise(() =>
+      binder.bind({
+        // By registry URI, so EDGE resolves the skill from the published plugin as the tab resolves it from its own.
+        skills: [Ref.fromURI(Skill.registryURI(MeetingSkill.key))],
+        objects: [Ref.make<Obj.Unknown>(meeting)],
+      }),
+    );
+  }).pipe(
+    // A session found later must have its skill, so one whose binding failed is removed and the next turn makes it again.
+    Effect.onError(() => Effect.all([Database.remove(session), Database.remove(feed)], { discard: true })),
   );
   // The session's process may open it from another database (on EDGE, another function context).
   yield* Database.flush();

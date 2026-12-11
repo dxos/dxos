@@ -234,6 +234,23 @@ export const make = ({
             ),
         );
 
+        /** Hand-offs started and not yet awaited by a window's end. */
+        const inFlight = new Set<Fiber.Fiber<void>>();
+
+        /**
+         * Starts a hand-off on a fiber of its own, so ingesting the transcript never waits for the agent, and the stream
+         * fiber's interruption at a window's end cannot cut a hand-off short.
+         */
+        const startHandOff = (turn: Addressing.Turn) =>
+          Effect.forkDetach(handOff(turn)).pipe(Effect.tap((fiber) => Effect.sync(() => inFlight.add(fiber))));
+
+        /** Waits for every started hand-off: a window ends only after them, since the host may drop its invocation. */
+        const awaitHandOffs = Effect.suspend(() => {
+          const fibers = [...inFlight];
+          inFlight.clear();
+          return Fiber.awaitAll(fibers);
+        });
+
         /** Hands off the turn being collected, if any, now: its speaker went quiet, or the window is ending. */
         const flushTurn = Effect.gen(function* () {
           if (quiet !== undefined) {
@@ -244,7 +261,7 @@ export const make = ({
           const { state, flushed } = Addressing.flush(addressing);
           addressing = state;
           if (flushed) {
-            yield* handOff(flushed);
+            yield* startHandOff(flushed);
           }
         });
 
@@ -254,7 +271,7 @@ export const make = ({
             const { state, flushed } = Addressing.step(addressing, line, classify);
             addressing = state;
             if (flushed) {
-              yield* handOff(flushed);
+              yield* startHandOff(flushed);
             }
             if (quiet !== undefined) {
               yield* Fiber.interrupt(quiet);
@@ -263,12 +280,15 @@ export const make = ({
             if (addressing.turn !== undefined) {
               quiet = yield* Effect.sleep(Duration.millis(quietMs)).pipe(
                 Effect.andThen(
-                  Effect.suspend(() => {
-                    quiet = undefined;
-                    const result = Addressing.flush(addressing);
-                    addressing = result.state;
-                    return result.flushed ? handOff(result.flushed) : Effect.void;
-                  }),
+                  // Uninterruptible, so a window ending now cannot drop a turn between taking it and starting its hand-off.
+                  Effect.uninterruptible(
+                    Effect.suspend(() => {
+                      quiet = undefined;
+                      const result = Addressing.flush(addressing);
+                      addressing = result.state;
+                      return result.flushed ? startHandOff(result.flushed) : Effect.void;
+                    }),
+                  ),
                 ),
                 Effect.forkChild,
               );
@@ -380,6 +400,7 @@ export const make = ({
               yield* Fiber.interrupt(fiber);
               // Its quiet timer would die with this invocation, so a turn still open is handed off before it ends.
               yield* flushTurn;
+              yield* awaitHandOffs;
               if (stopped) {
                 yield* finish();
               } else {
@@ -389,6 +410,7 @@ export const make = ({
             }
             const { exit } = outcome.value;
             yield* flushTurn;
+            yield* awaitHandOffs;
             if (stopped || Exit.isSuccess(exit)) {
               yield* finish();
               return;
