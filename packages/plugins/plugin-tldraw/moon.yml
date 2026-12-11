@@ -12,6 +12,9 @@ tasks:
     deps:
       - ~:#prebuild
   # The stories' sketches need tldraw's fonts and icons, which storybook serves from `dist/assets`.
+  storybook:
+    deps:
+      - ~:prebuild
   test-storybook:
     deps:
       - ~:prebuild
