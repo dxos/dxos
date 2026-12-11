@@ -237,7 +237,8 @@ export const exists = (blob: Blob): Effect.Effect<boolean, never, Database.Servi
 
 /**
  * Returns a renderable URL for the blob: inline blobs resolve to a `data:` URL; external blobs
- * are resolved by the registered backend's `getUrl`, if it implements one.
+ * are resolved by the registered backend's `getUrl`, if it implements one. The URL may be a `blob:`
+ * URL shared with every other caller: never revoke it.
  *
  * @performance Async; an inline blob encodes all of its bytes into a `data:` URL (O(size)), an external one asks the
  * backend.
