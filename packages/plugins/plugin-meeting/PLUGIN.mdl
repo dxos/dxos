@@ -317,6 +317,8 @@ feat F-8: Contributed Tabs
     when: a contributed tab attaches an object
     then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
 
+  req F-8.5: The selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab.
+
   req F-8.4:
     when: an attachment is deleted
     then: its tab no longer receives it
@@ -448,13 +450,15 @@ test QA-1: Create a meeting, set it active, and generate a summary
 test QA-2: From a calendar event to a four-person meeting call, with notes taken during it
   desc: |
     The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
-    then joins its call after three colleagues have started, is greeted, they talk, and the local user
-    writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated participants
-    (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
-    local camera and microphone are a fourth video, so the test needs no camera and no EDGE. The
-    seam also carries the script's lines, which stand in for live transcription.
+    then joins its call after three colleagues have started, is greeted, and they talk. When Ben describes his sketch,
+    the local user follows him from his tile to the meeting's Whiteboard tab, watches him draw, goes back to the call,
+    and writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated
+    participants (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
+    local camera and microphone are a fourth video, so the test needs no camera. Ben is also a real peer in a second
+    browser context, invited into the space, whose identity his tile carries; the invitation, his presence and his
+    drawing travel through the dev EDGE. The seam also carries the script's lines, which stand in for live transcription.
   actors: agent
-  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, T-1]
+  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, F-8.1, F-8.3, F-8.5, T-1]
   status: passing             # 2026-12-09, recorded by autocue/four-person-call.mjs from the calendar, with face stills voiced by macOS `say` while HeyGen had no credits; outline and transcript entry on each line's speaker
   given:
     - an identity exists, with display name "Astrid Holm"
@@ -462,6 +466,8 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
     - event: its Alien Labs calendar holds "Cairn dashboard plugin: scoping", with Astrid Holm, Lucía Ferreira, Ben
       Achterberg and Tomás Vidal, and no meeting yet
     - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
+    - ben: a second identity, display name "Ben Achterberg", in its own browser context, joined to the space by an
+      invitation from its Members panel; it opens the new meeting on its Whiteboard tab, off camera, before the call
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
@@ -494,7 +500,7 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
-      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
+      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben, identityKey: $given.ben.identityKey }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
       expect: nothing visible yet — the participants appear on join
     - name: Join with camera and microphone on
       do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
@@ -523,6 +529,17 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       note: |
         Remote speaking state comes from each simulated participant's own audio, as a real
         participant's comes from their microphone; the local tile's comes from the fake microphone.
+    - name: Follow Ben to the whiteboard
+      do: As Ben starts "I sketched it as a plank…", unpin the shared screen, hover Ben's tile and click its Follow button.
+      expect: |
+        the meeting switches from its Call tab to the Whiteboard tab Ben has open, and his strokes (a frame, a line
+        across its top, table rows under it) appear there as he draws them
+    - name: Ben marks the slowest misses
+      do: Watch the whiteboard while Ben says "A red badge on any miss over a minute…".
+      expect: the ring he draws appears on the table
+    - name: Back to the call
+      do: Click the meeting's Call tab.
+      expect: the follow ends and the call's grid shows again, with all four tiles
     - name: Write the action items
       do: Open the companion's Notes tab and type the three action items Lucía names.
       expect: the notes hold "Ben: share the sketch", "Tomás: build the plank", "Lucía: check it with Okapi"
@@ -872,6 +889,22 @@ decision D-32: op:Create makes new meetings with an empty `attachments`; older m
   for: user:wittjosiah
   affects: [Meeting, F-8.3]
   why: Two peers creating the array at once would each assign it, and one assignment would win; pushing onto an array that already exists merges.
+```
+
+```mdl
+decision D-33: MeetingArticle keeps its selected tab as `MeetingView` view state under the meeting's EID, declared `follow: 'write'`, as plugin-projects keeps a project's tab; it was React state.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [F-8.5]
+  why: Following someone into a meeting should land on the tab they have open.
+```
+
+```mdl
+decision D-34: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [QA-2]
+  why: The simulated colleagues had no presence to follow; a real peer shows the follow and the whiteboard's sync as they work.
 ```
 
 ## Appendix: Extension Definitions

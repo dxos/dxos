@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { Suspense, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -12,11 +12,12 @@ import { Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { Meeting, MeetingOperation } from '#types';
+import { Meeting, MeetingOperation, MeetingView } from '#types';
 
 import { MeetingNamespace } from '../../namespace.ts';
 
@@ -40,7 +41,11 @@ export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting>
 export const MeetingArticle = ({ role, subject: meeting, attendableId }: MeetingArticleProps) => {
   const { t } = UiHooks.useTranslation(MeetingNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
-  const [selectedTab, setTab] = useState<string>('notes');
+  // The tab is view state under the meeting's EID, so a follower shows the leader's tab.
+  const viewKey = Obj.getURI(meeting);
+  const { tab: selectedTab } = useViewState(MeetingView.aspect, viewKey);
+  const { update: updateView } = useViewStateActions(MeetingView.aspect, viewKey);
+  const setTab = useCallback((tab: string) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // The Call tab is offered only when the calls plugin contributes a transport provider.
   const callAvailable = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider).length > 0;
   const builtInTabs = useMemo(
@@ -135,7 +140,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId }: Meeting
           ),
         ])
         .build(),
-    [tab, builtInTabs, objectTabs, hasSummary, handleGenerateSummary],
+    [tab, setTab, builtInTabs, objectTabs, hasSummary, handleGenerateSummary],
   );
 
   const callData = useMemo(

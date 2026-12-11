@@ -6,7 +6,9 @@
  * Alien Labs scopes the Cairn dashboard plugin on a four-person call: Astrid (the local user) finds the scoping call in
  * the Alien Labs calendar, creates its meeting and opens it from the event's heading, and joins the call after Lucía,
  * Ben and Tomás have started. She waves and is greeted; the meeting opens beside the call, Lucía shares the cache hit
- * rate sheet, which Astrid maximizes, and Astrid writes the action items into the meeting notes.
+ * rate sheet, which Astrid maximizes. When Ben says he sketched the plank, Astrid follows him from his tile: her meeting
+ * switches to the Whiteboard tab he has open, and his sketch appears there as he draws it. She goes back to the call,
+ * and writes the action items into the meeting notes.
  *
  * @title From a calendar event to a four-person call
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-2
@@ -14,7 +16,9 @@
  *   `DX_ENVIRONMENT=dev DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
  *
  * The colleagues are plugin-calls' simulated participants and Astrid's camera and microphone are a video too, so
- * the take needs no camera and no EDGE. `README.md` beside this file covers making the tracks, recording this take
+ * the take needs no camera. Ben is also a real peer, in a second browser context off camera: he joins the space by
+ * invitation, and his video tile carries his identity, so Astrid can follow him. The invitation, his presence and his
+ * drawing travel through the dev EDGE. `README.md` beside this file covers making the tracks, recording this take
  * (light, no captions, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under it.
  */
 
@@ -43,6 +47,8 @@ const DEBUG = 'org.dxos.plugin.debug';
 const INBOX = 'org.dxos.plugin.inbox';
 const MEETINGS = 'org.dxos.plugin.meeting';
 const PLUGINS = [CALLS, DEBUG, INBOX, MEETINGS];
+/** The colleague who is also a real peer, whom Astrid follows to the whiteboard. */
+const LEADER = 'ben';
 const SIDEBAR = '[data-testid="deck.sidebar"]';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
@@ -53,6 +59,15 @@ const EVENT_MEETING = `${COMPANION} button[aria-label="${EVENT}"]:has([data-icon
 const SCREENSHARE_EXPAND = `${PLANK} .dx-expand:has([data-icon="ph--broadcast--regular"]) button[aria-label="Pin video"]`;
 /** Seconds the shared screen shows in the grid before it is maximized. */
 const SCREENSHARE_SETTLE = 1.5;
+/** A participant's tile in the call grid, by display name. */
+const tile = (name) => `${PLANK} .dx-expand:has-text("${name}")`;
+const FOLLOW = '[data-testid="call.participant.follow"]';
+/** The meeting toolbar's tabs, by label. */
+const TAB = (label) => `${PLANK} button[aria-label="${label}"]`;
+/** The tldraw canvas in a plank. */
+const WHITEBOARD = `${PLANK} .tl-container`;
+/** Seconds into the line that Ben sketches on, before Astrid follows him. */
+const FOLLOW_AT = 0.4;
 
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_500;
@@ -83,8 +98,189 @@ const findMeeting = (page) =>
     [state.spaceId, EVENT],
   );
 
+/**
+ * The conversation's follow, as timed events: on Ben's first line Astrid follows him from his tile and he sketches the
+ * plank; on his second he rings the slowest miss; after it she clicks the Call tab, which ends the follow.
+ */
+const follow = (demo, page, spoken, hold) => {
+  const [sketchLine, badgeLine] = TIMELINE.lines.filter(({ speaker }) => speaker === LEADER);
+  const name = CONVERSATION.participants[LEADER].name;
+  const keepCaption = async (until) => {
+    if (spoken()) {
+      await hold(spoken(), until);
+    }
+  };
+  return [
+    {
+      at: sketchLine.start + FOLLOW_AT,
+      run: async (until) => {
+        // The maximized screen hides the other tiles; unpinning it shows the grid again.
+        const unpin = page.locator(`${PLANK} button[aria-label="Unpin video"]`).first();
+        if (await appears(unpin, 500)) {
+          await demo.click({ selector: `${PLANK} button[aria-label="Unpin video"]`, label: 'Unpin' });
+        }
+        await demo.hover({ selector: tile(name), label: name });
+        await demo.click({ selector: `${tile(name)} ${FOLLOW}`, label: 'Follow' });
+        await page.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 15_000 });
+        state.drawing = sketch(SKETCH.plank);
+        await keepCaption(until);
+      },
+    },
+    {
+      at: badgeLine.start + 0.5,
+      run: async (until) => {
+        await state.drawing;
+        state.drawing = sketch(SKETCH.badge);
+        await keepCaption(until);
+      },
+    },
+    {
+      at: badgeLine.end + 0.4,
+      run: async (until) => {
+        await state.drawing;
+        await demo.click({ selector: TAB('Call'), label: 'Call' });
+        await keepCaption(until);
+      },
+    },
+  ];
+};
+
 /** The space, the meeting and the media sources, recorded by the steps for the later ones. */
 const state = {};
+
+/**
+ * Ben's sketch of the plank, in fractions of his canvas: a frame, a hit-rate line across its top, table rows under
+ * it, and (`badge`) the ring he adds when the slowest misses come up.
+ */
+const SKETCH = {
+  plank: [
+    [
+      [0.12, 0.14],
+      [0.88, 0.14],
+      [0.88, 0.86],
+      [0.12, 0.86],
+      [0.12, 0.14],
+    ],
+    [
+      [0.16, 0.42],
+      [0.28, 0.3],
+      [0.4, 0.36],
+      [0.52, 0.22],
+      [0.64, 0.28],
+      [0.76, 0.2],
+      [0.84, 0.24],
+    ],
+    [
+      [0.12, 0.5],
+      [0.88, 0.5],
+    ],
+    [
+      [0.16, 0.6],
+      [0.84, 0.6],
+    ],
+    [
+      [0.16, 0.7],
+      [0.84, 0.7],
+    ],
+    [
+      [0.16, 0.8],
+      [0.84, 0.8],
+    ],
+  ],
+  badge: [
+    Array.from({ length: 13 }, (_, step) => {
+      const angle = (step / 12) * 2 * Math.PI;
+      return [0.78 + 0.04 * Math.cos(angle), 0.65 + 0.05 * Math.sin(angle)];
+    }),
+  ],
+};
+
+/** Ben draws `strokes` with tldraw's draw tool, a beat apart, in his off-camera page. */
+const sketch = async (strokes) => {
+  const { page } = state.ben;
+  const box = await page.locator(WHITEBOARD).first().boundingBox();
+  const at = ([x, y]) => [box.x + x * box.width, box.y + y * box.height];
+  for (const stroke of strokes) {
+    await page.mouse.move(...at(stroke[0]));
+    await page.mouse.down();
+    for (const point of stroke.slice(1)) {
+      await page.mouse.move(...at(point), { steps: 8 });
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+  }
+};
+
+/** The second peer: an isolated browser context, so its own identity, with the same plugins and a display name. */
+const bootBen = async (page) => {
+  const context = await page
+    .context()
+    .browser()
+    .newContext({ viewport: { width: 1280, height: 900 } });
+  const ben = await context.newPage();
+  await ben.goto(new URL(page.url()).origin, { timeout: 120_000 });
+  await ben.locator(PLANK).first().waitFor({ state: 'visible', timeout: 180_000 });
+  await ben.evaluate((ids) => composer.invoke('org.dxos.operation.registry.enablePlugins', { ids }), PLUGINS);
+  await waitForPage(
+    ben,
+    (ids) => composer.plugins().filter((plugin) => ids.includes(plugin.id) && plugin.enabled).length === ids.length,
+    PLUGINS,
+  );
+  await ben.evaluate(
+    (displayName) => composer.invoke('org.dxos.operation.client.updateProfile', { displayName }),
+    CONVERSATION.participants[LEADER].name,
+  );
+  // The page's identity key is a plain message, `{ data }`, rather than a PublicKey.
+  const identityKey = await ben.evaluate(() =>
+    Array.from(dxos.client.halo.identity.get().identityKey.data, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  );
+  return { context, page: ben, identityKey };
+};
+
+/** Astrid invites Ben into the space from its Members panel, which logs the code; Ben joins with it and its PIN. */
+const inviteBen = async (page) => {
+  const { page: ben } = state.ben;
+  const logged = new Promise((resolve) => {
+    const listener = (message) => {
+      const match = message.text().match(/\{"invitationCode".*?\}/);
+      if (match) {
+        page.off('console', listener);
+        resolve(JSON.parse(match[0]));
+      }
+    };
+    page.on('console', listener);
+  });
+  await page.evaluate(
+    (spaceId) => composer.invoke('org.dxos.operation.space.openMembers', { space: dxos.client.spaces.get(spaceId) }),
+    state.spaceId,
+  );
+  await page.getByTestId('membersContainer.createInvitation.more').click();
+  await page.getByTestId('membersContainer.inviteOne').click();
+  await page.getByTestId('membersContainer.createInvitation').click();
+  const { invitationCode, authCode } = await logged;
+
+  await ben.getByTestId('spacePlugin.addSpace').click();
+  await ben.getByTestId('spacePlugin.joinSpace').click();
+  await ben.getByTestId('space-invitation-input').fill(invitationCode);
+  await ben.keyboard.press('Enter');
+  const pin = ben.locator("[data-testid='space-auth-code-input']:visible");
+  await pin.waitFor({ timeout: 60_000 });
+  await pin.locator('input').first().click();
+  await ben.keyboard.type(authCode, { delay: 50 });
+  await ben.getByTestId('space-invitation-authenticator-next').click();
+  await waitForPage(
+    ben,
+    (spaceId) => {
+      try {
+        return dxos.client.spaces.get(spaceId)?.properties?.name !== undefined;
+      } catch {
+        return false;
+      }
+    },
+    state.spaceId,
+    120_000,
+  );
+};
 
 export const steps = [
   {
@@ -182,6 +378,9 @@ export const steps = [
         TEMPLATE,
       );
 
+      state.ben = await bootBen(page);
+      await inviteBen(page);
+
       await page.evaluate(
         (spaceId) => composer.invoke('org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` }),
         state.spaceId,
@@ -251,6 +450,7 @@ export const steps = [
       await caption(demo, "The event's heading now links to its meeting");
       await demo.click({ selector: EVENT_MEETING, label: 'Meeting' });
       await page.locator(`${PLANK} button[aria-label="Call"]`).first().waitFor({ state: 'visible', timeout: 30_000 });
+      state.meetingPath = await page.locator(PLANK).first().getAttribute('data-attendable-id');
       await page.waitForTimeout(BEAT);
       // The companion falls back to the assistant; the meeting takes it over once the call is joined.
       if (await appears(page.locator('role=button[name="Close companion"]').first(), 2_000)) {
@@ -262,6 +462,16 @@ export const steps = [
     name: 'Fill the call',
     run: async ({ demo, page }) => {
       state.meetingId ??= await findMeeting(page);
+      // Off camera, Ben opens the meeting on its Whiteboard tab, ready to sketch.
+      const { page: ben } = state.ben;
+      await ben.evaluate(
+        ([path, spaceId]) =>
+          composer.invoke('org.dxos.operation.appToolkit.open', { subject: [path], workspace: `root/${spaceId}` }),
+        [state.meetingPath, state.spaceId],
+      );
+      await ben.locator(TAB('Whiteboard')).first().click({ timeout: 60_000 });
+      await ben.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 30_000 });
+      await ben.locator(`${PLANK} [data-testid="tools.draw"]`).first().click();
       // The active meeting receives the simulated transcript.
       await page.evaluate(
         async ([spaceId, meetingId]) => {
@@ -277,6 +487,7 @@ export const steps = [
           participants: COLLEAGUES.map((id) => ({
             name: CONVERSATION.participants[id].name,
             src: state.sources[id],
+            ...(id === LEADER ? { identityKey: state.ben.identityKey } : {}),
             ...(state.screens[id] ? { screenshare: state.screens[id] } : {}),
           })),
           transcript: TIMELINE.lines.map(({ speaker, start, text }) => ({
@@ -320,7 +531,7 @@ export const steps = [
   {
     name: 'The conversation runs',
     narration:
-      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the cache hit rate sheet.',
+      'They talk it through. Whoever is speaking is outlined, the transcript fills in beside the call, and Lucía shares the cache hit rate sheet. When Ben describes his sketch, Astrid follows him from his tile to the whiteboard, where he draws it, then goes back to the call.',
     run: async ({ demo, page }) => {
       // Each line is captioned as it is spoken, and each shared screen maximized once it appears, from the timeline
       // the tracks were cut to.
@@ -349,6 +560,7 @@ export const steps = [
             }
           },
         })),
+        ...follow(demo, page, () => spoken, hold),
       ].sort((a, b) => a.at - b.at);
       for (const [index, event] of events.entries()) {
         const wait = at(event.at) - Date.now();
@@ -362,6 +574,7 @@ export const steps = [
         await page.waitForTimeout(wait);
       }
       await demo.clearCaption();
+      await state.drawing;
     },
   },
   {
@@ -371,6 +584,11 @@ export const steps = [
       await caption(demo, 'Astrid writes the action items into the meeting notes', 'QA-2 step 5');
       // The caption banner is pinned over the bottom of the page, where the editor's last line sits.
       await demo.clearCaption();
+      // Following Ben showed his deck, which has no meeting companion; the call's own is opened again.
+      if (!(await appears(page.locator(`${COMPANION} button[aria-label="Notes"]`).first(), 1_000))) {
+        await demo.click({ selector: 'button[aria-label="Open companion side-by-side"]', label: 'Companion' });
+        await demo.click({ selector: '[data-testid="deck.companion.tab.meeting"]', label: 'Meeting' });
+      }
       // Notes open in the companion, so the call stays on screen beside them.
       await demo.click({ selector: `${COMPANION} button[aria-label="Notes"]`, label: 'Notes' });
       // The transcript tab keeps its own editor mounted but hidden.

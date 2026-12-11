@@ -545,6 +545,8 @@ feat F-3: Participant Grid
     then: an icon-only toolbar at the tile's top left offers Go to and Follow, which invoke
           op:SpaceOperation.NavigateToPeer and op:SpaceOperation.StartFollowingPeer with the call's space and the
           participant's identity key; self, screenshare and the agent's tiles have none
+  req F-3.5: A simulated participant (`SetSimulatedParticipants`) may name the identity key of a real peer it stands in
+             for, and its tile then carries that key, with the toolbar of [F-3.4].
 ```
 
 ```mdl
@@ -1118,6 +1120,15 @@ decision D-24: A tile carries its participant's hex identity key, decoded from t
   by: user:wittjosiah
   affects: [F-3.4]
   why: Tiles were keyed only by device, which presence does not know; presence and follow are keyed by identity.
+```
+
+```mdl
+decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per participant, which the tile carries, so a recorded take can pair a simulated video with a real peer in the space and follow them from the tile.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-3.5]
+  why: plugin-meeting's QA-2 follows Ben from his tile; his video is simulated, but his presence is a real second session.
 ```
 
 ## Appendix: Extension Definitions
