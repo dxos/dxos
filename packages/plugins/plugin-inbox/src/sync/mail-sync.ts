@@ -722,8 +722,7 @@ export const runMailSync = (
       syncBackDays: targetOptions.syncBackDays,
       filter: targetOptions.filter,
     };
-    const storedBacklog =
-      windows.backward && !backfillHeld ? Cursor.readBacklog(binding, backlogScope) : undefined;
+    const storedBacklog = windows.backward && !backfillHeld ? Cursor.readBacklog(binding, backlogScope) : undefined;
     if (storedBacklog !== undefined) {
       backlog = storedBacklog;
       estimated += storedBacklog;
