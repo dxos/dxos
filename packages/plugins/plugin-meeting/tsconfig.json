@@ -38,6 +38,12 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/ai"
+    },
+    {
+      "path": "../../core/compute/assistant"
+    },
+    {
       "path": "../../core/compute/compute"
     },
     {
@@ -101,22 +107,52 @@
       "path": "../../ui/ui-theme"
     },
     {
+      "path": "../plugin-assistant"
+    },
+    {
+      "path": "../plugin-attention"
+    },
+    {
       "path": "../plugin-calls"
+    },
+    {
+      "path": "../plugin-canvas"
     },
     {
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-connector"
+    },
+    {
+      "path": "../plugin-crm"
+    },
+    {
       "path": "../plugin-debug"
+    },
+    {
+      "path": "../plugin-deck"
+    },
+    {
+      "path": "../plugin-graph"
     },
     {
       "path": "../plugin-inbox"
     },
     {
+      "path": "../plugin-kanban"
+    },
+    {
       "path": "../plugin-markdown"
     },
     {
+      "path": "../plugin-navtree"
+    },
+    {
       "path": "../plugin-preview"
+    },
+    {
+      "path": "../plugin-projects"
     },
     {
       "path": "../plugin-routine"
@@ -125,10 +161,28 @@
       "path": "../plugin-script"
     },
     {
+      "path": "../plugin-settings"
+    },
+    {
+      "path": "../plugin-sheet"
+    },
+    {
       "path": "../plugin-space"
     },
     {
+      "path": "../plugin-table"
+    },
+    {
+      "path": "../plugin-tasks"
+    },
+    {
       "path": "../plugin-testing"
+    },
+    {
+      "path": "../plugin-theme"
+    },
+    {
+      "path": "../plugin-thread"
     },
     {
       "path": "../plugin-transcription"
