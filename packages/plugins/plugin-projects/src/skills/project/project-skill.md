@@ -134,7 +134,7 @@ a value that already starts with `echo:`; that produces `echo:///echo://…`, wh
   a task with `tasks-move`; move it, with its sub-tasks, to another project with `tasks-move-to-set`
   (the target project's `taskSet`). Never edit a task set's `tasks` array by hand. Create every task
   with `tasks-create`: one made with `space-add-object` is in the space but in no task set, so no task
-  list shows it and it cannot be delegated.
+  list or milestone shows it.
   Task `status` is `backlog`|`todo`|`started`|`review`|`blocked`|`done`|`failed`|`cancelled`|`duplicate`. Every project owns a task set
   from creation, so `projects-get` showing none means something is wrong — say so rather than
   recording tasks somewhere else, and do **not** claim a task was recorded.

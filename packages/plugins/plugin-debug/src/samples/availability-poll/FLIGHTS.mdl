@@ -90,7 +90,7 @@ feat F-1: Trip
 feat F-2: Offer search
   desc: The Worker asks Duffel for flights and keeps only those within the limits.
 
-  req F-2.1: `POST /api/polls/:id/offers/:name` creates a Duffel offer request (`POST /air/offer_requests?return_offers=true`, `Duffel-Version: v2`) with one slice from the traveler's origin to the destination for each date in the window, one adult passenger, the trip's cabin and `max_connections`.
+  req F-2.1: `POST /api/polls/:id/offers/:name` creates one Duffel offer request (`POST /air/offer_requests?return_offers=true`, `Duffel-Version: v2`) for each date in the window, each with a single slice from the traveler's origin to the destination on that date, one adult passenger, the trip's cabin and `max_connections`, and merges their offers; a one-day window makes one request.
   req F-2.2: An offer is kept when its price is within `maxPrice`, and when it lands at least `arriveBefore` minutes before the best slot's start (com.example.availability-poll#F-3.2); Duffel's `arriving_at` is local to the airport, so it is read in the destination's `time_zone`.
   req F-2.3: The Duffel access token is the Worker secret `DUFFEL_ACCESS_TOKEN`; it never reaches the browser, and with no secret set the endpoint answers 503.
   req F-2.4: Offers are cached in the poll's Durable Object for 15 minutes, and an offer past its `expires_at` is never shown.
@@ -178,6 +178,7 @@ ext feat
   uri: org.dxos.mdl.feat@1.1
   desc: A named feature grouping one or more requirements.
   role: anchor
+  inline-prose: true
   label: F
   icon: ph--star--regular
   hue: emerald

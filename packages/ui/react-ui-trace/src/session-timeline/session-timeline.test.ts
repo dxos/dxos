@@ -314,6 +314,40 @@ describe('buildSessionTimeline', () => {
   );
 
   it.effect(
+    "a task joining a session's later request is not credited with the earlier one",
+    Effect.fnUntraced(function* ({ expect }) {
+      const done = Task.make({ title: 'Done', status: 'done' });
+      const joined = Task.make({ title: 'Joined', status: 'started' });
+      const chat = makeChat('Joined', [done, joined]);
+      yield* TestTraceService.withMeta(
+        { pid: 'agent', conversation: chat.feed },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 1.
+          yield* toolCall('Earlier work'); // 2.
+          yield* Trace.write(Trace.AgentRequestEnd, { status: 'success' }); // 3.
+          yield* Trace.write(Trace.AgentRequestBegin, {}); // 4.
+          yield* toolCall('Joined work'); // 5.
+        }),
+      );
+
+      const messages = yield* TestTraceService.messages;
+      const timeline = buildSessionTimeline({
+        traceMessages: messages,
+        sessions: [chat.session],
+        tasks: [done, joined],
+        // Started by its delegation between the two requests.
+        taskStatusChanges: new Map([[joined.id, [{ timestamp: 3, status: 'started', previousStatus: 'todo' }]]]),
+        now: 20,
+      });
+      const lane = timeline.lanes.find((candidate) => candidate.id === `task:${joined.id}`);
+      expect(lane).toMatchObject({ start: 3, end: undefined });
+      const lanesByLabel = new Map(timeline.markers.map((marker) => [marker.label, marker.laneId]));
+      expect(lanesByLabel.get('Earlier work')).not.toBe(lane?.id);
+      expect(lanesByLabel.get('Joined work')).toBe(lane?.id);
+    }, Effect.provide(TestTraceService.layer)),
+  );
+
+  it.effect(
     'a task belonging to no lane on this chart cuts nothing',
     Effect.fnUntraced(function* ({ expect }) {
       const mine = Task.make({ title: 'Mine', status: 'done' });

@@ -179,13 +179,14 @@ interface TaskSegment {
  * arriving while other work is open leaves that work alone rather than overlapping it.
  *
  * While the run is live, `inFlight` names the task that stretch will close on, and holds it open from
- * the last boundary, so its work is drawn as it happens rather than once the task closes.
+ * the last boundary, so its work is drawn as it happens rather than once the task closes; never from
+ * before `after`, so a task that joined the session later is not credited with its earlier requests.
  */
 const buildTaskSegments = (
   events: readonly Trace.FlatEvent[],
   sessionStart: number | undefined,
   taskIds: ReadonlySet<string>,
-  inFlight?: string,
+  inFlight?: { taskId: string; after: number },
 ): TaskSegment[] => {
   const segments: TaskSegment[] = [];
   const open = new Map<string, TaskSegment>();
@@ -222,7 +223,11 @@ const buildTaskSegments = (
     }
   }
   if (inFlight !== undefined && open.size === 0 && boundary !== undefined) {
-    segments.push({ taskId: inFlight, laneId: taskLaneId(inFlight), start: boundary });
+    segments.push({
+      taskId: inFlight.taskId,
+      laneId: taskLaneId(inFlight.taskId),
+      start: Math.max(boundary, inFlight.after),
+    });
   }
   return segments;
 };
@@ -513,8 +518,9 @@ export const buildSessionTimeline = ({
           !(event.meta.pid !== undefined && subAgentPids.has(event.meta.pid))),
     );
     // Delegation starts every task it hands over and the agent works its checklist in order, so in a
-    // live run the first task still started, and not yet cut, is the one being worked.
-    const inFlight = open
+    // live run the first task still started, and not yet cut, is the one being worked: since the
+    // request in flight began, and not before the task itself was first started.
+    const inFlightTask = open
       ? chatTasks.find(
           (task) =>
             task.status === 'started' &&
@@ -523,8 +529,15 @@ export const buildSessionTimeline = ({
                 event.type === Trace.TaskStatusChanged.key &&
                 decode(Trace.TaskStatusChanged.schema, event.data)?.taskId === task.id,
             ),
-        )?.id
+        )
       : undefined;
+    const inFlight = inFlightTask && {
+      taskId: inFlightTask.id,
+      after: Math.max(
+        begins.at(-1)?.timestamp ?? -Infinity,
+        historySpan(taskStatusChanges?.get(inFlightTask.id) ?? [])?.start ?? -Infinity,
+      ),
+    };
     const segments = buildTaskSegments(ownEvents, begins[0]?.timestamp, chatTaskIds, inFlight);
     segmentsBySession.set(laneId, segments);
     for (const segment of segments) {

@@ -31,8 +31,13 @@ A slot plan is dates and hours on the organizer's wall clock. For each date and 
 time in the poll's zone is that date and hour:
 
 1. Guess the instant as if the zone were UTC.
-2. Ask \`Intl.DateTimeFormat\` with \`timeZone\` what local time that guess is, and take the difference as the offset.
-3. Subtract the offset and check again. Two rounds settle every real zone.
+2. Find the zone's offset a day before the guess and a day after it: ask \`Intl.DateTimeFormat\` with \`timeZone\`
+   what local time each is, and take the difference. Across a clock change these are its two offsets; elsewhere they
+   are one.
+3. Subtract each offset from the guess, and keep each result whose local time is exactly the planned date and hour.
+4. Keep none, and the hour was skipped: make no slot. Keep two, and the hour repeats: take the earlier.
+
+Settling on one offset by asking again is not enough: in the hour that repeats it can land on the second occurrence.
 
 The offset is found for each slot on its own date. A poll that applies one offset to all its slots is right until
 the first clock change inside it, and then every later slot is an hour out.
@@ -107,9 +112,11 @@ are.
 
 ## The request
 
-One offer request per traveler: \`POST https://api.duffel.com/air/offer_requests?return_offers=true\`, with
-\`Duffel-Version: v2\` and the token as a bearer. One slice per departure date in the trip's window, one adult, the
-trip's cabin class and \`max_connections\`. Duffel answers with offers inline.
+One offer request per traveler and departure date in the trip's window:
+\`POST https://api.duffel.com/air/offer_requests?return_offers=true\`, with \`Duffel-Version: v2\` and the token as a
+bearer, one slice from the traveler's origin on that date, one adult, the trip's cabin class and \`max_connections\`.
+Duffel answers with offers inline, and the Worker merges the requests' offers. Several slices in one request are the
+legs of one journey, not alternative dates.
 
 ## The limits
 

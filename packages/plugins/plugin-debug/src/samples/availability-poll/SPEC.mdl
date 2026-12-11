@@ -9,7 +9,13 @@ link; each person who opens it gives their name and marks the slots they are fre
 people overlap and names the best slot. Each poll lives in a Durable Object of its own. The pages are a React app
 bundled by Vite into the Worker's static assets; from M-2 they are built from DXOS UI components, `@dxos/react-ui` on
 the `@dxos/ui-theme` theme. The work ships in four milestones: the core poll on plain pages, then the page design, then
-time zones and daylight-saving time, then flight options, which `FLIGHTS.mdl` specifies.
+time zones and daylight-saving time, then flight options, which [Flight options](com.example.availability-poll.flights) specifies.
+
+## Dependencies
+
+```mdl
+uses com.example.availability-poll.flights: The flight options M-4 builds, specified there rather than restated as F-8's requirements.
+```
 
 ## Extensions
 
@@ -40,7 +46,7 @@ type Respondent
   desc: Someone who has marked their availability on the poll.
   fields:
     name: string           # unique within the poll, as they typed it
-    zone?: string          # IANA zone, set with their marks (M-2)
+    zone?: string          # IANA zone, set with their marks (M-3)
 ```
 
 ```mdl
@@ -49,7 +55,7 @@ type Poll
   fields:
     id: string             # the Durable Object id, hex
     title: string
-    zone: string           # the organizer's IANA zone; `UTC` until M-2
+    zone: string           # the organizer's IANA zone; `UTC` until M-3
     slots: Slot[]
     respondents: Respondent[]   # in the order they first saved
     best?: string          # id of the best slot; absent while nobody has marked
@@ -61,13 +67,13 @@ type NewPoll
   fields:
     title: string
     zone?: string          # IANA zone; defaults to `UTC`
-    slots: string[] | SlotPlan   # UTC instants, or (M-2) a plan in `zone`
+    slots: string[] | SlotPlan   # UTC instants, or (M-3) a plan in `zone`
     minutes: number        # length of every slot, 15 to 240
 ```
 
 ```mdl
 type SlotPlan
-  desc: Slots by the organizer's wall clock (M-2).
+  desc: Slots by the organizer's wall clock (M-3).
   fields:
     dates: string[]        # local dates, YYYY-MM-DD
     hours: number[]        # local start hours, 0 to 23
@@ -75,7 +81,7 @@ type SlotPlan
 
 ```mdl
 type LocalRange
-  desc: A free stretch in a respondent's own zone (M-2).
+  desc: A free stretch in a respondent's own zone (M-3).
   fields:
     date: string           # local date, YYYY-MM-DD
     from: string           # HH:MM, inclusive
@@ -174,7 +180,7 @@ feat F-7: Daylight-saving time
 feat F-8: Flight options
   desc: Flights overlaid on the poll for respondents who travel to it. Left for the reader to build.
 
-  req F-8.1: A poll can carry a trip, search flights for it under the poll's limits and let each traveler pick one, as `FLIGHTS.mdl` specifies.
+  req F-8.1: A poll can carry a trip, search flights for it under the poll's limits and let each traveler pick one, as [Flight options](com.example.availability-poll.flights) specifies.
 ```
 
 ## Milestones
@@ -186,7 +192,7 @@ The work ships in this order; each milestone is done when its scenario passes on
 | M-1: Core poll                           | Create a poll, mark availability, see the heat map and the best slot, one Durable Object per poll, on plain pages. Every time is UTC. | F-1, F-2, F-3 | T-1 passes, then the Worker is deployed.                             |
 | M-2: Page design                         | Both pages laid out to the Interface rules: cards, a slot picker, two grids side by side, the best slot and the respondents.          | F-4, F-5      | T-2 passes, then the Worker is deployed.                             |
 | M-3: Time zones and daylight-saving time | Plan by the organizer's wall clock, mark and read by each respondent's, across a clock change.                                        | F-6, F-7      | T-3 passes, then the Worker is deployed.                             |
-| M-4: Flight options                      | Search Duffel for flights to the meeting under the poll's limits and let travelers pick. Not started.                                 | F-8           | Every scenario in `FLIGHTS.mdl` passes, then the Worker is deployed. |
+| M-4: Flight options                      | Search Duffel for flights to the meeting under the poll's limits and let travelers pick. Not started.                                 | F-8           | Every scenario in [Flight options](com.example.availability-poll.flights) passes, then the Worker is deployed. |
 
 ## Acceptance
 
@@ -320,6 +326,7 @@ ext feat
   uri: org.dxos.mdl.feat@1.1
   desc: A named feature grouping one or more requirements.
   role: anchor
+  inline-prose: true
   label: F
   icon: ph--star--regular
   hue: emerald

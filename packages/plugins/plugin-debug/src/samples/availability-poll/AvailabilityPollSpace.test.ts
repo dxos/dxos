@@ -28,36 +28,6 @@ type Archived = {
   '@meta'?: { keys?: Array<{ source: string; id: string }> };
 };
 
-const ref = (entity: Archived | undefined) => `echo:///${entity?.id}`;
-
-/** A spec text's `feat` blocks in order, with the lines these checks read. */
-const featsOf = (text: string) =>
-  text
-    .split(/^(?=feat F-)/m)
-    .slice(1)
-    .map((block) => ({
-      key: block.match(/^feat (F-\d+):/)![1],
-      title: block.match(/^feat F-\d+: (.*)$/m)![1],
-      status: block.match(/^ {2}status: (.*)$/m)?.[1],
-      depends: block.match(/^ {2}depends: \[(.*)\]$/m)?.[1].split(', ') ?? [],
-      spec: block.match(/^ {2}spec: (.*)$/m)?.[1],
-      requirements: block.match(/^ {2}req F-/gm)?.length ?? 0,
-    }));
-
-const load = async () => {
-  const { json } = await EffectEx.runPromise(buildArchive(AvailabilityPollSpace.make()));
-  const objects: Archived[] = JSON.parse(json).objects;
-  const ofType = (typename: string) => objects.filter((object) => object['@type']?.includes(typename));
-  const byRef = (target: { '/': string } | undefined) => objects.find((object) => ref(object) === target?.['/']);
-  const textOf = (spec: Archived | undefined) => {
-    const content = spec?.content;
-    return String(typeof content === 'object' ? byRef(content)?.content : content);
-  };
-  const [project] = ofType('type.project:');
-  const [map, flights] = (project.specs ?? []).map((target) => byRef(target));
-  return { json, objects, ofType, byRef, textOf, project, map, flights };
-};
-
 /**
  * Built on demand rather than committed, so this asserts the shape in place of a fixture: if a schema it seeds changes
  * incompatibly, the build fails here.
@@ -210,3 +180,33 @@ describe('Availability Poll template', () => {
     },
   );
 });
+
+const ref = (entity: Archived | undefined) => `echo:///${entity?.id}`;
+
+/** A spec text's `feat` blocks in order, with the lines these checks read. */
+const featsOf = (text: string) =>
+  text
+    .split(/^(?=feat F-)/m)
+    .slice(1)
+    .map((block) => ({
+      key: block.match(/^feat (F-\d+):/)![1],
+      title: block.match(/^feat F-\d+: (.*)$/m)![1],
+      status: block.match(/^ {2}status: (.*)$/m)?.[1],
+      depends: block.match(/^ {2}depends: \[(.*)\]$/m)?.[1].split(', ') ?? [],
+      spec: block.match(/^ {2}spec: (.*)$/m)?.[1],
+      requirements: block.match(/^ {2}req F-/gm)?.length ?? 0,
+    }));
+
+const load = async () => {
+  const { json } = await EffectEx.runPromise(buildArchive(AvailabilityPollSpace.make()));
+  const objects: Archived[] = JSON.parse(json).objects;
+  const ofType = (typename: string) => objects.filter((object) => object['@type']?.includes(typename));
+  const byRef = (target: { '/': string } | undefined) => objects.find((object) => ref(object) === target?.['/']);
+  const textOf = (spec: Archived | undefined) => {
+    const content = spec?.content;
+    return String(typeof content === 'object' ? byRef(content)?.content : content);
+  };
+  const [project] = ofType('type.project:');
+  const [map, flights] = (project.specs ?? []).map((target) => byRef(target));
+  return { json, objects, ofType, byRef, textOf, project, map, flights };
+};

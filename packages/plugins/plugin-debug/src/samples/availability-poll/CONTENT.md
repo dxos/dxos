@@ -1,6 +1,6 @@
 # Availability Poll
 
-A reader has a finished spec for a When2meet-style poll that runs as a Cloudflare Worker, one Durable Object per poll, its pages built from DXOS UI components, and nothing else: no milestones, no tasks, no code. The spec stages the work in three milestones (the core poll, time zones and daylight-saving time, and flight options from Duffel), the feature map holds one card per feature, and three design docs and two drawings explain the parts. The reader asks the agent to plan a milestone from the spec, delegates the tasks it files, watches the work on the Gantt chart and the cards turn operational, then changes a requirement and watches its card fail and recover. Flight options stay planned for the reader to build.
+A reader has a finished spec for a When2meet-style poll that runs as a Cloudflare Worker, one Durable Object per poll, its pages built from DXOS UI components, and nothing else: no milestones, no tasks, no code. The spec stages the work in four milestones (the core poll on plain pages, the page design, time zones and daylight-saving time, and flight options from Duffel), the feature map holds one card per feature, and three design docs and two drawings explain the parts. The reader asks the agent to plan a milestone from the spec, delegates the tasks it files, watches the work on the Gantt chart and the cards turn operational, then changes a requirement and watches its card fail and recover. Flight options stay planned for the reader to build.
 
 - `Code`: `spec.ts`, `features.ts`, `project.ts`, `docs.ts`, `diagrams.ts`, `SPEC.mdl`, `FLIGHTS.mdl`, `diagrams/*.dx` (compiled to `diagrams/compiled.json`); template `AvailabilityPollSpace.ts`.
 - `Requires`: none.
@@ -40,7 +40,7 @@ A reader has a finished spec for a When2meet-style poll that runs as a Cloudflar
 
 - 1 `TaskSet.TaskSet` "Availability Poll", empty: no `Milestone.Milestone` and no `Task.Task`.
 - 1 `Project.Project` "Availability Poll", `active` → the task set (`taskSet`), → its instructions (`instructions`), → the poll spec and the flights spec (`specs`), and → the 3 documents and 2 drawings below (`artifacts`), in that order.
-- 1 `Instructions.Instructions` binding the Markdown and Drawing skills and → the task set (`objects`), carrying how to plan a milestone from the spec (one milestone per row of the Milestones table, one task per feature and a check task), the build recipe (one sandbox with its own git and no repository, the image's wrangler, `wrangler deploy --temporary` with a SQLite Durable Object migration), how to check each task and scenario on `wrangler dev` in the sandbox and deploy once the scenario passes, and when a feature is `prototype`, `operational` or `failing`.
+- 1 `Instructions.Instructions` binding the feature map, Markdown, Project, Sandbox and spec review skills and → the task set (`objects`), carrying how to plan a milestone from the spec (one milestone per row of the Milestones table, one task per feature and a check task), the build recipe (one sandbox with its own git and no repository, the image's wrangler, `wrangler deploy --temporary` with a SQLite Durable Object migration), how to check each task and scenario on `wrangler dev` in the sandbox and deploy once the scenario passes, and when a feature is `prototype`, `operational` or `failing`.
 
 ### Design (`docs.ts`, `diagrams.ts`)
 

@@ -23,10 +23,7 @@
  * milestone's scenario passes, so no Cloudflare login is needed; the claim URL it prints is a bearer credential, so the
  * take never opens a chat after the first deploy. `DX_POLL_BUILDS` is where the pulled code is built (default
  * `~/.cache/availability-poll-builds`), and `DX_POLL_NODE_MODULES` an installed `node_modules` to seed each build with.
- *
- * To keep the build off EDGE's sandboxes, serve local ones with `serve()` from `plugin-sandbox/src/local/server.ts`,
- * allowing `*.workers.dev` and `*.cloudflare.com` beside the default registries, and give the driver `DX_SANDBOX_URL`
- * and `DX_SANDBOX_TOKEN` (see `useLocalSandbox`).
+ * The sandboxes are EDGE's: the agent serves its Worker with ExposePort, which local sandboxes do not offer.
  */
 
 import { execFile, spawn } from 'node:child_process';
@@ -112,9 +109,10 @@ const showProject = async (page) => {
 };
 
 /**
- * The take's work as plain data, read from ECHO: each task with its status, its milestone's name, whether it is
+ * The take's work as plain data, read from ECHO: each task with its id, status, its milestone's name, whether it is
  * assigned and how many spec items it implements, and each `feat` block of the project's specs by title, with its
- * status and requirements. Only the take's space: a reused profile keeps earlier ones.
+ * status and requirements. Only the take's space: a reused profile keeps earlier ones. `ok` is false when the read
+ * failed, so a check never takes an unread list for an empty one.
  */
 const snapshot = (page) =>
   page
@@ -123,20 +121,17 @@ const snapshot = (page) =>
         .spaces()
         .find((candidate) => candidate.id === (globalThis[key] ??= sessionStorage.getItem(key) ?? undefined));
       if (!space) {
-        return { tasks: [], features: {} };
+        return { ok: false, tasks: [], features: {} };
       }
-      const query = (typename) =>
-        space.db
-          .query(dxos.Filter.type(dxos.DXN.make(typename)))
-          .run()
-          .catch(() => []);
+      const query = (typename) => space.db.query(dxos.Filter.type(dxos.DXN.make(typename))).run();
       const links = {};
-      for (const link of await query('org.dxos.relation.implementsItem')) {
+      for (const link of await query('org.dxos.relation.implementsItem').catch(() => [])) {
         const source = dxos.Relation.getSource(link)?.id;
         links[source] = (links[source] ?? 0) + 1;
       }
       const tasks = await Promise.all(
         (await query('org.dxos.type.task')).map(async (task) => ({
+          id: task.id,
           title: task.title,
           status: task.status,
           milestone: (await task.milestone?.load?.().catch(() => undefined))?.name ?? '',
@@ -146,7 +141,7 @@ const snapshot = (page) =>
       );
       // Each feature is a `feat` block of a spec's text: its title on the header line, then indented fields.
       const features = {};
-      const [project] = await query('org.dxos.type.project');
+      const [project] = await query('org.dxos.type.project').catch(() => []);
       for (const ref of project?.specs ?? []) {
         const spec = await ref.load().catch(() => undefined);
         const text = (await spec?.content?.load?.().catch(() => undefined))?.content ?? '';
@@ -160,12 +155,27 @@ const snapshot = (page) =>
           }
         }
       }
-      return { tasks, features };
+      return { ok: true, tasks, features };
     }, TAKE_SPACE)
-    .catch(() => ({ tasks: [], features: {} }));
+    .catch(() => ({ ok: false, tasks: [], features: {} }));
 
 const tasksOf = (state, milestone) => state.tasks.filter((task) => task.milestone.startsWith(milestone));
 const allOperational = (state, names) => names.every((name) => state.features[name]?.status === 'operational');
+/** Whether the milestone has tasks and every one is `done`. */
+const signedOff = (state, milestone) => {
+  const tasks = tasksOf(state, milestone);
+  return state.ok && tasks.length > 0 && tasks.every((task) => task.status === 'done');
+};
+/** Whether the milestone has shipped: it has tasks, each finished, and every feature is operational. */
+const shipped = (milestone) => (state) => {
+  const tasks = tasksOf(state, milestone.id);
+  return (
+    state.ok &&
+    tasks.length > 0 &&
+    tasks.every((task) => FINISHED.includes(task.status)) &&
+    allOperational(state, milestone.features)
+  );
+};
 
 /** Opens a tab of the project's plank: `overview`, `tasks`, or `document`, the Specs tab's cards for each block. */
 const openProjectTab = async (demo, page, tab) => {
@@ -412,18 +422,19 @@ const waitFor = async (demo, page, done, minutes, label, factor = FAST) => {
 };
 
 /**
- * Whether the agent has filed the milestone's tasks and linked them: the check task links to every feature the others
- * do, last, so a check task linked to as many features as there are other tasks means the plan is complete.
+ * Whether the agent has filed the milestone's tasks and linked them: a linked task for each of the milestone's
+ * features, and the check task, which the agent links last, linked to every one of them.
  */
 const planned = (milestone) => (state) => {
-  const tasks = tasksOf(state, milestone);
+  const tasks = tasksOf(state, milestone.id);
   const check = tasks.find((task) => /^check/i.test(task.title));
   const others = tasks.filter((task) => task !== check);
   return (
+    state.ok &&
     check !== undefined &&
-    others.length > 0 &&
+    others.length >= milestone.features.length &&
     others.every((task) => task.features > 0) &&
-    check.features >= others.length
+    check.features >= milestone.features.length
   );
 };
 
@@ -472,14 +483,14 @@ const watchMilestone = async (demo, page, milestone, minutes) => {
       const done = tasks.filter((task) => FINISHED.includes(task.status)).map((task) => task.title);
       const added = seen ? done.filter((title) => !seen.includes(title)) : [];
       seen = done;
-      const finished = tasks.length > 0 && done.length === tasks.length;
+      const finished = shipped(milestone)(state);
       if (added.length > 0 && !finished) {
         await demo.speed({ factor: 1 });
         await demo.caption({ value: `${added.join(' · ')}: in review`, position: 'top' });
         await page.waitForTimeout(BEAT * 2);
         await demo.speed({ factor: FAST });
       }
-      return finished && allOperational(state, milestone.features);
+      return finished;
     },
     minutes,
     `${milestone.id}'s tasks and features`,
@@ -499,9 +510,13 @@ const acceptMilestone = async (demo, page, milestone, caption) => {
   if (caption) {
     await demo.caption(caption);
   }
-  const titles = tasksOf(await snapshot(page), milestone)
+  const state = await snapshot(page);
+  const titles = tasksOf(state, milestone)
     .filter((task) => task.status === 'review')
     .map((task) => task.title);
+  if (!state.ok || titles.length === 0) {
+    throw new Error(`${milestone} has no task in review to sign off: ${JSON.stringify(state)}`);
+  }
   await page.waitForTimeout(BEAT * 2);
   await page.evaluate(
     async ({ key, titles }) => {
@@ -521,7 +536,8 @@ const acceptMilestone = async (demo, page, milestone, caption) => {
         .spaces()
         .find((candidate) => candidate.id === (globalThis[key] ??= sessionStorage.getItem(key) ?? undefined));
       const tasks = await space.db.query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.task'))).run();
-      return tasks.filter((task) => titles.includes(task.title)).every((task) => task.status === 'done');
+      const signed = tasks.filter((task) => titles.includes(task.title));
+      return signed.length >= titles.length && signed.every((task) => task.status === 'done');
     },
     { key: TAKE_SPACE, titles },
     { timeout: 15_000 },
@@ -600,51 +616,28 @@ const wheel = async (page, selector, notches, { delay = 120 } = {}) => {
   }
 };
 
-/**
- * Runs the agent's sandboxes on this machine rather than on EDGE when the driver has `DX_SANDBOX_URL` and
- * `DX_SANDBOX_TOKEN`: a local sandbox helper (`plugin-sandbox/src/local/server.ts`) serves them, and the web app, which
- * has no launcher of its own, reaches it through the plugin's HTTP backend. `DX_REPO` is the checkout the dev server
- * serves, from which the plugin's modules are imported so they share the app's instances.
- */
-const useLocalSandbox = async (page) => {
-  const url = process.env.DX_SANDBOX_URL;
-  const token = process.env.DX_SANDBOX_TOKEN;
-  if (!url || !token) {
-    return false;
-  }
-  await page.evaluate(
-    async ({ repo, url, token }) => {
-      const sandbox = `/@fs${repo}/packages/plugins/plugin-sandbox/src`;
-      const [HttpBackend, SandboxCapabilities, Capabilities, Effect] = await Promise.all([
-        import(`${sandbox}/services/HttpBackend.ts`),
-        import(`${sandbox}/types/SandboxCapabilities.ts`),
-        import(`/@fs${repo}/packages/sdk/app-framework/src/common/capabilities.ts`),
-        import('/@id/effect/Effect'),
-      ]);
-      const capabilities = composer.manager.capabilities;
-      capabilities.contribute({
-        module: 'autocue.localSandbox',
-        interface: SandboxCapabilities.LocalLauncher,
-        implementation: { backend: Effect.succeed(HttpBackend.make(url, token)) },
-      });
-      const [settings] = capabilities.getAll(SandboxCapabilities.Settings);
-      const [registry] = capabilities.getAll(Capabilities.AtomRegistry);
-      registry.set(settings, { ...registry.get(settings), backend: 'local' });
-    },
-    { repo: process.env.DX_REPO ?? process.cwd(), url, token },
-  );
-  return true;
-};
-
 const BUILDS = process.env.DX_POLL_BUILDS ?? join(homedir(), '.cache', 'availability-poll-builds');
 const LOCAL_PORT = 8799;
 const LOCAL = `http://127.0.0.1:${LOCAL_PORT}`;
 
-/** The take's environment without the Cloudflare account, so nothing local can reach it. */
+/**
+ * The environment the agent's code installs, builds and runs in: only what those need, and a home of its own, so it
+ * sees none of the driver's credentials, in variables or in the files under the driver's home (a Cloudflare login, an
+ * `.npmrc` token). npm's cache and proto's tools are shared, so installs stay offline and `node` resolves.
+ */
 const localEnv = () => {
-  const env = { ...process.env };
-  delete env.CLOUDFLARE_API_TOKEN;
-  delete env.CLOUDFLARE_ACCOUNT_ID;
+  const home = join(BUILDS, '.home');
+  mkdirSync(home, { recursive: true });
+  const env = {
+    HOME: home,
+    npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm'),
+    PROTO_HOME: process.env.PROTO_HOME ?? join(homedir(), '.proto'),
+  };
+  for (const name of ['LANG', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'USER']) {
+    if (process.env[name] !== undefined) {
+      env[name] = process.env[name];
+    }
+  }
   return env;
 };
 
@@ -718,18 +711,24 @@ const pullBuild = async (page, milestone) => {
   return dir;
 };
 
-/** The local `wrangler dev`, kept between steps so the next milestone's build replaces it. */
-let served;
+/**
+ * The local `wrangler dev`, kept between steps so the next milestone's build replaces it. The driver imports this
+ * script afresh for every `run`, so the handle lives on `globalThis`, where a later run's import finds it.
+ */
+const serving = (globalThis[Symbol.for('autocue.availabilityPoll.serving')] ??= { process: undefined, hooked: false });
 
 const stopServing = () => {
-  if (served) {
+  if (serving.process) {
     try {
-      process.kill(-served.pid, 'SIGTERM');
+      process.kill(-serving.process.pid, 'SIGTERM');
     } catch {}
-    served = undefined;
+    serving.process = undefined;
   }
 };
-process.on('exit', stopServing);
+if (!serving.hooked) {
+  serving.hooked = true;
+  process.on('exit', stopServing);
+}
 
 const answers = () =>
   fetch(LOCAL, { signal: AbortSignal.timeout(2_000) }).then(
@@ -757,7 +756,7 @@ const serveBuild = async (dir) => {
     await run('npx', ['vite', 'build'], dir);
   }
   const log = openSync(join(dir, 'wrangler-dev.log'), 'a');
-  served = spawn('npx', ['wrangler', 'dev', '--port', String(LOCAL_PORT), '--ip', '127.0.0.1'], {
+  serving.process = spawn('npx', ['wrangler', 'dev', '--port', String(LOCAL_PORT), '--ip', '127.0.0.1'], {
     cwd: dir,
     env: localEnv(),
     detached: true,
@@ -792,32 +791,53 @@ const minuteOf = (instant) => {
 };
 
 const checkT1 = async () => {
+  // The deadline covers the body too: a Worker that sends its headers and stalls fails the request.
   const api = async (path, method = 'GET', body) => {
-    const response = await fetch(`${LOCAL}${path}`, {
-      method,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-    return { status: response.status, body: await response.json().catch(() => undefined) };
+    try {
+      const response = await fetch(`${LOCAL}${path}`, {
+        method,
+        signal: AbortSignal.timeout(10_000),
+        ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      });
+      const text = await response.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch {}
+      return { status: response.status, ok: response.ok, body: json };
+    } catch (error) {
+      throw new Error(`${method} ${path} on ${LOCAL} did not answer: ${error.message}`);
+    }
   };
+  // A request line is marked only when it fails, so a passing run reads as before.
   const lines = [];
   const created = await api('/api/polls', 'POST', { title: T1.title, minutes: T1.minutes, slots: T1.slots });
   const id = created.body?.id;
-  lines.push({ text: `POST /api/polls  "${T1.title}", 8 slots  → ${created.status}` });
+  lines.push({
+    text: `POST /api/polls  "${T1.title}", 8 slots  → ${created.status}`,
+    ...(created.status === 201 && id ? {} : { ok: false }),
+  });
+  if (lines.at(-1).ok === false) {
+    return { id: undefined, passed: false, lines };
+  }
   for (const [name, slots] of Object.entries(T1.marks)) {
     const saved = await api(`/api/polls/${id}/marks/${name}`, 'PUT', { slots });
-    lines.push({ text: `PUT  marks/${name.padEnd(6)}${slots.join(' ').padEnd(13)}→ ${saved.status}` });
+    lines.push({
+      text: `PUT  marks/${name.padEnd(6)}${slots.join(' ').padEnd(13)}→ ${saved.status}`,
+      ...(saved.ok ? {} : { ok: false }),
+    });
   }
-  const poll = (await api(`/api/polls/${id}`)).body ?? {};
+  const read = await api(`/api/polls/${id}`);
+  if (!read.ok) {
+    lines.push({ text: `GET  /api/polls/${id.slice(0, 12)}…  → ${read.status}`, ok: false });
+  }
+  const poll = read.body ?? {};
   const best = poll.slots?.find((slot) => slot.id === poll.best);
   const checks = [
-    // The order is the page's to choose, and the bonus change moves it.
     [
       'respondents',
-      // T-1 states names, not the type; the agent's review judges the shape.
-      poll.respondents
-        ?.map((respondent) => (typeof respondent === 'string' ? respondent : respondent.name))
-        .sort()
-        .join(', '),
+      // T-1 states names, not the type; the agent's review judges the shape. The order is the first saves'.
+      poll.respondents?.map((respondent) => (typeof respondent === 'string' ? respondent : respondent.name)).join(', '),
       'Ana, Ben, Chika',
     ],
     ['free counts', poll.slots?.map((slot) => slot.free.length).join(' '), T1.free.join(' ')],
@@ -826,7 +846,8 @@ const checkT1 = async () => {
   for (const [label, actual, expected] of checks) {
     lines.push({ text: `${label.padEnd(12)} ${actual ?? '—'}`, ok: actual === expected });
   }
-  const passed = checks.every(([, actual, expected]) => actual === expected);
+  const passed =
+    lines.every((line) => line.ok !== false) && checks.every(([, actual, expected]) => actual === expected);
   return { id, passed, lines };
 };
 
@@ -927,6 +948,36 @@ const openBrowser = async (page, { title, url }) => {
     .first()
     .waitFor({ state: 'visible', timeout: 30_000 })
     .catch(() => {});
+};
+
+/**
+ * Throws unless the poll page in the browser window paints with the theme's pink token, as the changed F-5.7 asks:
+ * `DX_POLL_BUILD` can name a build from before the fix, whose T-1 still passes.
+ */
+const assertPinkAccent = async (page) => {
+  const pink = await page
+    .locator(inWindow('body'))
+    .evaluate(
+      (body) =>
+        new Promise((resolve) => {
+          const deadline = Date.now() + 10_000;
+          const look = () => {
+            const found = [...body.querySelectorAll('[style]')].some((element) =>
+              element.getAttribute('style').includes('--color-pink-bg'),
+            );
+            if (found || Date.now() > deadline) {
+              resolve(found);
+            } else {
+              setTimeout(look, 250);
+            }
+          };
+          look();
+        }),
+    )
+    .catch(() => false);
+  if (!pink) {
+    throw new Error(`The poll page on ${LOCAL} does not paint with --color-pink-bg: the served build predates the fix`);
+  }
 };
 
 const GRID_TITLES = ['Your availability', 'Group availability'];
@@ -1199,7 +1250,6 @@ export const steps = [
       await demo.click({ selector: 'role=combobox[name="Remote language model"]', hud: false });
       await demo.click({ selector: `role=option[name="${MODEL}"]`, hud: false });
       await page.locator('role=combobox[name="Remote language model"]', { hasText: MODEL }).waitFor();
-      await useLocalSandbox(page);
       // A space shows as pending until it has opened, and a pending one does not navigate.
       await page.locator('[data-testid="spacePlugin.space"]').first().waitFor({ state: 'visible', timeout: 120_000 });
       await demo.click({ selector: '[data-testid="spacePlugin.space"] >> nth=0', hud: false });
@@ -1331,7 +1381,7 @@ export const steps = [
   },
   {
     name: 'Plan M-1 from the spec',
-    done: async ({ page }) => tasksOf(await snapshot(page), M1.id).length >= 3,
+    done: async ({ page }) => planned(M1)(await snapshot(page)),
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Ask the agent to plan the first milestone' });
       await ask(demo, page, planPrompt(M1.id));
@@ -1340,7 +1390,7 @@ export const steps = [
         subtitle: `Sped up ${PLAN_SPEED}x`,
         position: 'top',
       });
-      await waitFor(demo, page, planned(M1.id), 3, 'the M-1 plan', PLAN_SPEED);
+      await waitFor(demo, page, planned(M1), 3, 'the M-1 plan', PLAN_SPEED);
       await page.waitForTimeout(BEAT * 2);
       await closeCompanion(page);
       await demo.caption({
@@ -1361,7 +1411,7 @@ export const steps = [
   },
   {
     name: 'Watch M-1 ship',
-    done: async ({ page }) => allOperational(await snapshot(page), M1.features),
+    done: async ({ page }) => shipped(M1)(await snapshot(page)),
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'The agent builds, deploys and checks M-1',
@@ -1391,7 +1441,7 @@ export const steps = [
   },
   {
     name: 'Accept M-1',
-    done: async ({ page }) => tasksOf(await snapshot(page), M1.id).every((task) => task.status === 'done'),
+    done: async ({ page }) => signedOff(await snapshot(page), M1.id),
     run: async ({ demo, page }) => {
       await acceptMilestone(demo, page, M1.id, {
         value: 'Sign off the work',
@@ -1417,7 +1467,7 @@ export const steps = [
       await page.waitForTimeout(BEAT);
       await closeCompanion(page);
       await demo.caption({ value: 'The agent plans M-2', subtitle: 'Fast-forwarded', position: 'top' });
-      await waitFor(demo, page, planned(M2.id), 10, 'the M-2 plan');
+      await waitFor(demo, page, planned(M2), 10, 'the M-2 plan');
       await page.waitForTimeout(BEAT * 2);
       await demo.caption({ value: 'Hand M-2 to the agent' });
       await delegateMilestone(demo, page, M2.id);
@@ -1425,7 +1475,7 @@ export const steps = [
   },
   {
     name: 'Watch M-2 ship',
-    done: async ({ page }) => allOperational(await snapshot(page), M2.features),
+    done: async ({ page }) => shipped(M2)(await snapshot(page)),
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'Both pages laid out to the spec',
@@ -1454,7 +1504,7 @@ export const steps = [
   },
   {
     name: 'Accept M-2',
-    done: async ({ page }) => tasksOf(await snapshot(page), M2.id).every((task) => task.status === 'done'),
+    done: async ({ page }) => signedOff(await snapshot(page), M2.id),
     run: async ({ demo, page }) => {
       await acceptMilestone(demo, page, M2.id, { value: 'Sign off M-2' });
       await demo.caption({ value: 'Signed off: every M-2 task done' });
@@ -1493,8 +1543,12 @@ export const steps = [
         .evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'smooth' }));
       await page.waitForTimeout(BEAT * 2);
       await demo.click({ selector: `${editor} >> nth=0`, label: ACCENT });
-      await page.keyboard.press('ControlOrMeta+A');
-      await page.keyboard.type(NEW_ACCENT, { delay: 20 });
+      // Through `demo`, whose calls throw once the take is aborted or superseded, so a click that lands late writes nothing.
+      await demo.press({ key: 'ControlOrMeta+A', hud: false });
+      for (const word of NEW_ACCENT.match(/\S+\s*/g)) {
+        await demo.sleep({ ms: 0 });
+        await page.keyboard.type(word, { delay: 20 });
+      }
       await waitFor(
         demo,
         page,
@@ -1551,6 +1605,8 @@ export const steps = [
     done: async ({ page }) => {
       const state = await snapshot(page);
       return (
+        state.ok &&
+        state.tasks.length > 0 &&
         state.features[POLL_PAGE]?.status === 'operational' &&
         state.tasks.every((task) => FINISHED.includes(task.status))
       );
@@ -1560,8 +1616,15 @@ export const steps = [
       await demo.caption({ value: 'The agent filed one task for the fix', hold: BEAT * 3 });
       await page.waitForTimeout(BEAT * 2);
       await demo.caption({ value: 'Hand the fix to the agent' });
-      const fix = (await snapshot(page)).tasks.filter((task) => !task.assigned).map((task) => task.title);
-      await delegate(demo, page, fix);
+      const filed = (await snapshot(page)).tasks.filter((task) => !task.assigned);
+      if (filed.length === 0) {
+        throw new Error('No unassigned fix task to delegate');
+      }
+      await delegate(
+        demo,
+        page,
+        filed.map((task) => task.title),
+      );
       await demo.caption({
         value: 'It changes the code, reruns T-2 and redeploys',
         subtitle: 'Fast-forwarded',
@@ -1572,8 +1635,9 @@ export const steps = [
         demo,
         page,
         (state) =>
+          state.ok &&
           state.features[POLL_PAGE]?.status === 'operational' &&
-          state.tasks.filter((task) => fix.includes(task.title)).every((task) => FINISHED.includes(task.status)),
+          filed.every((fix) => FINISHED.includes(state.tasks.find((task) => task.id === fix.id)?.status)),
         60,
         'the fix',
       );
@@ -1590,11 +1654,13 @@ export const steps = [
       await tryLocally(demo, page, M2.id, {
         caption: 'Try the fix on this machine',
         newPage: false,
-        poll: (demo, page) =>
-          showGrids(demo, page, {
+        poll: async (demo, page) => {
+          await assertPinkAccent(page);
+          await showGrids(demo, page, {
             value: 'The accent is pink now',
             subtitle: 'Marked cells, the heat map and the best slot',
-          }),
+          });
+        },
       });
     },
   },

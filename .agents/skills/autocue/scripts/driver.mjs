@@ -613,15 +613,20 @@ class Aborted extends Error {}
  * Races a step against `abort`, so a step blocked on a long wait (an agent run can take many minutes)
  * stops now rather than when its wait expires; the abandoned wait times out on its own later.
  */
-const interruptible = (promise) =>
-  Promise.race([
+const interruptible = (promise) => {
+  let interrupt;
+  return Promise.race([
     promise,
     new Promise((_, reject) => {
-      flow.interrupt = () => reject(new Aborted('aborted'));
+      interrupt = flow.interrupt = () => reject(new Aborted('aborted'));
     }),
   ]).finally(() => {
-    flow.interrupt = undefined;
+    // A newer run may have installed its own by now; `abort` must still reach it.
+    if (flow.interrupt === interrupt) {
+      flow.interrupt = undefined;
+    }
   });
+};
 
 const slug = (text) =>
   String(text)
@@ -651,14 +656,18 @@ const stepIndex = (steps, ref, fallback) => {
   return index;
 };
 
-/** The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. */
-const runFlow = async (command) => {
+/**
+ * The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. `run` is this request's
+ * generation: once a newer `run` starts, this one leaves the shared state to it and only returns its own result.
+ */
+const runFlow = async (command, run) => {
+  const current = () => flow.run === run;
   if (!command.file && !flow.file) {
     throw new Error('no flow script: pass "file"');
   }
   const file = path.resolve(command.file ?? flow.file);
   const steps = await loadFlow(file);
-  if (file !== flow.file) {
+  if (file !== flow.file && current()) {
     flow.file = file;
     flow.next = 0;
   }
@@ -687,7 +696,6 @@ const runFlow = async (command) => {
   // Steps call the same handlers as the HTTP ops, so the cursor and pills behave identically. The
   // quiet variant is for replay: no cursor, no pills, no captions, since none of it is the demo.
   // A step abandoned by `abort` keeps running, so its calls throw once its run is aborted or superseded.
-  const run = ++flow.run;
   const makeDemo = (quiet) =>
     Object.fromEntries(
       Object.entries(handlers)
@@ -695,7 +703,7 @@ const runFlow = async (command) => {
         .map(([op, handler]) => [
           op,
           async (args = {}) => {
-            if (flow.aborted || flow.run !== run) {
+            if (flow.aborted || !current()) {
               throw new Aborted('aborted');
             }
             return quiet && (op === 'caption' || op === 'title')
@@ -725,7 +733,12 @@ const runFlow = async (command) => {
         await step.run({ page, demo: quiet });
         replayed.push({ step: index + 1, name: step.name, ok: true });
       } catch (error) {
-        flow.next = index;
+        if (current()) {
+          flow.next = index;
+        }
+        if (error instanceof Aborted) {
+          return { replayed, steps: [], aborted: true, next: index + 1, of: steps.length };
+        }
         replayed.push({
           step: index + 1,
           name: step.name,
@@ -740,7 +753,7 @@ const runFlow = async (command) => {
 
   const results = [];
   for (let index = from; index <= until; index++) {
-    if (flow.aborted) {
+    if (flow.aborted || !current()) {
       return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
     }
     const step = steps[index];
@@ -753,6 +766,9 @@ const runFlow = async (command) => {
       if (opening && index > 0 && command.countdown !== false) {
         flow.state = 'cued';
         await interruptible(overlay.countdown({ wait: command.wait ?? manual }));
+        if (!current()) {
+          return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
+        }
         flow.state = 'running';
       }
       // `title` opens the take with the Frame's open: the title alone, centred, held until it hands off. It is a
@@ -780,9 +796,13 @@ const runFlow = async (command) => {
         timeline.push(mark);
       }
       results.push({ step: index + 1, name: step.name, ok: true, screenshot: await screenshot(index) });
-      flow.next = index + 1;
+      if (current()) {
+        flow.next = index + 1;
+      }
     } catch (error) {
-      flow.next = index;
+      if (current()) {
+        flow.next = index;
+      }
       if (error instanceof Aborted) {
         return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
       }
@@ -997,16 +1017,21 @@ const handlers = {
    * already holds — so a flow can be picked up at any step after a reload, a crash or a new session.
    */
   run: async (command) => {
+    const run = ++flow.run;
     flow.state = 'running';
     flow.result = undefined;
     try {
-      const result = await runFlow(command);
-      flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
-      flow.result = result;
+      const result = await runFlow(command, run);
+      if (flow.run === run) {
+        flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
+        flow.result = result;
+      }
       return result;
     } catch (error) {
-      flow.state = 'failed';
-      flow.result = { error: String(error?.message ?? error) };
+      if (flow.run === run) {
+        flow.state = 'failed';
+        flow.result = { error: String(error?.message ?? error) };
+      }
       throw error;
     }
   },
