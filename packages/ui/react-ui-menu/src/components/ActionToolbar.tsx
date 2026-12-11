@@ -560,6 +560,8 @@ const useCollapse = (
   const measuredChanges = useRef(contentChanges);
   // Ids rather than the items: `steps` is rebuilt whenever a caller passes a fresh `onAction`.
   const stepsKey = steps.map(({ kind, item }) => `${kind}:${item.id}`).join('\n');
+  const unitsKey = units.map((item) => item.id).join('\n');
+  const measuredUnits = useRef(unitsKey);
 
   // Each read forces a layout, so measure only when the items (a new label or icon-only flag yields new items), the
   // steps, the step count, the frame width or an item's content moved.
@@ -576,9 +578,11 @@ const useCollapse = (
     if (width === 0) {
       return;
     }
-    // Content that shrank may make room at this width for a step taken, so each step is tried again.
-    if (measuredChanges.current !== contentChanges) {
+    // Content that shrank or an item that left (e.g. was hidden) may make room at this width for a step taken, so each
+    // step is tried again.
+    if (measuredChanges.current !== contentChanges || measuredUnits.current !== unitsKey) {
       measuredChanges.current = contentChanges;
+      measuredUnits.current = unitsKey;
       thresholds.current.fill(0);
     }
     const overflowing = elements.some((row) => row.scrollWidth > row.clientWidth + 1);
@@ -588,7 +592,7 @@ const useCollapse = (
     } else if (!overflowing && count > 0 && width > (thresholds.current[count - 1] ?? Infinity)) {
       setCount(count - 1);
     }
-  }, [units, stepsKey, count, width, bounds, contentChanges]);
+  }, [units, unitsKey, stepsKey, count, width, bounds, contentChanges]);
 
   // Re-render on resize only when something can collapse.
   const observed = steps.length > 0;
