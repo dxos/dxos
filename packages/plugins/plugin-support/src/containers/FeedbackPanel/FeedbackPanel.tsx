@@ -7,7 +7,6 @@ import React, { useMemo } from 'react';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import { useConfig } from '@dxos/react-client';
 import { Form } from '@dxos/react-ui-form';
-import * as Panel from '@dxos/react-ui/Panel';
 
 import { FeedbackForm, type FeedbackPluginOption } from '#components';
 
@@ -34,19 +33,15 @@ export const FeedbackPanel = () => {
   const hidden = useMemo(() => ({ version }), [version]);
 
   return (
-    <Panel.Root>
-      <Panel.Body>
-        <FeedbackForm.Root hidden={hidden} plugins={plugins} onSubmit={handleSubmit}>
-          <Form.Viewport>
-            <Form.Content>
-              <Form.Fields />
-              <DownloadLogsAction />
-              <SupportSubmitAction />
-            </Form.Content>
-          </Form.Viewport>
-        </FeedbackForm.Root>
-      </Panel.Body>
-    </Panel.Root>
+    <FeedbackForm.Root hidden={hidden} plugins={plugins} onSubmit={handleSubmit}>
+      <Form.Viewport scroll>
+        <Form.Content>
+          <Form.Fields />
+          <DownloadLogsAction />
+          <SupportSubmitAction />
+        </Form.Content>
+      </Form.Viewport>
+    </FeedbackForm.Root>
   );
 };
 
