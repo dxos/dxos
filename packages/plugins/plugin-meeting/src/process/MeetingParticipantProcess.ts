@@ -292,27 +292,32 @@ export const make = ({
             if (flushed) {
               yield* startHandOff(flushed);
             }
-            if (quiet !== undefined) {
-              yield* Fiber.interrupt(quiet);
-              quiet = undefined;
-            }
-            if (addressing.turn !== undefined) {
-              quiet = yield* Effect.sleep(Duration.millis(quietMs)).pipe(
-                Effect.andThen(
-                  // Uninterruptible, so a window ending now cannot drop a turn between taking it and starting its hand-off.
-                  Effect.uninterruptible(
-                    Effect.suspend(() => {
-                      quiet = undefined;
-                      const result = Addressing.flush(addressing);
-                      addressing = result.state;
-                      return result.flushed ? startHandOff(result.flushed) : Effect.void;
-                    }),
-                  ),
-                ),
-                Effect.forkChild,
-              );
-            }
+            yield* armQuiet;
           });
+
+        /** (Re)starts the quiet timer for the turn being collected, if any; it hands the turn off when it fires. */
+        const armQuiet = Effect.gen(function* () {
+          if (quiet !== undefined) {
+            yield* Fiber.interrupt(quiet);
+            quiet = undefined;
+          }
+          if (addressing.turn !== undefined) {
+            quiet = yield* Effect.sleep(Duration.millis(quietMs)).pipe(
+              Effect.andThen(
+                // Uninterruptible, so a window ending now cannot drop a turn between taking it and starting its hand-off.
+                Effect.uninterruptible(
+                  Effect.suspend(() => {
+                    quiet = undefined;
+                    const result = Addressing.flush(addressing);
+                    addressing = result.state;
+                    return result.flushed ? startHandOff(result.flushed) : Effect.void;
+                  }),
+                ),
+              ),
+              Effect.forkChild,
+            );
+          }
+        });
 
         /**
          * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably.
@@ -409,6 +414,8 @@ export const make = ({
             yield* ctx.setAlarm(listenWindowMs + WATCHDOG_MARGIN_MS);
             callMeetingId = meetingId;
             const fiber = yield* calls.transcript({ meetingId }).pipe(Stream.runForEach(accept), Effect.forkChild);
+            // A turn the last window carried over resumes its quiet timer here.
+            yield* armQuiet;
             const outcome = yield* Fiber.await(fiber).pipe(
               Effect.map((exit) => ({ _tag: 'ended' as const, exit })),
               Effect.raceFirst(awaitStop.pipe(Effect.as({ _tag: 'stopped' as const }))),
@@ -421,12 +428,14 @@ export const make = ({
               yield* awaitHandOffs;
               // Interrupting the stream closes the agent's socket from the invocation that opened it.
               yield* Fiber.interrupt(fiber);
-              // A turn the stream opened while the first hand-offs finished goes too.
-              yield* flushTurn;
-              yield* awaitHandOffs;
+              quiet = undefined;
               if (stopped) {
+                yield* flushTurn;
+                yield* awaitHandOffs;
                 yield* finish();
               } else {
+                // A turn opened since the drain carries into the next window, which starts at once: waiting on its
+                // hand-off here would keep the parked socket past its resume grace, losing the speech meanwhile.
                 yield* ctx.setAlarm(alarmDelayMs);
               }
               return;
