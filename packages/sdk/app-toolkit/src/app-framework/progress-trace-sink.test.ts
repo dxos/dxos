@@ -631,6 +631,25 @@ describe('cancel tombstone (run scope)', () => {
     expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 0 });
   });
 
+  test('a second cancel keeps the first cancelled run hidden', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
+    progress.cancel(key);
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 3 } }, { pid: 'run-2' }));
+    progress.cancel(key);
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 5 } }, cancelledLink('link-2')));
+    sink.write(statusMessage({ message: STATUS_FAILED, progress: { key } }, { pid: 'link-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 0, total: 4 } }, { pid: 'run-3' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 0 });
+  });
+
   test("a later run's abort ends its meter", () => {
     const registry = Registry.make();
     const progress = makeRegistry(registry);

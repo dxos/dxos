@@ -80,11 +80,11 @@ type MonitorEntry = {
 
 /**
  * A cancelled key's tombstone (see {@link TraceSinkOptions.cancelScope}). `pid` scope
- * releases when a different pid arrives (the next local run). `run` scope hides every message of the
- * cancelled run, identified by {@link runOf}, and nothing else. Without a run id it hides the key until
- * a terminal status or the TTL.
+ * releases when a different pid arrives (the next local run). `run` scope hides every message of each
+ * run cancelled under the key, identified by {@link runOf}, and nothing else. A cancel without a run id
+ * hides the key until a terminal status or the TTL (`unidentifiedAt`).
  */
-type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number; run?: string };
+type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; runs: Set<string>; unidentifiedAt?: number };
 
 /** The run a message belongs to: a continuation carries the first invocation's pid as `runId`. */
 const runOf = (target: CancelTarget): string | undefined => target.runId ?? target.pid;
@@ -226,7 +226,13 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
   const makeOnCancel = (key: string) => () => {
     const target = monitors.get(key)?.target ?? {};
     if (options.cancelScope === 'run') {
-      cancelled.set(key, { scope: 'run', at: Date.now(), run: runOf(target) });
+      const previous = cancelled.get(key);
+      const runs = previous?.scope === 'run' ? previous.runs : new Set<string>();
+      const run = runOf(target);
+      if (run !== undefined) {
+        runs.add(run);
+      }
+      cancelled.set(key, { scope: 'run', runs, unidentifiedAt: run === undefined ? Date.now() : undefined });
     } else if (target.pid) {
       cancelled.set(key, { scope: 'pid', pid: target.pid });
     }
@@ -329,19 +335,21 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
     const tombstone = cancelled.get(key);
     if (tombstone) {
       if (tombstone.scope === 'run') {
-        if (tombstone.run !== undefined) {
-          // Kept after a later run starts: the cancelled run's tail can still land after that run's updates.
-          if (runOf(target) === tombstone.run) {
+        // Kept after a later run starts: a cancelled run's tail can still land after that run's updates.
+        const run = runOf(target);
+        if (run !== undefined && tombstone.runs.has(run)) {
+          return;
+        }
+        if (tombstone.unidentifiedAt !== undefined) {
+          if (Date.now() - tombstone.unidentifiedAt > RUN_TOMBSTONE_TTL_MS) {
+            tombstone.unidentifiedAt = undefined;
+          } else {
+            if (isTerminalMessage(data.message)) {
+              tombstone.unidentifiedAt = undefined;
+              markFinished(key, target.pid);
+            }
             return;
           }
-        } else if (Date.now() - tombstone.at > RUN_TOMBSTONE_TTL_MS) {
-          cancelled.delete(key);
-        } else {
-          if (isTerminalMessage(data.message)) {
-            cancelled.delete(key);
-            markFinished(key, target.pid);
-          }
-          return;
         }
       } else if (target.pid === tombstone.pid) {
         // `pid` scope: the cancelled run's tail shares its pid; a different pid is the next run.
