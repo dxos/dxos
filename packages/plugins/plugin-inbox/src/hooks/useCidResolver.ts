@@ -19,8 +19,9 @@ import { type Message } from '@dxos/types';
  * Lives here rather than in the renderer so the shared UI package stays free of ECHO: the resolver is
  * built where the database already is, and `Html` only sees `(src) => Promise<string | undefined>`.
  *
- * `Html` never revokes what a resolver returns, so the object URLs minted here are revoked on unmount.
- * The backend's own URL is shared with every other caller and is never revoked.
+ * `Html` never revokes what a resolver returns, so this hook owns what it mints: one URL per attachment, reused
+ * when `Html` remounts and revoked on unmount. The backend's own URL is shared with every other caller and is
+ * never revoked.
  */
 export const useCidResolver = (
   attachments: readonly Message.Attachment[] | undefined,
@@ -32,12 +33,15 @@ export const useCidResolver = (
   const attachmentsKey =
     attachments?.map((attachment) => `${attachment.contentId ?? ''}:${attachment.ref.uri}`).join(',') ?? '';
 
+  // Lookups by attachment URI, kept for the hook's lifetime.
+  const lookupsRef = useRef(new Map<string, Promise<string | undefined>>());
   const mintedRef = useRef(new Set<string>());
   // A lookup can settle after unmount, past the cleanup that revokes; it must not mint then.
   const disposedRef = useRef(false);
   useEffect(() => {
     // Reset on mount: StrictMode runs the cleanup and mounts again.
     disposedRef.current = false;
+    const lookups = lookupsRef.current;
     const minted = mintedRef.current;
     return () => {
       disposedRef.current = true;
@@ -45,6 +49,7 @@ export const useCidResolver = (
         URL.revokeObjectURL(url);
       }
       minted.clear();
+      lookups.clear();
     };
   }, []);
 
@@ -68,7 +73,13 @@ export const useCidResolver = (
         return undefined;
       }
 
-      return EffectEx.runPromise(
+      const key = attachment.ref.uri.toString();
+      const existing = lookupsRef.current.get(key);
+      if (existing) {
+        return existing;
+      }
+
+      const lookup = EffectEx.runPromise(
         Effect.gen(function* () {
           const blob = yield* Database.load(attachment.ref);
           if (!Obj.instanceOf(Blob.Blob, blob)) {
@@ -92,7 +103,15 @@ export const useCidResolver = (
           Effect.provide(Database.layer(db)),
           Effect.catch(() => Effect.succeed(undefined)),
         ),
-      );
+      ).then((url) => {
+        if (!url) {
+          // Not kept: the blob may load later.
+          lookupsRef.current.delete(key);
+        }
+        return url;
+      });
+      lookupsRef.current.set(key, lookup);
+      return lookup;
     };
     // `attachmentsKey` stands in for `attachments` (see above).
     // eslint-disable-next-line react-hooks/exhaustive-deps
