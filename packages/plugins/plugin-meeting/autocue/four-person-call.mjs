@@ -584,9 +584,12 @@ export const steps = [
       await caption(demo, 'Astrid writes the action items into the meeting notes', 'QA-2 step 5');
       // The caption banner is pinned over the bottom of the page, where the editor's last line sits.
       await demo.clearCaption();
-      // Following Ben showed his deck, which has no meeting companion; the call's own is opened again.
+      // Following Ben took his companion, not the meeting; the call's meeting companion is selected again.
       if (!(await appears(page.locator(`${COMPANION} button[aria-label="Notes"]`).first(), 1_000))) {
-        await demo.click({ selector: 'button[aria-label="Open companion side-by-side"]', label: 'Companion' });
+        const meetingTab = page.locator('[data-testid="deck.companion.tab.meeting"]').first();
+        if (!(await appears(meetingTab, 1_000))) {
+          await demo.click({ selector: 'button[aria-label="Open companion side-by-side"]', label: 'Companion' });
+        }
         await demo.click({ selector: '[data-testid="deck.companion.tab.meeting"]', label: 'Meeting' });
       }
       // Notes open in the companion, so the call stays on screen beside them.
