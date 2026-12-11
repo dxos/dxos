@@ -51,3 +51,8 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       turn do not show for EDGE processes; read from the start, as for local ones.
 - [ ] The Kai story joins the call on only about half its loads against dev: `MediaServiceImpl session store
       unavailable` (`request timeout for callback`), then no RealtimeKit meeting.
+- [ ] Review the transcript feed's data types (review on dxos/dxos#14828). Today every line is a `Message`: speech has
+      a `transcript` block and a DID or RealtimeKit name; a gap is a `status` block from the pseudo-speaker
+      `Transcription`; Kai's reply is a `transcript` block from the name `Kai` with untyped `properties.meeting`; the
+      byline renderer still treats an assistant-role line as a start/stop marker. The participant process drops any
+      speaker named Kai, so a person with that name cannot address the agent.
