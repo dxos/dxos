@@ -29,6 +29,9 @@ import { chartTypes as sheetChartTypes } from '../../capabilities/chart-types.ts
 import { useSheetContext } from '../SheetRoot/index.ts';
 import { SheetCharts } from './SheetCharts.tsx';
 
+// Waits out the client, space and compute graph the decorators create before the story renders.
+const SETUP_TIMEOUT = 10_000;
+
 const initialCharts: Sheet.ChartProperties[] = [
   { name: 'Sales by region', range: 'A1:C7', type: 'bar', header: true, grid: true },
   { name: 'Market share', range: 'E1:F5', type: 'pie', header: true },
@@ -103,7 +106,7 @@ export const ContributedChartType: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const chart = await canvas.findByTestId('rows-chart');
+    const chart = await canvas.findByTestId('rows-chart', undefined, { timeout: SETUP_TIMEOUT });
     await expect(chart.querySelectorAll('li')).toHaveLength(6);
     await expect(canvas.getByText(/A1:C7 · Rows/)).toBeVisible();
   },
