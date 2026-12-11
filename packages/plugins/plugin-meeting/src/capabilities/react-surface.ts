@@ -23,12 +23,12 @@ export default Capability.makeModule(() =>
         id: 'meeting',
         filter: AppSurface.object(AppSurface.Article, Meeting.Meeting),
         component: MeetingArticle,
-        // As a companion beside the meeting in its call, the article keeps its own tab.
+        // As a companion beside the meeting in its call, the article keeps a tab apart from the plank's.
         props: ({ role, data: { subject, attendableId, companionTo } }) => ({
           role,
           subject,
           attendableId,
-          localTab: companionTo !== undefined,
+          companion: companionTo !== undefined,
         }),
       }),
       Surface.create({

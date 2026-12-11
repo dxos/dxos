@@ -22,3 +22,12 @@ export const aspect: ViewState.Aspect<State> = ViewState.define<State>({
   defaultValue: () => ({ tab: 'notes' }),
   follow: 'write',
 });
+
+/** The tab the meeting shows as a companion, apart from its article's, so each follows the leader's on its own. */
+export const companionAspect: ViewState.Aspect<State> = ViewState.define<State>({
+  key: 'org.dxos.plugin.meeting.meeting.companion',
+  backend: 'local',
+  schema: State,
+  defaultValue: () => ({ tab: 'notes' }),
+  follow: 'write',
+});

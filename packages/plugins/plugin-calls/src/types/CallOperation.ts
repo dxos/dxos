@@ -45,8 +45,6 @@ export const SetSimulatedParticipants = Operation.make({
         ),
         /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
         agent: Schema.optional(Schema.Boolean),
-        /** Hex identity key of a real peer the participant stands in for, so its tile can go to or follow them. */
-        identityKey: Schema.optional(Schema.String),
       }),
     ),
     /** The conversation's lines, local user's included, timed in seconds from the top of the files. */

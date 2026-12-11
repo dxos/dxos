@@ -336,7 +336,7 @@ feat F-8: Contributed Tabs
     when: a contributed tab attaches an object
     then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
 
-  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting's companion keeps its own tab.
+  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting shown as a companion keeps its tab under a second aspect, `MeetingView.companionAspect`, also followed.
 
   req F-8.4:
     when: an attachment is deleted
@@ -470,15 +470,17 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
   desc: |
     The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
     then joins its call after three colleagues have started, is greeted, and they talk. When Ben describes his sketch,
-    the local user follows him from his tile to the meeting's Whiteboard tab, watches him draw, goes back to the call,
-    and writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated
-    participants (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
-    local camera and microphone are a fourth video, so the test needs no camera. Ben is also a real peer in a second
-    browser context, invited into the space, whose identity his tile carries; the invitation, his presence and his
-    drawing travel through the dev EDGE. The seam also carries the script's lines, which stand in for live transcription.
+    the local user follows him from his tile: the meeting beside the call switches to the Whiteboard tab Ben has open
+    beside his, where he draws, while the call stays up. The local user goes back to the transcript, which ends the
+    follow, and writes the action items into the meeting's notes beside the call. Lucía and Tomás are simulated
+    participants (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the local camera
+    and microphone are a video too, so the test needs no camera. Ben is a real peer in a second browser context, his
+    camera and microphone his video: he joins the space by invitation and then the call. The invitation, the call, his
+    presence and his drawing travel through the dev EDGE. The seam also carries the script's lines, which stand in for
+    live transcription.
   actors: agent
   covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, F-8.1, F-8.3, F-8.5, T-1]
-  status: passing             # 2026-12-11, recorded by autocue/four-person-call.mjs against the dev EDGE: Ben a second browser context, followed from his tile onto the Whiteboard tab while he sketched
+  status: unverified
   given:
     - an identity exists, with display name "Astrid Holm"
     - space: the Alien Labs sample space (plugin-debug template) is open
@@ -486,13 +488,14 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       Achterberg and Tomás Vidal, and no meeting yet
     - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
     - ben: a second identity, display name "Ben Achterberg", in its own browser context, joined to the space by an
-      invitation from its Members panel; it opens the new meeting on its Whiteboard tab, off camera, before the call
+      invitation from its Members panel, its camera and microphone playing ben's track; off camera it opens the new
+      meeting, joins its call, and opens the meeting beside the call on its Whiteboard tab
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
       `.agents/skills/autocue/scripts/conversation.mjs` from
       `autocue/fieldstone-dashboard.conversation.json`; the browser's camera and microphone play
-      astrid's (`fake-media.mjs`), and the other three are served to the page, with
+      astrid's (`fake-media.mjs`) and ben's context's play his; lucia's and tomas's are served to the page, with
       `lucia-screen.webm` (the screen Lucía shares, recorded by `autocue/cache-hit-rate-screenshare.mjs`); its `timeline.json` gives each line's speaker
       id, start and text, and the screenshare's start
     - transcript: `timeline.json`'s `lines` as `{ speaker, start, text }`, each `speaker` id mapped to the
@@ -518,9 +521,9 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       invoke: [op:SetActive] { object: Obj($created.object.id) }
       expect: nothing visible
     - name: Add the colleagues
-      do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
-      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben, identityKey: $given.ben.identityKey }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
-      expect: nothing visible yet — the participants appear on join
+      do: (no UI — test seam) Fill the call with Lucía Ferreira and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
+      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
+      expect: nothing visible yet — the simulated participants appear on join
     - name: Join with camera and microphone on
       do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
       expect: |
@@ -551,14 +554,15 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
     - name: Follow Ben to the whiteboard
       do: As Ben starts "I sketched it as a plank…", unpin the shared screen, hover Ben's tile and click its Follow button.
       expect: |
-        the meeting switches from its Call tab to the Whiteboard tab Ben has open, and his strokes (a frame, a line
-        across its top, table rows under it) appear there as he draws them
+        the meeting beside the call switches from its Transcript tab to the Whiteboard tab Ben has open beside his
+        call, and his strokes (a frame, a line across its top, table rows under it) appear there as he draws them; the
+        call stays in the plank, and no Help or other companion replaces the meeting
     - name: Ben marks the slowest misses
       do: Watch the whiteboard while Ben says "A red badge on any miss over a minute…".
       expect: the ring he draws appears on the table
-    - name: Back to the call
-      do: Click the meeting's Call tab.
-      expect: the follow ends and the call's grid shows again, with all four tiles
+    - name: Back to the transcript
+      do: Click the Transcript tab of the meeting beside the call.
+      expect: the follow ends and the transcript shows again beside the call
     - name: Write the action items
       do: Open the companion's Notes tab and type the three action items Lucía names.
       expect: the notes hold "Ben: share the sketch", "Tomás: build the plank", "Lucía: check it with Okapi"
@@ -928,20 +932,20 @@ decision D-34: MeetingArticle keeps its selected tab as `MeetingView` view state
 ```
 
 ```mdl
-decision D-36: Only the meeting's article keeps its tab as `MeetingView` view state; the meeting's companion keeps its own tab in React state. Amends [D-34].
-  date: 2026-12-11
-  by: agent:claude-code
-  for: user:wittjosiah
-  affects: [F-8.5]
-  why: One view state key per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab.
-```
-
-```mdl
-decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
+decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context who joins the call, with the whiteboard beside it, so the take now depends on the dev EDGE.
   date: 2026-12-11
   by: user:wittjosiah
   affects: [QA-2]
   why: The simulated colleagues had no presence to follow; a real peer shows the follow and the whiteboard's sync as they work.
+```
+
+```mdl
+decision D-36: The meeting shown as a companion keeps its tab under its own followed aspect, `MeetingView.companionAspect`, under the same EID as the article's. Amends [D-34].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.5]
+  why: One aspect per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab. Following a leader who draws on the whiteboard beside the call should switch only the follower's companion, keeping their call up.
 ```
 
 ## Appendix: Extension Definitions

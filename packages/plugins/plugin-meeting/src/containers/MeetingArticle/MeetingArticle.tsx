@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { Suspense, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -33,27 +33,23 @@ const TAB_ICONS: Record<BuiltInTab, string> = {
 };
 
 export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting> & {
-  /** Keep the selected tab to this view instead of the meeting's followed view state, as a companion beside the meeting does. */
-  localTab?: boolean;
+  /** Shown as a companion, whose selected tab is kept apart from the article's. */
+  companion?: boolean;
 };
 
 /**
  * Hub view for a meeting: a toolbar of tabs (notes / transcript / summary, then those other plugins contribute
  * as `AppCapabilities.ObjectTab`) over a single content area that renders the selected tab.
  */
-export const MeetingArticle = ({ role, subject: meeting, attendableId, localTab }: MeetingArticleProps) => {
+export const MeetingArticle = ({ role, subject: meeting, attendableId, companion }: MeetingArticleProps) => {
   const { t } = UiHooks.useTranslation(MeetingNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
   // The tab is view state under the meeting's EID, so a follower shows the leader's tab.
-  const viewKey = localTab ? undefined : Obj.getURI(meeting);
-  const { tab: viewTab } = useViewState(MeetingView.aspect, viewKey);
-  const { update: updateView } = useViewStateActions(MeetingView.aspect, viewKey);
-  const [ownTab, setOwnTab] = useState(viewTab);
-  const selectedTab = localTab ? ownTab : viewTab;
-  const setTab = useCallback(
-    (tab: string) => (localTab ? setOwnTab(tab) : updateView((prev) => ({ ...prev, tab }))),
-    [localTab, updateView],
-  );
+  const viewKey = Obj.getURI(meeting);
+  const aspect = companion ? MeetingView.companionAspect : MeetingView.aspect;
+  const { tab: selectedTab } = useViewState(aspect, viewKey);
+  const { update: updateView } = useViewStateActions(aspect, viewKey);
+  const setTab = useCallback((tab: string) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // The Call tab is offered only when the calls plugin contributes a transport provider.
   const callAvailable = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider).length > 0;
   const builtInTabs = useMemo(
