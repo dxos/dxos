@@ -208,11 +208,8 @@ const openView = (root: HTMLElement, name: MeetingView): boolean => {
   return true;
 };
 
-/** The meeting's article, opened on the story's view: the call is what a demo story plays, and the notes start empty. */
-const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellProps) => {
-  const { meetingView } = useDemoContext();
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  // The article keeps its view in its own state and takes no default, so its toolbar is clicked once it renders.
+/** Clicks the view in the article's toolbar once it renders: the article keeps its view in its own state and takes no default. */
+const useMeetingView = (root: HTMLElement | null, meetingView: MeetingView) => {
   useEffect(() => {
     if (!root || openView(root, meetingView)) {
       return;
@@ -225,6 +222,13 @@ const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellPr
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [root, meetingView]);
+};
+
+/** The meeting's article, opened on the story's view: the call is what a demo story plays, and the notes start empty. */
+const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellProps) => {
+  const { meetingView } = useDemoContext();
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useMeetingView(root, meetingView);
   return (
     <div className='dx-cover' data-testid='product-demo.meeting' ref={setRoot}>
       <Surface.Surface type={AppSurface.Article} data={{ subject: object, attendableId }} limit={1} />

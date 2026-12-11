@@ -41,6 +41,8 @@ const ResponseEvent = Schema.Struct({
   end_reason: Schema.optional(Schema.String),
 });
 
+const decodeResponseEvent = Schema.decodeUnknownOption(Schema.fromJsonString(ResponseEvent));
+
 /**
  * What a session reports: the avatar started or stopped speaking; the words its model gave it to say, as they are
  * generated (`whole: false`) and once per utterance in full; and the session's end.
@@ -135,13 +137,7 @@ export const openSession = async (token: string, onEvent: (event: SessionEvent) 
     if (topic !== RESPONSE_TOPIC) {
       return;
     }
-    let json: unknown;
-    try {
-      json = JSON.parse(decoder.decode(payload));
-    } catch {
-      return;
-    }
-    const decoded = Schema.decodeUnknownOption(ResponseEvent)(json);
+    const decoded = decodeResponseEvent(decoder.decode(payload));
     if (decoded._tag === 'None') {
       return;
     }
@@ -174,7 +170,13 @@ export const openSession = async (token: string, onEvent: (event: SessionEvent) 
 
   try {
     const tracks = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The avatar did not appear in its room.')), TRACKS_TIMEOUT);
+      const timer = setTimeout(
+        () =>
+          reject(
+            new Error(`The avatar did not appear in its room at ${data.livekit_url} within ${TRACKS_TIMEOUT} ms.`),
+          ),
+        TRACKS_TIMEOUT,
+      );
       found = () => {
         clearTimeout(timer);
         resolve();

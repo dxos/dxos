@@ -31,7 +31,7 @@ import { loadTimeline } from './timeline.ts';
 
 /** How often the transcript is read for Kai's reply, and how long the call waits for one. */
 const REPLY_POLL = 500;
-const REPLY_TIMEOUT = 120_000;
+const REPLY_TIMEOUT = 2 * 60 * 1_000;
 
 export type DemoStatus = 'seeding' | 'ready' | 'playing' | 'done' | 'failed';
 

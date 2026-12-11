@@ -173,7 +173,7 @@ export const makeAvatarCall = ({
         calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
       );
       if (!meetingId) {
-        throw new Error('The room has no meeting after the join.');
+        throw new Error(`The room ${roomId} has no meeting after the join.`);
       }
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),

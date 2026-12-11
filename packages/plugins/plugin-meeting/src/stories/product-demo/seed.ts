@@ -34,35 +34,34 @@ export const TEMPLATE_ID = 'com.example.template.meetingDemo';
 export const ANNOTATE_NOUNS_SCHEMAS = [Cursor.Cursor, Message.Message, Routine.Routine, Script.Script, Trigger.Trigger];
 
 /** Adds the routine that annotates each line of the transcript `feed` as it lands, as a user would set it up. */
-export const addAnnotateNouns = (feed: Feed.Feed) =>
-  Effect.gen(function* () {
-    // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
-    // cursor-only feed query, which does not refresh on append in the browser client.
-    const routine = yield* Database.add(
-      Wire.makeRoutine({
-        name: ROUTINE_NAME,
-        description: 'Annotates the proper nouns of each new transcript line, linking those the space knows.',
-        pipeline: true,
-        spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
-        trigger: Trigger.make({
-          enabled: true,
-          spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
-          input: { feed: Ref.make(feed) },
-          // Two runs at once would read the same new items from the same position.
-          concurrency: 1,
-        }),
+export const addAnnotateNouns = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
+  // cursor-only feed query, which does not refresh on append in the browser client.
+  const routine = yield* Database.add(
+    Wire.makeRoutine({
+      name: ROUTINE_NAME,
+      description: 'Annotates the proper nouns of each new transcript line, linking those the space knows.',
+      pipeline: true,
+      spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
+      trigger: Trigger.make({
+        enabled: true,
+        spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+        input: { feed: Ref.make(feed) },
+        // Two runs at once would read the same new items from the same position.
+        concurrency: 1,
       }),
-    );
-    // The routine's position, as `Wire.ensurePipelineCursor` makes one for a feed trigger.
-    const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(routine) }));
-    Obj.update(routine, (routine) => {
-      routine.cursor = Ref.make(cursor);
-    });
-    const trigger = yield* Effect.promise(() => routine.triggers[0].load());
-    Obj.update(trigger, (trigger) => {
-      trigger.input = { ...trigger.input, cursor: Ref.make(cursor) };
-    });
+    }),
+  );
+  // The routine's position, as `Wire.ensurePipelineCursor` makes one for a feed trigger.
+  const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(routine) }));
+  Obj.update(routine, (routine) => {
+    routine.cursor = Ref.make(cursor);
   });
+  const trigger = yield* Effect.promise(() => routine.triggers[0].load());
+  Obj.update(trigger, (trigger) => {
+    trigger.input = { ...trigger.input, cursor: Ref.make(cursor) };
+  });
+});
 
 /** Days before the template's reference date (14 October) that each month's receipts arrived. */
 const RECEIPT_DAYS_AGO = [75, 44, 14] as const;

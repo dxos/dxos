@@ -85,14 +85,14 @@ const NOTES: DemoArtifact = {
     meetings.flatMap((meeting) => (Obj.instanceOf(Meeting.Meeting, meeting) ? [meeting.notes.target] : [])).at(0),
 };
 
-const ProjectsStory = (args: DemoArgs) => <DemoPanels demo={projectsDemo} artifact={TASK_LIST} {...args} />;
+const DefaultStory = (args: DemoArgs) => <DemoPanels demo={projectsDemo} artifact={TASK_LIST} {...args} />;
 
 const NotesStory = (args: DemoArgs) => <DemoPanels demo={notesDemo} artifact={NOTES} {...args} />;
 
 const meta = {
   title: 'plugins/plugin-meeting/stories/demos/Tasks',
   // Each variant has its own plugins and its own panel, so its story sets its decorators and overrides this.
-  render: ProjectsStory,
+  render: DefaultStory,
   args: DEFAULT_ARGS,
   argTypes: demoArgTypes,
   parameters: {
@@ -100,7 +100,7 @@ const meta = {
   },
   // The call takes over a minute of real time, so it is for watching rather than for the test runner.
   tags: ['!test'],
-} satisfies Meta<typeof ProjectsStory>;
+} satisfies Meta<typeof DefaultStory>;
 
 export default meta;
 

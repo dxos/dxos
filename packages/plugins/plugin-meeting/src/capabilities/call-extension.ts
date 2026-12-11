@@ -75,7 +75,7 @@ export default Capability.makeModule(
       cues[effect].play().catch((error) => log.warn('agent cue not played', { effect, error }));
     };
 
-    const agentStatusAtom = Atom.make<AgentStatus.Status>('listening').pipe(Atom.keepAlive);
+    const agentStatusAtom = Atom.make<AgentStatus.Status>('listening');
     const agentStatus = new AgentStatusTracker({ onChange: (status) => registry.set(agentStatusAtom, status) });
     const noStatus = Atom.make<CallsCapabilities.ParticipantStatusValue | undefined>(undefined);
     /** The agent's tile says what it is doing; every other participant's says nothing. */
@@ -169,6 +169,8 @@ export default Capability.makeModule(
       },
       // Clears the timer of a turn in progress.
       () => agentStatus.reset(),
+      // Held for this module's life, so a status set while no tile reads it is kept.
+      registry.mount(agentStatusAtom),
       registry.subscribe(callManager.joinedAtom, watchRoom, { immediate: true }),
       registry.subscribe(callManager.roomIdAtom, watchRoom),
       registry.subscribe(store.stateAtom, watchMeetings),

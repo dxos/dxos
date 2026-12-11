@@ -2,16 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, test } from 'vitest';
+import { beforeEach, describe, test } from 'vitest';
 
 import { ECHO_WINDOW_MS, type Heard, commonWords, composePrompt, isEcho, makeForwarder, words } from './forwarding.ts';
 
 const NAME = 'Wayne';
 
-let next = 0;
-const line = (text: string, rest: Partial<Heard> = {}): Heard => ({ id: `line-${next++}`, text, ...rest });
-
 describe('avatar forwarding', () => {
+  let next = 0;
+  const line = (text: string, rest: Partial<Heard> = {}): Heard => ({ id: `line-${next++}`, text, ...rest });
+  beforeEach(() => {
+    next = 0;
+  });
+
   test('words drop case and punctuation', ({ expect }) => {
     expect(words("Let's call Northpine first!")).toEqual(['let', 's', 'call', 'northpine', 'first']);
     expect(words('  …  ')).toEqual([]);

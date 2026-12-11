@@ -27,8 +27,8 @@ export type Turn = {
   readonly id: string;
   /** The transcript lines the turn was made of; the agent's reply names one of them. */
   readonly lines: readonly string[];
-  /** When the turn stops counting as being worked on, in epoch milliseconds. */
-  readonly expires: number;
+  /** When the agent took the turn, in epoch milliseconds. */
+  readonly started: number;
 };
 
 /** The turns the agent is working on, oldest first. */
@@ -46,7 +46,7 @@ export const handOff = (state: State, prompt: Trajectory.Event, now: number): St
     Option.map((source) => source.lines),
     Option.getOrElse((): readonly string[] => []),
   );
-  return { turns: [...state.turns, { id: prompt.id, lines, expires: now + WORKING_TIMEOUT_MS }] };
+  return { turns: [...state.turns, { id: prompt.id, lines, started: now }] };
 };
 
 /**
@@ -60,9 +60,12 @@ export const reply = (state: State, message: Message.Message): State => {
   return { turns: state.turns.filter((_turn, position) => position !== index) };
 };
 
+/** When the turn stops counting as being worked on, in epoch milliseconds. */
+const expiryOf = (turn: Turn): number => turn.started + WORKING_TIMEOUT_MS;
+
 /** Drops the turns no reply is coming for any more. */
 export const expire = (state: State, now: number): State => {
-  const turns = state.turns.filter((turn) => turn.expires > now);
+  const turns = state.turns.filter((turn) => expiryOf(turn) > now);
   return turns.length === state.turns.length ? state : { turns };
 };
 
@@ -70,4 +73,4 @@ export const status = (state: State): Status => (state.turns.length > 0 ? 'worki
 
 /** When the next turn expires, for a timer; nothing while the agent is only listening. */
 export const nextExpiry = (state: State): number | undefined =>
-  state.turns.length > 0 ? Math.min(...state.turns.map((turn) => turn.expires)) : undefined;
+  state.turns.length > 0 ? Math.min(...state.turns.map(expiryOf)) : undefined;

@@ -100,9 +100,8 @@ const ProductDemo = ({ kind }: StoryArgs) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const handleScene = useCallback(
     async ({ space, meeting }: Scene) => {
-      await invokePromise(LayoutOperation.SwitchWorkspace, { subject: GraphPath.getSpacePath(space.id) });
       const path = GraphPath.getObjectPathFromObject(meeting);
-      await invokePromise(LayoutOperation.Open, { subject: [path] });
+      await invokePromise(LayoutOperation.Open, { subject: [path], workspace: GraphPath.getSpacePath(space.id) });
       // Kai's session beside the meeting, so its work is on screen while the call goes on.
       await invokePromise(LayoutOperation.UpdateCompanion, { subject: '~assistant-chat', anchor: path });
     },

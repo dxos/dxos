@@ -138,21 +138,19 @@ const recordingStage = (enter?: () => Promise<void>) => {
 };
 
 /** Spawns a speaker and collects the statuses it reports until it ends; `reached` waits for the next one of a kind. */
-const spawn = (stage: FakeSpeakerProcess.Stage) =>
-  Effect.gen(function* () {
-    const manager = yield* ProcessManager.Service;
-    const handle = yield* manager.spawn(FakeSpeakerProcess.make(stage));
-    const reported = yield* Queue.unbounded<FakeSpeakerProcess.Output>();
-    const statuses = yield* handle.subscribeOutputs().pipe(
-      Stream.tap((output) => Queue.offer(reported, output)),
-      Stream.runCollect,
-      Effect.forkChild,
-    );
-    const reached = (status: FakeSpeakerProcess.Output['status']) =>
-      Effect.gen(function* () {
-        while ((yield* Queue.take(reported)).status !== status) {
-          // Not this one.
-        }
-      });
-    return { handle, statuses, reached };
+const spawn = Effect.fnUntraced(function* (stage: FakeSpeakerProcess.Stage) {
+  const manager = yield* ProcessManager.Service;
+  const handle = yield* manager.spawn(FakeSpeakerProcess.make(stage));
+  const reported = yield* Queue.unbounded<FakeSpeakerProcess.Output>();
+  const statuses = yield* handle.subscribeOutputs().pipe(
+    Stream.tap((output) => Queue.offer(reported, output)),
+    Stream.runCollect,
+    Effect.forkChild,
+  );
+  const reached = Effect.fnUntraced(function* (status: FakeSpeakerProcess.Output['status']) {
+    while ((yield* Queue.take(reported)).status !== status) {
+      // Not this one.
+    }
   });
+  return { handle, statuses, reached };
+});
