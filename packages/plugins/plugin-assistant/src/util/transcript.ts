@@ -2,8 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { isLaneRow } from '@dxos/react-ui-assistant/types';
 import { type Message } from '@dxos/types';
+
+import { type ThreadProjection } from '../chat-model/index.ts';
 
 export type FormatTranscriptOptions = {
   /** The heading a message's text appears under; called only for messages that have text. */
@@ -11,17 +12,17 @@ export type FormatTranscriptOptions = {
 };
 
 /**
- * The thread as markdown: each message's prose under its author's name. Synthetic text (injected
- * context, tool output), non-text blocks and lane cards are left out, so a message with none of its
- * own prose is skipped.
+ * The thread as markdown: each message's prose under its author's name. The row of lane cards,
+ * synthetic text (injected context, tool output) and non-text blocks are left out, so a message with
+ * none of its own prose is skipped.
  */
 export const formatTranscript = (
-  messages: readonly Message.Message[],
+  { messages, laneCards }: Pick<ThreadProjection, 'messages' | 'laneCards'>,
   { getAuthor }: FormatTranscriptOptions,
 ): string =>
   messages
     .flatMap((message) => {
-      if (isLaneRow(message)) {
+      if (message.id === laneCards) {
         return [];
       }
       const text = message.blocks

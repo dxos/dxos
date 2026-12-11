@@ -98,6 +98,7 @@ describe('arrangeLanes', () => {
       laneOf,
     });
     expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', 'pinned:bc', 'queued']);
+    expect(arranged.laneCards).to.eq(arranged.messages[2].id);
     // A delegated lane is named as a thread of the chat.
     expect(Message.extractText(arranged.messages[2])).to.include('"owner":"thread"');
   });

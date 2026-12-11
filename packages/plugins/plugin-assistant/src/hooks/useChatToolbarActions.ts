@@ -223,7 +223,7 @@ const useCopyTranscript = () => {
 
   return useCallback(() => {
     // Read on click, not subscribed: the thread changes with every streamed block.
-    const { messages } = registry.get(getChatModelState(chatModel).thread);
+    const thread = registry.get(getChatModelState(chatModel).thread);
     const getAuthor = (message: Message.Message): string => {
       if (message.sender.role === 'assistant') {
         return t('transcript-assistant.label');
@@ -234,7 +234,7 @@ const useCopyTranscript = () => {
     };
 
     // Empty until the chat's history loads; copying then would only clear the clipboard.
-    const transcript = formatTranscript(messages, { getAuthor });
+    const transcript = formatTranscript(thread, { getAuthor });
     if (transcript) {
       void navigator.clipboard.writeText(transcript).catch((err: unknown) => log.catch(err));
     }

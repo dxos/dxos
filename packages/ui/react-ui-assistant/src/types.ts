@@ -10,7 +10,6 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { Annotation, Obj } from '@dxos/echo';
-import { type Message } from '@dxos/types';
 
 /**
  * Which projection of the thread the reader sees. A view is a filter over blocks, applied by the
@@ -120,10 +119,6 @@ export type LaneCardData = { readonly lane: ThreadLane; readonly lines: readonly
 /** The text of a row standing for lanes working in the background, which renders as their cards, side by side. */
 export const laneTag = (cards: readonly LaneCardData[]): string =>
   `<lane>${JSON.stringify(cards).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</lane>`;
-
-/** Whether a row is a {@link laneTag} row: lane cards rather than a message of the conversation. */
-export const isLaneRow = (message: Message.Message): boolean =>
-  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<lane>');
 
 const LaneCards = Schema.Array(
   Schema.Struct({

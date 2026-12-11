@@ -4,7 +4,6 @@
 
 import { describe, test } from 'vitest';
 
-import { laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
 import { formatTranscript } from './transcript.ts';
@@ -18,7 +17,7 @@ describe('formatTranscript', () => {
       Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: 'A database.\n\n- local-first' }] }),
     ];
 
-    expect(formatTranscript(messages, { getAuthor })).toBe(
+    expect(formatTranscript({ messages }, { getAuthor })).toBe(
       '**Alice**\n\nWhat is ECHO?\n\n**Assistant**\n\nA database.\n\n- local-first',
     );
   });
@@ -39,16 +38,20 @@ describe('formatTranscript', () => {
       Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: 'Done.' }] }),
     ];
 
-    expect(formatTranscript(messages, { getAuthor })).toBe('**Alice**\n\nSummarize it.\n\n**Assistant**\n\nDone.');
+    expect(formatTranscript({ messages }, { getAuthor })).toBe('**Alice**\n\nSummarize it.\n\n**Assistant**\n\nDone.');
   });
 
-  test('leaves out lane cards', ({ expect }) => {
+  test('leaves out the row of lane cards, and only that row', ({ expect }) => {
+    const cards = Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: '<lane>[]</lane>' }] });
     const messages = [
+      Message.make({ sender: 'user', blocks: [{ _tag: 'text', text: '<lane>left</lane>' }] }),
       Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: 'Done.' }] }),
-      Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: laneTag([]) }] }),
+      cards,
     ];
 
-    expect(formatTranscript(messages, { getAuthor })).toBe('**Assistant**\n\nDone.');
+    expect(formatTranscript({ messages, laneCards: cards.id }, { getAuthor })).toBe(
+      '**Alice**\n\n<lane>left</lane>\n\n**Assistant**\n\nDone.',
+    );
   });
 
   test('keeps the indentation a message opens with', ({ expect }) => {
@@ -56,6 +59,6 @@ describe('formatTranscript', () => {
       Message.make({ sender: 'assistant', blocks: [{ _tag: 'text', text: '    first()\n    second()' }] }),
     ];
 
-    expect(formatTranscript(messages, { getAuthor })).toBe('**Assistant**\n\n    first()\n    second()');
+    expect(formatTranscript({ messages }, { getAuthor })).toBe('**Assistant**\n\n    first()\n    second()');
   });
 });
