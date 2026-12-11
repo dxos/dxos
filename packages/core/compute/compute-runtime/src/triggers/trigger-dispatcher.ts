@@ -991,8 +991,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   Array.last,
                 );
                 // A reset that landed while the batch ran wins: advancing past it would skip the replay.
-                const reset = readStoredFeedCursor(trigger) !== storedBefore;
-                if (!reset && Option.isSome(lastSuccessfulInvocation)) {
+                let written = storedBefore;
+                if (readStoredFeedCursor(trigger) === storedBefore && Option.isSome(lastSuccessfulInvocation)) {
                   const advanced = Feed.Cursor.make(lastSuccessfulInvocation.value.feedCursor ?? failedInvariant());
                   cursor = advanced;
                   Obj.update(trigger, (trigger) => {
@@ -1000,8 +1000,11 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                     // Drop any checkpoint left by the release that kept it as a foreign key.
                     Obj.deleteKeys(trigger, LEGACY_KEY_FEED_CURSOR);
                   });
+                  written = advanced;
                   yield* Database.flush();
                 }
+                // Read after the flush, so a reset that landed during it ends the run too.
+                const reset = readStoredFeedCursor(trigger) !== written;
 
                 // The run goes on while more of the feed waits or a batch asked to run again; it ends at the page that
                 // empties the feed, a failed batch, or a reset.
@@ -1012,7 +1015,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                 const continued = pageRunId ?? runtimeState.continuation?.runId;
                 runtimeState.continuation =
                   !reset && !failed && (more || handedOn) && continued !== undefined
-                    ? { runId: continued, cursor: readStoredFeedCursor(trigger) }
+                    ? { runId: continued, cursor: written }
                     : undefined;
                 if (reset || Option.isNone(lastSuccessfulInvocation)) {
                   break;
