@@ -718,8 +718,12 @@ export const runMailSync = (
     const deltaHandledAtStart = deltaHandled.size;
     // Delta items lead the additions, so a window item taken means none of the delta was cut.
     let windowItemTaken = false;
+    const backlogScope: Cursor.BacklogScope = {
+      syncBackDays: targetOptions.syncBackDays,
+      filter: targetOptions.filter,
+    };
     const storedBacklog =
-      windows.backward && !backfillHeld ? Cursor.readBacklog(binding, targetOptions.syncBackDays) : undefined;
+      windows.backward && !backfillHeld ? Cursor.readBacklog(binding, backlogScope) : undefined;
     if (storedBacklog !== undefined) {
       backlog = storedBacklog;
       estimated += storedBacklog;
@@ -956,7 +960,7 @@ export const runMailSync = (
       // A run that reached the horizon leaves no backlog; a capped one leaves what it did not take.
       const written = Cursor.writeBacklog(
         binding,
-        capped ? { count: backlog - backwardTaken, syncBackDays: targetOptions.syncBackDays } : undefined,
+        capped ? { count: backlog - backwardTaken, ...backlogScope } : undefined,
       );
       if (!written) {
         log.warn('mail sync: cursor type cannot hold the backlog; the next run counts again', {

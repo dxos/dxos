@@ -506,7 +506,7 @@ describe('token accessors', () => {
     expect(cursor.max).toBe('20');
     expect(Cursor.readToken(cursor)).toBe('t2');
     expect(Cursor.readDeltaIds(cursor)).toEqual([]);
-    expect(Cursor.readBacklog(cursor, 30)).toBe(7);
+    expect(Cursor.readBacklog(cursor, { syncBackDays: 30 })).toBe(7);
   });
 
   test('round-trips the delta token, independently of max/min', async ({ expect }) => {
@@ -582,21 +582,24 @@ describe('token accessors', () => {
     expect(Cursor.readDeltaIds(cursor)).toEqual([]);
   });
 
-  // A wider or narrower `syncBackDays` moves the horizon, so a count made under the old setting no longer sizes the window.
-  test('the backlog is read back only under the syncBackDays it was counted for', async ({ expect }) => {
+  // `syncBackDays` moves the horizon and a filter selects other mail, so a count made under other settings no longer
+  // sizes the window.
+  test('the backlog is read back only under the window settings it was counted for', async ({ expect }) => {
     const cursor = await makeExternalCursor();
-    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
 
-    Cursor.writeBacklog(cursor, { count: 40, syncBackDays: undefined });
-    expect(Cursor.readBacklog(cursor, undefined)).toBe(40);
-    expect(Cursor.readBacklog(cursor, 90)).toBeUndefined();
+    Cursor.writeBacklog(cursor, { count: 40, filter: 'from:a' });
+    expect(Cursor.readBacklog(cursor, { filter: 'from:a' })).toBe(40);
+    expect(Cursor.readBacklog(cursor, { filter: 'from:a', syncBackDays: 90 })).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, { filter: 'from:b' })).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
 
     // Messages the count missed can make a countdown overshoot; it stops at zero.
-    Cursor.writeBacklog(cursor, { count: -3, syncBackDays: undefined });
-    expect(Cursor.readBacklog(cursor, undefined)).toBe(0);
+    Cursor.writeBacklog(cursor, { count: -3 });
+    expect(Cursor.readBacklog(cursor, {})).toBe(0);
 
     Cursor.writeBacklog(cursor, undefined);
-    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
   });
 
   // On EDGE the cursor's type comes from whichever plugin bundle published it, which can predate `backlog`.
@@ -619,8 +622,8 @@ describe('token accessors', () => {
     );
     assert(Cursor.isExternal(cursor));
 
-    expect(Cursor.writeBacklog(cursor, { count: 5, syncBackDays: undefined })).toBe(false);
-    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
+    expect(Cursor.writeBacklog(cursor, { count: 5 })).toBe(false);
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
   });
 
   test('snapshot writes cost O(changed entry): unchanged rewrites write nothing', async ({ expect }) => {

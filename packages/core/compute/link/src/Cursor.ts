@@ -66,12 +66,14 @@ export const ExternalSpec = Schema.Struct({
   deltaIds: Schema.Array(Schema.String).pipe(Schema.optional),
   /**
    * Messages left in the backward window, as a provider counted them and less those committed since, for the
-   * `syncBackDays` setting the window was resolved with (unset for the default). A provider that can only
+   * `syncBackDays` and filter the window was resolved with (unset for the defaults). A provider that can only
    * estimate a window's size counts it once; later runs read the count back. See {@link readBacklog}.
    */
-  backlog: Schema.Struct({ count: Schema.Number, syncBackDays: Schema.Number.pipe(Schema.optional) }).pipe(
-    Schema.optional,
-  ),
+  backlog: Schema.Struct({
+    count: Schema.Number,
+    syncBackDays: Schema.Number.pipe(Schema.optional),
+    filter: Schema.String.pipe(Schema.optional),
+  }).pipe(Schema.optional),
 });
 export type ExternalSpec = Schema.Schema.Type<typeof ExternalSpec>;
 
@@ -280,13 +282,16 @@ export const readTagHeads = (cursor: ExternalCursor): readonly string[] | undefi
 /** Reads the foreign ids the delta past the current token has already handled (see {@link ExternalSpec}). */
 export const readDeltaIds = (cursor: ExternalCursor): readonly string[] => cursor.spec.deltaIds ?? [];
 
+/** The window settings a backlog count holds for. */
+export type BacklogScope = { syncBackDays?: number; filter?: string };
+
 /**
  * The backward window's remaining size as recorded by {@link writeBacklog}, or undefined when none was
- * recorded or it was counted under another `syncBackDays`, which widens or narrows the window.
+ * recorded or it was counted under another `syncBackDays` (which moves the horizon) or filter.
  */
-export const readBacklog = (cursor: ExternalCursor, syncBackDays: number | undefined): number | undefined => {
+export const readBacklog = (cursor: ExternalCursor, { syncBackDays, filter }: BacklogScope): number | undefined => {
   const backlog = cursor.spec.backlog;
-  return backlog && backlog.syncBackDays === syncBackDays ? backlog.count : undefined;
+  return backlog && backlog.syncBackDays === syncBackDays && backlog.filter === filter ? backlog.count : undefined;
 };
 
 /**
@@ -296,7 +301,7 @@ export const readBacklog = (cursor: ExternalCursor, syncBackDays: number | undef
  */
 export const writeBacklog = (
   cursor: ExternalCursor,
-  backlog: { count: number; syncBackDays: number | undefined } | undefined,
+  backlog: ({ count: number } & BacklogScope) | undefined,
 ): boolean => {
   try {
     Obj.update(cursor, (cursor) => {
@@ -307,6 +312,7 @@ export const writeBacklog = (
         ? {
             count: Math.max(0, backlog.count),
             ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
+            ...(backlog.filter !== undefined ? { filter: backlog.filter } : {}),
           }
         : undefined;
     });
