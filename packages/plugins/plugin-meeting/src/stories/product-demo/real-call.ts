@@ -61,6 +61,7 @@ const admit = (space: Space, client: Client): Promise<void> =>
  */
 export const makeRealCall = ({ callManager, processManager, calls, config, hubUrl }: RealCallOptions): DemoCall => {
   const peers = new Map<string, Peer>();
+  let ended: ReturnType<typeof setTimeout> | undefined;
 
   return {
     prepare: async ({ space, meeting, media }) => {
@@ -76,22 +77,22 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
           const client = new Client({ config, services: fromHost(config) });
           peers.set(id, { client });
           await client.initialize();
-          log.info('speaker client initialized', { id });
+          log('speaker client initialized', { id });
           await EffectEx.runAndForwardErrors(initializeIdentity(client, { displayName }));
-          log.info('speaker identity created', { id, did: client.halo.identity.get()?.did });
+          log('speaker identity created', { id, did: client.halo.identity.get()?.did });
           // calls-service serves account holders that are members of the room's space.
           await EffectEx.runAndForwardErrors(bindTestAccount(client, { hubUrl }));
-          log.info('speaker account bound', { id });
+          log('speaker account bound', { id });
           await admit(space, client);
-          log.info('speaker admitted to the space', { id });
+          log('speaker admitted to the space', { id });
         }),
       );
     },
 
-    start: async ({ meeting, media }) => {
+    start: async ({ meeting, media, timeline }) => {
       const roomId = Obj.getURI(meeting);
       await callManager.join();
-      log.info('device joined the call', { roomId });
+      log('device joined the call', { roomId });
       // The device's transcript exists once its session is in the meeting, so the process starts after the join.
       const meetingId = await EffectEx.runAndForwardErrors(
         calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
@@ -99,7 +100,7 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
       if (!meetingId) {
         throw new Error('The room has no meeting after the join.');
       }
-      log.info('room meeting found', { meetingId });
+      log('room meeting found', { meetingId });
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
       );
@@ -113,18 +114,21 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
               src: `${media}/${id}.webm`,
               name,
             });
-            log.info('speaker joined the call', { id });
+            log('speaker joined the call', { id });
           }
         }),
       );
       // On one cue, once every speaker is in the room, so the conversation keeps its timing.
       await Promise.all([...peers.values()].map((peer) => peer.guest?.start()));
+      // A timeline that is a cut of its tracks ends before they do, and nothing past it may be heard.
+      ended = setTimeout(() => peers.forEach((peer) => peer.guest?.pause()), timeline.duration * 1_000);
     },
 
     // RealtimeKit transcribes what the speakers publish.
     said: () => {},
 
     close: async () => {
+      clearTimeout(ended);
       await EffectEx.runAndForwardErrors(
         Effect.forEach(
           [...peers.values()],
@@ -132,12 +136,14 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
             Effect.promise(async () => {
               await peer.guest?.leave();
               await peer.client.destroy();
+              log('speaker left and destroyed');
             }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn('speaker teardown failed', { cause })))),
           { concurrency: 'unbounded' },
         ),
       );
       peers.clear();
       await callManager.leave();
+      log('call closed');
     },
   };
 };

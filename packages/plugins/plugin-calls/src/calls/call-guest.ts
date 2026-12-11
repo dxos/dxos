@@ -94,6 +94,11 @@ export class CallGuest {
     await this.#video.play();
   }
 
+  /** Stops the file where it is: the guest stays in the meeting, silent and on that frame. */
+  pause(): void {
+    this.#video.pause();
+  }
+
   /** Leaves the meeting and releases the file. */
   async leave(): Promise<void> {
     await this.#session.leave();
