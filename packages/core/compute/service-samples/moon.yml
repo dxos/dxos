@@ -1,0 +1,15 @@
+layer: library
+language: typescript
+tags:
+  - ts-vite-build
+  - ts-test
+tasks:
+  # Builds the TextStats service in all three flavours, hosts each as EDGE would, and calls it through one client.
+  demo:
+    # Run with the built dependencies: their sources use decorators, which Node's type stripping cannot read.
+    command: node --experimental-strip-types src/demo.ts
+    deps:
+      - ^:build
+    options:
+      cache: false
+      outputStyle: stream
