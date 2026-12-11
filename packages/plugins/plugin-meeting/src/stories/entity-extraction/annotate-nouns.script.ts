@@ -14,6 +14,12 @@ import { Cursor } from '@dxos/link';
 import { Pipeline, Source, Stage } from '@dxos/pipeline';
 import { type ContentBlock, Message, Organization, Person } from '@dxos/types';
 
+// The foreign key plugin-meeting puts on the agent session it makes for a meeting.
+const MEETING_SESSION_SOURCE = 'org.dxos.plugin.meeting.session';
+
+// An agent session's type, by name: a script cannot import the schema.
+const AGENT_SESSION = DXN.make('org.dxos.type.assistant.chat');
+
 // Transcript messages per page: their annotations are appended and the Cursor advanced after each one.
 const PAGE = 10;
 
@@ -135,6 +141,12 @@ export const organizationAliases = <T>(entity: T, name: string): Alias<T>[] => {
   ];
 };
 
+/** The alias of an agent's session: the agent's name, which opens the session's ("Kai in Q3 revenue review"). */
+export const sessionAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const [agent] = normalizeName(name).split(' ');
+  return agent ? [{ entity, alias: agent, acronym: false }] : [];
+};
+
 /**
  * Finds the entity a quote names: an alias spelt the same once accents, case and a possessive are set aside, else the
  * aliases nearest in spelling within {@link tolerance}. Initials match only a quote written in capitals ("MHD").
@@ -237,7 +249,11 @@ export default AnnotateNouns.pipe(
         ),
       );
 
-      // Every way the transcript may name a person or organization the space knows.
+      // Every way the transcript may name a person, an organization or an agent the space knows.
+      // Only a meeting's own agent session: any other chat is named after its first prompt, not after an agent.
+      const sessions = (yield* Database.query(Filter.type(AGENT_SESSION)).run).filter((session) =>
+        Obj.getMeta(session).keys.some(({ source }) => source === MEETING_SESSION_SOURCE),
+      );
       const people = yield* Database.query(Filter.type(Person.Person)).run;
       const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
       const aliases: Alias<Obj.Unknown>[] = [
@@ -248,6 +264,10 @@ export default AnnotateNouns.pipe(
         ...organizations.flatMap((organization) => {
           const name = Obj.getLabel(organization);
           return name ? organizationAliases<Obj.Unknown>(organization, name) : [];
+        }),
+        ...sessions.flatMap((session) => {
+          const name = Obj.getLabel(session);
+          return name ? sessionAliases<Obj.Unknown>(session, name) : [];
         }),
       ];
 

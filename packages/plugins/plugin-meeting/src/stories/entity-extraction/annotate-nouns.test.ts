@@ -4,7 +4,13 @@
 
 import { describe, test } from 'vitest';
 
-import { matchName, normalizeName, organizationAliases, personAliases } from './annotate-nouns.script.ts';
+import {
+  matchName,
+  normalizeName,
+  organizationAliases,
+  personAliases,
+  sessionAliases,
+} from './annotate-nouns.script.ts';
 
 const PEOPLE = [
   'Omar Haddad',
@@ -71,4 +77,10 @@ describe('matchName', () => {
       expect(resolve(quote)).toEqual('none');
     },
   );
+
+  test('an agent is named by the first word of its meeting session', ({ expect }) => {
+    const session = 'Kai in Q3 revenue review';
+    expect(matchName(sessionAliases(session, session), 'Kai')).toEqual({ _tag: 'match', entity: session, exact: true });
+    expect(matchName(sessionAliases(session, session), 'Review')).toEqual({ _tag: 'none' });
+  });
 });
