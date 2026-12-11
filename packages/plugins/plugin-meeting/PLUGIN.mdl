@@ -325,7 +325,7 @@ feat F-8: Contributed Tabs
   uses: [Meeting, MeetingArticle]
 
   req F-8.1:
-    when: a plugin contributes an `AppCapabilities.ObjectTab` whose host is `org.dxos.type.meeting`
+    when: a plugin contributes a `MeetingCapabilities.Tab`
     then: MeetingArticle shows it after its own tabs, with the tab's label and icon
 
   req F-8.2:
@@ -938,7 +938,7 @@ decision D-34: MeetingArticle keeps its selected tab as `MeetingView` view state
 ```
 
 ```mdl
-decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`); his own session joins a simulated call so the whiteboard sits beside it, as a real call needs an EDGE account. The take depends on the dev EDGE.
+decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
   date: 2026-12-11
   by: user:wittjosiah
   affects: [QA-2]
@@ -946,24 +946,55 @@ decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while h
 ```
 
 ```mdl
-decision D-36: The meeting shown as a companion keeps its tab under its own followed aspect, `MeetingView.companionAspect`, under the same EID as the article's. Amends [D-34].
+decision D-36: Only the meeting's article keeps its tab as `MeetingView` view state; the meeting's companion keeps its own tab in React state. Amends [D-34].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
   affects: [F-8.5]
-  why: One aspect per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab. Following a leader who draws on the whiteboard beside the call should switch only the follower's companion, keeping their call up.
+  why: One view state key per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab.
 ```
 
 ```mdl
-decision D-37: The companion's tab is keyed by the EID of the object it sits beside (the meeting in its own call, or a channel), not the meeting's; the separate followed aspect stays. Supersedes [D-36].
+decision D-37: The meeting shown as a companion keeps its tab under its own followed aspect, `MeetingView.companionAspect`, under the same EID as the article's. Supersedes [D-36].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
   supersedes: D-36
   affects: [F-8.5]
+  why: Following a leader who draws on the whiteboard beside the call should switch only the follower's companion, keeping their call up; React state is not followed.
+```
+
+```mdl
+decision D-38: The companion's tab is keyed by the EID of the object it sits beside (the meeting in its own call, or a channel), not the meeting's; the separate followed aspect stays. Supersedes [D-37].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-37
+  affects: [F-8.5]
   why: A leader publishes view state only for the objects on its planks; a meeting beside a channel call is not one of them, so under the meeting's EID a follower never got its tab.
   rejected:
     - Publishing the subjects of open companions from plugin-space: the deck knows a companion only by its graph path, and resolving its object there reaches into the app graph for one plugin's case.
+```
+
+```mdl
+decision D-39: Ben's own session joins a simulated call with one simulated colleague, so the meeting sits beside his call as a companion, as Astrid's does. Fills in [D-35].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: The dev EDGE refuses a call join from an identity with no account, and the whiteboard Astrid follows him to is the companion beside a call.
+```
+
+```mdl
+decision D-40: Other plugins add tabs to MeetingArticle through `MeetingCapabilities.Tab` in plugin-meeting, and keep what they make in the meeting's `attachments`, which each tab finds its own in by `match`. plugin-tldraw depends on plugin-meeting to contribute the Whiteboard tab; the stories that closed a package cycle through it moved out (the sketch embed in a document and the meeting whiteboard to plugin-tldraw, the entity extraction story to stories-meeting). Supersedes [D-32].
+  date: 2026-12-11
+  by: user:wittjosiah
+  supersedes: D-32
+  affects: [MeetingArticle, F-8]
+  why: An extension point belongs to the type it extends; a typename-keyed capability in app-toolkit served only meetings. The cycle ran only through devDependencies used by stories.
+  rejected:
+    - plugin-meeting adds the Whiteboard tab itself, lazily loading plugin-tldraw's component: plugin-meeting would own another plugin's wiring.
+    - A separate package for the meeting's types that both plugins depend on: a new package to maintain for one capability.
 ```
 
 ## Appendix: Extension Definitions

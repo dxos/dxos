@@ -3,8 +3,9 @@
 How the QA-2 recordings (`PLUGIN.mdl`) are made: Alien Labs scopes the Cairn dashboard on a four-person call.
 Astrid (the local user) finds the call in the Alien Labs calendar, creates its meeting, opens it from the event's
 heading, and joins late and waves. Lucía leads and shares the Alien Labs "Cache hit rate, last 60 days" sheet.
-The transcript fills in beside the call. Every participant is a video file played through plugin-calls'
-simulated participants, so nothing needs a camera, EDGE or the Cloudflare media server.
+The transcript fills in beside the call. Every call tile is a video file played through plugin-calls' simulated
+participants, so nothing needs a camera or the Cloudflare media server. The call does need the dev EDGE: Ben is a
+second browser context invited into the space, so Astrid can follow him and his sketch syncs to her.
 
 | File                                                                                  | Role                                                                    |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |

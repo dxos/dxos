@@ -964,11 +964,10 @@ const handlers = {
     if (options.captions !== 'off') {
       // `position` moves this caption and the ones after it, so it can clear what the step shows. A `quiet` one is
       // only timed: it clears the banner, and the line still reaches the timeline, the subtitles and the trimmer.
-      await updateFrame(
-        command.quiet
-          ? { caption: null }
-          : { caption: { title: command.value, subtitle: command.subtitle }, captionPosition: command.position },
-      );
+      await updateFrame({
+        caption: command.quiet ? null : { title: command.value, subtitle: command.subtitle },
+        captionPosition: command.position,
+      });
     }
     timeline.push({
       ms: Date.now() - started,

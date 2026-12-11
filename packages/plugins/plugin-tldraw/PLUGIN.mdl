@@ -297,7 +297,7 @@ feat F-9: Read-only Host
 ```mdl
 feat F-10: Meeting Whiteboard
 
-  req F-10.1: Every meeting's article has a Whiteboard tab, contributed as an `AppCapabilities.ObjectTab` on `org.dxos.type.meeting`.
+  req F-10.1: Every meeting's article has a Whiteboard tab, contributed as a `MeetingCapabilities.Tab`.
 
   req F-10.2:
     when: the meeting has no attached Drawing
@@ -579,6 +579,15 @@ decision D-7: The Whiteboard tab checks its draft for a shape once more after it
   for: user:wittjosiah
   affects: [F-10.3]
   why: The article saves strokes 250 ms after the last edit and flushes the rest in its own cleanup, which runs after the tab stops listening; a tab left within that window kept its first strokes in a draft nothing referenced.
+```
+
+```mdl
+decision D-8: plugin-tldraw depends on plugin-meeting and contributes the Whiteboard tab as a `MeetingCapabilities.Tab`, activated on the meeting plugin's start event; the tab still holds a draft Drawing in memory and attaches it on the first shape. Supersedes [D-5].
+  date: 2026-12-11
+  by: user:wittjosiah
+  supersedes: D-5
+  affects: [F-10]
+  why: The tab capability moved into plugin-meeting, the type it extends. The package cycle ran only through stories, which moved here: a sketch embedded in a markdown document, and the meeting whiteboard.
 ```
 
 ## Appendix: Extension Definitions

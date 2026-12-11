@@ -77,6 +77,10 @@ export class TLDrawStoreAdapter extends AbstractStoreAdapter<TLRecord> {
     if (!this.isOpen) {
       return;
     }
+    // The store hands changes to listeners on the next animation frame; take the pending ones now, so a save on close
+    // keeps an edit made in the last frame.
+    this._store?._flushHistory();
+    clearTimeout(this._saveTimeout);
     this.updateDatabase(this._modified.batch());
     this._modified.clear();
   }

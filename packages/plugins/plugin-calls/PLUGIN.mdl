@@ -484,7 +484,7 @@ op SetSimulatedParticipants
     in; `transcript` lines are emitted as `CallManager.simulatedUtterance` when their `start` is
     reached, timed by the participants' files.
   input:
-    participants: { name: string, src: string, screenshare?: { src: string, start: number }, avatar?: boolean | { visualization: string, config?: Record<string, number | string> } }[]   # src is a video URL (WebM in Chromium); with avatar, an agent visualization driven by src's sound replaces its picture, so src may be audio only, where the caller of CallManager.simulate supplies an avatar renderer
+    participants: { name: string, src: string, identityKey?: string, screenshare?: { src: string, start: number }, avatar?: boolean | { visualization: string, config?: Record<string, number | string> } }[]   # src is a video URL (WebM in Chromium); with avatar, an agent visualization driven by src's sound replaces its picture, so src may be audio only, where the caller of CallManager.simulate supplies an avatar renderer
     transcript?: { speaker: string, start: number, text: string }[]   # speaker is a display name; start in seconds
   requires: [CallsCapabilities.Manager]
   effects: [device]
@@ -1123,7 +1123,7 @@ decision D-24: A tile carries its participant's hex identity key, decoded from t
 ```
 
 ```mdl
-decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per participant, which the tile carries, so a recorded take can pair a simulated video with a real peer in the space and follow them from the tile. Fills in [D-24].
+decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per participant, which the tile carries, so a recorded take can pair a simulated video with a real peer in the space and follow them from the tile.
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
@@ -1132,13 +1132,22 @@ decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per pa
 ```
 
 ```mdl
-decision D-26: A tile carries its participant's identity DID, and the tile resolves it to an identity key through the call's space members, whose identities carry their DIDs; a remote tile's hover toolbar still offers Go to and Follow through plugin-space's operations, with fixed items for now. Supersedes [D-24].
+decision D-26: A tile carries its participant's identity DID, and the tile resolves it to an identity key through the call's space members, whose identities carry their DIDs. Amends [D-24].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-3.4]
+  why: An identity DID encodes the first 20 bytes of the SHA-256 of the identity key, not the key, so the decoded DID never matched the key presence and follow use.
+```
+
+```mdl
+decision D-27: A remote tile's hover toolbar offers Go to and Follow through plugin-space's operations, with fixed items for now, on a solid surface so its icons read over any video; the tile's identity key comes from [D-26]. Supersedes [D-24].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
   supersedes: D-24
   affects: [F-3.4]
-  why: An identity DID encodes the first 20 bytes of the SHA-256 of the identity key, not the key, so the decoded DID never matched the key presence and follow use.
+  why: D-24 decoded the key from the DID, which never matched; and the toolbar's icons were hard to see over a participant's video.
 ```
 
 ## Appendix: Extension Definitions

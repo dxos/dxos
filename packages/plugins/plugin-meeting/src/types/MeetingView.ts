@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import { ViewState } from '@dxos/react-ui-attention/types';
 
 export const State = Schema.Struct({
-  /** A built-in tab (`notes`, `transcript`, `summary`, `call`) or the id of an `AppCapabilities.ObjectTab`. */
+  /** A built-in tab (`notes`, `transcript`, `summary`, `call`) or the id of a `MeetingCapabilities.Tab`. */
   tab: Schema.String,
 });
 export type State = Schema.Schema.Type<typeof State>;

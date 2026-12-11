@@ -4,16 +4,16 @@
 
 import React, { useEffect, useMemo } from 'react';
 
-import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { Obj } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
+import type * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
 
 import { Tldraw } from '#types';
 
 import { TldrawArticle } from '../TldrawArticle/TldrawArticle.tsx';
 
-export type MeetingWhiteboardProps = AppCapabilities.ObjectTabProps;
+export type MeetingWhiteboardProps = MeetingCapabilities.TabProps;
 
 /** tldraw writes its document and page on mount, so the first shape, not the first write, is the first stroke. */
 const hasShape = (canvas: Drawing.Canvas) => Object.keys(canvas.content).some((key) => key.startsWith('shape:'));

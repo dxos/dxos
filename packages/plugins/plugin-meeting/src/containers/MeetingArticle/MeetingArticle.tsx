@@ -6,9 +6,8 @@ import React, { Suspense, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
-import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Filter, Obj, Query, Ref, Type } from '@dxos/echo';
+import { Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
@@ -17,7 +16,7 @@ import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu'
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { Meeting, MeetingOperation, MeetingView } from '#types';
+import { Meeting, MeetingCapabilities, MeetingOperation, MeetingView } from '#types';
 
 import { MeetingNamespace } from '../../namespace.ts';
 
@@ -39,7 +38,7 @@ export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting>
 
 /**
  * Hub view for a meeting: a toolbar of tabs (notes / transcript / summary, then those other plugins contribute
- * as `AppCapabilities.ObjectTab`) over a single content area that renders the selected tab.
+ * as `MeetingCapabilities.Tab`) over a single content area that renders the selected tab.
  */
 export const MeetingArticle = ({ role, subject: meeting, attendableId, companionTo }: MeetingArticleProps) => {
   const { t } = UiHooks.useTranslation(MeetingNamespace.key);
@@ -57,11 +56,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId, companion
     () => (callAvailable ? TAB_ORDER : TAB_ORDER.filter((key) => key !== 'call')),
     [callAvailable],
   );
-  const allObjectTabs = Hooks.useCapabilities(AppCapabilities.ObjectTab);
-  const objectTabs = useMemo(
-    () => allObjectTabs.filter(({ host }) => host === Type.getTypename(Meeting.Meeting)),
-    [allObjectTabs],
-  );
+  const objectTabs = Hooks.useCapabilities(MeetingCapabilities.Tab);
   // Falls back to notes when the selected tab's plugin is gone.
   const tab =
     builtInTabs.includes(selectedTab as BuiltInTab) || objectTabs.some(({ id }) => id === selectedTab)

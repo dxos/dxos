@@ -135,6 +135,8 @@ const follow = (demo, page, spoken, hold) => {
         await demo.click({ selector: `${tile(name)} ${FOLLOW}`, label: 'Follow' });
         await page.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 15_000 });
         state.drawing = sketch(SKETCH.plank);
+        // Awaited in a later step, which still receives a failure; handled here so it is not unhandled meanwhile.
+        state.drawing.catch(() => {});
         await demo.caption({
           value: `Following ${name}`,
           subtitle: 'His whiteboard opens beside the call, and he sketches',
@@ -148,6 +150,7 @@ const follow = (demo, page, spoken, hold) => {
       run: async (until) => {
         await state.drawing;
         state.drawing = sketch(SKETCH.badge);
+        state.drawing.catch(() => {});
         await keepCaption(until);
       },
     },
@@ -259,16 +262,24 @@ const bootBen = async (page) => {
 /** Astrid invites Ben into the space from its Members panel, which logs the code; Ben joins with it and its PIN. */
 const inviteBen = async (page) => {
   const { page: ben } = state.ben;
-  const logged = new Promise((resolve) => {
+  // Bounded: a host whose swarm join fails never logs the code.
+  const logged = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      page.off('console', listener);
+      reject(new Error('The invitation code was not logged within 60 s.'));
+    }, 60_000);
     const listener = (message) => {
       const match = message.text().match(/\{"invitationCode".*?\}/);
       if (match) {
+        clearTimeout(timeout);
         page.off('console', listener);
         resolve(JSON.parse(match[0]));
       }
     };
     page.on('console', listener);
   });
+  // Handled here too, so a failure before the await below is not an unhandled rejection.
+  logged.catch(() => {});
   await page.evaluate(
     (spaceId) => composer.invoke('org.dxos.operation.space.openMembers', { space: dxos.client.spaces.get(spaceId) }),
     state.spaceId,

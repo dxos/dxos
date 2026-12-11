@@ -47,12 +47,6 @@
       "path": "../../core/compute/compute-runtime"
     },
     {
-      "path": "../../core/compute/link"
-    },
-    {
-      "path": "../../core/compute/pipeline"
-    },
-    {
       "path": "../../core/echo/echo"
     },
     {
@@ -113,12 +107,6 @@
       "path": "../plugin-client"
     },
     {
-      "path": "../plugin-debug"
-    },
-    {
-      "path": "../plugin-illustrator"
-    },
-    {
       "path": "../plugin-inbox"
     },
     {
@@ -131,16 +119,10 @@
       "path": "../plugin-routine"
     },
     {
-      "path": "../plugin-script"
-    },
-    {
       "path": "../plugin-space"
     },
     {
       "path": "../plugin-testing"
-    },
-    {
-      "path": "../plugin-tldraw"
     },
     {
       "path": "../plugin-transcription"
