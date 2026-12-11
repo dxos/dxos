@@ -21,5 +21,7 @@ export const MeetingCompanion = ({ role, subject, companionTo }: MeetingCompanio
     return Obj.isObject(companionTo) ? <MeetingList companionTo={companionTo} /> : null;
   }
 
-  return <MeetingArticle role={role} subject={subject} companion />;
+  return (
+    <MeetingArticle role={role} subject={subject} companionTo={Obj.isObject(companionTo) ? companionTo : undefined} />
+  );
 };

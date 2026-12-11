@@ -23,7 +23,10 @@ export const aspect: ViewState.Aspect<State> = ViewState.define<State>({
   follow: 'write',
 });
 
-/** The tab the meeting shows as a companion, apart from its article's, so each follows the leader's on its own. */
+/**
+ * The tab a meeting shows as a companion, under the EID of the object it sits beside (the meeting itself in its call,
+ * or a channel), apart from its article's, so each follows the leader's on its own.
+ */
 export const companionAspect: ViewState.Aspect<State> = ViewState.define<State>({
   key: 'org.dxos.plugin.meeting.meeting.companion',
   backend: 'local',

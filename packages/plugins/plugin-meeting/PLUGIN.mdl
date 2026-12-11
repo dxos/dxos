@@ -336,7 +336,7 @@ feat F-8: Contributed Tabs
     when: a contributed tab attaches an object
     then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
 
-  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting shown as a companion keeps its tab under a second aspect, `MeetingView.companionAspect`, also followed.
+  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting shown as a companion keeps its tab under a second aspect, `MeetingView.companionAspect`, also followed, under the EID of the object it sits beside.
 
   req F-8.4:
     when: an attachment is deleted
@@ -543,16 +543,16 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
         the shared Alien Labs "Cache hit rate, last 60 days" sheet fills the call view, and Lucía opens its chart
         and runs the pointer along it
     - name: The conversation runs
-      do: Watch the call until the last line ("… Thanks, everyone.").
+      do: Watch the call until Ben starts "I sketched it as a plank…".
       expect: |
         each speaker's tile shows the speaking outline while they talk and only then, in the
-        script's order: Lucía, Lucía, Ben, Tomás, Lucía, Ben, Tomás, Lucía; each line appears
-        once in the transcript, under its speaker's name, as it starts
+        script's order: Lucía, Lucía, Ben; each line appears once in the transcript, under its
+        speaker's name, as it starts
       note: |
         Remote speaking state comes from each simulated participant's own audio, as a real
         participant's comes from their microphone; the local tile's comes from the fake microphone.
     - name: Follow Ben to the whiteboard
-      do: As Ben starts "I sketched it as a plank…", unpin the shared screen, hover Ben's tile and click its Follow button.
+      do: While Ben's "I sketched it as a plank…" plays, unpin the shared screen, hover Ben's tile and click its Follow button.
       expect: |
         the meeting beside the call switches from its Transcript tab to the Whiteboard tab Ben has open beside his
         call, and his strokes (a frame, a line across its top, table rows under it) appear there as he draws them; the
@@ -561,8 +561,13 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       do: Watch the whiteboard while Ben says "A red badge on any miss over a minute…".
       expect: the ring he draws appears on the table
     - name: Back to the transcript
-      do: Click the Transcript tab of the meeting beside the call.
+      do: Once Ben's "A red badge…" ends, click the Transcript tab of the meeting beside the call.
       expect: the follow ends and the transcript shows again beside the call
+    - name: The conversation ends
+      do: Watch the call until the last line ("… Thanks, everyone.").
+      expect: |
+        through the follow and after it, the speaking outline and the transcript went on in the script's
+        order after Ben's first line (Tomás, Lucía, Ben, Tomás, Lucía), each line once in the transcript
     - name: Write the action items
       do: Open the companion's Notes tab and type the three action items Lucía names.
       expect: the notes hold "Ben: share the sketch", "Tomás: build the plank", "Lucía: check it with Okapi"
@@ -946,6 +951,18 @@ decision D-36: The meeting shown as a companion keeps its tab under its own foll
   for: user:wittjosiah
   affects: [F-8.5]
   why: One aspect per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab. Following a leader who draws on the whiteboard beside the call should switch only the follower's companion, keeping their call up.
+```
+
+```mdl
+decision D-37: The companion's tab is keyed by the EID of the object it sits beside (the meeting in its own call, or a channel), not the meeting's; the separate followed aspect stays. Supersedes [D-36].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-36
+  affects: [F-8.5]
+  why: A leader publishes view state only for the objects on its planks; a meeting beside a channel call is not one of them, so under the meeting's EID a follower never got its tab.
+  rejected:
+    - Publishing the subjects of open companions from plugin-space: the deck knows a companion only by its graph path, and resolving its object there reaches into the app graph for one plugin's case.
 ```
 
 ## Appendix: Extension Definitions

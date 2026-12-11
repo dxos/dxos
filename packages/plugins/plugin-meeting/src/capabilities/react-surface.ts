@@ -28,7 +28,7 @@ export default Capability.makeModule(() =>
           role,
           subject,
           attendableId,
-          companion: companionTo !== undefined,
+          companionTo: Obj.isObject(companionTo) ? companionTo : undefined,
         }),
       }),
       Surface.create({

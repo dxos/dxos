@@ -1132,10 +1132,11 @@ decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per pa
 ```
 
 ```mdl
-decision D-26: A tile carries its participant's identity DID, and the tile resolves it to an identity key through the call's space members, whose identities carry their DIDs. Amends [D-24].
+decision D-26: A tile carries its participant's identity DID, and the tile resolves it to an identity key through the call's space members, whose identities carry their DIDs; a remote tile's hover toolbar still offers Go to and Follow through plugin-space's operations, with fixed items for now. Supersedes [D-24].
   date: 2026-12-11
   by: agent:claude-code
   for: user:wittjosiah
+  supersedes: D-24
   affects: [F-3.4]
   why: An identity DID encodes the first 20 bytes of the SHA-256 of the identity key, not the key, so the decoded DID never matched the key presence and follow use.
 ```

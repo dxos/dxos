@@ -41,5 +41,6 @@ export const ParticipantToolbar = ({ onGoTo, onFollow }: ParticipantToolbarProps
     [onGoTo, onFollow],
   );
 
-  return <ActionToolbar {...menu} alwaysActive classNames='rounded-sm bg-neutral-800/80' />;
+  // A solid surface, as the tile's pin button has, so the icons read over any video.
+  return <ActionToolbar {...menu} alwaysActive classNames='rounded-sm bg-modal-surface shadow-md' />;
 };

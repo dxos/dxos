@@ -25,12 +25,13 @@ const attachedDrafts = new WeakSet<Drawing.Drawing>();
  * A meeting's whiteboard tab. Until someone draws, the drawing exists only in memory, so opening the tab adds
  * nothing to the space; the first shape drawn attaches it to the meeting.
  */
-export const MeetingWhiteboard = ({ role, attendableId, attachment, attach }: MeetingWhiteboardProps) => {
+export const MeetingWhiteboard = ({ role, attendableId, subject, attachment, attach }: MeetingWhiteboardProps) => {
   const attached = Drawing.isDrawing(attachment) ? attachment : undefined;
-  // A new draft whenever there is no attached drawing, including after the attached one is deleted.
+  // A new draft whenever there is no attached drawing, including after the attached one is deleted, and one per
+  // subject: a companion switching meetings keeps this component, and a pending stroke must attach to its own meeting.
   const draft = useMemo(
     () => (attached ? undefined : Drawing.make({ canvas: Drawing.makeCanvas({ schema: Tldraw.TLDRAW_SCHEMA }) })),
-    [attached],
+    [attached, subject],
   );
   const drawing = attached ?? draft;
   const canvas = useResolveRef(drawing?.canvas);

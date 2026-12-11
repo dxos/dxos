@@ -33,20 +33,21 @@ const TAB_ICONS: Record<BuiltInTab, string> = {
 };
 
 export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting> & {
-  /** Shown as a companion, whose selected tab is kept apart from the article's. */
-  companion?: boolean;
+  /** The object a companion meeting sits beside; its selected tab is kept apart from the article's, under this EID. */
+  companionTo?: Obj.Unknown;
 };
 
 /**
  * Hub view for a meeting: a toolbar of tabs (notes / transcript / summary, then those other plugins contribute
  * as `AppCapabilities.ObjectTab`) over a single content area that renders the selected tab.
  */
-export const MeetingArticle = ({ role, subject: meeting, attendableId, companion }: MeetingArticleProps) => {
+export const MeetingArticle = ({ role, subject: meeting, attendableId, companionTo }: MeetingArticleProps) => {
   const { t } = UiHooks.useTranslation(MeetingNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
-  // The tab is view state under the meeting's EID, so a follower shows the leader's tab.
-  const viewKey = Obj.getURI(meeting);
-  const aspect = companion ? MeetingView.companionAspect : MeetingView.aspect;
+  // The tab is view state, so a follower shows the leader's tab. A companion's is keyed by the object it sits beside,
+  // which is on the leader's plank and so among the contexts a follower receives.
+  const viewKey = Obj.getURI(companionTo ?? meeting);
+  const aspect = companionTo ? MeetingView.companionAspect : MeetingView.aspect;
   const { tab: selectedTab } = useViewState(aspect, viewKey);
   const { update: updateView } = useViewStateActions(aspect, viewKey);
   const setTab = useCallback((tab: string) => updateView((prev) => ({ ...prev, tab })), [updateView]);

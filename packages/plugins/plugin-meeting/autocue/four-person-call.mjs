@@ -20,8 +20,10 @@
  * needs no camera. Ben is also a real peer, in a second browser context off camera: he joins the space by invitation,
  * and his tile carries his identity, so Astrid can follow him from it. A real call needs an EDGE account, so Ben's
  * session joins a simulated call of its own, which puts the meeting beside his call as it is beside Astrid's. The
- * invitation, his presence and his drawing travel through the dev EDGE. `README.md` beside this file covers making the tracks, recording this take
- * (light, no captions, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under it.
+ * invitation, his presence and his drawing travel through the dev EDGE. `README.md` beside this file covers making the
+ * tracks, recording this take (light, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under
+ * it.
+ * @driver `--captions on`, so the follow's captions show; `run` with `"countdown": false`, so the take opens straight on the space
  */
 
 import { readFileSync } from 'node:fs';
@@ -411,6 +413,13 @@ export const steps = [
       if (await appears(closeCompanion, 4_000)) {
         await closeCompanion.click();
       }
+      // The invitation left the Members panel open; the take opens on the space's Home instead.
+      await page.locator(`${SIDEBAR} [role=treeitem]:has-text("Home")`).first().click();
+      await page.waitForFunction(
+        () => !document.querySelector('[data-testid="membersContainer.createInvitation"]'),
+        undefined,
+        { timeout: 15_000 },
+      );
       await page.waitForTimeout(BEAT);
       await demo.cut();
     },
