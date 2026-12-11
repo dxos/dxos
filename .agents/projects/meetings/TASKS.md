@@ -51,6 +51,12 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       turn do not show for EDGE processes; read from the start, as for local ones.
 - [ ] Kai story with `edge: dev`: on one of two loads Kai's EDGE agent joined the call but no transcript line reached
       the feed within 3 minutes. The stories' double join, which left the call right after joining, is fixed.
+- [ ] EDGE start reliability: `ParticipantControl.start` waits (bounded) for EDGE to accept the spawn and the `listen`
+      before it reports success, with no local fallback; a refusal leaves transcription off and says so (review on
+      dxos/dxos#14828). Also: a process's `onAlarm` can run from the runtime's in-memory timer after the input request
+      answered, not from the platform alarm (compute-service `_instrument`); not seen to fail on dev, so far.
+- [ ] Addressing follows confirmed appends: a line whose append failed must not be handed off before it is in the
+      feed, and append latency must not count as the speaker's silence (review on dxos/dxos#14828).
 - [ ] `Reply` takes its target meeting from the session (its bound meeting, or the `PromptSourceAnnotation` on the
       triggering message) rather than the model's argument, so a forged header cannot redirect a reply (review on
       dxos/dxos#14828).
