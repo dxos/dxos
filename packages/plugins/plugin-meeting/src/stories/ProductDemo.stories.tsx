@@ -85,7 +85,7 @@ import * as ParticipantControl from '../process/ParticipantControl.ts';
 import { type World, findSheet, makeKai } from './product-demo/kai.ts';
 import { AGENT_NAME, CALL, type Job, MEETING_NAME, REPLIES, SPEAKERS } from './product-demo/script.ts';
 import { TEMPLATE_ID, makeTemplate } from './product-demo/seed.ts';
-import { speak } from './product-demo/speech.ts';
+import { silence, speak } from './product-demo/speech.ts';
 
 /** Kai's tools for the work the call asks for, bound to the meeting's session beside the meeting skill it comes with. */
 const SKILLS = [ProjectSkill.key, Sheet.SKILL_KEY, Mailbox.SKILL_KEY];
@@ -131,7 +131,7 @@ const agentLines = async ({ space, feed }: Scene): Promise<Message.Message[]> =>
  * Creates the demo space, opens its meeting with the participant process listening, and plays the call: a floating
  * control over the app, which is all the story adds to Composer.
  */
-const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
+const ProductDemo = ({ world, muted: initiallyMuted }: { world: World; muted: boolean }) => {
   const client = useClient();
   const identity = useIdentity();
   const { invokePromise } = Hooks.useOperationInvoker();
@@ -140,6 +140,9 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
   const [status, setStatus] = useState<Status>('seeding');
   const [scene, setScene] = useState<Scene>();
   const [line, setLine] = useState('');
+  const [muted, setMuted] = useState(initiallyMuted);
+  // Read by the call as each line starts, so the toggle works while it plays.
+  const mutedRef = useRef(muted);
   // Guards against re-entry while the create is in flight across re-renders.
   const started = useRef(false);
   const abort = useRef<AbortController>(undefined);
@@ -268,7 +271,7 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
           const speaker = SPEAKERS[cue.speaker];
           setLine(`${speaker} is speaking`);
           const started = new Date().toISOString();
-          await speak(cue.speaker, cue.text, { muted, signal });
+          await speak(cue.speaker, cue.text, { muted: () => mutedRef.current, signal });
           // After the line is said: transcription delivers a segment once its sentence ends.
           Effect.runSync(Queue.offer(segments, { speaker, text: cue.text, started }));
         } else {
@@ -278,7 +281,7 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
             throw new Error(`${AGENT_NAME} did not reply to the ${cue.job} request.`);
           }
           setLine(`${AGENT_NAME} is speaking`);
-          await speak('kai', REPLIES[cue.job].text, { muted, signal });
+          await speak('kai', REPLIES[cue.job].text, { muted: () => mutedRef.current, signal });
         }
         await sleep(BREATH);
       }
@@ -288,7 +291,15 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
       log.error('product demo failed', { error });
       setStatus('failed');
     }
-  }, [scene, awaitReply, muted]);
+  }, [scene, awaitReply]);
+
+  const handleMute = useCallback(() => {
+    mutedRef.current = !mutedRef.current;
+    setMuted(mutedRef.current);
+    if (mutedRef.current) {
+      silence();
+    }
+  }, []);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -305,6 +316,13 @@ const ProductDemo = ({ world, muted }: { world: World; muted: boolean }) => {
         disabled={status !== 'ready'}
         data-testid='product-demo.play'
         onClick={handlePlay}
+      />
+      <Button.Root
+        icon={muted ? 'ph--speaker-slash--regular' : 'ph--speaker-high--regular'}
+        label={muted ? 'Unmute the voices' : 'Mute the voices'}
+        iconOnly
+        data-testid='product-demo.mute'
+        onClick={handleMute}
       />
       <span className='text-sm text-description'>
         {status === 'seeding' && 'Setting up Alien Labs…'}

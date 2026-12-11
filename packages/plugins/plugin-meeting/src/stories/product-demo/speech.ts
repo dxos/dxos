@@ -41,27 +41,40 @@ const loadVoices = (): Promise<SpeechSynthesisVoice[]> =>
     );
   });
 
-const hold = (text: string, signal: AbortSignal): Promise<void> =>
+const hold = (millis: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
-    const timer = setTimeout(resolve, text.split(/\s+/).length * MILLIS_PER_WORD);
+    const timer = setTimeout(resolve, Math.max(0, millis));
     signal.addEventListener('abort', () => {
       clearTimeout(timer);
       resolve();
     });
   });
 
-/** Says `text` as `speaker` and resolves when the line ends, or at once when `signal` aborts. */
+/** How long a line takes to say, for a line that is not voiced. */
+const spokenMillis = (text: string): number => text.split(/\s+/).length * MILLIS_PER_WORD;
+
+/** Silences the line being spoken; `speak` then holds for the rest of it. */
+export const silence = (): void => {
+  if (typeof speechSynthesis !== 'undefined') {
+    speechSynthesis.cancel();
+  }
+};
+
+/**
+ * Says `text` as `speaker` and resolves when the line ends, or at once when `signal` aborts. `muted` is read as the
+ * line starts and again if it is cut short, so muting mid-line keeps the line's length.
+ */
 export const speak = async (
   speaker: Speaker,
   text: string,
-  { muted, signal }: { muted: boolean; signal: AbortSignal },
+  { muted, signal }: { muted: () => boolean; signal: AbortSignal },
 ): Promise<void> => {
-  if (muted || typeof speechSynthesis === 'undefined') {
-    return hold(text, signal);
+  if (muted() || typeof speechSynthesis === 'undefined') {
+    return hold(spokenMillis(text), signal);
   }
   const voices = (await loadVoices()).filter((voice) => voice.lang.startsWith('en'));
   if (voices.length === 0) {
-    return hold(text, signal);
+    return hold(spokenMillis(text), signal);
   }
   const voice = VOICES[speaker]
     .map((name) => voices.find((candidate) => candidate.name.startsWith(name)))
@@ -70,7 +83,8 @@ export const speak = async (
   utterance.voice = voice ?? voices[0];
   utterance.pitch = voice ? 1 : PITCH[speaker];
   utterance.rate = 1.05;
-  return new Promise((resolve) => {
+  const started = Date.now();
+  await new Promise<void>((resolve) => {
     utterance.addEventListener('end', () => resolve());
     utterance.addEventListener('error', () => resolve());
     signal.addEventListener('abort', () => {
@@ -79,4 +93,7 @@ export const speak = async (
     });
     speechSynthesis.speak(utterance);
   });
+  if (muted() && !signal.aborted) {
+    await hold(spokenMillis(text) - (Date.now() - started), signal);
+  }
 };
