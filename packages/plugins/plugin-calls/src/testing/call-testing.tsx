@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import type * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -30,8 +31,12 @@ const storyConfig = new Config({
 /**
  * Story decorator providing a live (but unconnected) `CallManager` via the real `CallsPlugin`.
  * Pair with `useSeedCallManager` to present deterministic participants without a meeting.
+ * `plugins` adds contributors to the call (e.g. a `CallMenu`).
  */
-export const withCallManager = ({ displayName }: { displayName?: string } = {}) =>
+export const withCallManager = ({
+  displayName,
+  plugins = [],
+}: { displayName?: string; plugins?: Plugin.Plugin[] } = {}) =>
   withPluginManager({
     plugins: [
       ...CorePlugins.make(),
@@ -43,6 +48,7 @@ export const withCallManager = ({ displayName }: { displayName?: string } = {}) 
           }),
       }),
       CallsPlugin.make(),
+      ...plugins,
     ],
   });
 
