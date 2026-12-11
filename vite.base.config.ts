@@ -648,6 +648,8 @@ const throttleCpu: BrowserCommand<[]> = async ({ context, page }) => {
 
 const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     test: {
       name: 'storybook',
       // Defaults to per-file isolation; opt out (see `StorybookOptions.isolate`) to share the WASM-backed
@@ -714,6 +716,8 @@ const createBrowserProject = ({
   jsx,
 }: BrowserOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       nodeStdResolvePlugin(),
       WasmPlugin(),
@@ -818,7 +822,7 @@ const WorkerdHypercoreWasmPlugin = (): Plugin => ({
 });
 
 // Runs tests inside the Cloudflare Workers runtime (`workerd`) via
-// `@cloudflare/vitest-pool-workers`. Opt-in (like `browser`/`storybook`) — only
+// `@cloudflare/vitest-plugin`. Opt-in (like `browser`/`storybook`) — only
 // `*.workerd.test.{ts,tsx}` files run here, so packages can exercise the same source
 // against the runtime their production Cloudflare functions use. The node/browser
 // projects exclude these files so a suite runs in exactly one runtime.
@@ -832,6 +836,8 @@ const createWorkerdProject = ({
   main,
 }: WorkerdOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       ...plugins,
       // Resolve `@dxos/*` to their `source` export (src/*.ts) so tests exercise source
@@ -840,11 +846,11 @@ const createWorkerdProject = ({
       WorkerdHypercoreWasmPlugin(),
       // Log-meta injection only — no file sink (workerd has no filesystem).
       DxosLogPlugin({ logToFile: false, transform: { enabled: true } }),
-      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-pool-workers`
+      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-plugin`
       // is ESM-only; a static import would make vite's (CJS) config bundler `require()` it and
       // fail for every `vite build`. A dynamic import stays an `import()` the bundler preserves,
       // and vite awaits promise-valued entries in the plugins array.
-      import('@cloudflare/vitest-pool-workers').then(({ cloudflareTest }) =>
+      import('@cloudflare/vitest-plugin').then(({ cloudflareTest }) =>
         cloudflareTest({
           ...(main !== undefined ? { main } : {}),
           miniflare: {
@@ -860,6 +866,9 @@ const createWorkerdProject = ({
     ],
     test: {
       name: 'workerd',
+      // Off until cloudflare/workers-sdk#16515 lands: with vitest 5's module cache the plugin sends each file's whole
+      // warm-module snapshot as one WebSocket message, workerd closes the runner on 1009, and every later file fails.
+      fsModuleCache: false,
       // Matches the node project: a cold plugin activation in workerd alone can take several seconds.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: ['**/src/**/*.workerd.test.{ts,tsx}', '**/test/**/*.workerd.test.{ts,tsx}'],
@@ -877,6 +886,8 @@ const createNodeProject = ({
   exclude = [],
 }: NodeOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     esbuild: {
       target: 'esnext',
     },

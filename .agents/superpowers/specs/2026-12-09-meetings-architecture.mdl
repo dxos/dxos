@@ -78,7 +78,7 @@ Cloudflare's RealtimeKit documentation, and which part of this design uses it.
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | Devices and a local preview before joining                 | SDK `Client.initMedia`, `self.getAudioDevices` / `getVideoDevices` / `getSpeakerDevices`, `self.setDevice` | `MediaService`                         |
 | Publish and stop audio, video and screen share             | SDK `self.enableAudio` / `disableAudio` and the video and screen-share pairs                               | `MediaService`                         |
-| Roster with track state, host and hidden flags             | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
+| Roster with track state and hidden flags                   | SDK `participants.joined`; REST meeting participants                                                       | `MediaService`; `CallsService` (SDK while joined, REST otherwise) |
 | Active speaker (remote participants only)                  | SDK `participants` `activeSpeaker` event                                                                   | `MediaService`                         |
 | Session key-value store                                    | SDK `stores`                                                                                               | `MediaService` (raised hands)          |
 | Live transcript of every speaker, on every joined client   | SDK `ai` `transcript` event: `id`, `name`, `peerId`, `customParticipantId`, `transcript`, `isPartialTranscript`, `date` | `CallsService`, local, through the SDK session |
@@ -133,7 +133,6 @@ type Participant
   fields:
     identity: IdentityDid          # the participant's RealtimeKit `name`, which calls-service sets to the verified DID
     device: string                 # `customParticipantId`; client-supplied, so never used to attribute speech
-    host: boolean
     hidden: boolean                # a hidden participant, such as the agent; never shown in the roster
     audio: boolean
     video: boolean
@@ -359,7 +358,7 @@ feat F-3: Meeting Participant Process
     then: the app spawns the Meeting Participant Process in the meeting's space, keyed by the room, with
           the RealtimeKit meeting id to listen to and the ECHO `Meeting` to write to; a second start
           reaches the same process; only a member of the space can spawn it; it runs on EDGE unless the
-          `processHost` setting says `local`, and an EDGE that cannot host it leaves transcription off [D-90], [D-92]
+          `processHost` setting says `local`, and an EDGE that cannot host it leaves transcription off [D-92], [D-94]
   req F-3.2:
     when: the process runs
     then: it listens through `CallsService.transcript(meetingId)` and appends each segment to the
@@ -450,35 +449,35 @@ feat F-6: Kai answers in the meeting
   req F-6.1:
     when: a transcript line names Kai as a word, in any case, and a person, not Kai, said it
     then: the Meeting Participant Process starts a turn for that speaker; the speaker's next lines join it, and
-          another speaker's line, a gap, the end of a listening window or 5 s of the speaker's quiet ends it [D-89];
+          another speaker's line, a gap, the end of a listening window or 5 s of the speaker's quiet ends it [D-91];
           a line whose speaker is under the agent's `dxos-agent-` prefix, or is named Kai, never starts or joins a
-          turn [D-82]
+          turn [D-84]
   req F-6.2:
     when: a turn ends
     then: the process hands it to the meeting's agent session through `Agent.Service` as one `AgentInput`, shaped as
           the Discord agent's: a synthetic header naming the meeting, the agent, the meeting's URI, the RealtimeKit
           meeting, the last line and the speaker, a synthetic block with up to 5 lines said before the turn, then the
           turn's text; the sender is the speaker's DID, else its name, and a typed `PromptSourceAnnotation` repeats
-          where it came from [D-83], [D-88]
+          where it came from [D-85], [D-90]
   req F-6.3:
     when: the first turn of a meeting is handed over
     then: the process makes the meeting's agent session, found later by the meeting's foreign key and parented to the
           meeting, with the Meeting skill and the meeting bound to it; every later turn of the meeting goes to that
-          session [D-84]
+          session [D-86]
   req F-6.4:
     when: Kai's session answers
     then: it calls `MeetingOperation.Reply`, which appends a line to the meeting's transcript feed with Kai as its
           sender; the participant process reads only the call's transcript, never the feed, so the reply cannot
-          start a turn [D-85]
+          start a turn [D-87]
   req F-6.5:
     when: the process runs where the host serves no `Agent.Service`
     then: it transcribes as before and records in its trace that the turn was only transcribed; each handoff, handed
-          over or failed, is a status line in the participant process's trace [D-86]
+          over or failed, is a status line in the participant process's trace [D-88]
   req F-6.6:
     when: the process runs on EDGE
     then: compute-service serves it an `Agent.Service` over its space, so Kai's session runs on EDGE and reaches
           `MeetingOperation.Reply` in the published plugin-meeting bundle; in a tab the assistant serves it and the
-          session runs in the tab [D-81]
+          session runs in the tab [D-83]
 ```
 
 ```mdl
@@ -1359,21 +1358,41 @@ decision D-79: A device still alone in its meeting asks calls-service for the ro
 ```
 
 ```mdl
-decision D-80: The Meeting Participant Process scans the transcript for an activation trigger, Kai being said, with a text filter or a System One model. It hands the line to an agent session through `Agent.Service`, as the Discord agent receives its events, with metadata of where the line came from, and the session has a skill to reply into the transcript feed.
+decision D-80: `MediaService`'s atoms are the only copy of the device's media state, the service's own reads included, and nothing else publishes it. `CallManager` derives the call, its tiles and its tracks from those atoms and its own room, joined and raised-hand state, through the `MediaService` interface rather than its implementation. A story seeds the call, and a simulation merges its participants in, at that derivation. Fills in [F-1.5] and [D-73].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [MediaService, MediaState, F-1.5]
+  why: The service kept a mutable record and published it twice, as its atoms and as an event with a getter; `CallManager` copied the event into an atom of its own and put the shared mutable record inside it, so a reader could see a value change with no notification. A derived atom recomputes only from its sources, so the copies cannot drift.
+  rejected:
+    - Keep the event and getter and drop the atoms nothing reads: `CallManager` would stay bound to the implementation's internals, the call would still be copied, and `set-transcription` reads `state` for the meeting id.
+```
+
+```mdl
+decision D-81: `Participant` has no host flag.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [Participant]
+  why: Nothing in plugin-calls, plugin-meeting or EDGE reads it, and EDGE's roster always reports it as false, since RealtimeKit's session listing does not carry it.
+```
+
+```mdl
+decision D-82: The Meeting Participant Process scans the transcript for an activation trigger, Kai being said, with a text filter or a System One model. It hands the line to an agent session through `Agent.Service`, as the Discord agent receives its events, with metadata of where the line came from, and the session has a skill to reply into the transcript feed.
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [F-6]
 ```
 
 ```mdl
-decision D-81: Kai answers both locally and on EDGE.
+decision D-83: Kai answers both locally and on EDGE.
   date: 2026-12-10
   by: user:mykola-vrmchk
   affects: [F-6.6]
 ```
 
 ```mdl
-decision D-82: The trigger is a whole-word, case-insensitive match on Kai's name, behind a `Classifier` function a System One model can replace; no model runs per line. A turn is one speaker's addressed line and their next lines, ended by another speaker, a gap, the window's end or 2 s of quiet. Kai's own lines are dropped before the filter and are never context. The open turn is held in memory, so an eviction drops it; its lines stay in the feed. Fills in [D-80].
+decision D-84: The trigger is a whole-word, case-insensitive match on Kai's name, behind a `Classifier` function a System One model can replace; no model runs per line. A turn is one speaker's addressed line and their next lines, ended by another speaker, a gap, the window's end or 2 s of quiet. Kai's own lines are dropped before the filter and are never context. The open turn is held in memory, so an eviction drops it; its lines stay in the feed. Fills in [D-82].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1383,7 +1402,7 @@ decision D-82: The trigger is a whole-word, case-insensitive match on Kai's name
 ```
 
 ```mdl
-decision D-83: The handoff is an `AgentInput` shaped as the Discord intake's: a synthetic header, a synthetic block of recent lines, the text, a sender, and `properties.meeting`. `Agent.SubmitPromptOptions` gains `properties`, which the session copies onto the input message, and the plugin bridge to EDGE carries them. Fills in [D-80].
+decision D-85: The handoff is an `AgentInput` shaped as the Discord intake's: a synthetic header, a synthetic block of recent lines, the text, a sender, and `properties.meeting`. `Agent.SubmitPromptOptions` gains `properties`, which the session copies onto the input message, and the plugin bridge to EDGE carries them. Fills in [D-82].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1392,7 +1411,7 @@ decision D-83: The handoff is an `AgentInput` shaped as the Discord intake's: a 
 ```
 
 ```mdl
-decision D-84: Each meeting has one agent session, made on its first turn with a foreign key from the meeting's id and the meeting as parent, the Meeting skill bound by its registry URI and the meeting bound as context. It is not tied to an `Agent` object yet. Fills in [D-80].
+decision D-86: Each meeting has one agent session, made on its first turn with a foreign key from the meeting's id and the meeting as parent, the Meeting skill bound by its registry URI and the meeting bound as context. It is not tied to an `Agent` object yet. Fills in [D-82].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1402,7 +1421,7 @@ decision D-84: Each meeting has one agent session, made on its first turn with a
 ```
 
 ```mdl
-decision D-85: Kai replies with `MeetingOperation.Reply`, which appends a transcript-block message to the meeting's transcript feed with sender `{ name: Kai }`, a named participant whose byline the transcript shows, and `properties.meeting.agent`. Fills in [D-80].
+decision D-87: Kai replies with `MeetingOperation.Reply`, which appends a transcript-block message to the meeting's transcript feed with sender `{ name: Kai }`, a named participant whose byline the transcript shows, and `properties.meeting.agent`. Fills in [D-82].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1411,7 +1430,7 @@ decision D-85: Kai replies with `MeetingOperation.Reply`, which appends a transc
 ```
 
 ```mdl
-decision D-86: The participant process takes `Agent.Service` as an optional service and records each handoff as a status block in its trace (`Trace.CompleteBlock`): handed to the session, only transcribed for want of an agent, or failed. On EDGE, compute-service serves it an `Agent.Service` over the process's space, and plugin-meeting ships as an EDGE plugin bundle so the session reaches the reply operation. Fills in [D-81].
+decision D-88: The participant process takes `Agent.Service` as an optional service and records each handoff as a status block in its trace (`Trace.CompleteBlock`): handed to the session, only transcribed for want of an agent, or failed. On EDGE, compute-service serves it an `Agent.Service` over the process's space, and plugin-meeting ships as an EDGE plugin bundle so the session reaches the reply operation. Fills in [D-83].
   date: 2026-12-10
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1421,7 +1440,7 @@ decision D-86: The participant process takes `Agent.Service` as an optional serv
 ```
 
 ```mdl
-decision D-87: Typed metadata on a prompt travels in an annotation dictionary, not in untyped properties.
+decision D-89: Typed metadata on a prompt travels in an annotation dictionary, not in untyped properties.
   date: 2026-12-11
   by: user:dmaretskyi
   affects: [F-6.2]
@@ -1429,7 +1448,7 @@ decision D-87: Typed metadata on a prompt travels in an annotation dictionary, n
 ```
 
 ```mdl
-decision D-88: `Agent.SubmitPromptOptions.annotations`, an `Annotation.Dictionary`, replaces the `properties` of [D-83]; the session copies it into the input message's `properties`, and the plugin bridge to EDGE carries it as `annotations`. The meeting's source is `PromptSourceAnnotation`, whose schema types each field. Fills in [D-87].
+decision D-90: `Agent.SubmitPromptOptions.annotations`, an `Annotation.Dictionary`, replaces the `properties` of [D-85]; the session copies it into the input message's `properties`, and the plugin bridge to EDGE carries it as `annotations`. The meeting's source is `PromptSourceAnnotation`, whose schema types each field. Fills in [D-89].
   date: 2026-12-11
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1439,7 +1458,7 @@ decision D-88: `Agent.SubmitPromptOptions.annotations`, an `Annotation.Dictionar
 ```
 
 ```mdl
-decision D-89: A turn ends after 5 s of the speaker's quiet, not 2 s. Revises the quiet window of [D-82].
+decision D-91: A turn ends after 5 s of the speaker's quiet, not 2 s. Revises the quiet window of [D-84].
   date: 2026-12-11
   by: agent:claude-code
   for: user:mykola-vrmchk
@@ -1450,21 +1469,21 @@ decision D-89: A turn ends after 5 s of the speaker's quiet, not 2 s. Revises th
 ```
 
 ```mdl
-decision D-90: Start transcription no longer falls back to the tab when EDGE cannot host the participant process. The Meeting and Audio file stories get a control to run the process in the tab; EDGE (preview) is the default. Revises the fallback of [D-62].
+decision D-92: Start transcription no longer falls back to the tab when EDGE cannot host the participant process. The Meeting and Audio file stories get a control to run the process in the tab; EDGE (preview) is the default. Revises the fallback of [D-62].
   date: 2026-12-11
   by: user:mykola-vrmchk
   affects: [F-3.1]
 ```
 
 ```mdl
-decision D-91: The Kai and Kai (EDGE agent) stories are one Kai story, on preview by default, with a control for where the process runs: EDGE by default, or the tab.
+decision D-93: The Kai and Kai (EDGE agent) stories are one Kai story, on preview by default, with a control for where the process runs: EDGE by default, or the tab.
   date: 2026-12-11
   by: user:mykola-vrmchk
   affects: [F-6.6]
 ```
 
 ```mdl
-decision D-92: Where a new participant process runs is plugin-meeting's `processHost` setting, `edge` by default or `local`, which Start transcription reads; the setting has no settings article, and every Meeting story writes it from its `processHost` arg. A start on EDGE where the client has no EDGE process control dies, and the operation fails. Kai's session runs where the process runs. Fills in [D-90] and [D-91].
+decision D-94: Where a new participant process runs is plugin-meeting's `processHost` setting, `edge` by default or `local`, which Start transcription reads; the setting has no settings article, and every Meeting story writes it from its `processHost` arg. A start on EDGE where the client has no EDGE process control dies, and the operation fails. Kai's session runs where the process runs. Fills in [D-92] and [D-93].
   date: 2026-12-11
   by: agent:claude-code
   for: user:mykola-vrmchk

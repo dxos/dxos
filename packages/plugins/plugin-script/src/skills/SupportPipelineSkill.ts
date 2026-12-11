@@ -33,12 +33,15 @@ export const make = (): Skill.Skill =>
         tools (CreatePipeline, WriteScript, TestPipeline). Import them as
         \`import { SupportStage } from '@dxos/pipeline-support';\` and \`import { Pipeline, Source } from '@dxos/pipeline';\`.
 
-        Read the mailbox's feed with
-        \`Source.feed(Query.type(Mailbox).reference('feed'), { name, filter: Filter.type(Message.Message) }, (messages) => ...)\`;
-        the first argument is the feed or a query that finds it. Find the task list with
+        Declare the operation's input as
+        \`Source.Input.mapFields((fields) => ({ ...fields, cursor: Schema.optional(Ref.Ref(Cursor.Cursor)) }))\`
+        (\`import { Cursor } from '@dxos/link';\`) and list \`Cursor.Cursor\` in its \`types\`. The routine passes its
+        position in the feed as the handler's \`cursor\` input: load it, and read only the mail past it with
+        \`Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })\` in a \`Feed.query\` of the mailbox's feed
+        (\`yield* Database.load(mailbox.feed)\`, the mailbox found with \`Database.query(Filter.type(Mailbox)).first\`), so each run reads only
+        the mail that arrived since the last one, and the user sees each message move through the stages. Never
+        stream the whole feed. Find the task list with
         \`yield* Database.query(Filter.type(TaskSet.TaskSet)).first.pipe(Effect.flatMap(Effect.fromOption))\`.
-        It keeps the pipeline's own position in the feed: each run reads only the mail that arrived since the last
-        one, and the user sees each message move through the stages. Do not query the feed yourself.
 
         The stages, in this order (each after the one before it):
         - \`SupportStage.ingest()\`: always first; reads each message.
@@ -48,13 +51,15 @@ export const make = (): Skill.Skill =>
           in the space's memory when the operation lists \`MemoryService.MemoryService\` (from \`@dxos/echo-memory\`)
           in its services.
         - \`SupportStage.triage({ taskSet })\`: files a task in the task list for each request and question.
-        End the stream with \`Pipeline.run({ name })\`: the stages write what they make, so it needs no sink. Name the run for what the pipeline ends in (the task list's name).
+        End the stream with \`Stream.grouped(PAGE)\` and \`Pipeline.run({ name, sink })\`: the stages write what they
+        make, so the sink only advances the position, page by page, with
+        \`Cursor.advance(position, positionOf.get(page[page.length - 1].item.id))\`, where \`positionOf\` maps each
+        message id to \`Feed.getCursor(message)\`, since the stages pass on envelopes. Name the run for what the pipeline ends in (the task list's name).
         The script needs no output and prints nothing: \`output: Schema.Void\`.
 
         Build what the user asks for and no more: when they ask for the first stages only, write only those, and add a
-        stage when they ask for it. Keep the same \`Source.feed\` name when you change the script, so it carries on
-        from its position, and give a new pipeline a name of its own: two pipelines with one name share a position. A test reads only the mail that arrived since the last run, so a test with no new mail
-        reads nothing; say so rather than changing the script.
+        stage when they ask for it. Each pipeline's position belongs to its routine, so a changed script carries on
+        from where the last run stopped. A test has no position: it reads all the mail in the feed and moves nothing.
 
         This is the whole pipeline, with every stage:
       `,

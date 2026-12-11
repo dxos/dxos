@@ -56,7 +56,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const db = Obj.getDatabase(subject);
 
   const pipeline = routine.pipeline === true;
-  // MVP enforces at most one trigger, so it alone says whether the routine is deployed.
+  // The first trigger says whether the routine is deployed, as Run and Enable act on it.
   const [trigger] = useObject(routine.triggers.at(0));
   const deployed = trigger?.enabled === true;
 

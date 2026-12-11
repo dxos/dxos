@@ -10,6 +10,7 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
+import { type MenuActions, MenuToolbarItem, useMenuItems } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -26,6 +27,8 @@ import { CallsNamespace } from '../../namespace.ts';
 
 export type ToolbarProps = Util.ThemedClassName<{
   channel?: Channel.Channel;
+  /** Other plugins' items (e.g. transcription), drawn after screen share. */
+  menu?: MenuActions;
   participants?: number;
   autoHideControls?: boolean;
   isInRoom?: boolean;
@@ -39,6 +42,7 @@ export type ToolbarProps = Util.ThemedClassName<{
 export const Toolbar = ({
   classNames,
   channel,
+  menu,
   participants,
   autoHideControls = true,
   isInRoom,
@@ -134,6 +138,8 @@ export const Toolbar = ({
               }}
             />
 
+            {menu && <ContributedItems menu={menu} />}
+
             {/* Companion actions. */}
             {actions
               .filter((action): action is AppGraphNode.Action => AppGraphNode.isAction(action))
@@ -187,6 +193,18 @@ export const Toolbar = ({
 };
 
 Toolbar.displayName = 'MeetingToolbar';
+
+/** Other plugins' items, each drawn by the menu toolbar's own renderer so every item variant behaves as it does there. */
+const ContributedItems = ({ menu }: { menu: MenuActions }) => {
+  const items = useMenuItems(menu);
+  return (
+    <>
+      {items?.map((item) => (
+        <MenuToolbarItem key={item.id} menu={menu} item={item} />
+      ))}
+    </>
+  );
+};
 
 type ButtonProps = ComponentPropsWithoutRef<typeof Button.Root>;
 

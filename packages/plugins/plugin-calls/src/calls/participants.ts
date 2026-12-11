@@ -21,7 +21,6 @@ export const toParticipant = (
 ): CallsService.Participant => ({
   identity: participant.name ?? '',
   device,
-  host: 'isHost' in participant ? (participant.isHost ?? false) : false,
   hidden: ('flags' in participant && participant.flags?.hiddenParticipant) ?? false,
   audio: participant.audioEnabled ?? false,
   video: participant.videoEnabled ?? false,

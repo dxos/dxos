@@ -94,23 +94,23 @@ export const RunPromptInNewChat = Operation.make({
 // EDGE dispatcher over HTTP, since that is the only runtime it is registered on; a local one runs
 // in-process. Without the trigger a manual run would invoke an input-taking runnable with nothing, and
 // would silently run an edge routine on the client. A pipeline runs its feed's next batch through the
-// trigger manager, which moves the cursor past it.
+// trigger manager, which moves the cursor past it. A pipeline made before it kept its own Cursor is given one first.
 export const RunRoutine = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.routine.runAutomation'),
     name: 'Run Routine',
     icon: 'ph--play--regular',
   },
-  services: [Capability.Service, Trigger.ManagerService],
+  services: [Capability.Service, Database.Service, Trigger.ManagerService],
   input: Schema.Struct({
     routine: Ref.Ref(Routine.Routine),
   }),
   output: Schema.Void,
 });
 
-// Rewinds a routine's feed trigger so its next run reads the feed from the start. The script's own position on the
-// feed (`Source.feed`) is rewound and flushed first: EDGE replays a remote trigger as soon as it is rewound, and the
-// script then reads from wherever its own position stands.
+// Rewinds every feed trigger of a routine and the routine's own position Cursor, so its next run reads the feed from the
+// start. The Cursor is rewound and flushed first: EDGE replays a remote trigger as soon as it is rewound, and the script
+// then reads from wherever the Cursor stands.
 export const ResetRoutine = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.routine.reset'),

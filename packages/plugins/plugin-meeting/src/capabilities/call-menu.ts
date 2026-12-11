@@ -35,6 +35,7 @@ export default Capability.makeModule(
             properties: {
               label: [enabled ? 'stop-transcription.label' : 'start-transcription.label', { ns: MeetingNamespace.key }],
               icon: 'ph--subtitles--regular',
+              variant: 'toggle',
               checked: enabled,
               testId: 'call.toolbar.transcription',
             },

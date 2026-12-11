@@ -25,6 +25,8 @@ const handler: Operation.WithHandler<typeof DeployPipeline> = DeployPipeline.pip
       if (enabled && routine.spec) {
         Wire.wireTriggers(routine);
       }
+      // Before the triggers switch on, so their first run already reads from the routine's Cursor.
+      yield* Wire.ensurePipelineCursor(routine);
       for (const trigger of triggers) {
         Obj.update(trigger, (trigger) => {
           trigger.enabled = enabled;

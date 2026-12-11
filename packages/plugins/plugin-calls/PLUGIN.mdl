@@ -208,8 +208,8 @@ capability CallsCapabilities.Manager
     Singleton service that owns the WebRTC session: joining a room, exposing
     self/users/track state as atoms, and toggling local media. Survives for
     the lifetime of the Client. Plugins that react to a call subscribe to its
-    events: `roomJoined`, `left`, `callStateUpdated`, and `transcript` (this
-    device's own final transcript segments, in spoken order).
+    events, `roomJoined`, `left` and `transcript` (this device's own final
+    transcript segments, in spoken order), or to its atoms for its state.
   type: CallManager
   events: [client-ready]
 ```
@@ -229,8 +229,8 @@ capability CallsCapabilities.CallTransportProvider
 ```mdl
 capability CallsCapabilities.CallMenu
   desc: |
-    Items another plugin adds to a call article's menu (e.g. plugin-meeting's Start/Stop transcription), so the calls
-    plugin knows nothing about them. `items(roomId)` is an atom of `CallMenuItem`s (`id`, menu action properties,
+    Items another plugin adds to the call's floating toolbar (e.g. plugin-meeting's Start/Stop transcription), so the
+    calls plugin knows nothing about them. `items(roomId)` is an atom of `CallMenuItem`s (`id`, menu action properties,
     `run`), empty for a room an item does not apply to.
   type: CallMenu
   multi: true
@@ -243,7 +243,7 @@ component CallArticle
   desc: The in-call surface — participant grid plus floating toolbar.
   props:
     roomId: RoomId
-    attendableId?: string        # the plank's attention id, which enables its header toolbar
+    attendableId?: string        # the plank's attention id
     fullscreen?: boolean
   state:
     self: Participant
@@ -251,7 +251,7 @@ component CallArticle
     audioTracksToPlay: MediaStreamTrack[]
   slots:
     toolbar?: ReactNode          # optional override; defaults to built-in Toolbar
-    menu: capability:CallsCapabilities.CallMenu   # header toolbar: every contribution's items for roomId
+    menu: capability:CallsCapabilities.CallMenu   # floating toolbar: every contribution's items for roomId, drawn as menu toolbar items
   actions:
     leave()
     pin(participant: Participant)
@@ -288,7 +288,7 @@ component ParticipantGrid
 
 ```mdl
 component ParticipantTile
-  desc: Single participant — video, name, mute/hand indicators.
+  desc: Single participant — video, name, mute/hand indicators. The meeting agent's tile shows its ink avatar instead of video, moving with the call's audio.
   props:
     participant: Participant
     debug?: boolean
@@ -571,7 +571,8 @@ feat F-5: Call Events
 
   req F-5.3:
     when: CallState changes
-    then: `callStateUpdated` fires with the new state
+    then: the manager's atoms (`stateAtom`, `usersAtom`, `activityAtom(key)`, …) hold the new state;
+          no event repeats it
 
   req F-5.4:
     when: the transport transcribes this device's speech
@@ -1041,6 +1042,69 @@ decision D-16: Calls no longer use the swarm. Who is in the call and their track
   by: user:mykola-vrmchk
   supersedes: D-12
   affects: [service:MediaTransport, type:SessionId, F-4, T-7]
+```
+
+```mdl
+decision D-17: `CallManager` has no `callStateUpdated` event; a plugin that reacts to the call's state subscribes to the manager's atoms instead.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [CallsCapabilities.Manager, F-5.3]
+```
+
+```mdl
+decision D-18: CallArticle shows `CallMenu` items in the call's floating toolbar, beside the microphone and camera, instead of its header toolbar. Supersedes [D-14].
+  date: 2026-12-10
+  by: user:richburdon
+  supersedes: D-14
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-19: Each item is an icon button after screen share, highlighted while `checked`, and the header toolbar is gone because it carried only these items. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CallArticle]
+  why: The floating toolbar shows only while in the room, which is where every current item applies; the header had nothing else in it.
+  rejected:
+    - A Surface slot in the toolbar: each contributor would have to match the toolbar's button styling.
+```
+
+```mdl
+decision D-20: The meeting agent's tile shows react-ui-experimental's ink avatar instead of a logo.
+  date: 2026-12-10
+  by: user:richburdon
+  affects: [ParticipantTile]
+```
+
+```mdl
+decision D-21: The agent's ink avatar uses the navy preset and moves with the call's remote audio, mixed into one track, resting as a slow wobble while nobody speaks; plugin-calls loads the visualizations on demand and depends on `@dxos/react-ui-experimental` at runtime. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ParticipantTile]
+  why: The agent only listens and publishes no audio of its own, so the room's speech is what it hears; `@dxos/react-ui-experimental` is published, so the private-dependency limit behind [D-7] does not apply, and loading on demand keeps three.js out of calls without an agent.
+  rejected:
+    - Pulsing on each transcript line: plugin-calls knows nothing of transcripts.
+```
+
+```mdl
+decision D-22: The call's floating toolbar draws contributed `CallMenu` items with the menu library's `MenuToolbarItem`. Supersedes [D-19].
+  date: 2026-12-10
+  by: user:richburdon
+  supersedes: D-19
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-23: CallArticle builds the items into a menu at the `lg` icon size, so they match the call's own controls; an item shows on/off only with `variant: 'toggle'`, which plugin-meeting's transcription item now sets. Fills in [D-22].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CallArticle, capability:CallsCapabilities.CallMenu]
+  why: `MenuToolbarItem` honours every menu property (hidden, custom, text, spin, shortcut, toggle state) that a hand-written renderer dropped one by one; `MenuActions` already takes an icon size.
+  rejected:
+    - A size option added to the menu library: `iconSize` already exists.
 ```
 
 ## Appendix: Extension Definitions

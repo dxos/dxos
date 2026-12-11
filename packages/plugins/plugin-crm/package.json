@@ -69,6 +69,11 @@
       "types": "./dist/types/src/types/CrmOperation.d.ts",
       "import": "./dist/lib/CrmOperation.mjs"
     },
+    "./CrmOperationHandlers": {
+      "source": "./src/CrmOperationHandlers.ts",
+      "types": "./dist/types/src/CrmOperationHandlers.d.ts",
+      "import": "./dist/lib/CrmOperationHandlers.mjs"
+    },
     "./CrmPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",

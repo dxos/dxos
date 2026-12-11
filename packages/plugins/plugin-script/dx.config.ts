@@ -7,6 +7,8 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
+import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
@@ -87,6 +89,12 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
     ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
+    // The mailbox pipeline templates: a routine running one of the example scripts over a mailbox's new mail.
+    Capability.lazyModule(
+      'AutomationTemplates',
+      { provides: [RoutineCapabilities.Template], activatesOn: RoutineEvents.Start },
+      () => import('./src/capabilities/automation-templates.ts', { with: { type: 'module-url' } }),
+    ),
   ],
 });
 

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-// Runs in the Cloudflare Workers runtime (`workerd`) via `@cloudflare/vitest-pool-workers`,
+// Runs in the Cloudflare Workers runtime (`workerd`) via `@cloudflare/vitest-plugin`,
 // opted in with `workerd: true` in this package's vitest config. Guards that the core key
 // primitives keep working against the runtime our production Cloudflare functions execute on
 // (Buffer + web-crypto `getRandomValues` under `nodejs_compat`), not just under Node.

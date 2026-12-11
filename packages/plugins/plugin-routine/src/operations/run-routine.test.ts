@@ -20,6 +20,7 @@ import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Feed, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
+import { Cursor } from '@dxos/link';
 
 import { RoutineOperation } from '#types';
 
@@ -71,7 +72,7 @@ const TestLayer = AssistantTestLayer({
       }),
     ),
   ),
-  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation, Script.Script, Feed.Feed],
+  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation, Script.Script, Feed.Feed, Cursor.Cursor],
   disableLlmMemoization: true,
   // `RunRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
   extraServices: Layer.mergeAll(
@@ -198,6 +199,11 @@ describe('RunRoutine', () => {
         // The dispatcher reads the batch and moves the cursor; invoking the script here would do neither.
         expect(pendingRuns).toEqual([trigger.id]);
         expect(scriptInputs).toEqual([]);
+        // A pipeline made without a position is given one, which its trigger hands the script as `cursor`.
+        const cursor = routine.cursor ? yield* Database.load(routine.cursor) : undefined;
+        expect(cursor?.spec.source.uri).toBe(Ref.make(feed).uri);
+        const bound = trigger.input?.cursor;
+        expect(Ref.isRef(bound) ? bound.uri : undefined).toBe(cursor ? Ref.make(cursor).uri : undefined);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
