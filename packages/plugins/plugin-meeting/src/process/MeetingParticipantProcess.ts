@@ -415,9 +415,13 @@ export const make = ({
               Effect.timeoutOption(Duration.millis(listenWindowMs)),
             );
             if (Option.isNone(outcome) || outcome.value._tag === 'stopped') {
+              // The quiet timer dies with this invocation, so an open turn is handed off and its hand-off finishes
+              // while the stream still listens: speech meanwhile is transcribed, not lost to a socket parked too long.
+              yield* flushTurn;
+              yield* awaitHandOffs;
               // Interrupting the stream closes the agent's socket from the invocation that opened it.
               yield* Fiber.interrupt(fiber);
-              // Its quiet timer would die with this invocation, so a turn still open is handed off before it ends.
+              // A turn the stream opened while the first hand-offs finished goes too.
               yield* flushTurn;
               yield* awaitHandOffs;
               if (stopped) {

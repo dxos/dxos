@@ -105,6 +105,8 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
         }
         const unsubscribe = registry.subscribe(media.state, ({ meetingId }) => {
           if (meetingId) {
+            // The cleanup below runs only on interruption, so a wait that succeeds unsubscribes itself.
+            unsubscribe();
             resume(Effect.succeed(meetingId));
           }
         });
