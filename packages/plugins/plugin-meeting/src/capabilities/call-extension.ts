@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Atom from 'effect/reactivity/Atom';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -12,6 +13,7 @@ import { Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { type SoundEffect, createSoundEffect } from '@dxos/react-ui-audio/sound';
 
 import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
@@ -19,7 +21,14 @@ import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from 
 import { MeetingNamespace } from '../namespace.ts';
 import { resolveUri } from '../operations/resolve-uri.ts';
 import * as Addressing from '../process/Addressing.ts';
-import { AgentActivity, AgentWatcher, TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
+import {
+  AgentActivity,
+  type AgentStatus,
+  AgentStatusTracker,
+  AgentWatcher,
+  TranscriptSink,
+  type TranscriptTarget,
+} from '../transcript/index.ts';
 
 /** Long enough to read a reply of a few sentences while looking at something else. */
 const REPLY_TOAST_DURATION = 12_000;
@@ -27,7 +36,8 @@ const REPLY_TOAST_DURATION = 12_000;
 /**
  * Connects the call to the meeting it is for: follows the call's meeting activity, writes a simulated call's scripted
  * lines into that meeting's feed, and announces what the agent does: a cue when it starts on a turn, a toast and a cue
- * when it replies. A live call's transcript is written by its Meeting Participant Process.
+ * when it replies, and Listening or Working on its tile meanwhile. A live call's transcript is written by its Meeting
+ * Participant Process.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -65,10 +75,34 @@ export default Capability.makeModule(
       cues[effect].play().catch((error) => log.warn('agent cue not played', { effect, error }));
     };
 
+    const agentStatusAtom = Atom.make<AgentStatus.Status>('listening').pipe(Atom.keepAlive);
+    const agentStatus = new AgentStatusTracker({ onChange: (status) => registry.set(agentStatusAtom, status) });
+    const noStatus = Atom.make<CallsCapabilities.ParticipantStatusValue | undefined>(undefined);
+    /** The agent's tile says what it is doing; every other participant's says nothing. */
+    const participantStatus = Atom.family((participantId: string) =>
+      CallsService.isAgentParticipant(participantId)
+        ? Atom.make((get): CallsCapabilities.ParticipantStatusValue => {
+            const status = get(agentStatusAtom);
+            return {
+              id: status,
+              label: [
+                status === 'working' ? 'agent-working.label' : 'agent-listening.label',
+                { ns: MeetingNamespace.key },
+              ],
+              active: status === 'working',
+            };
+          })
+        : noStatus,
+    );
+
     // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
     const agent = new AgentWatcher({
-      onWorking: () => playCue('AgentWorking'),
+      onWorking: (_meeting, prompt) => {
+        agentStatus.handOff(prompt);
+        playCue('AgentWorking');
+      },
       onReply: (meeting, message) => {
+        agentStatus.reply(message);
         playCue('AgentAnswered');
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
         const open: LayoutOperation.Toast['actionLabel'] = ['open-meeting.label', { ns: MeetingNamespace.key }];
@@ -103,6 +137,8 @@ export default Capability.makeModule(
       }
       watchedRoomId = roomId;
       roomMeeting = undefined;
+      // The next call starts with the agent listening, whatever it was doing when this one was left.
+      agentStatus.reset();
       watchMeetings();
       if (roomId === undefined) {
         return;
@@ -123,6 +159,8 @@ export default Capability.makeModule(
     let handledMeetingId: string | undefined;
     const unsubscribe = [
       () => agent.dispose(),
+      // Clears the timer of a turn in progress.
+      () => agentStatus.reset(),
       registry.subscribe(callManager.joinedAtom, watchRoom, { immediate: true }),
       registry.subscribe(callManager.roomIdAtom, watchRoom),
       registry.subscribe(store.stateAtom, watchMeetings),
@@ -153,6 +191,6 @@ export default Capability.makeModule(
     ];
     // The manager outlives this module, so a reactivation would otherwise write every segment twice.
     yield* Effect.addFinalizer(() => Effect.sync(() => unsubscribe.forEach((dispose) => dispose())));
-    return [];
+    return Capability.contribute(CallsCapabilities.ParticipantStatus, { status: participantStatus });
   }),
 );

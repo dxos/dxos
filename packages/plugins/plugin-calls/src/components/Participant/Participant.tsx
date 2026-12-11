@@ -3,10 +3,12 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as UiHooks from '@dxos/react-ui/Hooks';
+import { toLocalizedString } from '@dxos/ui-types';
 
 import { CallsCapabilities, CallsService } from '#types';
 
@@ -29,6 +31,21 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
   const silenced = useAtomValue(call.silencedAtom).has(user.id);
   const handleSilence = useCallback(() => call.setSilenced(user.id, !silenced), [call, user.id, silenced]);
+  const statusProviders = Hooks.useCapabilities(CallsCapabilities.ParticipantStatus);
+  const statusAtom = useMemo(
+    () =>
+      Atom.make((get) => {
+        for (const provider of statusProviders) {
+          const status = get(provider.status(user.id));
+          if (status) {
+            return status;
+          }
+        }
+        return undefined;
+      }),
+    [statusProviders, user.id],
+  );
+  const status = useAtomValue(statusAtom);
 
   // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
@@ -68,6 +85,12 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       // The agent only listens, so a mute badge on it says nothing.
       mute={!agent && !user.tracks?.audioEnabled}
       wave={user.raisedHand}
+      // A screen is not the participant, so only the camera tile says what they are doing.
+      status={
+        status && !isScreenshare
+          ? { id: status.id, label: toLocalizedString(status.label, t), active: status.active }
+          : undefined
+      }
       speaking={user.speaking}
       silenced={silenced}
       // A screen has no sound of its own, and the local user's is never played back.

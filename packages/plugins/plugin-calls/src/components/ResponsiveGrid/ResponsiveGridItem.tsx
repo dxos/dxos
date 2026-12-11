@@ -9,7 +9,8 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
-import type * as Util from '@dxos/react-ui/Util';
+import * as Tag from '@dxos/react-ui/Tag';
+import * as Util from '@dxos/react-ui/Util';
 import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 
 import { CallsNamespace } from '../../namespace.ts';
@@ -28,6 +29,8 @@ export type ResponsiveGridItemProps<T extends object = any> = PropsWithChildren<
     speaking?: boolean;
     /** Whether the local user has stopped this participant's sound on their own device. */
     silenced?: boolean;
+    /** What the participant is doing, as a tag beside the name; `active` marks it as in progress. */
+    status?: { id: string; label: string; active?: boolean };
     debug?: boolean;
     onClick?: (item: T) => void;
     /** Toggles `silenced`; without it the tile offers no control for it. */
@@ -52,6 +55,7 @@ export const ResponsiveGridItem = <T extends object = any>({
   wave,
   speaking,
   silenced,
+  status,
   onClick,
   onSilence,
 }: ResponsiveGridItemProps<T>) => {
@@ -130,20 +134,33 @@ export const ResponsiveGridItem = <T extends object = any>({
         </Layout.Flex>
       )}
 
-      {/* Name. */}
-      {name && (
+      {/* Name and status, in one row that starts clear of the activity indicator, so neither covers the other. */}
+      {(name || status) && (
         <Layout.Flex justify='end' gap='xs' align='center' classNames='z-10 absolute bottom-1 left-8 right-1'>
           {/* TODO(burdon): Replace with avatar for everyone. */}
           {/* {self && <Icon icon='ph--asterisk--regular' size={pinned ? 5 : 4} />} */}
           {screenshare && <Icon.Icon icon='ph--broadcast--regular' size={pinned ? 'lg' : 'md'} />}
-          <div
-            className={mx(
-              'bg-neutral-800 text-neutral-100 py-0.5 truncate rounded-sm',
-              pinned ? 'px-2' : 'px-1 text-xs',
-            )}
-          >
-            {name}
-          </div>
+          {status && (
+            <Tag.Tag
+              hue={status.active ? 'info' : 'neutral'}
+              // The tag keeps its width and the name beside it truncates, so a narrow tile still says what is going on.
+              classNames={mx('shrink-0', status.active && !Util.animationsDisabled() && 'motion-safe:animate-pulse')}
+              data-testid='calls.participant.status'
+              data-status={status.id}
+            >
+              {status.label}
+            </Tag.Tag>
+          )}
+          {name && (
+            <div
+              className={mx(
+                'bg-neutral-800 text-neutral-100 py-0.5 truncate rounded-sm',
+                pinned ? 'px-2' : 'px-1 text-xs',
+              )}
+            >
+              {name}
+            </div>
+          )}
         </Layout.Flex>
       )}
 

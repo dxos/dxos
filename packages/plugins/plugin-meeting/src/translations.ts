@@ -52,6 +52,8 @@ export const translations = [
         'transcript-companion.label': 'Meeting Transcript',
 
         'open-meeting.label': 'Open meeting',
+        'agent-listening.label': 'Listening',
+        'agent-working.label': 'Working',
       },
     },
   },

@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { expect } from 'vitest';
 
 import { SessionStore, TrajectoryStore } from '@dxos/assistant';
@@ -11,7 +12,7 @@ import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import { Database, Feed, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { EntityId, URI } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
@@ -22,8 +23,10 @@ import { Meeting } from '#types';
 import reply from '../operations/reply.ts';
 import * as Addressing from '../process/Addressing.ts';
 import { ensureSession } from '../process/meeting-session.ts';
+import { AgentStatusTracker } from './agent-status-tracker.ts';
 import { AgentWatcher } from './agent-watcher.ts';
 import * as AgentActivity from './AgentActivity.ts';
+import * as AgentStatus from './AgentStatus.ts';
 
 const TestLayer = TestDatabaseLayer({
   types: [
@@ -271,6 +274,102 @@ describe('AgentWatcher', () => {
       const fresh = yield* handOff(session, 'Kai, and the date?');
       yield* Effect.promise(() => expect.poll(() => working.length, { timeout: 5_000 }).toBeGreaterThan(0));
       expect(working).toEqual([fresh]);
+      watcher.dispose();
+    }, Effect.provide(TestLayer)),
+  );
+});
+
+describe('AgentStatus', () => {
+  const turn = (text: string) => {
+    const source = handOffPrompt(text);
+    const [line] = Option.getOrThrow(
+      Annotation.getDictionary(source.annotations, Addressing.PromptSourceAnnotation),
+    ).lines;
+    return { prompt: promptEvent(at(0), source), line };
+  };
+  const answer = (replyTo?: string) =>
+    Obj.make(Message.Message, {
+      created: at(1_000),
+      sender: { name: 'Kai' },
+      blocks: [{ _tag: 'transcript', started: at(1_000), text: 'It is ten.' }],
+      properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
+    });
+
+  it('is working from a hand-off until its reply', ({ expect }) => {
+    const { prompt, line } = turn('Kai, what time is it?');
+    expect(AgentStatus.status(AgentStatus.initial)).toBe('listening');
+    const working = AgentStatus.handOff(AgentStatus.initial, prompt, NOW);
+    expect(AgentStatus.status(working)).toBe('working');
+    // The same hand-off seen again is the same turn.
+    expect(AgentStatus.handOff(working, prompt, NOW)).toBe(working);
+    expect(AgentStatus.status(AgentStatus.reply(working, answer(line)))).toBe('listening');
+  });
+
+  it('keeps working on a second turn when the first is answered', ({ expect }) => {
+    const first = turn('Kai, what time is it?');
+    const second = turn('Kai, and the date?');
+    const both = AgentStatus.handOff(AgentStatus.handOff(AgentStatus.initial, first.prompt, NOW), second.prompt, NOW);
+    const one = AgentStatus.reply(both, answer(second.line));
+    expect(one.turns.map(({ id }) => id)).toEqual([first.prompt.id]);
+    expect(AgentStatus.status(one)).toBe('working');
+    // A reply that names no line answers the oldest turn.
+    expect(AgentStatus.status(AgentStatus.reply(one, answer()))).toBe('listening');
+  });
+
+  it('a reply with no turn taken leaves the agent listening', ({ expect }) => {
+    expect(AgentStatus.reply(AgentStatus.initial, answer())).toEqual(AgentStatus.initial);
+  });
+
+  it('stops working when no reply comes within the bound', ({ expect }) => {
+    const working = AgentStatus.handOff(AgentStatus.initial, turn('Kai, what time is it?').prompt, NOW);
+    expect(AgentStatus.nextExpiry(working)).toBe(NOW + AgentStatus.WORKING_TIMEOUT_MS);
+    expect(AgentStatus.expire(working, NOW + AgentStatus.WORKING_TIMEOUT_MS - 1)).toBe(working);
+    const expired = AgentStatus.expire(working, NOW + AgentStatus.WORKING_TIMEOUT_MS);
+    expect(AgentStatus.status(expired)).toBe('listening');
+    expect(AgentStatus.nextExpiry(expired)).toBeUndefined();
+  });
+
+  it.effect(
+    'follows a watched meeting: listening, working on a hand-off, listening on the reply, and nothing for history',
+    Effect.fnUntraced(function* (_) {
+      const { meeting } = yield* makeMeeting;
+      const session = yield* ensureSession(meeting);
+      // A turn taken and never answered an hour ago: the watch must not find the agent still working on it.
+      yield* handOff(session, 'Kai, what time is it?', new Date(Date.now() - 3_600_000).toISOString());
+
+      const changes: AgentStatus.Status[] = [];
+      const tracker = new AgentStatusTracker({ onChange: (status) => changes.push(status) });
+      const watcher = new AgentWatcher({
+        onWorking: (_target, prompt) => tracker.handOff(prompt),
+        onReply: (_target, message) => tracker.reply(message),
+      });
+      watcher.setMeetings([meeting]);
+      expect(tracker.status).toBe('listening');
+
+      const source = handOffPrompt('Kai, and the date?');
+      const { lines } = Option.getOrThrow(
+        Annotation.getDictionary(source.annotations, Addressing.PromptSourceAnnotation),
+      );
+      yield* new SessionStore().enqueueMessage(
+        yield* Database.load(session.feed),
+        Message.make({
+          sender: { role: 'user', ...source.sender },
+          blocks: source.prompt,
+          properties: { ...source.annotations },
+        }),
+      );
+      yield* Database.flush();
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('working'));
+
+      yield* reply.handler({ meeting: Ref.make(meeting), text: 'The eleventh.', replyTo: lines[0] });
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('listening'));
+      expect(changes).toEqual(['working', 'listening']);
+
+      // Leaving the call forgets a turn in progress.
+      yield* handOff(session, 'Kai, are you there?');
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('working'));
+      tracker.reset();
+      expect(tracker.status).toBe('listening');
       watcher.dispose();
     }, Effect.provide(TestLayer)),
   );

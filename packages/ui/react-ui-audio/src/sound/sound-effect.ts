@@ -42,22 +42,28 @@ const RECORDED: Record<RecordedEffect, string> = {
 /** One sine note of a cue: `start` and `duration` in seconds from the cue's start. */
 type Note = { readonly frequency: number; readonly start: number; readonly duration: number };
 
-/** Cues made in the page, so they need no asset: two soft notes each, well under half a second. */
+/** Cues made in the page, so they need no asset: two notes each, a little over half a second with the tail. */
 const SYNTHESIZED: Record<SynthesizedEffect, readonly Note[]> = {
   // Rising (C5, E5): something began.
   AgentWorking: [
-    { frequency: 523.25, start: 0, duration: 0.16 },
-    { frequency: 659.25, start: 0.12, duration: 0.24 },
+    { frequency: 523.25, start: 0, duration: 0.22 },
+    { frequency: 659.25, start: 0.14, duration: 0.42 },
   ],
   // Falling (G5, C5): it is done.
   AgentAnswered: [
-    { frequency: 783.99, start: 0, duration: 0.16 },
-    { frequency: 523.25, start: 0.12, duration: 0.24 },
+    { frequency: 783.99, start: 0, duration: 0.22 },
+    { frequency: 523.25, start: 0.14, duration: 0.42 },
   ],
 };
 
-/** Quiet enough to sit under speech. */
-const PEAK_GAIN = 0.08;
+/** Heard over the voices of a call without being louder than them; full scale is 1, so the sum cannot clip. */
+const PEAK_GAIN = 0.32;
+/** The octave above, at a fraction of the note: a small speaker that drops the fundamental still carries the cue. */
+const HARMONIC_GAIN = 0.08;
+const PARTIALS = [
+  { partial: 1, peak: PEAK_GAIN },
+  { partial: 2, peak: HARMONIC_GAIN },
+] as const;
 const ATTACK_SECONDS = 0.015;
 /** How long a suspended context is given to start before the cue is dropped rather than played late. */
 const RESUME_TIMEOUT_MS = 250;
@@ -81,17 +87,19 @@ const playNotes = async (notes: readonly Note[]): Promise<void> => {
   }
   const now = context.currentTime;
   for (const { frequency, start, duration } of notes) {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = frequency;
-    // An envelope, since a note that starts or stops at full level clicks.
-    gain.gain.setValueAtTime(0, now + start);
-    gain.gain.linearRampToValueAtTime(PEAK_GAIN, now + start + ATTACK_SECONDS);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + start + duration);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(now + start);
-    oscillator.stop(now + start + duration);
+    for (const { partial, peak } of PARTIALS) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = frequency * partial;
+      // An envelope, since a note that starts or stops at full level clicks.
+      gain.gain.setValueAtTime(0, now + start);
+      gain.gain.linearRampToValueAtTime(peak, now + start + ATTACK_SECONDS);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + duration);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(now + start);
+      oscillator.stop(now + start + duration);
+    }
   }
 };
 
