@@ -24,10 +24,14 @@ export const translations = [
         'share-meeting-link.label': 'Share meeting',
         'show-webrtc-stats.title': 'WebRTC Stats',
 
+        'self-name.label': '{{name}} (You)',
+
         'icon-pin.label': 'Pin video',
         'icon-unpin.label': 'Unpin video',
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',
+        'icon-silence.label': 'Mute for me',
+        'icon-unsilence.label': 'Unmute for me',
         'join-call.button': 'Join',
         'leave-call.button': 'Leave',
         'mic-on.button': 'Unmute',

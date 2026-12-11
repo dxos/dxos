@@ -4,12 +4,25 @@
 
 import React, { type FC, useEffect, useRef } from 'react';
 
+import { log } from '@dxos/log';
+
 export type AudioStreamProps = {
   tracks: MediaStreamTrack[];
 };
 
-export const AudioStream: FC<AudioStreamProps> = ({ tracks }) => {
-  const mediaStreamRef = useRef(new MediaStream());
+/**
+ * Plays every track, each through an element of its own: of a stream whose tracks do not come from a peer connection
+ * (a simulated participant's is Web Audio's), Chromium renders only the first audio track.
+ */
+export const AudioStream: FC<AudioStreamProps> = ({ tracks }) => (
+  <>
+    {tracks.map((track) => (
+      <AudioTrack key={track.id} track={track} />
+    ))}
+  </>
+);
+
+const AudioTrack = ({ track }: { track: MediaStreamTrack }) => {
   const ref = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
@@ -17,51 +30,15 @@ export const AudioStream: FC<AudioStreamProps> = ({ tracks }) => {
     if (!audio) {
       return;
     }
-
-    const mediaStream = mediaStreamRef.current;
-    audio.srcObject = mediaStream;
-  }, []);
-
-  const resetSrcObject = () => {
-    const audio = ref.current;
-    const mediaStream = mediaStreamRef.current;
-    if (!audio || !mediaStream) {
-      return;
-    }
-
-    // Need to set srcObject again in Chrome and call play() again for Safari
-    // https://www.youtube.com/live/Tkx3OGrwVk8?si=K--P_AzNnAGrjraV&t=2533
-    // Calling play() this way to make Chrome happy otherwise it throws an error.
-    audio.addEventListener('canplay', () => audio.play(), { once: true });
-    audio.srcObject = mediaStream;
-  };
-
-  return (
-    <>
-      <audio ref={ref} autoPlay />
-      {tracks.map((track) => (
-        <AudioTrack key={track.id} track={track} mediaStream={mediaStreamRef.current} resetSrcObject={resetSrcObject} />
-      ))}
-    </>
-  );
-};
-
-type AudioTrackParams = {
-  track: MediaStreamTrack;
-  mediaStream: MediaStream;
-  resetSrcObject: () => void;
-};
-
-const AudioTrack = ({ track, mediaStream, resetSrcObject }: AudioTrackParams) => {
-  useEffect(() => {
-    const currentTrack = track;
-    mediaStream.addTrack(currentTrack);
-    resetSrcObject();
+    // Safari does not start a stream on `autoPlay` alone; Chrome rejects a `play()` made before the element can play.
+    const play = () => void audio.play().catch((error) => log.warn('call audio did not start', { error }));
+    audio.addEventListener('canplay', play, { once: true });
+    audio.srcObject = new MediaStream([track]);
     return () => {
-      mediaStream.removeTrack(currentTrack);
-      resetSrcObject();
+      audio.removeEventListener('canplay', play);
+      audio.srcObject = null;
     };
-  }, [track, mediaStream]);
+  }, [track]);
 
-  return null;
+  return <audio ref={ref} autoPlay />;
 };

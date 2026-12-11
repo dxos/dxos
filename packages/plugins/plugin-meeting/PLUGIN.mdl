@@ -252,6 +252,26 @@ feat F-3: Real-Time Transcription
   req F-3.7:
     when: a transcript source other than a call writes (a simulated call)
     then: it goes through the same sink into the meeting's feed, so the Transcript tab renders it with no live call
+
+  req F-3.8:
+    when: the meeting's agent writes a reply (op:Reply) to the transcript feed of the joined call's meeting or of the
+      active meeting
+    then: this device shows one toast for it, titled with the agent's name, with the reply shortened to a few lines and
+      an action that opens the meeting; a speaker's line, a reply already shown, and a reply written before this device
+      began to watch the meeting show none
+
+  req F-3.9:
+    when: the meeting's agent session takes a turn the Meeting Participant Process handed to it (the prompt it queues in
+      its feed, which names the meeting's lines it came from), for the meeting of the call this device is joined to
+    then: this device plays a short cue heard over the call's voices, once per turn, and a second cue when the reply
+      of [F-3.8] arrives; a device that is not in the call plays neither, and a turn taken before this device began to
+      watch plays none
+
+  req F-3.10:
+    when: this device is in a call that has the agent's participant
+    then: the agent's tile says Listening, and Working from a turn of [F-3.9] until the reply that answers it, through
+      org.dxos.plugin.calls#CallsCapabilities.ParticipantStatus; a turn with no reply after two minutes, the bound the
+      Meeting Participant Process gives a hand-off, stops counting, and leaving the call resets it to Listening
 ```
 
 ```mdl
@@ -288,14 +308,14 @@ feat F-6: Entity Extraction
 
   req F-6.1:
     when: entityExtraction setting is true and a transcript message arrives
-    then: each mention of a person or organization in the space whose search finds one clear match is linked to it in the message
+    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it in the message
 
   req F-6.2:
     when: entityExtraction setting is false
     then: messages are stored without annotation enrichment
 
   req F-6.3:
-    when: a mention matches several people or organizations equally, or none
+    when: a mention matches several objects equally, or none
     then: it is left unlinked and kept on the message as a candidate
 ```
 
@@ -584,6 +604,273 @@ test QA-5: Two tabs share one meeting through an invitation
       expect: both tabs' call toolbars turn to Stop transcription
 ```
 
+```mdl
+test QA-6: On a call, Kai builds the sales report it is asked for and drafts the follow-up
+  desc: |
+    The product demo story: Composer with the Alien Labs space, whose inbox holds a quarter of Stripe receipts, and a
+    meeting whose participant process runs in the tab. Play speaks a scripted call between two people; the story's
+    calls service delivers each line as transcription, and Kai's model is scripted, so the run needs no network. The
+    process, the hand-off to the meeting's agent session, the tools and what they write are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/ProductDemo` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Click Play the call.
+      expect: each line appears in the meeting's transcript under its speaker, with the people and companies it names as links
+    - name: Ask Kai for the report
+      do: Wait for Astrid to ask Kai for a report of third quarter sales by customer.
+      expect: Kai's session beside the meeting files a task in Revenue review, reads the receipts and builds the sheet
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: the line names the report as a link, and the sheet "Q3 sales by customer" opens with its chart
+    - name: Ask Kai for the follow-up
+      do: Wait for Astrid to ask Kai to draft a note to Nadia.
+      expect: Kai files a second task, drafts the email, and its line in the transcript links the draft
+    - name: End the call
+      do: Wait for the call to end.
+      expect: the control reads "The call has ended.", and Revenue review holds two done tasks, each with its artifact
+```
+
+```mdl
+test QA-7: On a call, Kai builds a sales report as a sheet
+  desc: |
+    The Spreadsheet demo story: the meeting beside Kai's chat and the sheet it makes. The call is simulated and
+    Kai's model is scripted; the participant process, the hand-off, the tools and the sheet are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Spreadsheet` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Ask Kai for the report
+      do: Wait for Astrid to ask Kai for a report of third quarter sales by customer.
+      expect: Kai's chat shows it filing a task and reading the receipts in the inbox
+    - name: Watch Kai build the sheet
+      do: Wait for the sheet.
+      expect: the sheet "Q3 sales by customer" appears above the chat with a row per customer and monthly totals
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: the line says the report is ready and links the sheet, and the control reads "The call has ended."
+```
+
+```mdl
+test QA-8: On a call, Kai draws an architecture diagram
+  desc: |
+    The Diagram demo story, seeded from the DXOS Architecture sample space. The call is simulated and Kai's model is
+    scripted; the drawing skill, its operations and the layout of the diagram are the illustrator's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Diagram` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Ask Kai for the diagram
+      do: Wait for Kofi to ask Kai to draw one architecture diagram from Composer down to the EDGE services.
+      expect: Kai's chat shows it creating a drawing and reading the Overview and CF Workers drawings
+    - name: Watch the diagram appear
+      do: Wait for the drawing.
+      expect: the drawing "DXOS: Composer to EDGE" appears on the right with the Composer, SDK and data, and EDGE groups
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: the line names the diagram as a link, and the control reads "The call has ended."
+```
+
+```mdl
+test QA-9: On a call, Kai searches the web
+  desc: |
+    The Web search demo story. The call is simulated and Kai's model is scripted. Web search is the model provider's
+    own server-side tool, so the search and its results are part of the scripted model; the web search skill bound to
+    the session and the reply are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/WebSearch` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Ask Kai to search
+      do: Wait for Astrid to ask Kai to search the web for the latest funding round of Okapi Payments.
+      expect: Kai's chat shows the web search call and its results
+    - name: Read Kai's findings
+      do: Open the search block in the chat.
+      expect: the block lists the result pages, and the chat gives the findings with links
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: the line gives the round, and the control reads "The call has ended."
+```
+
+```mdl
+test QA-10: The transcript links the people and companies a call names
+  desc: |
+    The Entities demo story: no agent work, only the Annotate nouns routine over a simulated call. No model is asked.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Entities` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Names the space holds are linked
+      do: Watch the lines arrive.
+      expect: every person and organization the space holds is a chip with its type's icon, including a partial name, a first name and a name said without its accent
+    - name: Names the space does not hold are not linked
+      do: Watch the lines arrive.
+      expect: a person and a company the space does not hold, and other capitalized words, are emphasized but not linked
+    - name: End the call
+      do: Wait for the call to end.
+      expect: the right panel shows the article of the object linked last above the routine's runs, and the legend lists only the call as fake
+```
+
+```mdl
+test QA-11: Facts are extracted from a call into the space's memory
+  desc: |
+    The Facts demo story: the Annotate nouns routine with its `facts` input set. The call is simulated and the
+    extractor's model is scripted; the pipeline, the memory and the facts are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Facts` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Facts follow each line
+      do: Watch the right panel.
+      expect: the memory lists each line's facts as subject, predicate and object, attributed to its speaker
+    - name: Known entities are linked
+      do: Read the facts.
+      expect: a person or company the space holds is linked to its object, and a negated statement is stored as a negated fact
+    - name: End the call
+      do: Wait for the call to end.
+      expect: the memory holds eight facts from four lines
+```
+
+```mdl
+test QA-12: Speakers played from files join a real call and are transcribed
+  desc: |
+    The Speakers demo story on EDGE preview. Each speaker is a process on the page's one client that joins the room's
+    RealtimeKit meeting through calls-service as a guest of the user's identity, under a participant id and name of its
+    own, and publishes a media file as its camera and microphone. The transcript is RealtimeKit's transcription of that
+    sound. Nothing is scripted but who speaks.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Speakers` `Default` in isolation mode
+  steps:
+    - name: Play the call
+      do: Click Play the call.
+      expect: the local user joins the room's meeting, and each speaker's tile appears with its name and picture
+    - name: Hear the speakers
+      do: Watch the call for half a minute.
+      expect: each speaker's tile shows it speaking in turn
+    - name: Read the transcript
+      do: Watch the meeting's transcript.
+      expect: lines arrive under each speaker's name with the words RealtimeKit heard
+    - name: End the call
+      do: Wait for the call to end.
+      expect: every speaker has left the meeting
+```
+
+```mdl
+test QA-13: On a call, Kai tracks action items as tasks of a project
+  desc: |
+    The Tasks demo story, Projects variant: the meeting beside the Revenue review project's task list. The call is
+    simulated and Kai's model is scripted; the project skill, its task tools and the tasks are the app's own.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Tasks` `Projects` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Ask Kai to track both
+      do: Wait for Astrid to ask Kai to track both action items.
+      expect: the task list holds one task assigned to Kofi Mensah and one to Astrid Holm, and Kai says it tracked both
+    - name: Ask Kai to mark the first one done
+      do: Wait for Kofi to ask Kai to mark the first one done.
+      expect: the invoice task shows as done
+    - name: Ask Kai to move the call
+      do: Wait for Astrid to ask Kai to move the call with Nadia to Tuesday.
+      expect: the second task reads "by Tuesday", and the control reads "The call has ended."
+```
+
+```mdl
+test QA-14: On a call, Kai tracks action items as a checklist in the meeting's notes
+  desc: |
+    The Tasks demo story, Notes variant: the same call with no projects or tasks plugin. A skill bound to the
+    meeting's agent session instructs Kai to keep action items in the meeting's own notes, as Markdown under a
+    "Tasks" heading. The call is simulated and Kai's model is scripted; the instruction, the tools and the notes are real.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Tasks` `Notes` in isolation mode
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: each line appears in the transcript under its speaker
+    - name: Ask Kai to track both
+      do: Wait for Astrid to ask Kai to track both action items.
+      expect: the notes gain a "Tasks" heading with two unticked items, each with its owner and due day
+    - name: Ask Kai to mark the first one done
+      do: Wait for Kofi to ask Kai to mark the first one done.
+      expect: the first item is ticked and the second is not
+    - name: Ask Kai to move the call
+      do: Wait for Astrid to ask Kai to move the call with Nadia to Tuesday.
+      expect: the second item reads "(due Tuesday)", and the control reads "The call has ended."
+```
+
+```mdl
+test QA-15: On a real call, a realtime avatar answers what the user says
+  desc: |
+    The Avatar demo story on EDGE preview. The call has two participants: the user, on their own microphone, and a
+    HeyGen LiveAvatar session that an avatar process in the page joins to the room's RealtimeKit meeting as a guest.
+    The avatar is told each line that reaches the meeting's transcript and its service's own model answers the lines
+    that are not the avatar's. Nothing is scripted; the avatar's model is not Kai and reads nothing of the space.
+  actors: human
+  covers: [F-3.5, F-6.1]
+  status: unverified
+  given:
+    - storybook serves `plugins/plugin-meeting/stories/demos/Avatar` `Default` in isolation mode
+    - "`autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
+  steps:
+    - name: Join the call
+      do: Click Join the call and allow the microphone.
+      expect: the meeting's call view shows the user's tile and the avatar's, and the avatar introduces itself
+    - name: Ask the avatar
+      do: Ask aloud which account to call first, Northpine Robotics or Okapi Payments.
+      expect: the avatar answers aloud within a few seconds and names an account
+    - name: Read the transcript
+      do: Read the transcript beside the meeting.
+      expect: the question and the answer are lines of the transcript, the answer under the avatar's name (under the
+        user's when the avatar's row says calls-service did not name the guest), and the people and companies both
+        name are linked
+    - name: Check the loop
+      do: Stay silent for half a minute.
+      expect: the avatar says nothing more, and the transcript holds each line once
+  after:
+    - name: Close the call
+      do: Close the story's tab.
+      expect: the user and the avatar leave the room's meeting, and the avatar's HeyGen session is stopped
+```
+
 ---
 
 ## Changelog
@@ -858,6 +1145,114 @@ decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool i
   for: user:mykola-vrmchk
   affects: [Reply]
   why: Kai produces no media, so the transcript feed is where the call reads its answer.
+```
+
+```mdl
+decision D-32: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6]
+```
+
+```mdl
+decision D-33: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-32].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6]
+  why: The story spoke the lines itself with a mute switch of its own, where the call's own controls should do it.
+```
+
+```mdl
+decision D-34: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6]
+  why: A meeting's transcript fed the space's links but not its memory, so what was said on a call could not be asked for later.
+```
+
+```mdl
+decision D-35: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
+  why: One long story could not show which piece works; fakes placed ad hoc made it unclear what a run proved, and could not be exchanged for the real thing.
+```
+
+```mdl
+decision D-36: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8, Reply]
+  why: The reply was only a transcript line, so it went unnoticed while the user looked at something else. The agent's session runs on EDGE by default, where there is no app to show a toast, and the feed is the one place every device sees the reply.
+  rejected:
+    - Raising the toast from the `op:Reply` handler: it shows only where the agent's session runs in the app, and never on another participant's device.
+    - Announcing every reply the feed holds that has not been seen: a meeting's first snapshot is its whole history, so opening a meeting would replay old answers; a reply is new by its timestamp against the moment the watch began.
+```
+
+```mdl
+decision D-37: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-16
+  affects: [F-6.1, F-6.3]
+  why: On an architecture call "Composer", "DXOS" and "EDGE" are documents of the space, and none was linked; a title is often an everyday word ("Review"), so it is held to a stricter match than a name.
+  rejected:
+    - A list of product names in the routine: it links words the space does not hold.
+    - Seeding an organization or project per product name: the architecture space already holds a document for each.
+```
+
+```mdl
+decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6, QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
+  why: Only two stories' tracks had ever been rendered, on one machine, so elsewhere every other story played silent with no tiles and a real call could not be seeded. The user asked for one male speaker with a deep British voice, for the voices to be cached per story in R2, and for speaking faces instead of still headshots.
+  rejected:
+    - The bucket's r2.dev address: it sends no CORS header, and the call layer reads a track through a cross-origin video element. dx.pub serves the same objects with one.
+    - Committing the tracks: 30 MB of WebM in git.
+    - Replacing Astrid Holm: Astrid asks for every piece of work, owns the inbox and signs the drafted email, so more of the scripts and seeds name Astrid.
+```
+
+```mdl
+decision D-39: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: Between a line addressed to Kai and its reply nothing told the call that Kai had heard it. The session's queued prompt is written once per hand-off by whichever host runs the session, so every device sees it wherever the participant process and the session run, and it is the first thing a hand-off writes to ECHO.
+  rejected:
+    - The call's presence or activity: only a device in the RealtimeKit meeting writes it, and the participant process on EDGE listens to the call's transcript without being such a device.
+    - A marker the participant process writes to the transcript feed: a second record of what the session's feed already holds, and one more item for every reader of the transcript to skip.
+    - A recorded sample: the package's samples are hosted files, and a two-note cue needs none.
+```
+
+```mdl
+decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-39].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9, F-3.10]
+  why: The user found the cue too quiet against the speakers and asked for Kai's tile to show that Kai is working. Deriving the status on each device writes nothing new to the space or the call.
+```
+
+```mdl
+decision D-41: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-15]
+  why: The user asked for a story with only themselves and a realtime talking head on a real call, with transcription and entity extraction on both sides. Routing through the transcript exercises both, keeps one microphone path, and measured one to three seconds from a line landing to the avatar speaking.
+  rejected:
+    - Forwarding the microphone into HeyGen's session so it does its own hearing: a second path for the user's audio, and turn-taking the product does not see.
+    - Telling the avatar's lines apart by the speaker alone: a calls-service that ignores guest names gives them under the user's identity.
+    - A persona stored in HeyGen as a context: HeyGen's API serves a platform key only the session routes, so what the avatar should know is sent with each line.
 ```
 
 ## Appendix: Extension Definitions

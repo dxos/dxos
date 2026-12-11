@@ -51,6 +51,19 @@ describe('CallsServiceClient', () => {
     expect(requests.at(-1)?.body).toEqual({ custom_participant_id: 'device' });
   });
 
+  test('a guest joins under an id of its own and asks for its name', async ({ expect }) => {
+    const { client, requests } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+      'GET /meetings/meeting-1/participants?page_no=1&per_page=100': [{ id: 'self', custom_participant_id: 'device' }],
+      'POST /meetings/meeting-1/participants': { id: 'participant-2', token: 'guest-token' },
+    });
+
+    expect(
+      await client.joinCallRoom(ctx, { roomId: 'echo:/room', deviceKey: 'guest-astrid', guestName: 'Astrid Holm' }),
+    ).toEqual({ meetingId: 'meeting-1', authToken: 'guest-token' });
+    expect(requests.at(-1)?.body).toEqual({ custom_participant_id: 'guest-astrid', guest_name: 'Astrid Holm' });
+  });
+
   test('a meeting with no creation time is never taken for the oldest', async ({ expect }) => {
     const { client } = fakeEdge({
       'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [
