@@ -842,19 +842,14 @@ const serveApp = (
     ),
   );
 
+const EchoServerLayer = Layer.merge(
+  EchoRpcs.toLayer({ echo: ({ text }) => Effect.succeed(text.toUpperCase()) }),
+  RpcSerialization.layerNdjson,
+);
+
 /** Serves {@link EchoRpcs} as a process host does. */
 const serveEcho = (request: Request): Promise<Response> =>
-  serveApp(
-    request,
-    RpcServer.toHttpEffect(EchoRpcs).pipe(
-      Effect.provide(
-        Layer.merge(
-          EchoRpcs.toLayer({ echo: ({ text }) => Effect.succeed(text.toUpperCase()) }),
-          RpcSerialization.layerNdjson,
-        ),
-      ),
-    ),
-  );
+  serveApp(request, RpcServer.toHttpEffect(EchoRpcs).pipe(Effect.provide(EchoServerLayer)));
 
 /** A running process of `key` in the space, as EDGE answers one. */
 const processInfo = (spaceId: string, pid: string, key: string): ProcessProtocol.ProcessInfo => ({
