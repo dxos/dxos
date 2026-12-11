@@ -281,12 +281,13 @@ export const Flow: Story = {
       await waitFor(() => expect(outputs()).toBe(5), TIMEOUT);
     });
 
-    await step('Reset sends it back over its feed from the beginning', async () => {
+    await step('Reset sends it back over its feed from the beginning, and the counts start over', async () => {
       const before = runs();
       await userEvent.click(await toolbarControl('routine.toolbar.reset'));
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
       await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
-      await waitFor(() => expect(outputs()).toBe(8), TIMEOUT);
+      // Outputs count from the run that read the feed from its start, which committed all three.
+      await waitFor(() => expect(outputs()).toBe(3), TIMEOUT);
     });
   },
 };
