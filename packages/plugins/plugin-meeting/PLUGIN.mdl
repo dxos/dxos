@@ -252,6 +252,13 @@ feat F-3: Real-Time Transcription
   req F-3.7:
     when: a transcript source other than a call writes (a simulated call)
     then: it goes through the same sink into the meeting's feed, so the Transcript tab renders it with no live call
+
+  req F-3.8:
+    when: the meeting's agent writes a reply (op:Reply) to the transcript feed of the joined call's meeting or of the
+      active meeting
+    then: this device shows one toast for it, titled with the agent's name, with the reply shortened to a few lines and
+      an action that opens the meeting; a speaker's line, a reply already shown, and a reply written before this device
+      began to watch the meeting show none
 ```
 
 ```mdl
@@ -288,14 +295,14 @@ feat F-6: Entity Extraction
 
   req F-6.1:
     when: entityExtraction setting is true and a transcript message arrives
-    then: each mention of a person or organization in the space whose search finds one clear match is linked to it in the message
+    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it in the message
 
   req F-6.2:
     when: entityExtraction setting is false
     then: messages are stored without annotation enrichment
 
   req F-6.3:
-    when: a mention matches several people or organizations equally, or none
+    when: a mention matches several objects equally, or none
     then: it is left unlinked and kept on the message as a candidate
 ```
 
@@ -654,7 +661,7 @@ test QA-8: On a call, Kai draws an architecture diagram
       do: Show the meeting's transcript and click Play the call.
       expect: each line appears in the transcript under its speaker
     - name: Ask Kai for the diagram
-      do: Wait for Lucía to ask Kai to draw one architecture diagram from Composer down to the EDGE services.
+      do: Wait for Kofi to ask Kai to draw one architecture diagram from Composer down to the EDGE services.
       expect: Kai's chat shows it creating a drawing and reading the Overview and CF Workers drawings
     - name: Watch the diagram appear
       do: Wait for the drawing.
@@ -781,12 +788,12 @@ test QA-13: On a call, Kai tracks action items as tasks of a project
       expect: each line appears in the transcript under its speaker
     - name: Ask Kai to track both
       do: Wait for Astrid to ask Kai to track both action items.
-      expect: the task list holds one task assigned to Lucía Ferreira and one to Astrid Holm, and Kai says it tracked both
+      expect: the task list holds one task assigned to Kofi Mensah and one to Astrid Holm, and Kai says it tracked both
     - name: Ask Kai to mark the first one done
-      do: Wait for Lucía to ask Kai to mark the first one done.
+      do: Wait for Kofi to ask Kai to mark the first one done.
       expect: the invoice task shows as done
     - name: Ask Kai to move the call
-      do: Wait for Astrid to ask Kai to move her call to Tuesday.
+      do: Wait for Astrid to ask Kai to move the call with Nadia to Tuesday.
       expect: the second task reads "by Tuesday", and the control reads "The call has ended."
 ```
 
@@ -809,10 +816,10 @@ test QA-14: On a call, Kai tracks action items as a checklist in the meeting's n
       do: Wait for Astrid to ask Kai to track both action items.
       expect: the notes gain a "Tasks" heading with two unticked items, each with its owner and due day
     - name: Ask Kai to mark the first one done
-      do: Wait for Lucía to ask Kai to mark the first one done.
+      do: Wait for Kofi to ask Kai to mark the first one done.
       expect: the first item is ticked and the second is not
     - name: Ask Kai to move the call
-      do: Wait for Astrid to ask Kai to move her call to Tuesday.
+      do: Wait for Astrid to ask Kai to move the call with Nadia to Tuesday.
       expect: the second item reads "(due Tuesday)", and the control reads "The call has ended."
 ```
 
@@ -1125,6 +1132,44 @@ decision D-35: The product demo is also distilled into narrow two-panel stories,
   for: user:dmaretskyi
   affects: [QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
   why: One long story could not show which piece works; fakes placed ad hoc made it unclear what a run proved, and could not be exchanged for the real thing.
+```
+
+```mdl
+decision D-36: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.8, Reply]
+  why: The reply was only a transcript line, so it went unnoticed while the user looked at something else. The agent's session runs on EDGE by default, where there is no app to show a toast, and the feed is the one place every device sees the reply.
+  rejected:
+    - Raising the toast from the `op:Reply` handler: it shows only where the agent's session runs in the app, and never on another participant's device.
+    - Announcing every reply the feed holds that has not been seen: a meeting's first snapshot is its whole history, so opening a meeting would replay old answers; a reply is new by its timestamp against the moment the watch began.
+```
+
+```mdl
+decision D-37: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  supersedes: D-16
+  affects: [F-6.1, F-6.3]
+  why: On an architecture call "Composer", "DXOS" and "EDGE" are documents of the space, and none was linked; a title is often an everyday word ("Review"), so it is held to a stricter match than a name.
+  rejected:
+    - A list of product names in the routine: it links words the space does not hold.
+    - Seeding an organization or project per product name: the architecture space already holds a document for each.
+```
+
+```mdl
+decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [QA-6, QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14]
+  why: Only two stories' tracks had ever been rendered, on one machine, so elsewhere every other story played silent with no tiles and a real call could not be seeded. The user asked for one male speaker with a deep British voice, for the voices to be cached per story in R2, and for speaking faces instead of still headshots.
+  rejected:
+    - The bucket's r2.dev address: it sends no CORS header, and the call layer reads a track through a cross-origin video element. dx.pub serves the same objects with one.
+    - Committing the tracks: 30 MB of WebM in git.
+    - Replacing Astrid Holm: Astrid asks for every piece of work, owns the inbox and signs the drafted email, so more of the scripts and seeds name Astrid.
 ```
 
 ## Appendix: Extension Definitions

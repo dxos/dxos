@@ -3,7 +3,7 @@
 //
 
 /**
- * The product demo distilled to one piece of work: on a call about the DXOS architecture, Lucía asks Kai for one
+ * The product demo distilled to one piece of work: on a call about the DXOS architecture, Kofi asks Kai for one
  * diagram from Composer down to EDGE, and Kai draws it with the illustrator's diagram tools.
  *
  * Left, the meeting as Composer shows it. Right, Kai's chat, and above it the drawing from the moment Kai creates it.

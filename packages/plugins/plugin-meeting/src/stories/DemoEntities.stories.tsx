@@ -3,7 +3,7 @@
 //
 
 /**
- * The product demo distilled to the transcript being annotated: on a call, Astrid and Lucía name people and companies
+ * The product demo distilled to the transcript being annotated: on a call, Astrid and Kofi name people and companies
  * of the space, and the Annotate nouns routine links each mention to its object.
  *
  * Left, the meeting as Composer shows it. Right, the object the transcript named last, and below it the routine's

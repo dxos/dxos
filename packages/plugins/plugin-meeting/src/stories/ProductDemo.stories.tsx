@@ -6,7 +6,7 @@
  * The product demo: a call in Composer where the agent does the work that is asked for.
  *
  * The space is Alien Labs with a quarter of Stripe receipts in its inbox. Play joins the meeting's call, where Astrid,
- * Lucía and Kai are plugin-calls' simulated participants, each played from a track of one scripted conversation. Each
+ * Kofi and Kai are plugin-calls' simulated participants, each played from a track of one scripted conversation. Each
  * line is delivered as the call's transcription once it has been said, and the meeting's participant process (running
  * in this tab) appends it to the transcript. The Annotate nouns routine links the people and companies each line names. A
  * line that names Kai is handed by that process to the meeting's agent session: asked for a sales report, Kai files a

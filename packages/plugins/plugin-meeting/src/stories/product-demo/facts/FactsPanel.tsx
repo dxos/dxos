@@ -5,17 +5,21 @@
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import { Fact, MemoryQuery } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
 import { useClient } from '@dxos/react-client';
+import { FactViewer } from '@dxos/react-ui-rdf';
+import type * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+
+import { type DemoCellSpec, type Scene, storyCell } from '../harness.ts';
 
 //
-// A read-only list of the facts in a space's memory. plugin-brain has the app's surface for them (`FactsCompanion`),
-// which plugin-meeting does not depend on; this reads the same store the same way: `client.memory(space)` queried for
-// every fact, again whenever the space's RDF store applies a batch.
+// The facts in a space's memory, in the app's own viewer for them (`FactViewer`, which plugin-brain's `FactsCompanion`
+// renders). That companion reads the active space through plugin-brain; this reads the same store the same way,
+// `client.memory(space)` queried for every fact, again whenever the space's RDF store applies a batch.
 //
 
 /** The facts of a space's memory, oldest first, kept current as the store is written. */
@@ -53,48 +57,28 @@ const useFacts = (spaceId: SpaceId): readonly Fact.Fact[] => {
 /** Whether a term's entity is an object of the space rather than a name local to the line that said it. */
 const isLinked = (term: Fact.Term): boolean => term.kind === 'entity' && /^(dxn:|echo:)/.test(term.entity);
 
-const TermView = ({ term }: { term: Fact.Term }) => (
-  <span
-    className={isLinked(term) ? 'font-medium text-accent-text' : 'font-medium'}
-    title={Fact.termValue(term)}
-    data-linked={isLinked(term)}
-  >
-    {Fact.termText(term)}
-  </span>
-);
+/** Whether a fact names an object of the space, as subject or object. */
+const namesObject = ({ assertion }: Fact.Fact): boolean => isLinked(assertion.subject) || isLinked(assertion.object);
 
-export type FactsPanelProps = { spaceId: SpaceId };
-
-/** The story's right panel: each fact as subject, predicate, object, with who said it and the line it was read from. */
-export const FactsPanel = ({ spaceId }: FactsPanelProps) => {
-  const facts = useFacts(spaceId);
+/**
+ * The story's right cell: the memory's facts in `FactViewer`. The viewer draws only the rows in view and marks none
+ * of them, so the counts the autocue flow waits on are on this element.
+ */
+const FactsCell = ({ space }: ModuleContainer.ResolvedCellProps) => {
+  const facts = useFacts(space.id);
+  // The viewer takes an array it may hold on to, so it is given its own.
+  const shown = useMemo(() => [...facts], [facts]);
   return (
-    <div className='flex min-h-0 min-w-0 flex-col' data-testid='product-demo.facts' data-count={facts.length}>
-      <div
-        className='shrink-0 border-b border-separator px-3 py-1 text-xs font-medium text-description'
-        data-testid='product-demo.facts.label'
-      >
-        Memory: {facts.length} {facts.length === 1 ? 'fact' : 'facts'} extracted from the transcript
-      </div>
-      <ul className='dx-grow divide-y divide-separator overflow-y-auto'>
-        {facts.map((fact) => (
-          <li key={fact.id} className='flex flex-col gap-1 px-3 py-2 text-sm' data-testid='product-demo.fact'>
-            <div className='flex flex-wrap items-baseline gap-x-2'>
-              {fact.factuality.polarity === '-' && <span className='text-xs text-error-text'>not</span>}
-              <TermView term={fact.assertion.subject} />
-              <span className='text-description'>{fact.assertion.predicate}</span>
-              <TermView term={fact.assertion.object} />
-            </div>
-            <div className='text-xs text-description'>
-              {fact.attribution.agentLabel ?? fact.attribution.agent ?? 'unknown'}
-              {fact.assertion.quote && `: “${fact.assertion.quote}”`}
-            </div>
-          </li>
-        ))}
-        {facts.length === 0 && (
-          <li className='px-3 py-2 text-sm text-description'>No facts yet. Play the call to extract them.</li>
-        )}
-      </ul>
+    <div
+      className='dx-cover'
+      data-testid='product-demo.facts'
+      data-count={facts.length}
+      data-linked={facts.filter(namesObject).length}
+    >
+      <FactViewer.Root facts={shown} />
     </div>
   );
 };
+
+/** The cell of the space's memory. */
+export const factsCell = (scene: Scene): DemoCellSpec => storyCell(scene, `${scene.space.id}#facts`, FactsCell);

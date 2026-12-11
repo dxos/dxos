@@ -19,7 +19,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 
 import { makeExtractor } from './product-demo/facts/extractor.ts';
-import { FactsPanel } from './product-demo/facts/FactsPanel.tsx';
+import { factsCell } from './product-demo/facts/FactsPanel.tsx';
 import { LINES, SCRIPT } from './product-demo/facts/script.ts';
 import { TEMPLATE_ID, makeTemplate } from './product-demo/facts/seed.ts';
 import {
@@ -48,9 +48,9 @@ const demo = defineDemo({
   services: () => [MEMORY],
 });
 
-const panel = ({ space }: Scene) => <FactsPanel spaceId={space.id} />;
+const useCells = (scene: Scene) => [factsCell(scene)];
 
-const DefaultStory = (args: DemoArgs) => <DemoPanels demo={demo} panel={panel} {...args} />;
+const DefaultStory = (args: DemoArgs) => <DemoPanels demo={demo} useCells={useCells} {...args} />;
 
 const meta = {
   title: 'plugins/plugin-meeting/stories/demos/Facts',

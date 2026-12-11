@@ -98,7 +98,7 @@ export type DemoDefinition = {
   readonly capabilities?: (args: DemoArgs) => Capability.AnyContribution[];
   /** The story's external services, for the legend. */
   readonly services?: (args: DemoArgs) => readonly Boundary[];
-  /** Fails the story when its tracks are missing rather than running the call silent. */
+  /** The story is about its speakers: a missing track shows as a failed speaker, not as a silent call. */
   readonly requireTracks?: boolean;
 };
 
