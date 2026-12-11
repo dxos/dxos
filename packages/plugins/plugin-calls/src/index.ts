@@ -6,6 +6,7 @@
 //   Either refactor callers to not need them or factor them out to a shared package.
 export * as CallsPlugin from '#meta';
 export * from '#types';
+export * as Call from './Call.ts';
 export * as CallGuest from './CallGuest.ts';
 export * as CallManager from './CallManager.ts';
 export * as EdgeCallsService from './EdgeCallsService.ts';

@@ -6,10 +6,12 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as UiHooks from '@dxos/react-ui/Hooks';
 
 import { CallsCapabilities, CallsService } from '#types';
 
 import { type UserState } from '../../calls/index.ts';
+import { CallsNamespace } from '../../namespace.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 import { AgentAvatar } from './AgentAvatar.tsx';
@@ -17,6 +19,7 @@ import { AgentAvatar } from './AgentAvatar.tsx';
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
 export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGridItemProps<UserState>) => {
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const call = Hooks.useCapability(CallsCapabilities.Manager);
   const self = useAtomValue(call.selfAtom);
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
@@ -58,7 +61,7 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
     <ResponsiveGridItem
       {...props}
       item={user}
-      name={user.name}
+      name={isSelf && user.name ? t('self-name.label', { name: user.name }) : user.name}
       self={isSelf}
       screenshare={isScreenshare && participantVideo}
       video={participantVideo}

@@ -545,6 +545,11 @@ feat F-3: Participant Grid
     then: this device stops playing that participant's sound until the user
           clicks "Unmute for me"; the participant and the others hear no
           change
+  req F-3.5: The local user's own tile shows their name followed by
+             " (You)".
+  req F-3.6: A participant that shares no presence name is named from its
+             RealtimeKit name: `<identityDid>/<label>` shows the label, a
+             plain identity DID a name generated from it.
 ```
 
 ```mdl
@@ -1121,6 +1126,35 @@ decision D-24: A remote participant's tile has a "Mute for me" control, which st
   why: The product demo's call needed a way to silence one speaker from the call itself, and a tile showed only the participant's own mute.
   rejected:
     - A mute switch in the demo story: it would silence a stand-in for the call, not the call.
+```
+
+```mdl
+decision D-25: The local user's own tile shows their name followed by " (You)". Adds [F-3.5].
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-3.5, ParticipantTile]
+  why: The user's display name is generated at random, so in a call with several tiles nothing told them which one was theirs.
+```
+
+```mdl
+decision D-26: One identity can put more than one participant in a call. `CallsService.joinRoom` takes a `guestName` beside a participant id of the caller's choosing, calls-service names that participant `<identityDid>/<guestName>`, and `CallsService.parseParticipantName` is the one reader of a participant's name: the roster shows a guest by its label, and a server that does not know `guestName` names the guest by the DID alone. Adds [F-3.6].
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.6, CallManager]
+  why: The product demo's speakers each needed a client, an identity, a test account and a space invitation of their own to be heard as different people; the user asked for one client whose speakers override their identity at the calls service.
+  rejected:
+    - A client and identity for each speaker: four clients in one page, each admitted to the space, to play a file.
+    - The label carried only in the session store's presence: transcription attributes speech by the participant's RealtimeKit name, which presence does not reach.
+```
+
+```mdl
+decision D-27: `CallManager.addSimulated` adds one participant to the simulation `CallManager.simulate` set and returns a handle that plays, pauses and removes it, so each simulated participant can be owned by a process of its own.
+  date: 2026-12-11
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [CallManager, op:SetSimulatedParticipants]
+  why: The user asked for a process per fake speaker, and `simulate` replaces every participant at once.
 ```
 
 ## Appendix: Extension Definitions

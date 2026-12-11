@@ -24,6 +24,7 @@ import {
   CallSimulation,
   type SimulatedAvatarRenderer,
   type SimulatedCall,
+  type SimulatedParticipantHandle,
   type SimulatedParticipantProps,
   type SimulatedUtterance,
   mergeSimulation,
@@ -410,6 +411,16 @@ export class CallManager extends Resource implements AtomEx.Owner {
       this.#simulation = { call, ctx };
       this._registry.set(this.#simulated, call.snapshot());
     }
+  }
+
+  /**
+   * Test seam: adds one participant to the simulation `simulate` set, for a caller that owns that participant alone
+   * (a process per speaker). It is paused until the next `join`, or its handle's `play`, and leaves by its handle.
+   */
+  async addSimulated(participant: SimulatedParticipantProps): Promise<SimulatedParticipantHandle> {
+    const simulation = this.#simulation?.call;
+    invariant(simulation, 'a simulated participant needs a simulation: call simulate first');
+    return simulation.add(participant);
   }
 
   // Not `@synchronized`: presence flips to joined at once so the in-call UI shows without waiting for a prior join or

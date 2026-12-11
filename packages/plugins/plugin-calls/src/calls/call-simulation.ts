@@ -54,6 +54,18 @@ export type SimulatedCall = {
   pulledAudioTracks: Readonly<Record<RemoteTrackKey, MediaStreamTrack>>;
 };
 
+/** A participant added to a running simulation (see {@link CallSimulation.add}), for whoever plays it. */
+export type SimulatedParticipantHandle = {
+  /** The participant's tile and track key. */
+  id: string;
+  /** Plays the file from the top; nothing when it already plays, as after the simulation's own join. */
+  play(): Promise<void>;
+  /** Stops the file where it is: the participant stays in the call, silent and on that frame. */
+  pause(): void;
+  /** Takes the participant out of the call and releases its file. */
+  remove(): Promise<void>;
+};
+
 /** One spoken line of a scripted conversation, timed in seconds from the top of the participants' files. */
 export type SimulatedUtterance = {
   /** Display name of whoever speaks the line, local user included. */
@@ -102,6 +114,8 @@ export class CallSimulation extends Resource {
   readonly #audioContext = new AudioContext();
   /** Kept here rather than in the manager, whose joined state would open a RealtimeKit session. */
   #joined = false;
+  /** Numbers participants over the simulation's life, so one added after another left never takes its id. */
+  #nextIndex = 0;
   #clock?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -118,8 +132,8 @@ export class CallSimulation extends Resource {
   protected override async _open(): Promise<void> {
     // A failed open is never closed and the manager never stores it, so it releases what it loaded itself.
     try {
-      for (const [index, props] of this.#props.entries()) {
-        this.#participants.push(await this.#load(index, props));
+      for (const props of this.#props) {
+        this.#participants.push(await this.#load(this.#nextIndex++, props));
       }
     } catch (err) {
       await this.#release();
@@ -133,18 +147,63 @@ export class CallSimulation extends Resource {
 
   async #release(): Promise<void> {
     this.#stopClock();
-    for (const { video, stream, audioTrack, monitor, avatar, screenshare } of this.#participants) {
-      await monitor.close();
-      avatar?.close();
-      audioTrack.stop();
-      for (const { stream: tracks, video: player } of [{ stream, video }, ...(screenshare ? [screenshare] : [])]) {
-        tracks.getTracks().forEach((track) => track.stop());
-        player.pause();
-        player.remove();
-      }
+    for (const participant of this.#participants) {
+      await this.#releaseParticipant(participant);
     }
     this.#participants.length = 0;
     await this.#audioContext.close();
+  }
+
+  async #releaseParticipant({
+    video,
+    stream,
+    audioTrack,
+    monitor,
+    avatar,
+    screenshare,
+  }: SimulatedParticipant): Promise<void> {
+    await monitor.close();
+    avatar?.close();
+    audioTrack.stop();
+    for (const { stream: tracks, video: player } of [{ stream, video }, ...(screenshare ? [screenshare] : [])]) {
+      tracks.getTracks().forEach((track) => track.stop());
+      player.pause();
+      player.remove();
+    }
+  }
+
+  /**
+   * Adds a participant while the simulation runs, paused on its first frame: the simulation's next {@link join} plays
+   * it with the others, and its handle plays it alone when it arrives after that.
+   */
+  async add(props: SimulatedParticipantProps): Promise<SimulatedParticipantHandle> {
+    const participant = await this.#load(this.#nextIndex++, props);
+    this.#participants.push(participant);
+    this.changed.emit();
+    const { video } = participant;
+    return {
+      id: participant.user.id,
+      play: async () => {
+        if (!video.paused) {
+          return;
+        }
+        finished.delete(video);
+        await this.#audioContext.resume();
+        video.currentTime = 0;
+        await video.play();
+      },
+      pause: () => video.pause(),
+      remove: async () => {
+        const index = this.#participants.indexOf(participant);
+        // Already released when the simulation closed first.
+        if (index < 0) {
+          return;
+        }
+        this.#participants.splice(index, 1);
+        await this.#releaseParticipant(participant);
+        this.changed.emit();
+      },
+    };
   }
 
   /** Joins the local user and plays every participant's file from the top, so a scripted conversation starts on one cue. */

@@ -16,6 +16,11 @@ export type JoinCallRoomRequest = {
   meetingId?: string;
   /** The joining device's key (`customParticipantId`), which peers key its tracks by. */
   deviceKey: string;
+  /**
+   * Names a voice this identity presents as a participant of its own: calls-service names it `<identityDid>/<guestName>`
+   * rather than by the DID alone. `deviceKey` is then an id of the caller's choosing, never the real device's.
+   */
+  guestName?: string;
 };
 
 export type JoinCallResponse = {
@@ -61,13 +66,16 @@ export class CallsServiceClient {
    * created when there is none, so joiners that raced to an empty room converge. Refuses a given meeting that is not
    * one of the room's.
    */
-  async joinCallRoom(ctx: Context, { roomId, meetingId, deviceKey }: JoinCallRoomRequest): Promise<JoinCallResponse> {
+  async joinCallRoom(
+    ctx: Context,
+    { roomId, meetingId, deviceKey, guestName }: JoinCallRoomRequest,
+  ): Promise<JoinCallResponse> {
     const meetings = await this.#listMeetings(ctx, roomId);
     if (meetingId !== undefined && !meetings.some((meeting) => meeting.id === meetingId)) {
       throw new Error(`Meeting ${meetingId} is not an active meeting of this room.`);
     }
     const id = meetingId ?? (await this.#oldestOrCreate(ctx, roomId, meetings));
-    return { meetingId: id, authToken: await this.#mintParticipantToken(ctx, id, deviceKey) };
+    return { meetingId: id, authToken: await this.#mintParticipantToken(ctx, id, deviceKey, guestName) };
   }
 
   /** Joins the identity's one-person meeting, where live transcription runs with nobody else in the room. */
@@ -150,12 +158,20 @@ export class CallsServiceClient {
    * RealtimeKit expects one participant per user per meeting, reused across sessions, so a returning participant gets a
    * fresh token rather than a second roster entry with the same id.
    */
-  async #mintParticipantToken(ctx: Context, meetingId: string, participantId: string): Promise<string> {
+  async #mintParticipantToken(
+    ctx: Context,
+    meetingId: string,
+    participantId: string,
+    guestName?: string,
+  ): Promise<string> {
     const meeting = `/meetings/${encodeURIComponent(meetingId)}`;
     const existing = await this.#findParticipant(ctx, meeting, participantId);
     const { token } = existing
       ? await this.#call(ctx, Token, 'POST', `${meeting}/participants/${encodeURIComponent(existing)}/token`, {})
-      : await this.#call(ctx, Token, 'POST', `${meeting}/participants`, { custom_participant_id: participantId });
+      : await this.#call(ctx, Token, 'POST', `${meeting}/participants`, {
+          custom_participant_id: participantId,
+          ...(guestName === undefined ? {} : { guest_name: guestName }),
+        });
     return token;
   }
 
