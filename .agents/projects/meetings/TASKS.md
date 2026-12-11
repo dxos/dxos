@@ -55,6 +55,8 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       before it reports success, with no local fallback; a refusal leaves transcription off and says so (review on
       dxos/dxos#14828). Also: a process's `onAlarm` can run from the runtime's in-memory timer after the input request
       answered, not from the platform alarm (compute-service `_instrument`); not seen to fail on dev, so far.
+- [ ] Retarget the participant process when the device's RealtimeKit meeting changes (the convergence rechecks 5 s
+      and 15 s after joining): send `listen` again with the new meeting id (review on dxos/dxos#14828).
 - [ ] Addressing follows confirmed appends: a line whose append failed must not be handed off before it is in the
       feed, and append latency must not count as the speaker's silence (review on dxos/dxos#14828).
 - [ ] `Reply` takes its target meeting from the session (its bound meeting, or the `PromptSourceAnnotation` on the
