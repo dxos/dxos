@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Agent from '@dxos/compute/Agent';
 import { type Feed } from '@dxos/echo';
 import { type Space } from '@dxos/react-client/echo';
 
@@ -9,17 +10,29 @@ import { type Meeting } from '#types';
 
 import { type Job, type Speaker } from './script.ts';
 
-/** Where storybook serves the call's tracks and their timeline from. */
-export const MEDIA = '/product-demo';
-
 /** One line of the call on the tracks' clock, in seconds from the moment the speakers start. */
 export type Line = { speaker: Speaker; job?: Job; start: number; end: number; text: string };
 
 /** What `autocue/product-demo-tracks.mjs` writes beside the tracks. */
-export type Timeline = { duration: number; lines: Line[] };
+export type Timeline = {
+  duration: number;
+  lines: Line[];
+  /** Where the tracks are served from when they are another story's, so a cut of a call reuses that call's tracks. */
+  media?: string;
+};
 
-/** The seeded space and the meeting the call is for. */
-export type Scene = { space: Space; meeting: Meeting.Meeting; feed: Feed.Feed; timeline: Timeline };
+/** The seeded space, the meeting the call is for, and the call's lines. */
+export type Scene = {
+  space: Space;
+  meeting: Meeting.Meeting;
+  /** The transcript's feed. */
+  feed: Feed.Feed;
+  /** The meeting's agent session, which lines that name Kai are handed to. */
+  session: Agent.Session;
+  timeline: Timeline;
+  /** Where the speakers' tracks are served from; absent when the story has none, and the call is then silent. */
+  media?: string;
+};
 
 /**
  * The call behind the demo: who is in it, how their speech becomes the transcription the meeting's participant process

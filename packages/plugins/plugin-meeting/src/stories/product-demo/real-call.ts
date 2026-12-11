@@ -18,7 +18,7 @@ import { bindTestAccount, initializeIdentity } from '@dxos/plugin-client/testing
 import { type Space } from '@dxos/react-client/echo';
 
 import * as ParticipantControl from '../../process/ParticipantControl.ts';
-import { type DemoCall, MEDIA } from './call.ts';
+import { type DemoCall } from './call.ts';
 import { SPEAKERS } from './script.ts';
 
 export type RealCallOptions = {
@@ -63,24 +63,35 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
   const peers = new Map<string, Peer>();
 
   return {
-    prepare: async ({ space, meeting }) => {
+    prepare: async ({ space, meeting, media }) => {
+      if (!media) {
+        // A peer's microphone and camera are its track.
+        throw new Error(
+          'A real call needs a track for each speaker: run autocue/product-demo-tracks.mjs for this story.',
+        );
+      }
       callManager.setRoomId(Obj.getURI(meeting));
       await Promise.all(
         Object.entries(SPEAKERS).map(async ([id, displayName]) => {
           const client = new Client({ config, services: fromHost(config) });
           peers.set(id, { client });
           await client.initialize();
+          log.info('speaker client initialized', { id });
           await EffectEx.runAndForwardErrors(initializeIdentity(client, { displayName }));
+          log.info('speaker identity created', { id, did: client.halo.identity.get()?.did });
           // calls-service serves account holders that are members of the room's space.
           await EffectEx.runAndForwardErrors(bindTestAccount(client, { hubUrl }));
+          log.info('speaker account bound', { id });
           await admit(space, client);
+          log.info('speaker admitted to the space', { id });
         }),
       );
     },
 
-    start: async ({ meeting }) => {
+    start: async ({ meeting, media }) => {
       const roomId = Obj.getURI(meeting);
       await callManager.join();
+      log.info('device joined the call', { roomId });
       // The device's transcript exists once its session is in the meeting, so the process starts after the join.
       const meetingId = await EffectEx.runAndForwardErrors(
         calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
@@ -88,6 +99,7 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
       if (!meetingId) {
         throw new Error('The room has no meeting after the join.');
       }
+      log.info('room meeting found', { meetingId });
       await EffectEx.runAndForwardErrors(
         ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
       );
@@ -98,9 +110,10 @@ export const makeRealCall = ({ callManager, processManager, calls, config, hubUr
             peer.guest = await CallGuest.CallGuest.join({
               client: peer.client,
               roomId,
-              src: `${MEDIA}/${id}.webm`,
+              src: `${media}/${id}.webm`,
               name,
             });
+            log.info('speaker joined the call', { id });
           }
         }),
       );

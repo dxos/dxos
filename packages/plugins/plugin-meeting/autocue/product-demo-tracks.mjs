@@ -9,6 +9,11 @@
  *
  *   node packages/plugins/plugin-meeting/autocue/product-demo-tracks.mjs
  *
+ * A story name renders that narrow story's call instead (`src/stories/product-demo/<story>/script.ts`), into its own
+ * directory, `static/product-demo/<story>/`; without tracks such a story plays its call silent:
+ *
+ *   node packages/plugins/plugin-meeting/autocue/product-demo-tracks.mjs spreadsheet
+ *
  * With `HEYGEN_API_KEY` set the voices are HeyGen's British English ones, a different one per speaker:
  *
  *   set -a; . .secrets/heygen.env; set +a
@@ -29,10 +34,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AVATAR_IMAGES } from '../../plugin-debug/src/samples/fieldstone/avatar-images.ts';
-import { CALL, REPLIES, SPEAKERS } from '../src/stories/product-demo/script.ts';
+import { SPEAKERS } from '../src/stories/product-demo/script.ts';
+
+/** The narrow story whose call is rendered; the product demo's own when absent. */
+const story = process.argv[2];
+if (story && !/^[a-z0-9-]+$/.test(story)) {
+  throw new Error(`not a story name: ${story}`);
+}
+const {
+  SCRIPT: { cues: CALL, replies: REPLIES },
+} = await import(`../src/stories/product-demo/${story ? `${story}/` : ''}script.ts`);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const OUT = path.join(ROOT, 'tools/storybook-react/static/product-demo');
+const OUT = path.join(ROOT, 'tools/storybook-react/static/product-demo', story ?? '');
 
 const CLIPS = path.join(ROOT, 'temp/product-demo/voices');
 
@@ -121,12 +135,6 @@ const speak = async (voiceId, text) => {
 const LEAD_IN = 1.5;
 const GAP = 0.45;
 
-/**
- * Seconds from the end of a line that asks Kai for something to Kai's answer: the process waits 5 s for the speaker to
- * go on, then each of Kai's steps before the reply takes about 2 s (six for the report, three for the follow-up).
- */
-const WORK = { report: 20, followUp: 13 };
-
 const run = (command, args) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 
 const seconds = (file) =>
@@ -150,7 +158,7 @@ for (const [index, cue] of CALL.entries()) {
   } else {
     run('say', ['-v', VOICES[speaker], '-r', String(RATE), '-o', clip, text]);
   }
-  const start = cue.kind === 'kai' ? Math.max(cursor, asked + WORK[cue.job]) : cursor;
+  const start = cue.kind === 'kai' ? Math.max(cursor, asked + REPLIES[cue.job].work) : cursor;
   const end = start + seconds(clip);
   cursor = end + GAP;
   if (cue.kind === 'say' && /\bKai\b/.test(text)) {

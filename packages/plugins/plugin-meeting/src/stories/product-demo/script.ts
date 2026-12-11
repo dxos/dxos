@@ -55,25 +55,38 @@ export const SALES: readonly { customer: string; plan: string; monthly: readonly
 
 export const usd = (amount: number) => `$${amount.toLocaleString('en-US')}`;
 
-/** What Kai says on the call when each job is done; the story links `mention` to what the job made. */
+/**
+ * What Kai says on the call when a job is done. The story links `mention` to what the job made. `work` is the seconds
+ * from the end of the line that asks to Kai's answer, where the tracks put its voice: the process waits 5 s for the
+ * speaker to go on, then each of Kai's steps before the reply takes about 2 s.
+ */
+export type Reply = { readonly text: string; readonly mention: string; readonly work: number };
+
+/** Kai's replies in the product demo, by job. */
 export const REPLIES = {
   report: {
     text: 'The report is ready: Q3 sales by customer. Revenue was $173,400. Northpine Robotics leads at $84,000, and Okapi Payments fell 20 percent in September.',
     mention: REPORT.sheet,
+    work: 20,
   },
   followUp: {
     text: 'I drafted the note to Nadia Petrov. It offers the September credit and a call with Omar, and it is waiting in your drafts.',
     mention: 'the note',
+    work: 13,
   },
-} as const;
+} as const satisfies Record<string, Reply>;
 
-export type Job = keyof typeof REPLIES;
+/** Names one of a script's replies, and the scripted job of Kai's that ends with it. */
+export type Job = string;
 
 export type Cue =
   /** A person speaks: the line is voiced, and the call's transcription delivers it. A line that names Kai addresses it. */
   | { readonly kind: 'say'; readonly speaker: keyof typeof SPEAKERS; readonly text: string }
   /** The call waits here for Kai's answer to that job, which is then voiced. */
   | { readonly kind: 'kai'; readonly job: Job };
+
+/** A story's call: its lines in order, and Kai's replies by the job each `kai` cue names. */
+export type Script = { readonly cues: readonly Cue[]; readonly replies: Readonly<Record<Job, Reply>> };
 
 /**
  * The call. People name the space's contacts and companies the way they talk (a first name, part of a company's
@@ -130,3 +143,6 @@ export const CALL: readonly Cue[] = [
   { kind: 'kai', job: 'followUp' },
   { kind: 'say', speaker: 'astrid', text: 'Perfect. That is everything I needed. Thanks, both.' },
 ];
+
+/** The product demo's call, as its story and the track renderer read it. */
+export const SCRIPT: Script = { cues: CALL, replies: REPLIES };

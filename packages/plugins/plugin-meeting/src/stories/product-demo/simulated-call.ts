@@ -18,7 +18,7 @@ import type * as CallManager from '@dxos/plugin-calls/CallManager';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as ParticipantControl from '../../process/ParticipantControl.ts';
-import { type DemoCall, MEDIA } from './call.ts';
+import { type DemoCall } from './call.ts';
 import { AGENT_NAME, SPEAKERS } from './script.ts';
 
 /** The call the participant process listens to; no RealtimeKit meeting is behind it. */
@@ -54,10 +54,11 @@ export type SimulatedCallOptions = {
 /**
  * A call with no network: the speakers and Kai are plugin-calls' simulated participants, each played from a track, and
  * each line reaches the participant process through {@link scriptedCallsProvider} once it has been said. Sound and
- * transcript share only the clock, so the same lines arrive on every run.
+ * transcript share only the clock, so the same lines arrive on every run. A scene with no tracks has no participants
+ * to show, since a simulated participant is its file: the local user is alone in the call, and the lines still arrive.
  */
 export const makeSimulatedCall = ({ callManager, processManager }: SimulatedCallOptions): DemoCall => ({
-  prepare: async ({ meeting }) => {
+  prepare: async ({ meeting, media }) => {
     // In this tab, as the `processHost: local` setting has Start transcription do.
     await EffectEx.runAndForwardErrors(
       ParticipantControl.start(processManager, {
@@ -67,10 +68,15 @@ export const makeSimulatedCall = ({ callManager, processManager }: SimulatedCall
         location: 'local',
       }),
     );
-    await callManager.simulate([
-      ...Object.entries(SPEAKERS).map(([id, name]) => ({ name, src: `${MEDIA}/${id}.webm` })),
-      { name: AGENT_NAME, src: `${MEDIA}/kai.webm`, agent: true },
-    ]);
+    // Set even with nobody to play: a simulation is what keeps the join off the network.
+    await callManager.simulate(
+      media
+        ? [
+            ...Object.entries(SPEAKERS).map(([id, name]) => ({ name, src: `${media}/${id}.webm` })),
+            { name: AGENT_NAME, src: `${media}/kai.webm`, agent: true },
+          ]
+        : [],
+    );
     callManager.setRoomId(Obj.getURI(meeting));
   },
 
