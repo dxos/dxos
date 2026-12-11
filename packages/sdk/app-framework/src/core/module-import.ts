@@ -57,6 +57,14 @@ export const isImportFailure = (error: unknown): boolean => {
   return false;
 };
 
+const notify = (listener: Listener, failure: Failure): void => {
+  try {
+    listener(failure);
+  } catch (error) {
+    log.catch(error);
+  }
+};
+
 /**
  * Records an import failure and notifies every listener. A listener that throws is logged and
  * skipped, so one faulty subscriber cannot hide the failure from the others.
@@ -68,25 +76,21 @@ export const report = (failure: Failure): void => {
     failures.shift();
   }
   for (const listener of listeners) {
-    try {
-      listener(failure);
-    } catch (error) {
-      log.catch(error);
-    }
+    notify(listener, failure);
   }
 };
 
 /**
  * Subscribes to import failures. Failures reported before the call are replayed first, because the
  * consumer that surfaces them (e.g. a toast in the layout plugin) typically activates after the
- * imports that run at startup.
+ * imports that run at startup. A listener that throws on a replayed failure is logged and still subscribed.
  * @returns A function that removes the listener.
  */
 export const subscribe = (listener: Listener, { replay = true }: { replay?: boolean } = {}): (() => void) => {
   listeners.add(listener);
   if (replay) {
     for (const failure of [...failures]) {
-      listener(failure);
+      notify(listener, failure);
     }
   }
   return () => void listeners.delete(listener);

@@ -88,9 +88,6 @@ const advance = (duration: Duration.Duration, slices = 8): Effect.Effect<void> =
     { discard: true },
   );
 
-/** The rejection a browser gives an `import()` of a chunk that a deploy removed. */
-const staleChunkError = () => new TypeError('Failed to fetch dynamically imported module');
-
 describe('PluginManager', () => {
   let plugins: Plugin.Plugin[] = [];
   const pluginLoader = Effect.fn(function* (id: string) {
@@ -3527,3 +3524,6 @@ describe('PluginManager', () => {
       Plugin.make(Plugin.define({ profile: { key: id, name: id, tags } }))();
   });
 });
+
+/** The rejection a browser gives an `import()` of a chunk that a deploy removed. */
+const staleChunkError = () => new TypeError('Failed to fetch dynamically imported module');

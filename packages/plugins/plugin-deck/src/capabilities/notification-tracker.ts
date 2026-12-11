@@ -28,6 +28,8 @@ import { upsertToast } from '../util/index.ts';
 const NOTIFY_TOAST_DURATION = 5_000;
 const ERROR_TOAST_DURATION = 10_000;
 const UNDO_TOAST_DURATION = 10_000;
+const PLUGIN_FAILURE_TOAST_ID = 'plugin-failure';
+const IMPORT_FAILURE_TOAST_ID = 'module-import-failure';
 
 /**
  * The single producer of toasts driven by operation invocations:
@@ -139,7 +141,7 @@ export default Capability.makeModule(
     //
 
     let hasShownFailureToast = false;
-    let hasShownImportFailureToast = false;
+    let importFailureReported = false;
 
     const handleFailures = (failures: readonly PluginManager.PluginFailure[]) => {
       if (failures.length === 0) {
@@ -149,14 +151,14 @@ export default Capability.makeModule(
       // A failed import is already offered a reload, which the registry cannot fix.
       if (
         hasShownFailureToast ||
-        (hasShownImportFailureToast && failures.every((failure) => ModuleImport.isImportFailure(failure.error)))
+        (importFailureReported && failures.every((failure) => ModuleImport.isImportFailure(failure.error)))
       ) {
         return;
       }
       hasShownFailureToast = true;
       // The fixed id keeps at most one failure toast visible — `upsertToast` replaces any stale one.
       const toast: LayoutOperation.Toast = {
-        id: 'plugin-failure',
+        id: PLUGIN_FAILURE_TOAST_ID,
         title: ['plugin-failure.title', { ns: DeckNamespace.key }],
         description: ['plugin-failure.description', { ns: DeckNamespace.key }],
         icon: 'ph--warning--regular',
@@ -180,13 +182,14 @@ export default Capability.makeModule(
     //
 
     const handleImportFailure = () => {
-      if (hasShownImportFailureToast) {
+      importFailureReported = true;
+      const state = registry.get(ephemeralAtom);
+      // Read from the toast list rather than a flag, so a dismissed toast returns on the next failure.
+      if (state.toasts.some(({ id }) => id === IMPORT_FAILURE_TOAST_ID)) {
         return;
       }
-      hasShownImportFailureToast = true;
-      const state = registry.get(ephemeralAtom);
       const toast: LayoutOperation.Toast = {
-        id: 'module-import-failure',
+        id: IMPORT_FAILURE_TOAST_ID,
         title: ['module-import-failure.title', { ns: DeckNamespace.key }],
         description: ['module-import-failure.description', { ns: DeckNamespace.key }],
         icon: 'ph--arrow-clockwise--regular',
@@ -196,8 +199,13 @@ export default Capability.makeModule(
         actionAlt: ['module-import-failure-action.alt', { ns: DeckNamespace.key }],
         onAction: () => window.location.reload(),
       };
-      // The plugin-failure toast would point at the registry for what the reload fixes.
-      const toasts = state.toasts.filter(({ id }) => id !== 'plugin-failure');
+      // Pointing at the registry only helps a failure that a reload does not fix.
+      const onlyImportFailures = registry
+        .get(manager.failed)
+        .every((failure) => ModuleImport.isImportFailure(failure.error));
+      const toasts = onlyImportFailures
+        ? state.toasts.filter(({ id }) => id !== PLUGIN_FAILURE_TOAST_ID)
+        : state.toasts;
       registry.set(ephemeralAtom, { ...state, toasts: upsertToast(toasts, toast) });
     };
 

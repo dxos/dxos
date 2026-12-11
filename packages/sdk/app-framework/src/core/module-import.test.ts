@@ -53,6 +53,19 @@ describe('ModuleImport', () => {
     expect(replayed).toEqual(['early']);
   });
 
+  it('keeps a listener that throws during replay subscribed and removable', async () => {
+    await ModuleImport.wrap(() => Promise.reject(fetchError()), { id: 'first', source: 'module' })().catch(() => {});
+    const seen: string[] = [];
+    const unsubscribe = ModuleImport.subscribe(({ id }) => {
+      seen.push(id);
+      throw new Error('listener failed');
+    });
+    await ModuleImport.wrap(() => Promise.reject(fetchError()), { id: 'second', source: 'module' })().catch(() => {});
+    unsubscribe();
+    await ModuleImport.wrap(() => Promise.reject(fetchError()), { id: 'third', source: 'module' })().catch(() => {});
+    expect(seen).toEqual(['first', 'second']);
+  });
+
   it('passes a resolved module through without reporting', async () => {
     const loaded = await ModuleImport.wrap(() => Promise.resolve({ default: 1 }), { id: 'ok', source: 'module' })();
     expect(loaded.default).toBe(1);
