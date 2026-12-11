@@ -9,9 +9,10 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { useSoundEffect } from '@dxos/react-ui-audio';
+import { MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { Call, Lobby, type ToolbarItem } from '#components';
+import { Call, Lobby } from '#components';
 import { CallsCapabilities } from '#types';
 
 export type CallArticleProps = {
@@ -52,7 +53,7 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
     [menus, roomId],
   );
   const items = useAtomValue(itemsAtom);
-  // An item stays disabled until its run settles, since the click does not await it; the ref guards
+  // An item stays disabled until its run settles, since the menu action does not await it; the ref guards
   // a second click that lands before the disabled state renders.
   const running = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -70,14 +71,22 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
         setPending(new Set(running.current));
       });
   }, []);
-  const toolbarItems = useMemo<ToolbarItem[]>(
+  // The call's controls are large, so contributed items match them.
+  const menu = useMenuBuilder(
     () =>
-      items.map((item) => ({
-        id: item.id,
-        properties: { ...item.properties, disabled: pending.has(item.id) || item.properties.disabled },
-        onClick: () => runItem(item),
-      })),
+      items
+        .reduce(
+          (builder, item) =>
+            builder.action(
+              item.id,
+              { ...item.properties, disabled: pending.has(item.id) || item.properties.disabled },
+              () => runItem(item),
+            ),
+          MenuBuilder.make(),
+        )
+        .build(),
     [items, pending, runItem],
+    { iconSize: 'lg' },
   );
 
   return (
@@ -88,7 +97,7 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
             {inThisRoom ? (
               <>
                 <Call.Grid />
-                <Call.Toolbar items={toolbarItems} onLeave={handleLeave} />
+                <Call.Toolbar menu={menu} onLeave={handleLeave} />
               </>
             ) : (
               <>

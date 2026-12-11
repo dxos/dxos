@@ -98,9 +98,6 @@
       "path": "../../ui/brand"
     },
     {
-      "path": "../../ui/react-primitives/react-focus"
-    },
-    {
       "path": "../../ui/react-ui"
     },
     {
@@ -111,6 +108,9 @@
     },
     {
       "path": "../../ui/react-ui-experimental"
+    },
+    {
+      "path": "../../ui/react-ui-menu"
     },
     {
       "path": "../../ui/ui-theme"

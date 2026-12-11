@@ -10,7 +10,7 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
-import { keySymbols } from '@dxos/react-focus';
+import { type MenuActions, MenuToolbarItem, useMenuItems } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -20,23 +20,15 @@ import * as UiToolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 import { type Channel } from '@dxos/types';
 import { hoverableControlItem, mx } from '@dxos/ui-theme';
-import { type MenuActionProperties } from '@dxos/ui-types';
-import { resolveKeyBinding } from '@dxos/util';
 
 import { CallsCapabilities } from '#types';
 
 import { CallsNamespace } from '../../namespace.ts';
 
-/** A control another plugin adds to the call (e.g. transcription); `checked` shows it as on. */
-export type ToolbarItem = {
-  id: string;
-  properties: MenuActionProperties;
-  onClick: () => void;
-};
-
 export type ToolbarProps = Util.ThemedClassName<{
   channel?: Channel.Channel;
-  items?: ToolbarItem[];
+  /** Other plugins' items (e.g. transcription), drawn after screen share. */
+  menu?: MenuActions;
   participants?: number;
   autoHideControls?: boolean;
   isInRoom?: boolean;
@@ -50,7 +42,7 @@ export type ToolbarProps = Util.ThemedClassName<{
 export const Toolbar = ({
   classNames,
   channel,
-  items,
+  menu,
   participants,
   autoHideControls = true,
   isInRoom,
@@ -146,11 +138,7 @@ export const Toolbar = ({
               }}
             />
 
-            {items
-              ?.filter(({ properties }) => !properties.hidden)
-              .map((item) => (
-                <ContributedItem key={item.id} {...item} />
-              ))}
+            {menu && <ContributedItems menu={menu} />}
 
             {/* Companion actions. */}
             {actions
@@ -206,44 +194,16 @@ export const Toolbar = ({
 
 Toolbar.displayName = 'MeetingToolbar';
 
-/** Another plugin's item, drawn as the variant its properties name, at the size of the call's own controls. */
-const ContributedItem = ({ properties, onClick }: ToolbarItem) => {
-  const { t } = UiHooks.useTranslation(CallsNamespace.key);
-  const label = Theme.toLocalizedString(properties.label, t);
-  const shortcut = resolveKeyBinding(properties.keyBinding);
-  switch (properties.variant) {
-    case 'custom':
-      // The contributor owns the element, e.g. a control the action model cannot express.
-      return <>{properties.render?.({ collapsed: false })}</>;
-    case 'text':
-      return (
-        <UiToolbar.Text classNames={properties.classNames} data-testid={properties.testId}>
-          {label}
-        </UiToolbar.Text>
-      );
-    default: {
-      // Icon-only unless the item asks for its label or has no icon, which would leave the button blank.
-      const iconOnly = Boolean(properties.icon) && (properties.iconOnly ?? true);
-      // An item with a checked state is a toggle, so assistive technology hears on or off.
-      const toggle =
-        properties.variant === 'toggle' || properties.variant === 'switch' || properties.checked !== undefined;
-      return (
-        <Button.Root
-          {...defaultButtonProps}
-          variant={properties.variant === 'primary' ? 'primary' : undefined}
-          iconOnly={iconOnly}
-          disabled={properties.disabled}
-          icon={properties.icon}
-          spin={properties.spin}
-          label={shortcut ? `${label} (${keySymbols(shortcut).join('')})` : label}
-          classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
-          aria-pressed={toggle ? Boolean(properties.checked) : undefined}
-          data-testid={properties.testId}
-          onClick={onClick}
-        />
-      );
-    }
-  }
+/** Other plugins' items, each drawn by the menu toolbar's own renderer so every item variant behaves as it does there. */
+const ContributedItems = ({ menu }: { menu: MenuActions }) => {
+  const items = useMenuItems(menu);
+  return (
+    <>
+      {items?.map((item) => (
+        <MenuToolbarItem key={item.id} menu={menu} item={item} />
+      ))}
+    </>
+  );
 };
 
 type ButtonProps = ComponentPropsWithoutRef<typeof Button.Root>;

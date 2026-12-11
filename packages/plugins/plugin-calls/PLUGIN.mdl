@@ -251,7 +251,7 @@ component CallArticle
     audioTracksToPlay: MediaStreamTrack[]
   slots:
     toolbar?: ReactNode          # optional override; defaults to built-in Toolbar
-    menu: capability:CallsCapabilities.CallMenu   # floating toolbar: every contribution's items for roomId, as icon buttons
+    menu: capability:CallsCapabilities.CallMenu   # floating toolbar: every contribution's items for roomId, drawn as menu toolbar items
   actions:
     leave()
     pin(participant: Participant)
@@ -1086,6 +1086,25 @@ decision D-21: The agent's ink avatar uses the navy preset and moves with the ca
   why: The agent only listens and publishes no audio of its own, so the room's speech is what it hears; `@dxos/react-ui-experimental` is published, so the private-dependency limit behind [D-7] does not apply, and loading on demand keeps three.js out of calls without an agent.
   rejected:
     - Pulsing on each transcript line: plugin-calls knows nothing of transcripts.
+```
+
+```mdl
+decision D-22: The call's floating toolbar draws contributed `CallMenu` items with the menu library's `MenuToolbarItem`. Supersedes [D-19].
+  date: 2026-12-10
+  by: user:richburdon
+  supersedes: D-19
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-23: CallArticle builds the items into a menu at the `lg` icon size, so they match the call's own controls; an item shows on/off only with `variant: 'toggle'`, which plugin-meeting's transcription item now sets. Fills in [D-22].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CallArticle, capability:CallsCapabilities.CallMenu]
+  why: `MenuToolbarItem` honours every menu property (hidden, custom, text, spin, shortcut, toggle state) that a hand-written renderer dropped one by one; `MenuActions` already takes an icon size.
+  rejected:
+    - A size option added to the menu library: `iconSize` already exists.
 ```
 
 ## Appendix: Extension Definitions
