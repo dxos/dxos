@@ -409,17 +409,20 @@ export const steps = [
         (spaceId) => composer.invoke('org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` }),
         state.spaceId,
       );
-      const closeCompanion = page.locator('role=button[name="Close companion"]').first();
-      if (await appears(closeCompanion, 4_000)) {
-        await closeCompanion.click();
-      }
-      // The invitation left the Members panel open; the take opens on the space's Home instead.
+      // The invitation left the Members panel open; the take opens on the space's Home instead, with no companion.
       await page.locator(`${SIDEBAR} [role=treeitem]:has-text("Home")`).first().click();
       await page.waitForFunction(
         () => !document.querySelector('[data-testid="membersContainer.createInvitation"]'),
         undefined,
         { timeout: 15_000 },
       );
+      const closeCompanion = page.locator('role=button[name="Close companion"]').first();
+      if (await appears(closeCompanion, 4_000)) {
+        await closeCompanion.click();
+        await closeCompanion.waitFor({ state: 'hidden', timeout: 10_000 });
+      }
+      // Off the deck's header, so no tooltip from the last click opens the take.
+      await page.mouse.move(640, 500);
       await page.waitForTimeout(BEAT);
       await demo.cut();
     },
