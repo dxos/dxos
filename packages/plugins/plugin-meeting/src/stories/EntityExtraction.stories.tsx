@@ -60,23 +60,26 @@ const ANNOTATE_NOUNS = ANNOTATE_NOUNS_SOURCE.replace(/^(\/\/.*\n|\/\*.*\*\/\n)+\
 
 const ROUTINE_NAME = 'Annotate nouns';
 
-/** An Alien Labs standup: its speakers and most of what they name are people and organizations of the template. */
+/**
+ * An Alien Labs standup that names the template's people and organizations the way people talk: a first or last name,
+ * part of a company's name or its initials, a possessive, no accents, and a misspelling or two.
+ */
 const STANDUP: readonly { speaker: string; text: string }[] = [
   { speaker: 'Astrid Holm', text: 'Morning everyone. Omar, can you start with the cache engine?' },
   {
     speaker: 'Omar Haddad',
-    text: 'Sure. The key collision fix for Okapi Payments is in review, and Felix Andersen is testing it on their runners.',
+    text: 'Sure. The key collision fix for Okapi is in review, and Andersen is testing it on their runners.',
   },
   {
     speaker: 'June Okonkwo',
-    text: 'I met Stripe yesterday about the storage pricing. Lucía wants the plan before Friday.',
+    text: 'I met Stripe yesterday about the storage pricing. Lucia wants the plan before Friday.',
   },
-  { speaker: 'Anika Rao', text: 'Cloudflare moved our R2 bucket without notice, so I paged Hana Sato overnight.' },
+  { speaker: 'Anika Rao', text: 'Cloudfare moved our R2 bucket without notice, so I paged Hanna Sato overnight.' },
   {
     speaker: 'Kofi Mensah',
-    text: 'Northpine Robotics asked for a Cairn demo next week. Ben Achterberg is doing the slides.',
+    text: "Northpine's team asked for a Cairn demo next week. Ben Achterburg is doing the slides.",
   },
-  { speaker: 'Astrid Holm', text: 'Thanks. Tomás, please sync with Meridian Health Data on the dashboard after this.' },
+  { speaker: 'Astrid Holm', text: 'Thanks. Tomas, please sync with MHD on the dashboard, and loop in Haddad.' },
 ];
 
 /** The story space's transcript, which the routine annotates. */

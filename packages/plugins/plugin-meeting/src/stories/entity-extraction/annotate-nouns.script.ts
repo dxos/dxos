@@ -44,6 +44,133 @@ const STOP_WORDS = new Set([
 // Runs of capitalized words ("Okapi Payments", "Lucía Ferreira"); letters outside ASCII count, so accents do not split a name.
 const PROPER_NOUN = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*/gu;
 
+// Words of an organization's name that do not tell it apart, so none of them names it alone.
+const GENERIC_WORDS = new Set([
+  'analytics',
+  'and',
+  'bank',
+  'biotech',
+  'co',
+  'company',
+  'corp',
+  'data',
+  'energy',
+  'freight',
+  'games',
+  'group',
+  'health',
+  'inc',
+  'insurance',
+  'labs',
+  'llc',
+  'ltd',
+  'media',
+  'of',
+  'payments',
+  'retail',
+  'robotics',
+  'the',
+]);
+
+/** Lowercase, without accents, a possessive or punctuation, so "Lucía's" and "lucia" compare equal. */
+export const normalizeName = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Edits (insert, delete, substitute, swap two neighbours) that turn one string into the other. */
+const editDistance = (left: string, right: string): number => {
+  const rows = Array.from({ length: left.length + 1 }, (_, row) =>
+    Array.from({ length: right.length + 1 }, (_, column) => (row === 0 ? column : column === 0 ? row : 0)),
+  );
+  for (let row = 1; row <= left.length; row++) {
+    for (let column = 1; column <= right.length; column++) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      rows[row][column] = Math.min(
+        rows[row - 1][column] + 1,
+        rows[row][column - 1] + 1,
+        rows[row - 1][column - 1] + cost,
+      );
+      if (row > 1 && column > 1 && left[row - 1] === right[column - 2] && left[row - 2] === right[column - 1]) {
+        rows[row][column] = Math.min(rows[row][column], rows[row - 2][column - 2] + 1);
+      }
+    }
+  }
+  return rows[left.length][right.length];
+};
+
+/** The misspelling a name of this length tolerates: none for a short one, where one edit makes another word. */
+const tolerance = (alias: string): number => (alias.length < 5 ? 0 : alias.length < 9 ? 1 : 2);
+
+/** One way a transcript may say an entity's name. */
+type Alias<T> = { entity: T; alias: string; acronym: boolean };
+
+/** What a quote names: one entity, several (so none is linked), or nothing the space knows. */
+export type NameMatch<T> =
+  | { _tag: 'match'; entity: T; exact: boolean }
+  | { _tag: 'ambiguous'; entities: readonly T[] }
+  | { _tag: 'none' };
+
+/** The aliases of a person: their full name and, for a name of several words, each word alone. */
+export const personAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const full = normalizeName(name);
+  const words = full.split(' ');
+  return [full, ...(words.length > 1 ? words : [])].map((alias) => ({ entity, alias, acronym: false }));
+};
+
+/** The aliases of an organization: its full name, each word that tells it apart, and the initials of a longer name. */
+export const organizationAliases = <T>(entity: T, name: string): Alias<T>[] => {
+  const full = normalizeName(name);
+  const words = full.split(' ');
+  const distinct = words.length > 1 ? words.filter((word) => word.length >= 3 && !GENERIC_WORDS.has(word)) : [];
+  return [
+    { entity, alias: full, acronym: false },
+    ...distinct.map((alias) => ({ entity, alias, acronym: false })),
+    ...(words.length > 2 ? [{ entity, alias: words.map((word) => word[0]).join(''), acronym: true }] : []),
+  ];
+};
+
+/**
+ * Finds the entity a quote names: an alias spelt the same once accents, case and a possessive are set aside, else the
+ * aliases nearest in spelling within {@link tolerance}. Initials match only a quote written in capitals ("MHD").
+ */
+export const matchName = <T>(aliases: readonly Alias<T>[], quote: string): NameMatch<T> => {
+  const name = normalizeName(quote);
+  const capitals = /^\p{Lu}{2,}$/u.test(quote.trim());
+  const candidates = aliases.filter(({ acronym }) => !acronym || capitals);
+  const pick = (found: readonly Alias<T>[], exact: boolean): NameMatch<T> | undefined => {
+    const entities = [...new Set(found.map(({ entity }) => entity))];
+    return entities.length === 1
+      ? { _tag: 'match', entity: entities[0], exact }
+      : entities.length > 1
+        ? { _tag: 'ambiguous', entities }
+        : undefined;
+  };
+  const exact = pick(
+    candidates.filter(({ alias }) => alias === name),
+    true,
+  );
+  if (exact) {
+    return exact;
+  }
+  const scored = candidates
+    .filter(({ acronym }) => !acronym)
+    .map((alias) => ({ alias, distance: editDistance(alias.alias, name) }))
+    .filter(({ alias, distance }) => distance <= tolerance(alias.alias));
+  const nearest = Math.min(...scored.map(({ distance }) => distance));
+  return (
+    pick(
+      scored.filter(({ distance }) => distance === nearest).map(({ alias }) => alias),
+      false,
+    ) ?? { _tag: 'none' }
+  );
+};
+
 /** A noun's span; `initial` marks one word opening a sentence, whose capital says nothing about whether it is a name. */
 type Span = Omit<ContentBlock.Annotation, '_tag' | 'reference'> & { initial: boolean };
 
@@ -106,21 +233,19 @@ export default AnnotateNouns.pipe(
         ),
       );
 
-      // The names the space knows: each person's full and first name, and each organization's name.
-      const entities = new Map<string, Obj.Unknown>();
-      for (const person of yield* Database.query(Filter.type(Person.Person)).run) {
-        const name = Obj.getLabel(person);
-        if (name) {
-          entities.set(name.toLowerCase(), person);
-          entities.set(name.split(/\s+/)[0].toLowerCase(), person);
-        }
-      }
-      for (const organization of yield* Database.query(Filter.type(Organization.Organization)).run) {
-        const name = Obj.getLabel(organization);
-        if (name) {
-          entities.set(name.toLowerCase(), organization);
-        }
-      }
+      // Every way the transcript may name a person or organization the space knows.
+      const people = yield* Database.query(Filter.type(Person.Person)).run;
+      const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
+      const aliases: Alias<Obj.Unknown>[] = [
+        ...people.flatMap((person) => {
+          const name = Obj.getLabel(person);
+          return name ? personAliases<Obj.Unknown>(person, name) : [];
+        }),
+        ...organizations.flatMap((organization) => {
+          const name = Obj.getLabel(organization);
+          return name ? organizationAliases<Obj.Unknown>(organization, name) : [];
+        }),
+      ];
 
       let count = 0;
       yield* Stream.fromIterable(messages).pipe(
@@ -134,13 +259,20 @@ export default AnnotateNouns.pipe(
         Stage.map('link', ({ message, spans }) =>
           Effect.succeed({
             message,
-            // A sentence's first word is kept only when it names something the space knows ("Omar, can you…").
+            // A sentence's first word is kept only when it names something the space knows ("Omar, can you…"); a name
+            // that fits several people (a surname two of them share) is annotated but not linked.
             blocks: spans.flatMap(({ initial, ...span }): ContentBlock.Annotation[] => {
-              const entity = entities.get(span.quote.toLowerCase());
-              if (!entity && initial) {
+              const match = matchName(aliases, span.quote);
+              if (match._tag !== 'match' && initial) {
                 return [];
               }
-              return [{ _tag: 'annotation', ...span, ...(entity && { reference: Ref.make(entity) }) }];
+              return [
+                {
+                  _tag: 'annotation',
+                  ...span,
+                  ...(match._tag === 'match' && { reference: Ref.make(match.entity) }),
+                },
+              ];
             }),
           }),
         ),
