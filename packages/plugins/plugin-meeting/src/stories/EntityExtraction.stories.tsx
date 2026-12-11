@@ -5,24 +5,24 @@
 /**
  * Entity extraction from a transcript, offline: no EDGE, no microphone and no model.
  *
- * The space is the Alien Labs template, so its people and organizations are there to link to. Play appends a scripted
- * standup to the transcript's feed one line at a time, as transcription would. The Annotate nouns routine fires its
- * script on each new line: a pipeline that finds the proper nouns of each transcript block, looks each one up among
- * the space's people and organizations, and appends one message of `annotation` blocks to the same feed, each naming
- * a span of a transcript block and, when resolved, the object it names. The transcript article folds those
+ * The space is the Alien Labs template, so its people and organizations are there to link to, and its transcript
+ * already holds a scripted standup. Annotate enables the Annotate nouns routine, which fires its script on each
+ * transcript line: a pipeline that finds the proper nouns of each transcript block, looks each one up among the
+ * space's people and organizations, and appends one message of `annotation` blocks to the same feed, each naming a
+ * span of a transcript block and, when resolved, the object it names. The transcript article folds those
  * annotations into the text it shows: a resolved noun is an object link, drawn as a chip, and the rest are emphasized.
  * The right half shows the routine's runs.
  */
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback } from 'react';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { type Space } from '@dxos/client/echo';
@@ -31,8 +31,9 @@ import * as Script from '@dxos/compute/Script';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
-import { useQuery } from '@dxos/echo-react';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { Cursor } from '@dxos/link';
+import { log } from '@dxos/log';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as FieldstoneSpace from '@dxos/plugin-debug/FieldstoneSpace';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
@@ -49,7 +50,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { Message, Transcript } from '@dxos/types';
+import { Message, Person, Transcript } from '@dxos/types';
 
 import ANNOTATE_NOUNS_SOURCE from './entity-extraction/annotate-nouns.script.ts?raw';
 import { ProcessTracePanel } from './ProcessTracePanel.tsx';
@@ -78,56 +79,26 @@ const STANDUP: readonly { speaker: string; text: string }[] = [
   { speaker: 'Astrid Holm', text: 'Thanks. Tomás, please sync with Meridian Health Data on the dashboard after this.' },
 ];
 
-const LINE_INTERVAL = '1500 millis';
-
 /** The story space's transcript, which the routine annotates. */
 const useTranscript = (space?: Space) => useQuery(space?.db, Filter.type(Transcript.Transcript)).at(0);
 
-/** Appends the standup's next line to the transcript feed on each tick, while playing. */
-const usePlayback = (space: Space | undefined, transcript: Transcript.Transcript | undefined, playing: boolean) => {
-  const next = useRef(0);
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    if (!space || !transcript || !playing) {
-      return;
-    }
-    const fiber = Effect.runFork(
-      Effect.gen(function* () {
-        const feed = yield* Database.load(transcript.feed);
-        while (next.current < STANDUP.length) {
-          yield* Effect.sleep(LINE_INTERVAL);
-          // Not `next.current++`: the React Compiler turns a ref's post-increment into a pre-increment.
-          const index = next.current;
-          next.current = index + 1;
-          const { speaker, text } = STANDUP[index];
-          const now = new Date().toISOString();
-          yield* Feed.append(feed, [
-            Message.make({
-              sender: { name: speaker },
-              created: now,
-              blocks: [{ _tag: 'transcript', started: now, text }],
-            }),
-          ]);
-        }
-        yield* Effect.sync(() => setDone(true));
-      }).pipe(Effect.provide(Database.layer(space.db))),
-    );
-    return () => {
-      Effect.runFork(Fiber.interrupt(fiber));
-    };
-  }, [space, transcript, playing]);
-  return done;
-};
-
 const EntityExtractionView = () => {
-  const [space] = useSpaces().filter((space) => space.properties.name === FieldstoneSpace.make().space.name);
+  const [space] = useSpaces().filter((space) => space.properties.name === AppSpace.DEFAULT_SPACE_NAME);
   const transcript = useTranscript(space);
   const [routine] = useQuery(space?.db, Filter.type(Routine.Routine)).filter(
     (routine) => routine.name === ROUTINE_NAME,
   );
-  const [playing, setPlaying] = useState(false);
-  const done = usePlayback(space, transcript, playing);
-  const handleToggle = useCallback(() => setPlaying((value) => !value), []);
+  // The template's people arrive after the transcript; annotating before them would link nothing.
+  const templateReady = useQuery(space?.db, Filter.type(Person.Person)).length > 0;
+  const [trigger, updateTrigger] = useObject(routine?.triggers[0]);
+  const enabled = trigger?.enabled ?? false;
+  const handleAnnotate = useCallback(
+    () =>
+      updateTrigger((trigger) => {
+        trigger.enabled = true;
+      }),
+    [updateTrigger],
+  );
   if (!space || !transcript || !routine) {
     return <Loading data={{ space: !!space, transcript: !!transcript, routine: !!routine }} />;
   }
@@ -137,12 +108,11 @@ const EntityExtractionView = () => {
       <Layout.Flex column grow classNames='min-w-0'>
         <Toolbar.Root>
           <Button.Root
-            iconOnly
-            disabled={done}
-            icon={playing && !done ? 'ph--pause--regular' : 'ph--play--regular'}
-            label={playing && !done ? 'Pause' : 'Play'}
-            data-testid='entity-extraction.play'
-            onClick={handleToggle}
+            icon='ph--sparkle--regular'
+            label='Annotate'
+            disabled={enabled || !templateReady || !trigger}
+            data-testid='entity-extraction.annotate'
+            onClick={handleAnnotate}
           />
           <Toolbar.Text>{routine.name}</Toolbar.Text>
         </Toolbar.Root>
@@ -160,14 +130,25 @@ const EntityExtractionView = () => {
 };
 
 /**
- * The Alien Labs space, an empty transcript, and the enabled Annotate nouns routine over the transcript's feed, with
- * its position Cursor, as a pipeline routine template leaves one.
+ * An empty transcript, the enabled Annotate nouns routine over the transcript's feed with its position Cursor (as a
+ * pipeline routine template leaves one), and then the Alien Labs template.
  */
 const seedSpace = (space: Space) =>
   Effect.gen(function* () {
-    yield* SampleSpace.applyTo(FieldstoneSpace.make(), space);
     const feed = space.db.add(Feed.make());
     space.db.add(Transcript.make(Ref.make(feed)));
+    const start = Date.now();
+    yield* Feed.append(
+      feed,
+      STANDUP.map(({ speaker, text }, index) => {
+        const created = new Date(start + index * 1_500).toISOString();
+        return Message.make({
+          sender: { name: speaker },
+          created,
+          blocks: [{ _tag: 'transcript', started: created, text }],
+        });
+      }),
+    ).pipe(Effect.provide(Database.layer(space.db)));
     // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
     // cursor-only feed query, which does not refresh on append in the browser client.
     const routine = space.db.add(
@@ -177,7 +158,8 @@ const seedSpace = (space: Space) =>
         pipeline: true,
         spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
         trigger: Trigger.make({
-          enabled: true,
+          // Annotate enables it; a subscription trigger then fires once for each message already in the feed.
+          enabled: false,
           spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
           input: { feed: Ref.make(feed) },
           // Two runs at once would read the same new items from the same position.
@@ -195,6 +177,8 @@ const seedSpace = (space: Space) =>
       trigger.input = { ...trigger.input, cursor: Ref.make(cursor) };
     });
     yield* Effect.promise(() => space.db.flush({ indexes: true }));
+    // Last, because it is the slow part and the view needs only the transcript and routine to render.
+    yield* SampleSpace.applyTo(FieldstoneSpace.make(), space);
   });
 
 const meta = {
@@ -224,12 +208,12 @@ const meta = {
           ],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
-              yield* initializeIdentity(client);
-              const space = yield* Effect.promise(() =>
-                client.spaces.create({ name: FieldstoneSpace.make().space.name }),
+              // The default space, since the preview popover resolves links there when no layout names a workspace.
+              const { defaultSpace: space } = yield* initializeIdentity(client);
+              yield* seedSpace(space).pipe(
+                // A failed seed leaves the view loading or Play disabled; the cause is in the console.
+                Effect.catchCause((cause) => Effect.sync(() => log.error('seeding failed', { cause }))),
               );
-              yield* Effect.promise(() => space.waitUntilReady());
-              yield* seedSpace(space);
             }).pipe(Effect.orDie),
         }),
         StorybookPlugin.make({}),
