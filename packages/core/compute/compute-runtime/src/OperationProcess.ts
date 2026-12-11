@@ -17,6 +17,7 @@ import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 
+import { markInMemory } from './in-memory-process.ts';
 import { writeOperationEnd } from './process-trace.ts';
 import * as Verifier from './Verifier.ts';
 
@@ -51,11 +52,9 @@ export const make = <const Op extends Operation.Definition.Any>(
     input: op.input,
     output: op.output,
     services: [...op.services, OperationHandlerSet.OperationHandlerProvider],
-    // A non-idempotent operation re-delivered after a restart fails on its started marker.
-    resumable: Operation.isIdempotent(op),
   });
 
-  return Operation.withDurableHandler(definition, (ctx) =>
+  const process = Operation.withDurableHandler(definition, (ctx) =>
     Effect.gen(function* () {
       const handlers = yield* OperationHandlerSet.OperationHandlerProvider;
       const semaphore = yield* Semaphore.make(1);
@@ -151,6 +150,9 @@ export const make = <const Op extends Operation.Definition.Any>(
       };
     }),
   );
+
+  // A non-idempotent operation re-delivered after a restart fails on its started marker, so there is nothing to persist.
+  return Operation.isIdempotent(op) ? process : markInMemory(process);
 };
 
 /**

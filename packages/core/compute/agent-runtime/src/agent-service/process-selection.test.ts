@@ -18,10 +18,12 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { Message } from '@dxos/types';
 
 import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
-import { SessionControlRpcs } from './session-control.ts';
 import { AgentInput, SESSION_PROCESS_KEY, type SessionProcessDefinition, makeInputMessage } from './session-process.ts';
 
 const ECHO_PROCESS_KEY = 'com.example.process.echo';
+
+/** A prompt's source, as a caller such as the meeting participant process records it. */
+const LineAnnotation = Annotation.make({ id: 'com.example.annotation.line', schema: Schema.String });
 
 /** Answers each prompt with its own text, so a test can tell which process ran the chat. */
 const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
@@ -30,7 +32,7 @@ const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
   output: Schema.Void,
   types: [Agent.Session, Feed.Feed, Message.Message],
   services: [Database.Service],
-  rpcs: SessionControlRpcs,
+  rpcs: Agent.SessionControlRpcs,
 }).pipe(
   Operation.withDurableHandler((ctx) =>
     Effect.gen(function* () {
@@ -42,11 +44,15 @@ const EchoProcess: SessionProcessDefinition = Operation.makeDurable({
           Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'text', text: `echo: ${text}` }] }),
         ]);
       return {
-        rpcHandlers: yield* SessionControlRpcs.toHandlers({
+        rpcHandlers: yield* Agent.SessionControlRpcs.toHandlers({
           setAlarm: () => Effect.void,
           enqueueMessage: () => Effect.void,
         }),
-        onInput: (input) => reply(Message.extractText(makeInputMessage(input))),
+        onInput: (input) => {
+          const message = makeInputMessage(input);
+          // A prompt that carries annotations is answered with them, so a test can see they reached the process.
+          return reply(message.properties ? JSON.stringify(message.properties) : Message.extractText(message));
+        },
       };
     }),
   ),
@@ -69,6 +75,30 @@ const runningKeys = Effect.gen(function* () {
 });
 
 describe('AgentService process selection', () => {
+  it.effect(
+    "copies a prompt's annotations onto the input the process receives",
+    Effect.fnUntraced(
+      function* (_) {
+        const chat = yield* makeChat(ECHO_PROCESS_KEY);
+        const session = yield* AgentService.bindSession(chat);
+        yield* session.submitPrompt('hello', {
+          annotations: Annotation.buildDictionary((dictionary) =>
+            Annotation.setDictionary(dictionary, LineAnnotation, 'line-1'),
+          ),
+        });
+        const reply = yield* waitForMessage(session.feed, (message) => message.sender.role === 'assistant', {
+          timeout: 5_000,
+        });
+        const properties = Schema.decodeUnknownSync(Annotation.Dictionary)(
+          JSON.parse(Message.extractText(reply).replace(/^echo: /, '')),
+        );
+        expect(Annotation.getDictionary(properties, LineAnnotation)).toEqual(Option.some('line-1'));
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
   it.effect(
     'runs a chat on the process its session names',
     Effect.fnUntraced(

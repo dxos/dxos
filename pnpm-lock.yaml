@@ -6695,6 +6695,9 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../../sdk/types
+      '@effect/sql-sqlite-do':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -16485,6 +16488,9 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
+      '@dxos/assistant':
+        specifier: workspace:*
+        version: link:../../core/compute/assistant
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
@@ -16570,6 +16576,9 @@ importers:
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../../core/compute/pipeline
+      '@dxos/plugin-assistant':
+        specifier: workspace:*
+        version: link:../plugin-assistant
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../plugin-debug

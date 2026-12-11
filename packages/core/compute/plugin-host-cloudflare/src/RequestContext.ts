@@ -36,6 +36,22 @@ type Handler = Operation.WithHandler<Operation.Definition.Any>;
 const AMBIENT = [Operation.Service, Cancellation.Service, Registry.Service];
 
 /**
+ * What a nested call in `target` carries from the invocation: the space-bound services only within the invocation's
+ * own space, since EDGE bound them to it.
+ */
+export const contextFor = (
+  context: PluginProtocol.InvocationContext | undefined,
+  spaceId: string | undefined,
+  target: string | undefined,
+): PluginProtocol.InvocationContext => {
+  if (context === undefined) {
+    return {};
+  }
+  const { accessTokenService, workingSet, agent, ...unbound } = context;
+  return target === spaceId ? context : unbound;
+};
+
+/**
  * Runs a handler as any host runs an operation: in a fresh context of only the services it declares, resolved from the
  * invocation's stack and released when it returns. It keeps the caller's span, so its trace stays under the caller's.
  */

@@ -11,10 +11,9 @@ import { MeetingCapabilities, Settings } from '#types';
 
 import { MeetingNamespace } from '../namespace.ts';
 
-// Meeting has no user-configurable settings, so it does NOT contribute
-// `AppCapabilities.Settings` (an empty schema renders a blank settings article).
-// The store is retained only to fire the settings activation event that gates
-// `CallExtension`.
+// Meeting does NOT contribute `AppCapabilities.Settings`: its one setting, where the participant process runs, is for
+// development (the stories set it), not a choice for users. The store also fires the settings activation event that
+// gates `CallExtension`.
 export default Capability.makeModule(() =>
   Effect.sync(() => {
     const settingsAtom = KvsStore.make({
