@@ -624,7 +624,7 @@ test QA-11: Availability Poll — plan from the spec, ship by milestone, change 
       do: Serve the fixed code here and open the T-1 poll.
       expect: T-1 passes, and the marked cells, the heat map and the best cell's outline are pink
     - name: Hold on the feature map
-      do: Open the Features tab.
+      do: Open the Specs tab, then the Structure companion's Board.
       expect: five operational features, and "Time zones", "Daylight-saving time" and "Flight options" planned
 ```
 

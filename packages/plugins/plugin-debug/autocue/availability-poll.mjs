@@ -951,22 +951,37 @@ const openBrowser = async (page, { title, url }) => {
 };
 
 /**
- * Throws unless the poll page in the browser window paints with the theme's pink token, as the changed F-5.7 asks:
- * `DX_POLL_BUILD` can name a build from before the fix, whose T-1 still passes.
+ * Throws unless the poll page in the browser window paints all three accents the changed F-5.7 names with the theme's
+ * pink token: `DX_POLL_BUILD` can name a build from before the fix, or one that recoloured only part of the page, whose
+ * T-1 still passes.
  */
 const assertPinkAccent = async (page) => {
-  const pink = await page
+  const missing = await page
     .locator(inWindow('body'))
     .evaluate(
       (body) =>
         new Promise((resolve) => {
           const deadline = Date.now() + 10_000;
           const look = () => {
-            const found = [...body.querySelectorAll('[style]')].some((element) =>
-              element.getAttribute('style').includes('--color-pink-bg'),
+            const declarations = [...body.querySelectorAll('[style]')].flatMap((element) =>
+              element
+                .getAttribute('style')
+                .split(';')
+                .map((declaration) => declaration.split(':').map((part) => part.trim()))
+                .filter(([, value]) => value?.includes('--color-pink-bg')),
             );
-            if (found || Date.now() > deadline) {
-              resolve(found);
+            const accents = {
+              'marked cells': declarations.some(
+                ([property, value]) => property.startsWith('background') && !value.includes('color-mix'),
+              ),
+              'heat map': declarations.some(
+                ([property, value]) => property.startsWith('background') && value.includes('color-mix'),
+              ),
+              "best slot's outline": declarations.some(([property]) => /^(outline|border|box-shadow)/.test(property)),
+            };
+            const absent = Object.keys(accents).filter((accent) => !accents[accent]);
+            if (absent.length === 0 || Date.now() > deadline) {
+              resolve(absent);
             } else {
               setTimeout(look, 250);
             }
@@ -974,9 +989,9 @@ const assertPinkAccent = async (page) => {
           look();
         }),
     )
-    .catch(() => false);
-  if (!pink) {
-    throw new Error(`The poll page on ${LOCAL} does not paint with --color-pink-bg: the served build predates the fix`);
+    .catch((error) => [String(error)]);
+  if (missing.length > 0) {
+    throw new Error(`The poll page on ${LOCAL} does not paint with --color-pink-bg: ${missing.join(', ')}`);
   }
 };
 
@@ -1608,23 +1623,27 @@ export const steps = [
         state.ok &&
         state.tasks.length > 0 &&
         state.features[POLL_PAGE]?.status === 'operational' &&
-        state.tasks.every((task) => FINISHED.includes(task.status))
+        state.tasks.every((task) => task.status === 'done')
       );
     },
     run: async ({ demo, page }) => {
       await openProjectTab(demo, page, 'tasks');
       await demo.caption({ value: 'The agent filed one task for the fix', hold: BEAT * 3 });
       await page.waitForTimeout(BEAT * 2);
-      await demo.caption({ value: 'Hand the fix to the agent' });
-      const filed = (await snapshot(page)).tasks.filter((task) => !task.assigned);
+      // Every earlier task is signed off, so the open ones are the fix; a replay finds it delegated already.
+      const filed = (await snapshot(page)).tasks.filter((task) => task.status !== 'done');
       if (filed.length === 0) {
-        throw new Error('No unassigned fix task to delegate');
+        throw new Error('No open fix task');
       }
-      await delegate(
-        demo,
-        page,
-        filed.map((task) => task.title),
-      );
+      const unassigned = filed.filter((task) => !task.assigned);
+      if (unassigned.length > 0) {
+        await demo.caption({ value: 'Hand the fix to the agent' });
+        await delegate(
+          demo,
+          page,
+          unassigned.map((task) => task.title),
+        );
+      }
       await demo.caption({
         value: 'It changes the code, reruns T-2 and redeploys',
         subtitle: 'Fast-forwarded',

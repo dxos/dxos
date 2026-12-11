@@ -519,7 +519,7 @@ export const buildSessionTimeline = ({
     );
     // Delegation starts every task it hands over and the agent works its checklist in order, so in a
     // live run the first task still started, and not yet cut, is the one being worked: since the
-    // request in flight began, and not before the task itself was first started.
+    // request in flight began, and not before the task was last started.
     const inFlightTask = open
       ? chatTasks.find(
           (task) =>
@@ -535,7 +535,8 @@ export const buildSessionTimeline = ({
       taskId: inFlightTask.id,
       after: Math.max(
         begins.at(-1)?.timestamp ?? -Infinity,
-        historySpan(taskStatusChanges?.get(inFlightTask.id) ?? [])?.start ?? -Infinity,
+        taskStatusChanges?.get(inFlightTask.id)?.findLast((change) => change.status === 'started')?.timestamp ??
+          -Infinity,
       ),
     };
     const segments = buildTaskSegments(ownEvents, begins[0]?.timestamp, chatTaskIds, inFlight);

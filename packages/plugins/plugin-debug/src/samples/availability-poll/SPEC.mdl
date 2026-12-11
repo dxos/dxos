@@ -303,6 +303,14 @@ decision D-7: The template writes the feature map into this text: each feat bloc
   why: The spec's text is the source of truth for its features; there are no feature objects to file against it.
 ```
 
+```mdl
+decision D-8: The data model marks the time-zone fields as M-3's, and the spec cites the flight options spec by link with a `uses` dependency, not by file name. Follows [D-5].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: D-5 moved time zones to M-3 but the field notes still said M-2; a link and a `uses` line let the spec tools follow the citation.
+```
+
 ---
 
 ## Appendix: Extension Definitions

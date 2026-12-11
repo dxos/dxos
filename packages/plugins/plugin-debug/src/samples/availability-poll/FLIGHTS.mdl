@@ -155,6 +155,15 @@ decision D-3: The template writes each feat block's status and `depends` into th
   why: The spec's text is the source of truth for its features; there are no feature objects to file against it.
 ```
 
+```mdl
+decision D-4: F-2.1 sends one offer request per date in the window, each with a single slice, and merges their offers.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  why: Duffel reads the slices of one request as the legs of one journey, so one request with a slice per date asked for a multi-city trip, not a choice of days.
+  rejected: One request with a slice per date, which priced every date flown in a row.
+```
+
 ---
 
 ## Appendix: Extension Definitions
