@@ -23,7 +23,7 @@ import { Meeting } from '#types';
 
 import { ensureSession } from '../../process/meeting-session.ts';
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
-import { type Demo, type DemoArgs, HUB_URL, demoConfig, isOnline } from './demo.ts';
+import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
 import { makeRealCall } from './real-call.ts';
 import { AGENT_NAME, type Job, MEETING_NAME, SPEAKERS } from './script.ts';
 import { makeSimulatedCall } from './simulated-call.ts';
@@ -85,19 +85,13 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       return undefined;
     }
     return kind === 'real'
-      ? makeRealCall({
-          callManager,
-          processManager: manager,
-          calls,
-          config: demoConfig({ call: kind, model }),
-          hubUrl: HUB_URL,
-        })
-      : makeSimulatedCall({ callManager, processManager: manager });
-  }, [kind, model, callManager, calls, manager]);
+      ? makeRealCall({ callManager, processManager: manager, calls })
+      : makeSimulatedCall({ callManager, processManager: manager, requireTracks: demo.requireTracks });
+  }, [kind, demo, callManager, calls, manager]);
   const [status, setStatus] = useState<DemoStatus>('seeding');
   const [scene, setScene] = useState<Scene>();
   const [speaking, setSpeaking] = useState('');
-  const [speakers] = useState<readonly SpeakerState[]>([]);
+  const [speakers, setSpeakers] = useState<readonly SpeakerState[]>([]);
   // Guards against re-entry while the create is in flight across re-renders.
   const started = useRef(false);
   const abort = useRef<AbortController>(undefined);
@@ -144,8 +138,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         });
 
         const { timeline, media } = await loadTimeline(demo.script, demo.name);
-        if (!media && demo.requireTracks) {
-          throw new Error('The call has no tracks: run autocue/product-demo-tracks.mjs.');
+        if (!media) {
+          // Not a failure of the scene: each speaker says what it is missing.
+          log.warn('the call has no tracks', { story: demo.name });
         }
         const scene: Scene = { space, meeting, feed, session, timeline, media };
         await call.prepare(scene);
@@ -249,6 +244,14 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       setStatus('failed');
     }
   }, [scene, call, awaitReply]);
+
+  useEffect(() => {
+    if (!call) {
+      return;
+    }
+    setSpeakers(call.speakers());
+    return call.onSpeakers(setSpeakers);
+  }, [call]);
 
   useEffect(
     () => () => {

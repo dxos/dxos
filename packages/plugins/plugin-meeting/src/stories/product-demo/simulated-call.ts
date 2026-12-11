@@ -19,6 +19,8 @@ import * as CallsService from '@dxos/plugin-calls/CallsService';
 
 import * as ParticipantControl from '../../process/ParticipantControl.ts';
 import { type DemoCall } from './call.ts';
+import { SILENT, makeCast } from './cast.ts';
+import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
 import { AGENT_NAME, SPEAKERS } from './script.ts';
 
 /** The call the participant process listens to; no RealtimeKit meeting is behind it. */
@@ -49,54 +51,77 @@ export const scriptedCallsProvider = Capability.contribute(
 export type SimulatedCallOptions = {
   callManager: CallManager.CallManager;
   processManager: Process.Manager;
+  /** A scene with no tracks is not played silent: its speakers fail, each saying what is missing. */
+  requireTracks?: boolean;
 };
 
+/** A seat with nothing in it: the speaker of a call that has no tracks. */
+const silentSeat = { detail: SILENT, play: async () => {}, pause: () => {}, leave: async () => {} };
+
 /**
- * A call with no network: the speakers and Kai are plugin-calls' simulated participants, each played from a track, and
- * each line reaches the participant process through {@link scriptedCallsProvider} once it has been said. Sound and
- * transcript share only the clock, so the same lines arrive on every run. A scene with no tracks has no participants
- * to show, since a simulated participant is its file: the local user is alone in the call, and the lines still arrive.
+ * A call with no network: each speaker is a fake speaker process that adds a plugin-calls simulated participant played
+ * from its track, Kai's voice is one more, and each line reaches the participant process through
+ * {@link scriptedCallsProvider} once it has been said. Sound and transcript share only the clock, so the same lines
+ * arrive on every run. A scene with no tracks has no participants to show, since a simulated participant is its file:
+ * the local user is alone in the call, and the lines still arrive.
  */
-export const makeSimulatedCall = ({ callManager, processManager }: SimulatedCallOptions): DemoCall => ({
-  prepare: async ({ meeting, media }) => {
-    // In this tab, as the `processHost: local` setting has Start transcription do.
-    await EffectEx.runAndForwardErrors(
-      ParticipantControl.start(processManager, {
-        roomId: Obj.getURI(meeting),
-        meeting,
-        meetingId: CALL_ID,
-        location: 'local',
-      }),
-    );
-    // Set even with nobody to play: a simulation is what keeps the join off the network.
-    await callManager.simulate(
-      media
-        ? [
-            ...Object.entries(SPEAKERS).map(([id, name]) => ({ name, src: `${media}/${id}.webm` })),
-            { name: AGENT_NAME, src: `${media}/kai.webm`, agent: true },
-          ]
-        : [],
-    );
-    callManager.setRoomId(Obj.getURI(meeting));
-  },
+export const makeSimulatedCall = ({ callManager, processManager, requireTracks }: SimulatedCallOptions): DemoCall => {
+  const stage: FakeSpeakerProcess.Stage = {
+    enter: async ({ name, src }) => {
+      if (!src) {
+        return silentSeat;
+      }
+      const participant = await callManager.addSimulated({ name, src });
+      return { play: participant.play, pause: participant.pause, leave: participant.remove };
+    },
+  };
+  const cast = makeCast({ processManager, stage, withoutTrack: requireTracks ? 'failed' : 'silent' });
 
-  // Joining plays every track from the top.
-  start: () => callManager.join(),
+  return {
+    prepare: async (scene) => {
+      const { meeting, media } = scene;
+      // In this tab, as the `processHost: local` setting has Start transcription do.
+      await EffectEx.runAndForwardErrors(
+        ParticipantControl.start(processManager, {
+          roomId: Obj.getURI(meeting),
+          meeting,
+          meetingId: CALL_ID,
+          location: 'local',
+        }),
+      );
+      // Set even with nobody to play: a simulation is what keeps the join off the network, and the speakers add
+      // themselves to it.
+      await callManager.simulate(media ? [{ name: AGENT_NAME, src: `${media}/kai.webm`, agent: true }] : []);
+      callManager.setRoomId(Obj.getURI(meeting));
+      await cast.prepare(scene);
+    },
 
-  said: (line) => {
-    if (line.speaker === 'kai') {
-      return;
-    }
-    Effect.runSync(
-      Queue.offer(segments, {
-        speaker: SPEAKERS[line.speaker],
-        text: line.text,
-        started: new Date(Date.now() - (line.end - line.start) * 1_000).toISOString(),
-      }),
-    );
-  },
+    start: async (scene) => {
+      await cast.join(scene);
+      // Joining plays every track from the top, the speakers' included.
+      await callManager.join();
+      await cast.play(scene);
+    },
 
-  close: async () => {
-    await callManager.simulate(undefined);
-  },
-});
+    speakers: cast.speakers,
+    onSpeakers: cast.subscribe,
+
+    said: (line) => {
+      if (line.speaker === 'kai') {
+        return;
+      }
+      Effect.runSync(
+        Queue.offer(segments, {
+          speaker: SPEAKERS[line.speaker],
+          text: line.text,
+          started: new Date(Date.now() - (line.end - line.start) * 1_000).toISOString(),
+        }),
+      );
+    },
+
+    close: async () => {
+      await cast.close();
+      await callManager.simulate(undefined);
+    },
+  };
+};

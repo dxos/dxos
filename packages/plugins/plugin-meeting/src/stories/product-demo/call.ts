@@ -59,6 +59,10 @@ export interface DemoCall {
   prepare(scene: Scene): Promise<void>;
   /** On Play: joins the call and starts every speaker's track; resolves as the timeline's clock starts. */
   start(scene: Scene): Promise<void>;
+  /** The call's fake speakers and where each one's process is, in the script's order. */
+  speakers(): readonly SpeakerState[];
+  /** Calls `listener` with the speakers whenever one changes; returns what stops it. */
+  onSpeakers(listener: (speakers: readonly SpeakerState[]) => void): () => void;
   /** A scripted line has just been said; a call with no transcription of its own delivers the line here. */
   said(line: Line): void;
   /** Leaves the call and releases what {@link prepare} and {@link start} made. */
