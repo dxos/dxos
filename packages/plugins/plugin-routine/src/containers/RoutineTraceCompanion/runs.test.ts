@@ -261,6 +261,118 @@ describe('groupIntoRuns', () => {
     expect(run.stages?.map((stage) => stage.id)).toEqual(['asks-a-question', 'file', 'Tasks']);
   });
 
+  describe('feed catch-up', () => {
+    // Each batch of a feed trigger's catch-up is a root process that carries the first batch's pid as `runId`,
+    // and reports the stages and items of its own batch.
+    const batch = (opts: {
+      pid: string;
+      start: number;
+      stages: { id: string; kind: string; in: number; out: number; downstream: number; created?: number }[];
+      items?: string[];
+      outcome?: string;
+    }) => {
+      const runId = opts.pid === 'b1' ? undefined : 'b1';
+      return [
+        makeMessage({ pid: opts.pid, runId, triggerEntityId: TRIGGER_ID, timestamp: opts.start }),
+        ...opts.stages.map((stage) =>
+          makeMessage({
+            pid: opts.pid,
+            runId,
+            triggerEntityId: TRIGGER_ID,
+            eventType: Trace.PipelineStage.key,
+            eventData: stage,
+            timestamp: opts.start + 100,
+          }),
+        ),
+        ...(opts.items ?? []).map((item) =>
+          makeMessage({
+            pid: opts.pid,
+            runId,
+            triggerEntityId: TRIGGER_ID,
+            eventType: Trace.PipelineItem.key,
+            eventData: { stage: 'file', item, status: 'success' },
+            timestamp: opts.start + 200,
+          }),
+        ),
+        ...(opts.outcome === undefined
+          ? []
+          : [
+              makeMessage({
+                pid: opts.pid,
+                runId,
+                triggerEntityId: TRIGGER_ID,
+                eventType: Trace.OperationEnd.key,
+                eventOutcome: opts.outcome,
+                timestamp: opts.start + 500,
+              }),
+            ]),
+      ];
+    };
+
+    test('sums each stage across the batches, and keeps the items of every batch', ({ expect }) => {
+      const messages = [
+        ...batch({
+          pid: 'b1',
+          start: 1000,
+          outcome: 'success',
+          items: ['m1', 'm2'],
+          stages: [
+            { id: 'file', kind: 'map', in: 100, out: 40, downstream: 1, created: 40 },
+            { id: 'Tasks', kind: 'sink', in: 40, out: 40, downstream: 0 },
+          ],
+        }),
+        ...batch({
+          pid: 'b2',
+          start: 2000,
+          outcome: 'success',
+          items: ['m3'],
+          stages: [
+            { id: 'Tasks', kind: 'sink', in: 0, out: 0, downstream: 0 },
+            { id: 'file', kind: 'map', in: 7, out: 0, downstream: 1 },
+          ],
+        }),
+      ];
+      const runs = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+      expect(runs).toHaveLength(1);
+      expect(runs[0].pid).toBe('b1');
+      expect(runs[0].status).toBe('success');
+      expect(runs[0].stages).toEqual([
+        { id: 'file', kind: 'map', in: 107, out: 40, created: 40 },
+        { id: 'Tasks', kind: 'sink', in: 40, out: 40 },
+      ]);
+      expect(runs[0].items?.map((item) => item.id)).toEqual(['m1', 'm2', 'm3']);
+    });
+
+    test('is pending while a batch beside one that ended is still running', ({ expect }) => {
+      const messages = [
+        ...batch({ pid: 'b1', start: 1000, outcome: 'success', stages: [] }),
+        ...batch({ pid: 'b2', start: 1100, stages: [] }),
+      ];
+      const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+      expect(run.status).toBe('pending');
+    });
+
+    test('a run that ran again counts only the invocation that continued it', ({ expect }) => {
+      // The continuation replays the input the yielded invocation had, so adding both would count it twice.
+      const stage = (count: number) => ({ id: 'file', kind: 'map', in: count, out: count, downstream: 0 });
+      const messages = [
+        ...batch({ pid: 'b1', start: 1000, stages: [stage(3)] }),
+        makeMessage({
+          pid: 'b1',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.OperationEnd.key,
+          eventOutcome: 'failure',
+          eventErrorCode: Process.RUN_AGAIN_ERROR_CODE,
+          timestamp: 1500,
+        }),
+        ...batch({ pid: 'b2', start: 2000, outcome: 'success', stages: [stage(5)] }),
+      ];
+      const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+      expect(run.status).toBe('success');
+      expect(run.stages).toEqual([{ id: 'file', kind: 'map', in: 5, out: 5 }]);
+    });
+  });
+
   test('a failed run carries its error', ({ expect }) => {
     const messages = [
       makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),

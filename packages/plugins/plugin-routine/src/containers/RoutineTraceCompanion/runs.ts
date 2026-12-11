@@ -49,7 +49,10 @@ export type RunItem = {
 };
 
 export type RoutineRun = {
-  /** The run's id: the pid of its first invocation, shared by its `Operation.runAgain()` continuations. */
+  /**
+   * The run's id: the pid of its first invocation, shared by its `Operation.runAgain()` continuations and by the
+   * batches of a feed trigger's catch-up.
+   */
   pid: string;
   startedAt: number;
   duration: number;
@@ -72,8 +75,9 @@ export type RoutineRun = {
  * Only root processes (those whose `meta.parentPid` is absent) are considered
  * run entry points. Child processes contribute their events to the run duration
  * and outcome but do not create separate run entries. A root process that continues
- * a run after `Operation.runAgain()` carries `meta.runId`, and joins that run as one
- * of its invocations instead of starting its own.
+ * a run after `Operation.runAgain()`, or that runs a later batch of a feed trigger's
+ * catch-up, carries `meta.runId`, and joins that run as one of its invocations instead
+ * of starting its own.
  *
  * The triggerIds set identifies which messages belong to this routine.
  */
@@ -142,10 +146,12 @@ export const groupIntoRuns = (
     const allEvents = msgs.flatMap((msg) => msg.events.map((evt) => ({ ...evt, meta: msg.meta })));
     allEvents.sort((left, right) => left.timestamp - right.timestamp);
 
+    const isRoot = (candidate: string | undefined): candidate is string =>
+      candidate !== undefined && !pidToParent.has(candidate);
     // The invocation that started last. A run-again ending from any earlier one only handed the run
     // to the next invocation, so it says nothing about where the run stands now.
     const latestInvocation = allEvents.findLast(
-      (evt) => Trace.isOfType(Trace.OperationStart, evt) && evt.meta.pid && !pidToParent.has(evt.meta.pid),
+      (evt) => Trace.isOfType(Trace.OperationStart, evt) && isRoot(evt.meta.pid),
     )?.meta.pid;
 
     const startedAt = allEvents[0]?.timestamp ?? 0;
@@ -159,6 +165,19 @@ export const groupIntoRuns = (
     const isRunAgain = (data: { errorCode?: string; error?: string }): boolean =>
       data.errorCode === Process.RUN_AGAIN_ERROR_CODE ||
       (data.errorCode === undefined && data.error === Process.RUN_AGAIN_MESSAGE);
+    // The invocations that asked to run again, and those that have not ended: a catch-up runs several at once.
+    const handedOn = new Set<string>();
+    const open = new Set<string>();
+    for (const evt of allEvents) {
+      if (Trace.isOfType(Trace.OperationStart, evt) && isRoot(evt.meta.pid)) {
+        open.add(evt.meta.pid);
+      } else if (Trace.isOfType(Trace.OperationEnd, evt) && isRoot(evt.meta.pid)) {
+        open.delete(evt.meta.pid);
+        if (evt.data.outcome === 'failure' && isRunAgain(evt.data)) {
+          handedOn.add(evt.meta.pid);
+        }
+      }
+    }
     let status: RunStatus = 'pending';
     for (const evt of allEvents) {
       if (Trace.isOfType(Trace.OperationEnd, evt)) {
@@ -177,6 +196,10 @@ export const groupIntoRuns = (
         }
       }
     }
+    // An invocation that ended says nothing about one beside it that is still running.
+    if (status === 'success' && open.size > 0) {
+      status = 'pending';
+    }
 
     // Grab the conversation ref from any message in this run that has one.
     const conversation = msgs.find((msg) => msg.meta.conversation)?.meta.conversation;
@@ -189,25 +212,21 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    // Each stage reports once as it ends. A run that ran again reports per invocation, and the latest
-    // invocation stands for the run.
-    const reported = allEvents.flatMap((evt) =>
-      Trace.isOfType(Trace.PipelineStage, evt) &&
-      (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
-        ? [evt.data]
-        : [],
+    // Each invocation reports its own stages and items: a catch-up's batches each report a batch, so the run sums
+    // them. An invocation that ran again handed its input on to the next, which reports it again, so it counts only
+    // while it is the latest; a run-again chain thus shows its latest invocation, as it always has.
+    const counts = (pid: string | undefined): boolean => {
+      if (!pid) {
+        return false;
+      }
+      const root = getRootPid(pid);
+      return root === latestInvocation || !handedOn.has(root);
+    };
+    const stages = sumStages(
+      allEvents.flatMap((evt) => (Trace.isOfType(Trace.PipelineStage, evt) && counts(evt.meta.pid) ? [evt.data] : [])),
     );
-    // Stages end in no fixed order, so the order they report in is not the pipeline's; each says how many follow it.
-    const stages = reported
-      .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
-      .map(({ downstream: _, ...stage }) => stage);
     const items = itemsOf(
-      allEvents.flatMap((evt) =>
-        Trace.isOfType(Trace.PipelineItem, evt) &&
-        (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
-          ? [evt.data]
-          : [],
-      ),
+      allEvents.flatMap((evt) => (Trace.isOfType(Trace.PipelineItem, evt) && counts(evt.meta.pid) ? [evt.data] : [])),
     );
     const error =
       status === 'failure'
@@ -237,6 +256,33 @@ export const groupIntoRuns = (
   // Newest first.
   runs.sort((left, right) => right.startedAt - left.startedAt);
   return runs;
+};
+
+/**
+ * Adds up the reports of each stage, one per invocation that ran it. Stages end in no fixed order, so the order they
+ * report in is not the pipeline's; each says how many stages follow it.
+ */
+const sumStages = (reported: readonly Trace.PayloadType<typeof Trace.PipelineStage>[]): RunStage[] => {
+  const byId = new Map<string, Trace.PayloadType<typeof Trace.PipelineStage>>();
+  for (const stage of reported) {
+    const sum = byId.get(stage.id);
+    byId.set(
+      stage.id,
+      sum === undefined
+        ? stage
+        : {
+            ...sum,
+            in: sum.in + stage.in,
+            out: sum.out + stage.out,
+            ...(sum.created !== undefined || stage.created !== undefined
+              ? { created: (sum.created ?? 0) + (stage.created ?? 0) }
+              : {}),
+          },
+    );
+  }
+  return [...byId.values()]
+    .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
+    .map(({ downstream: _, ...stage }) => stage);
 };
 
 /** Folds a run's item events into one entry per item, each stage holding the last status it reported. */

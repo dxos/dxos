@@ -449,7 +449,8 @@ feat F-8: Article Tabs
 feat F-9: Run History
 
   req F-9.1: The runs companion lists the routine's runs from the space's trace feed, newest first, one row per
-             run with its start, its status and its duration; a run-again chain is one run.
+             run with its start, its status and its duration; a run-again chain is one run, and so is a feed
+             trigger's catch-up, whose stage counts are the sum of its batches.
   req F-9.2:
     when: a run recorded no end, no live process belongs to it, and it has been silent for longer than three
           times the median duration of the routine's finished runs, and never less than five minutes
@@ -926,6 +927,16 @@ decision D-37: A run that fails leaves `max` past the last page it finished, not
   affects: [F-7.9]
   why: The per-page advance is what keeps a failed run from asking the model about the same messages again.
   rejected: [rolling `max` back on failure — it would undo the reason for advancing per page]
+```
+
+```mdl
+decision D-38: The trigger dispatcher stamps every batch of a feed trigger's catch-up with the pid of its first invocation as `runId`, from a full page until the page that comes back short, a failed batch, or a moved cursor; the run sums each stage's counts across its invocations, except one that ran again, which counts only while it is the latest.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A 5,397-message catch-up traced as 54 runs, and the pipeline view showed the newest, an empty batch, as In 0 / Out 0. Only the dispatcher knows which invocations belong to one catch-up, since the feed batch is not persisted in the trace.
+  rejected: [grouping in the reader by trigger and time — the trace does not say where a catch-up ends]
 ```
 
 
