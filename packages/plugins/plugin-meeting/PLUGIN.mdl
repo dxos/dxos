@@ -336,7 +336,7 @@ feat F-8: Contributed Tabs
     when: a contributed tab attaches an object
     then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
 
-  req F-8.5: The selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab.
+  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting's companion keeps its own tab.
 
   req F-8.4:
     when: an attachment is deleted
@@ -925,6 +925,15 @@ decision D-34: MeetingArticle keeps its selected tab as `MeetingView` view state
   by: user:wittjosiah
   affects: [F-8.5]
   why: Following someone into a meeting should land on the tab they have open.
+```
+
+```mdl
+decision D-36: Only the meeting's article keeps its tab as `MeetingView` view state; the meeting's companion keeps its own tab in React state. Amends [D-34].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.5]
+  why: One view state key per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab.
 ```
 
 ```mdl
