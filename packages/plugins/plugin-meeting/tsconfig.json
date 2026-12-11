@@ -108,6 +108,9 @@
       "path": "../../ui/react-ui-attention"
     },
     {
+      "path": "../../ui/react-ui-audio"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {

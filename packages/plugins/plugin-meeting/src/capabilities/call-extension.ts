@@ -12,21 +12,22 @@ import { Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import { type SoundEffect, createSoundEffect } from '@dxos/react-ui-audio/sound';
 
 import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
 
 import { MeetingNamespace } from '../namespace.ts';
 import { resolveUri } from '../operations/resolve-uri.ts';
 import * as Addressing from '../process/Addressing.ts';
-import { AgentReply, ReplyWatcher, TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
+import { AgentActivity, AgentWatcher, TranscriptSink, type TranscriptTarget } from '../transcript/index.ts';
 
 /** Long enough to read a reply of a few sentences while looking at something else. */
 const REPLY_TOAST_DURATION = 12_000;
 
 /**
  * Connects the call to the meeting it is for: follows the call's meeting activity, writes a simulated call's scripted
- * lines into that meeting's feed, and shows the agent's replies as toasts. A live call's transcript is written by its
- * Meeting Participant Process.
+ * lines into that meeting's feed, and announces what the agent does: a cue when it starts on a turn, a toast and a cue
+ * when it replies. A live call's transcript is written by its Meeting Participant Process.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -50,9 +51,25 @@ export default Capability.makeModule(
     // A simulated call's scripted lines are written as spoken; a live call's are written by its participant process.
     const simulatedSink = new TranscriptSink({ resolveTarget });
 
-    // Read from the feed rather than raised by `Reply`: that operation runs with the agent, which may be on EDGE.
-    const replies = new ReplyWatcher({
+    const cues = {
+      AgentWorking: createSoundEffect('AgentWorking'),
+      AgentAnswered: createSoundEffect('AgentAnswered'),
+    } satisfies Partial<Record<SoundEffect, unknown>>;
+    /** Plays a cue to a user who is listening to the call; with the meeting merely open it would be noise. */
+    const playCue = (effect: keyof typeof cues) => {
+      if (!registry.get(callManager.joinedAtom)) {
+        return;
+      }
+      log.info('agent cue', { effect });
+      // The browser refuses sound before the user has interacted with the page.
+      cues[effect].play().catch((error) => log.warn('agent cue not played', { effect, error }));
+    };
+
+    // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
+    const agent = new AgentWatcher({
+      onWorking: () => playCue('AgentWorking'),
       onReply: (meeting, message) => {
+        playCue('AgentAnswered');
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
         const open: LayoutOperation.Toast['actionLabel'] = ['open-meeting.label', { ns: MeetingNamespace.key }];
         void invokePromise(LayoutOperation.AddToast, {
@@ -60,7 +77,7 @@ export default Capability.makeModule(
           id: `${MeetingNamespace.key}/reply/${message.id}`,
           icon: 'ph--chat-circle-text--regular',
           title: message.sender.name ?? Addressing.AGENT_NAME,
-          description: AgentReply.summarize(AgentReply.text(message)),
+          description: AgentActivity.summarize(AgentActivity.text(message)),
           duration: REPLY_TOAST_DURATION,
           actionLabel: open,
           actionAlt: open,
@@ -77,7 +94,7 @@ export default Capability.makeModule(
     /** The room last looked up, so a late answer for a room the call has left is dropped. */
     let watchedRoomId: string | undefined;
     const watchMeetings = () => {
-      replies.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
+      agent.setMeetings([roomMeeting, store.state.activeMeeting].filter((meeting) => meeting !== undefined));
     };
     const watchRoom = () => {
       const roomId = registry.get(callManager.joinedAtom) ? registry.get(callManager.roomIdAtom) : undefined;
@@ -105,7 +122,7 @@ export default Capability.makeModule(
     /** The meeting id last resolved from the call, so a rewrite of the same activity does not resolve it again. */
     let handledMeetingId: string | undefined;
     const unsubscribe = [
-      () => replies.dispose(),
+      () => agent.dispose(),
       registry.subscribe(callManager.joinedAtom, watchRoom, { immediate: true }),
       registry.subscribe(callManager.roomIdAtom, watchRoom),
       registry.subscribe(store.stateAtom, watchMeetings),

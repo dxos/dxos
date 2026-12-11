@@ -16533,6 +16533,9 @@ importers:
       '@dxos/react-ui-attention':
         specifier: workspace:*
         version: link:../../ui/react-ui-attention
+      '@dxos/react-ui-audio':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-audio
       '@dxos/react-ui-list':
         specifier: workspace:*
         version: link:../../ui/react-ui-list
