@@ -10,6 +10,7 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
+import { keySymbols } from '@dxos/react-focus';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -20,6 +21,7 @@ import type * as Util from '@dxos/react-ui/Util';
 import { type Channel } from '@dxos/types';
 import { hoverableControlItem, mx } from '@dxos/ui-theme';
 import { type MenuActionProperties } from '@dxos/ui-types';
+import { resolveKeyBinding } from '@dxos/util';
 
 import { CallsCapabilities } from '#types';
 
@@ -208,6 +210,7 @@ Toolbar.displayName = 'MeetingToolbar';
 const ContributedItem = ({ properties, onClick }: ToolbarItem) => {
   const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const label = Theme.toLocalizedString(properties.label, t);
+  const shortcut = resolveKeyBinding(properties.keyBinding);
   switch (properties.variant) {
     case 'custom':
       // The contributor owns the element, e.g. a control the action model cannot express.
@@ -231,7 +234,8 @@ const ContributedItem = ({ properties, onClick }: ToolbarItem) => {
           iconOnly={iconOnly}
           disabled={properties.disabled}
           icon={properties.icon}
-          label={label}
+          spin={properties.spin}
+          label={shortcut ? `${label} (${keySymbols(shortcut).join('')})` : label}
           classNames={[properties.checked && 'bg-accent-bg', properties.classNames]}
           aria-pressed={toggle ? Boolean(properties.checked) : undefined}
           data-testid={properties.testId}

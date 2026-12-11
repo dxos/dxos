@@ -10838,6 +10838,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
+      '@dxos/react-focus':
+        specifier: workspace:*
+        version: link:../../ui/react-primitives/react-focus
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
