@@ -159,9 +159,9 @@ export const planMarkdown = ({
   ].join('\n');
 };
 
-/** One `eval` call with a program, and what the model says before it. */
-const step = (say: string, code: string): ScriptedLanguageModel.ScriptedTurn => ({
-  parts: [ScriptedLanguageModel.text(say), ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, { code })],
+/** One `eval` call with a program and the title the chat shows for it, and what the model says before it. */
+const step = (say: string, title: string, code: string): ScriptedLanguageModel.ScriptedTurn => ({
+  parts: [ScriptedLanguageModel.text(say), ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, { title, code })],
   delay: THINKING,
 });
 
@@ -188,7 +188,11 @@ export const generate: ScriptedLanguageModel.ScriptedTurnGenerator = (request) =
   const places = scrapedPlaces(scraped);
   switch (toolResults(request.prompt).length) {
     case 0:
-      return step("I'll find a places scraper through the service broker and run the cheapest one.", SCRAPE);
+      return step(
+        "I'll find a places scraper through the service broker and run the cheapest one.",
+        'Find places to visit',
+        SCRAPE,
+      );
     case 1: {
       const cost = match(scraped, /^\d+ places for \$([\d.]+)/m);
       if (cost === undefined) {
@@ -199,18 +203,21 @@ export const generate: ScriptedLanguageModel.ScriptedTurnGenerator = (request) =
           .slice(0, 2)
           .map(({ title }) => title)
           .join(' and ')}. Now the weekend weather, from a free source.`,
+        'Forecast the weekend weather',
         FORECAST,
       );
     }
     case 2:
       return step(
         'A 3-second teaser from the cheapest video generator under $0.03 a second, saved to the space as a file.',
+        'Make a teaser clip',
         TEASER,
       );
     case 3: {
       const clip = savedUri(made);
       return step(
         `${clip ? `Saved ${objectLink(CLIP_NAME, clip)}. ` : ''}Writing the plan into a document.`,
+        'Write the plan',
         writePlan(planMarkdown({ scraped, forecasted, made })),
       );
     }

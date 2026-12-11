@@ -10,7 +10,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as Skill from '@dxos/compute/Skill';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { Calculate, CalculatorSkill, createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
 const { text, reasoning, toolCall } = ScriptedLanguageModel;
@@ -133,8 +133,14 @@ const script: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** {@link Scripted} without its play function, for a recorded walkthrough that types the prompts itself; the trace
- * panel beside the chat draws each thread as a lane of its own. */
+/** The chat with {@link PROMPTS} offered above its prompt, one after another. */
+const PROMPTED_CHAT = {
+  type: StoryRole.Chat,
+  data: { suggestions: Object.values(PROMPTS) } satisfies ChatModuleData,
+};
+
+/** {@link Scripted} without its play function, for a walkthrough that sends the prompts itself, typed or picked from
+ * the suggestions above the prompt; the trace panel beside the chat draws each thread as a lane of its own. */
 export const Default: Story = {
   decorators: createDecorators({
     skills: [CalculatorSkill.key],
@@ -142,7 +148,7 @@ export const Default: Story = {
     assistantSettings: { parallelThreads: true },
   }),
   args: {
-    layout: [[StoryRole.Chat], [AppSurface.deckCompanion('trace')]],
+    layout: [[PROMPTED_CHAT], [AppSurface.deckCompanion('trace')]],
   },
   tags: ['!test'],
 };
@@ -182,14 +188,14 @@ export const Scripted: Story = {
   },
 };
 
-/** The same flow against the real model: type the prompts yourself, a few seconds apart. Live AI, so not in CI. */
+/** The same flow against the real model: pick the suggestions above the prompt a few seconds apart. Live AI, so not in CI. */
 export const Live: Story = {
   decorators: createDecorators({
     skills: [CalculatorSkill.key],
     assistantSettings: { parallelThreads: true },
   }),
   args: {
-    layout: [[StoryRole.Chat], [StoryRole.Logging]],
+    layout: [[PROMPTED_CHAT], [StoryRole.Logging]],
   },
   tags: ['!test'],
 };

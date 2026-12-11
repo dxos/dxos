@@ -78,6 +78,12 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
     `Printed output is capped (at ${DEFAULT_MAX_OUTPUT} characters by default) and cut off beyond that, ` +
     'so print the values you need rather than whole objects or long lists.',
   parameters: Schema.Struct({
+    // Before `code`, so the model states what the program is for before it writes it.
+    title: Schema.String.annotate({
+      description:
+        'A few words saying what this program does, in the user\'s terms (e.g. "Count mail per company"). ' +
+        'The chat shows it as the label of this call.',
+    }),
     code: Schema.String.annotate({
       description: 'The program, in the dialect the system prompt describes. Print anything you need to see.',
     }),
@@ -145,8 +151,11 @@ export const makeEvalToolkit = (options: EvalToolkitOptions): OpaqueToolkit.Opaq
   OpaqueToolkit.make(
     EvalToolkitDefinition,
     EvalToolkitDefinition.toLayer({
-      [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) =>
-        runAsProcess(options, code, toolCallId).pipe(Effect.map(toEvalResult), Effect.mapError(withStateTrailer)),
+      [EVAL_TOOL_NAME]: ({ title, code }: { title: string; code: string }, { toolCallId }) =>
+        runAsProcess(options, code, toolCallId, title.trim()).pipe(
+          Effect.map(toEvalResult),
+          Effect.mapError(withStateTrailer),
+        ),
     }),
   );
 
@@ -158,6 +167,7 @@ const runAsProcess = Effect.fnUntraced(function* (
   options: EvalToolkitOptions,
   code: string,
   toolCallId: string | undefined,
+  title?: string,
 ) {
   const dialect = options.dialect.name;
   if (!Operation.isScriptDialect(dialect)) {
@@ -201,7 +211,7 @@ const runAsProcess = Effect.fnUntraced(function* (
       })),
       dialects: { [dialect]: options.dialect },
       toolCallId,
-      onEvaluated: (ran) => evaluation.set({ ...ran, services: [...services] }),
+      onEvaluated: (ran) => evaluation.set({ ...ran, ...(title ? { title } : {}), services: [...services] }),
     });
   const parentThread = yield* Trace.CurrentThread;
   const handle = yield* Context.get(options.runtime, Process.ManagerService)
@@ -344,8 +354,8 @@ const failureMessage = (cause: Cause.Cause<unknown>): string => {
 export type CallLabel = Pick<ContentBlock.ToolCall, 'displayName' | 'displayIcon'>;
 
 /**
- * Labels an `eval` call after the operations its code invokes, so the call reads as what it does
- * rather than as the one tool every code-mode call goes through. Only the presentational
+ * Labels an `eval` call after the title the model gave it, else after the operations its code invokes, so the call
+ * reads as what it does rather than as the one tool every code-mode call goes through. Only the presentational
  * `displayName`/`displayIcon`: the `operation*` fields stay unset, since the call is still an eval.
  *
  * An operation is found by any name a dialect binds it under — the tool name, its camelCase form, or
@@ -353,24 +363,40 @@ export type CallLabel = Pick<ContentBlock.ToolCall, 'displayName' | 'displayIcon
  */
 export const labelEvalCall =
   (operations: readonly SandboxOperation[]) =>
-  (block: ContentBlock.ToolCall): CallLabel | undefined =>
-    block.name !== EVAL_TOOL_NAME || !block.input ? undefined : labelCode(operations, evalCode(block.input));
+  (block: ContentBlock.ToolCall): CallLabel | undefined => {
+    if (block.name !== EVAL_TOOL_NAME || !block.input) {
+      return undefined;
+    }
+    const { title, code } = evalInput(block.input);
+    return withTitle(labelCode(operations, code), title);
+  };
 
 /**
- * Labels an evaluation once it has run after the services its code called through the broker, then the operations
- * its code names: a broker call is no operation, so a program whose work is a service call (a paid one, say) is
- * otherwise named after its bookkeeping, or not at all.
+ * Labels an evaluation once it has run: after its title where the model gave one, else after the services its code
+ * called through the broker, then the operations its code names — a broker call is no operation, so an untitled
+ * program whose work is a service call (a paid one, say) is otherwise named after its bookkeeping, or not at all.
  */
 export const labelEvaluation =
   (operations: readonly SandboxOperation[]) =>
   (evaluation: Runner.Evaluation): CallLabel | undefined => {
     const label = labelCode(operations, evaluation.code);
+    // The title wins here as on the call, since the result's label replaces the call's and the two must not disagree.
+    if (evaluation.title) {
+      return withTitle(label, evaluation.title);
+    }
     const services = calledServices(evaluation.services ?? []);
     if (services.length === 0) {
       return label;
     }
     return { displayName: [...services, ...(label?.displayName ? [label.displayName] : [])].join(', ') };
   };
+
+/**
+ * The model's title in place of the operations' names, since it says what the program is for and they only say what
+ * it calls; a lone operation's icon is kept, as the title has none.
+ */
+const withTitle = (label: CallLabel | undefined, title: string | undefined): CallLabel | undefined =>
+  title ? { ...label, displayName: title } : label;
 
 const labelCode = (operations: readonly SandboxOperation[], code: string): CallLabel | undefined => {
   const invoked = operations
@@ -396,15 +422,19 @@ const operationNames = ({ name, definition }: SandboxOperation): string[] => {
   return [name, camelCase(name), ...(key === undefined ? [] : [...new Set([key, key.replace(/^dxn:/, '')])])];
 };
 
-/** The `code` argument of an eval call. */
-const evalCode = (input: string): string => {
+/**
+ * The `code` and `title` arguments of an eval call. The raw input stands for the code when it is no JSON object (a
+ * call still streaming), and the title is absent from calls recorded before eval calls carried one.
+ */
+const evalInput = (input: string): { code: string; title?: string } => {
   try {
     const parsed: unknown = JSON.parse(input);
     if (typeof parsed === 'object' && parsed !== null && 'code' in parsed && typeof parsed.code === 'string') {
-      return parsed.code;
+      const title = 'title' in parsed && typeof parsed.title === 'string' ? parsed.title.trim() : '';
+      return { code: parsed.code, ...(title ? { title } : {}) };
     }
   } catch {}
-  return input;
+  return { code: input };
 };
 
 /** Earliest index at which one of `names` appears as a whole token, or -1. */

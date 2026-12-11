@@ -11,8 +11,6 @@ import { ConversationModule } from './ConversationModule.tsx';
 import { DiscordBotModule } from './DiscordBotModule.tsx';
 import { PipelineDiscordModule } from './PipelineDiscordModule.tsx';
 
-export { StorySettingsToolbar } from './StorySettingsToolbar.tsx';
-
 /** Story panels with no plugin surface of their own. */
 export const StoryRole = {
   AgentCompanion: Role.make<AgentCompanionModuleData>('org.dxos.storybook.role.agentCompanion'),

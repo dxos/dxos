@@ -366,6 +366,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, () => ({
+                      title: 'Run the program',
                       code: `yield* print((yield* Database.query(Filter.id('${seeded.feature}')).run)[0]);`,
                     })),
                   ],
@@ -375,6 +376,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
                       code: `const relations = ${fetch}; yield* print(relations.map((relation) => Relation.getSource(relation).title).join(', '));`,
                     }),
                   ],
@@ -424,6 +426,13 @@ describe('describe', () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  it('prints a type as its DXN and fields, refs and optional fields marked', () => {
+    const printed = formatValue(Task);
+    expect(printed).toContain('object type dxn:com.example.type.task:0.1.0');
+    expect(printed).toContain('  title: string');
+    expect(printed).toContain('  owner?: Ref<com.example.type.person>');
+  });
 
   it('cuts long arrays and strings inside JSON with a marker', () => {
     const printed = formatValue({ items: Array.from({ length: 15 }, (_, index) => index), text: 'y'.repeat(250) });

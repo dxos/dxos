@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { asyncTimeout, sleep } from '@dxos/async';
 import { Filter, Obj, Query, type QueryResult, Type } from '@dxos/echo';
@@ -110,33 +110,27 @@ afterAll(async () => {
 }, 60_000);
 
 describe('query queue', { tags: ['manual'], timeout: 300_000 }, () => {
-  bench(
-    `write → cheap index answer (alone, ${TASK_COUNT} tasks)`,
-    async () => {
+  test(`write → cheap index answer (alone, ${TASK_COUNT} tasks)`, async ({ bench }) => {
+    await bench(`write → cheap index answer (alone, ${TASK_COUNT} tasks)`, async () => {
       const before = [indexAnswers(alone)];
       write(aloneDb);
       await waitForAnswers([alone], before);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `write → every index answer (${HEAVY_COUNT} heavy + 1 cheap, ${TASK_COUNT} tasks)`,
-    async () => {
+  test(`write → every index answer (${HEAVY_COUNT} heavy + 1 cheap, ${TASK_COUNT} tasks)`, async ({ bench }) => {
+    await bench(`write → every index answer (${HEAVY_COUNT} heavy + 1 cheap, ${TASK_COUNT} tasks)`, async () => {
       const before = all.map(indexAnswers);
       write(db);
       await waitForAnswers(all, before);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `write → cheap index answer (behind ${HEAVY_COUNT} heavy, ${TASK_COUNT} tasks)`,
-    async () => {
+  test(`write → cheap index answer (behind ${HEAVY_COUNT} heavy, ${TASK_COUNT} tasks)`, async ({ bench }) => {
+    await bench(`write → cheap index answer (behind ${HEAVY_COUNT} heavy, ${TASK_COUNT} tasks)`, async () => {
       const before = [indexAnswers(cheap)];
       write(db);
       await waitForAnswers([cheap], before);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

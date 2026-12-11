@@ -9,7 +9,6 @@ import * as Exit from 'effect/Exit';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 
-import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManifest from '@dxos/app-framework/PluginManifest';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
@@ -23,14 +22,13 @@ import { log } from '@dxos/log';
 import { ErrorCodec, type FunctionProtocol, PluginProtocol } from '@dxos/protocols';
 
 import * as FileStorage from './FileStorage.ts';
-import * as HostServices from './HostServices.ts';
 import * as InvocationRegistry from './InvocationRegistry.ts';
 import * as Output from './Output.ts';
 import * as PluginActivation from './PluginActivation.ts';
 import * as PluginCatalog from './PluginCatalog.ts';
 import * as PluginProcess from './PluginProcess.ts';
-import * as PluginService from './PluginService.ts';
 import * as RequestContext from './RequestContext.ts';
+import * as ServiceStack from './ServiceStack.ts';
 
 /**
  * The protocol version this host speaks. The loader's generated main module reads it from the vendored host, which a
@@ -149,41 +147,17 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
     try {
       // Set once the invocation's context exists; a nested call can only return after that.
       let serviceContainer: ServiceContainer | undefined;
-      // Innermost first: the nested-operation service captures the context every wrapper outside it provides.
-      const contracts: PluginService.Options = {
-        local: activation.serviceHandlers,
-        host: scope.contracts,
+      const services = ServiceStack.make({
+        activation,
+        scope,
         spaceId,
-        conversation: scope.conversation,
         pid,
-        idSeed: scope.idSeed,
-      };
-      const withOperations = HostServices.withOperations(PluginService.withContracts(handler, contracts), {
+        signal: cancellation.signal,
         refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
-        handlers: activation.operationHandlers,
-        host: scope.operations,
-        spaceId,
-        conversation: scope.conversation,
-        pid,
-        idSeed: scope.idSeed,
+        operations: true,
       });
-      const contextual = RequestContext.withAgentService(
-        RequestContext.withCancellation(
-          InvocationRegistry.withCapabilities(
-            HostServices.withHostServices(withOperations, scope.services, [
-              ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
-              ...HostServices.builtinAdapters,
-            ]),
-            activation.capabilities,
-          ),
-          cancellation.signal,
-        ),
-        scope.agent,
-        spaceId,
-        async () => serviceContainer?.refreshWorkingSet(),
-      );
       // Inside the try: it serializes the operation's schema, and a throw must still dispose the cancel listener.
-      const func = wrapFunctionHandler(contextual, {
+      const func = wrapFunctionHandler(handler, {
         // Registering types needs a database, which exists only for a space-scoped invocation.
         types: spaceId === undefined ? undefined : [...activation.registeredTypes],
         registry,
@@ -193,6 +167,8 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
         resolveObjectReferences: true,
+        // No `signal`: cancellation is cooperative, so a cancelled handler returns what it did (a sync, its cursor).
+        services,
       });
       const made = await makeContext(env, scope, spaceId, serviceScope);
       serviceContainer = made.serviceContainer;
@@ -318,6 +294,7 @@ const memoizeActivation = (
   };
 };
 
+/** The call roots {@link HostProviders} read: the call's space, cancellation and agent session. */
 const makeContext = async (
   env: PluginProtocol.Env,
   scope: PluginProtocol.InvocationScope,

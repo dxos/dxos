@@ -27,7 +27,7 @@ import { type ContentBlock } from '@dxos/types';
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import { EVAL_TOOL_NAME } from './eval-tool.ts';
-import { makeCodeModeTurnProducer, toToolInput } from './producer.ts';
+import { inlineWithinBudget, makeCodeModeTurnProducer, toToolInput } from './producer.ts';
 
 const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 
@@ -74,7 +74,7 @@ describe('code mode', () => {
             types: [AccessToken.AccessToken, Connection.Connection],
             agent: { makeTurnProducer: makeCodeModeTurnProducer({ dialect }) },
             aiService: scriptedAiService([
-              { parts: [toolCall(EVAL_TOOL_NAME, { code })] },
+              { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] },
               { parts: [text('It is sunny in Paris.')] },
             ]),
           }),
@@ -121,7 +121,14 @@ describe('turn cap', () => {
           aiService: scriptedAiService((request) => {
             offered.push(request.tools);
             return request.tools.length > 0
-              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
               : { parts: [text('I could not create the project.')] };
           }),
         }),
@@ -157,7 +164,14 @@ describe('turn cap', () => {
             offeredAfterCap.push(request.tools);
             const calls = offeredAfterCap.filter((tools) => tools.length === 0).length;
             return request.tools.length > 0 || calls === 1
-              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
               : { parts: [text('I could not create the project.')] };
           }),
         }),
@@ -328,9 +342,11 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               : 'find them, and their fields, with `yield* search(words)`',
           );
           // The enabled Scoring skill's rules and operation are stated; the Notes skill is not enabled yet.
-          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill, and `read` reads them.
-          expect(system.includes('Score titles before ranking them')).toBe(lists);
+          // Both dialects state an enabled skill's instructions while they fit the budget; the Effect dialect's index
+          // also says they are stated, so the model does not read them again.
+          expect(system).toContain('Score titles before ranking them');
           expect(system.includes('## Enabled skills')).toBe(!lists);
+          expect(system.includes('are under "Skills Definitions" below')).toBe(!lists);
           expect(system.includes('Scores a title for urgency')).toBe(lists);
           // An operation the database API replaces is left out of the Effect dialect, though its skill is enabled; the
           // plain dialect has no database API to replace it with.
@@ -377,7 +393,7 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               const code = steps[index];
               return code === undefined
                 ? { parts: [text('Scored and noted.')] }
-                : { parts: [toolCall(EVAL_TOOL_NAME, { code })] };
+                : { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] };
             }),
           }),
         ),
@@ -424,6 +440,7 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             {
               parts: [
                 toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
                   code:
                     `const Enable = yield* Database.resolve('${keyOf(EnableSkills)}');\n` +
                     "yield* Operation.invoke(Enable, { keys: ['com.example.skill.notes'] });\n" +
@@ -434,7 +451,10 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             },
             {
               parts: [
-                toolCall(EVAL_TOOL_NAME, { code: "yield* Database.resolve('dxn:com.example.operation.missing');" }),
+                toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
+                  code: "yield* Database.resolve('dxn:com.example.operation.missing');",
+                }),
               ],
             },
             { parts: [text('Noted.')] },
@@ -444,6 +464,27 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
       TestHelpers.provideTestContext,
     ),
     { timeout: 30_000 },
+  );
+});
+
+describe('inlineWithinBudget', () => {
+  it.effect(
+    'states skills in order while their instructions fit, and skips one that would overflow',
+    Effect.fnUntraced(
+      function* (_) {
+        const skill = (name: string, length: number) =>
+          Skill.make({
+            key: `com.example.skill.${name}`,
+            name,
+            instructions: Template.make({ source: 'x'.repeat(length) }),
+          });
+        const [small, large, last] = [skill('small', 40), skill('large', 100), skill('last', 50)];
+        const inlined = yield* inlineWithinBudget([small, large, last], 100);
+        expect(inlined.map(({ name }) => name)).toEqual(['small', 'last']);
+      },
+      Effect.provide(AssistantTestLayer({})),
+      TestHelpers.provideTestContext,
+    ),
   );
 });
 

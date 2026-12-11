@@ -17,7 +17,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { trim } from '@dxos/util';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
 type StoryArgs = {
@@ -87,6 +87,12 @@ const SOURCE_CODE = trim`
   \`\`\`
 `;
 
+/** The requests {@link Default} is driven with: a diagram of the document's code, then a change to it. */
+const DIAGRAM_REQUESTS = [
+  'Create a UML class diagram of the code in the Media Library document',
+  'Add a Playlist class that aggregates Tracks',
+];
+
 // Captured by `onInit` so play functions can assert on the live canvas records.
 let storySpace: Space | undefined;
 
@@ -124,7 +130,11 @@ const decorators = createDecorators<StoryArgs>(({ args }) => ({
       Drawing.make({ name: 'Class Diagram', canvas: Drawing.makeCanvas({ schema: Tldraw.TLDRAW_SCHEMA }) }),
     );
     StoryHarness.addToRootCollection(space, [document, drawing]);
-    return [[StoryRole.Chat], [Cell.article(document)], [Cell.article(drawing)]];
+    return [
+      [{ type: StoryRole.Chat, data: { suggestions: DIAGRAM_REQUESTS } satisfies ChatModuleData }],
+      [Cell.article(document)],
+      [Cell.article(drawing)],
+    ];
   },
   onChatCreated: async ({ db, binder }) => {
     const [{ Drawing }] = await Promise.all([import('@dxos/plugin-illustrator')]);
@@ -189,8 +199,8 @@ const waitForObjectRecords = async (objectId: string | undefined, min = 1, timeo
 /**
  * Code-to-diagram over a live AI stack: the chat (left) reads the source in the markdown document
  * (middle) and generates a UML class diagram onto the canvas (right) via the mermaid classDiagram
- * dialect — the dialect owns the layout. Try: "Create a UML class diagram of the code in the
- * Media Library document", then "Add a Playlist class that aggregates Tracks".
+ * dialect — the dialect owns the layout. Try the suggestions above the prompt: a diagram of the document's code, then a
+ * Playlist class added to it.
  */
 export const Default: Story = {
   decorators,

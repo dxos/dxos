@@ -7,11 +7,14 @@ import * as Option from 'effect/Option';
 import React, { useState } from 'react';
 
 import * as Process from '@dxos/compute/Process';
+import * as Trace from '@dxos/compute/Trace';
 import { log } from '@dxos/log';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
-import { makeProcess } from '../../testing/index.ts';
+import { makeOperationMessage, makeProcess } from '../../testing/index.ts';
+import { translations } from '../../translations.ts';
 import { ProcessTree, type ProcessTreeProps } from './ProcessTree.tsx';
+import { mergeTracedProcesses, processesFromTrace } from './traced-processes.ts';
 
 const processes: Process.Process[] = [
   makeProcess({
@@ -71,6 +74,7 @@ const meta: Meta<typeof ProcessTree> = {
   component: ProcessTree,
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'column', classNames: 'w-(--dx-complementary-sidebar-size)' })],
+  parameters: { translations },
 } satisfies Meta<typeof ProcessTree>;
 
 export default meta;
@@ -90,5 +94,30 @@ export const WithNestedChildren: Story = {
   args: {
     ...Default.args,
     depth: 2,
+  },
+};
+
+const edge = { runtimeName: Trace.CommonRuntimeName.edgeWorkerLoader };
+
+/** Invocations a remote trigger ran on EDGE, as the space's trace feed reports them. */
+const edgeTrace = (now: number): Trace.Message[] => [
+  makeOperationMessage({ meta: { pid: 'edge-running', processName: 'Sync Inbox', ...edge }, timestamp: now - 42_000 }),
+  makeOperationMessage({ meta: { pid: 'edge-done', processName: 'Triage Mail', ...edge }, timestamp: now - 120_000 }),
+  makeOperationMessage({
+    meta: { pid: 'edge-done', processName: 'Triage Mail', ...edge },
+    timestamp: now - 113_500,
+    end: { outcome: 'success' },
+  }),
+  makeOperationMessage({
+    meta: { pid: 'edge-lost', processName: 'Summarize Notes', ...edge },
+    timestamp: now - 3 * 60 * 60_000,
+  }),
+];
+
+/** The live tree joined with what ran on EDGE: a cloud marks the remote rows, which offer no terminate. */
+export const WithRemoteProcesses: Story = {
+  args: {
+    ...Default.args,
+    processes: mergeTracedProcesses(processes, processesFromTrace(edgeTrace(Date.now()))),
   },
 };

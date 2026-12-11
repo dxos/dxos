@@ -20,7 +20,6 @@ import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 
-import * as Capability from '@dxos/app-framework/Capability';
 import { FunctionContext, ProcessManager, Verifier } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -40,6 +39,7 @@ import * as HostServices from './HostServices.ts';
 import * as InvocationRegistry from './InvocationRegistry.ts';
 import type * as PluginActivation from './PluginActivation.ts';
 import * as ProcessSettle from './ProcessSettle.ts';
+import * as ServiceStack from './ServiceStack.ts';
 
 /** Every key this facet writes beside the process runtime's own records, which it keeps in the same storage. */
 const StorageKey = {
@@ -82,6 +82,8 @@ export const make = (
   let serviceScope: Scope.Closeable | undefined;
   /** The function context's data plane, re-read when another plugin's operation the process invoked returns. */
   let serviceContainer: ServiceContainer | undefined;
+  /** Aborted when the process is terminated, which ends whatever its services still have in flight. */
+  const lifetime = new AbortController();
 
   const record = (event: PluginProtocol.HostedProcessEvent): void => {
     events.push(event);
@@ -155,6 +157,7 @@ export const make = (
   const functionServices = async (
     activation: PluginActivation.Activation,
     process: Operation.Durable.Any,
+    stored: PluginProtocol.ProcessDescriptor,
     spaceId: SpaceId | undefined,
   ): Promise<ServiceBroker.ServiceBroker> => {
     const { DATA_SERVICE, QUEUE_SERVICE, FUNCTIONS_AI_SERVICE } = env;
@@ -184,14 +187,25 @@ export const make = (
       toolkits: [...activation.toolkits],
       registrySource: InvocationRegistry.edgeRegistry(env, entities),
       blobBackends: FileStorage.blobBackends(env),
+      // The stack an invocation of the plugin's operations gets, held for the process's life.
+      services: ServiceStack.make({
+        activation,
+        scope: {
+          operations: env.OPERATIONS,
+          ...(stored.environment?.conversation === undefined ? {} : { conversation: stored.environment.conversation }),
+        },
+        spaceId,
+        pid: stored.pid,
+        signal: lifetime.signal,
+        refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
+        // The process runtime invokes operations through its own handler set.
+        operations: false,
+      }),
     }).open();
     const context = await EffectEx.runPromise(
       Layer.build(functionContext.createLayer()).pipe(Effect.provideService(Scope.Scope, scope)),
     );
-    return ServiceBroker.compose(
-      ServiceBroker.fromContext(context),
-      ServiceBroker.fromContext(Context.make(Capability.Service, activation.capabilities)),
-    );
+    return ServiceBroker.fromContext(context);
   };
 
   const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
@@ -210,7 +224,7 @@ export const make = (
     registry = Registry.make();
     const spaceId = SpaceId.isValid(stored.spaceId) ? stored.spaceId : undefined;
     const services = needsFunctionServices(process)
-      ? ServiceBroker.compose(sqlServices(), await functionServices(activation, process, spaceId))
+      ? ServiceBroker.compose(sqlServices(), await functionServices(activation, process, stored, spaceId))
       : sqlServices();
     const manager = new ProcessManager.Impl({
       registry,
@@ -361,6 +375,7 @@ export const make = (
       }
       await EffectEx.runPromise(handle.terminate());
       await flush();
+      lifetime.abort();
       const scope = serviceScope;
       serviceScope = undefined;
       serviceContainer = undefined;
@@ -479,10 +494,6 @@ const operationHandlers = (
   env: PluginProtocol.Env,
   options: HostServices.OperationHostOptions,
 ): OperationHandlerSet.OperationHandlerSet => {
-  const local = OperationHandlerSet.make(
-    ...activation.operationHandlers.map((handler) =>
-      InvocationRegistry.withCapabilities(handler, activation.capabilities),
-    ),
-  );
+  const local = OperationHandlerSet.make(...activation.operationHandlers);
   return env.OPERATIONS === undefined ? local : HostServices.withOperationHost(local, env.OPERATIONS, options);
 };

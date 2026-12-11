@@ -4,13 +4,14 @@
 
 // @import-as-namespace
 
-import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import * as Skill from '@dxos/compute/Skill';
 import { type Entity, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
@@ -75,20 +76,23 @@ const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any
 };
 
 /**
- * Gives the handler the plugins' capability manager, which operations that read contributed capabilities require, and
- * the machines the plugins contribute (EDGE has no host of its own). Provided outermost, so a `MachineService` EDGE
- * serves to the invocation wins.
+ * The plugins' capability manager, which operations that read contributed capabilities require, and the machines the
+ * plugins contribute (EDGE has no host of its own), unless EDGE serves the invocation a `MachineService` of its own.
  */
-export const withCapabilities = (
-  handler: Operation.WithHandler<Operation.Definition.Any>,
+export const capabilityProviders = (
   capabilities: CapabilityManager.CapabilityManager,
-): Operation.WithHandler<Operation.Definition.Any> => ({
-  ...handler,
-  handler: (input: unknown) =>
-    handler
-      .handler(input)
-      .pipe(
-        Effect.provide(MachineService.layer(capabilities.getAll(Capabilities.MachineProvider))),
-        Effect.provideService(Capability.Service, capabilities),
-      ),
-});
+  served: readonly string[],
+): Service.AnyProvider[] => [
+  Service.provide(Capability.Service, {
+    lifecycle: 'application',
+    make: () => Layer.succeed(Capability.Service, capabilities),
+  }),
+  ...(served.includes(MachineService.MachineService.key)
+    ? []
+    : [
+        Service.provide(MachineService.MachineService, {
+          lifecycle: 'application',
+          make: () => MachineService.layer(capabilities.getAll(Capabilities.MachineProvider)),
+        }),
+      ]),
+];
