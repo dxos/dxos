@@ -28,6 +28,8 @@ export type SimulatedParticipantProps = {
   avatar?: boolean | SimulatedAvatar;
   /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
   agent?: boolean;
+  /** Hex identity key of a real peer the participant stands in for, so its tile can go to or follow them. */
+  identityKey?: string;
 };
 
 /** An agent visualization (by id, from react-ui-experimental's `Avatar`) and overrides of its defaults. */
@@ -326,7 +328,7 @@ export class CallSimulation extends Resource {
 
   async #load(
     index: number,
-    { name, src, screenshare: share, avatar: avatarOptions, agent }: SimulatedParticipantProps,
+    { name, src, screenshare: share, avatar: avatarOptions, agent, identityKey }: SimulatedParticipantProps,
   ): Promise<SimulatedParticipant> {
     const { video, videoTrack, audioTrack } = await loadMediaFile(this.#audioContext, src);
     holdLastFrame(video);
@@ -379,7 +381,14 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, raisedHand: false, speaking: false, tracks };
+    const user: UserState = {
+      id,
+      name,
+      ...(identityKey && !agent && { identityKey }),
+      raisedHand: false,
+      speaking: false,
+      tracks,
+    };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }

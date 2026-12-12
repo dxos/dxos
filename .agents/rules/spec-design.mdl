@@ -1,0 +1,343 @@
+---
+id: org.dxos.review.spec-design
+name: SpecDesignRules
+version: 0.1.0
+---
+
+Rules for designing in `.mdl` specs: what a good design looks like, independent of what the spec is about. Drawn
+from a design review of an EDGE spec (`dxos/edge` `docs/WORKER-LOADER-BINDINGS.mdl`, 2026-12-11), in which the
+maintainer's corrections turned an inventory of today's code into a target design. Each `rule` block below is
+discovered by the agentic-review harness, matched against the specs its globs select, and applied by a focused
+subagent. A writer applies them while drafting; a reviewer flags where a spec breaks one.
+
+## Extensions
+
+| Term   | URI                   |
+| ------ | --------------------- |
+| `rule` | org.dxos.mdl.rule@1.0 |
+
+## Structure
+
+```mdl
+rule spec-states-the-target: A spec describes the design it aims for; today's code goes in notes
+  The body of a spec states the target design. Where the code differs, a note
+  marked **Today** (or a `note:` field) says how, so an agent reading the code
+  can map it to the spec; the note goes when the code reaches the target.
+  Flag: a spec whose body is an inventory of current behaviour with the target
+  only in prose or questions; a target name or shape given only as "to be X"
+  beside the current one; a Today note with no target to differ from.
+  Do not flag: a spec that records an implementation as built when that is its
+  stated purpose (a review, an audit).
+  Fix: write the target as the subject of every block and table; move the
+  current names and shapes into notes.
+  Source: maintainer correction, "spec will represent the target we wanna achieve with notes about current impl so agents dont get lost".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule one-list-per-boundary: Everything that crosses one boundary is listed in one place
+  A boundary (an isolation boundary, a protocol, a public API) gets one
+  canonical list of what crosses it, whichever caller or tenant crosses it.
+  Separate lists per caller drift apart and hide inconsistencies.
+  Flag: two specs, or two sections of one, that each list what crosses the
+  same boundary for a different caller; a new entry added to one such list
+  only.
+  Do not flag: a per-caller view that references the canonical list.
+  Fix: merge into one list with a column or field per caller.
+  Source: maintainer direction, "lets have one combined spec for both".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule target-names-first: Name every element by its target name, with the current name in a note
+  Readers learn the names they will keep. A renamed element appears under its
+  new name everywhere in the spec; the old name appears once, in a note, so a
+  search of the code still finds it.
+  Flag: a block, table row or heading titled by a name a decision has already
+  replaced; the old and new names given equal weight.
+  Fix: title by the target name; record the current name in the element's
+  note.
+  Source: maintainer correction, "in the spec show target names for things first (with a note for current name)".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule apis-in-structured-blocks: Specify an API in the language's own blocks, not in prose or tables
+  An interface is a `service` block with `ops`, a data shape a `type` block.
+  Structured blocks are parsed, linked and checked; a table or paragraph of
+  method names is not.
+  Flag: a list of methods or fields in prose, a markdown table or a heading
+  per method, where a `service` or `type` block would hold it.
+  Do not flag: a summary table that indexes blocks defined in the same spec.
+  Fix: one `service` block per interface, one op per method with its
+  signature.
+  Source: maintainer correction, "there are mdl blocks for services, use them".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+## Each API
+
+```mdl
+rule spec-what-is-served: An API is read from what serves it, not from its declared type
+  Before writing an op list, read the implementation that serves it. Anything
+  it serves beyond the declared type is reachable, so it belongs in the spec
+  as a finding, never left out because the type omits it.
+  Flag: an op list copied from an interface type where the serving class or
+  handler exposes more; a spec that calls a surface narrow without saying
+  what serves it.
+  Fix: list what is served; mark what is beyond the declared API and open a
+  question or decision on it.
+  Source: a binding typed with 5 methods whose entrypoint served 18, found only by reading the entrypoint.
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule declared-equals-served: An API is declared once, and what serves it exposes nothing beyond that
+  Each interface has one declaration (a type in a protocol package), and its
+  implementation serves exactly that. A spec requires this of every API it
+  defines, so access is bounded by the declaration, not by the class.
+  Flag: a spec that defines an API without saying where it is declared; an
+  API whose implementation is said to serve more than it declares, with no
+  decision to narrow it.
+  Fix: add a requirement or decision naming the declaration and narrowing the
+  served surface to it.
+  Source: design review of an isolation boundary.
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule one-op-per-method: Give each method its own op; reserve generic dispatch for dispatch
+  An interface is specified unflattened: each method an op with its own
+  parameters and result. A generic `call(name, args)` op is right only where
+  reaching things by name is the purpose (a broker, a router).
+  Flag: an op such as `call(verb, args)` or `invoke(method, payload)` standing
+  in for a fixed set of methods, with the methods only in a comment.
+  Fix: list each method as an op; keep the generic op only on a broker or
+  router, and say so.
+  Source: maintainer direction, "unflatten other rpcs".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule name-for-the-role: Name a concept for what it is, not for how it is built
+  A name tells the reader the element's role in the design. An implementation
+  name (a class, a transport, a wire type) belongs in a note.
+  Flag: a service or type named after its implementing class, its transport or
+  its wire encoding (`...Target`, `...Wire`, `...Http`, `...Host`) where a role
+  name exists or the element is the cross-boundary form of a known service.
+  Fix: name it for its role or for the service it carries; move the
+  implementation name to a note.
+  Source: maintainer corrections, "lets call this a service broker" and "rename it to AgentService".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule naming-convention-signals-kind: Keep a naming convention for the kind it marks
+  Where a convention marks a kind of element (capitals for environment
+  bindings, camelCase for fields), every element follows its own kind's
+  convention, so the name alone tells the reader what it is.
+  Flag: an element given another kind's convention for consistency of a
+  table, e.g. a per-call field written in capitals beside environment
+  bindings.
+  Fix: use the convention of the element's real kind; state the convention
+  as a requirement.
+  Source: maintainer correction, "dont give CAPITAL names to bindings that are not actually capital".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+## Across APIs
+
+```mdl
+rule one-home-per-capability: Each capability has exactly one home
+  Before adding an op, search every interface the spec defines for it. Two
+  surfaces that do the same thing are merged; an apparent overlap that stays
+  says why in a note.
+  Flag: two ops in different interfaces with the same effect (run an
+  operation, drive a process, query facts); an interface whose ops are a
+  subset of another's over the same data.
+  Do not flag: a convenience op that is documented as built on the other.
+  Fix: merge into one interface, or note why both exist (different semantics,
+  different scope).
+  Source: five maintainer merges in one review, e.g. "can't those be merged into COMPUTE and SERVICE_BROKER" and "some of the new verbs still overlap with process manager rpcs".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule transport-is-not-an-api: Keep the transport apart from the APIs it carries
+  A channel, proxy or message pipe is how services are reached, not a service.
+  The APIs it carries keep their own names and shapes over every transport.
+  Flag: an interface that re-declares another interface's ops under new names
+  because it reaches them over a different channel; a transport specified as
+  if it were the API.
+  Do not flag: a pass-through a client library needs, kept deliberately and
+  named as a transport.
+  Fix: name the carried APIs; leave only what the transport itself adds in
+  its own interface.
+  Source: maintainer correction, "looks like a bunch of that is handled by Compute service".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule reuse-domain-identifiers: Use the domain's existing concepts and identifiers
+  A spec names an existing service, type or key scheme rather than inventing
+  a parallel one. Where a legacy identifier must stay, the spec names the
+  designed one as the target and the legacy one as allowed.
+  Flag: a new key format, id scheme or service name where the codebase
+  already has one for the concept; a cross-boundary interface not tied to the
+  service it carries.
+  Fix: reference the existing concept by its package and name; mark legacy
+  identifiers as such.
+  Source: maintainer corrections, "the main desiged way is the service id from @dxos/compute/Service" and "this should be the Halo service".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule check-the-platform-first: Prefer what the platform provides, and record how mature it is
+  Before designing a mechanism (cancellation, retries, streaming, auth), check
+  whether the runtime already offers one. Record its state (stable, behind a
+  flag, planned) and keep a custom mechanism only until the platform's is
+  ready.
+  Flag: a custom mechanism with no note on the platform's equivalent.
+  Fix: note the platform's form and the condition for replacing the custom
+  one.
+  Source: maintainer question, "doesn't CF have a standard way to do that?".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule place-by-lifetime: Place each element by its lifetime, static by preference
+  What can be built once (per process, per isolate) is built once; only what
+  belongs to one call travels with the call. A spec states the rule and puts
+  every element on the correct side.
+  Flag: a per-call parameter or field that is the same for every call; a
+  static element that needs the caller's identity it cannot have.
+  Fix: move it to the side its lifetime belongs to, preferring static.
+  Source: maintainer direction, "its okay whether services are provided either statically via env or in call scope (prefering env)".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule scope-of-every-op-is-explicit: Say where each op's scope comes from
+  For each op, the spec says where its scope (tenant, space, user) comes
+  from: bound in advance, an argument, or the caller. A scope taken from an
+  argument and checked against nothing is a finding, recorded as a question
+  or a decision.
+  Flag: an op that takes a scope id as an argument with no statement of who
+  checks it; two sibling ops that take their scope differently with no note.
+  Fix: state the source of scope per op or per interface; open a question for
+  unchecked arguments.
+  Source: design review that found sibling ops, one checking the space against the invocation and one taking any space id.
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+## Process
+
+```mdl
+rule usage-shapes-the-api: Count the callers before designing an op
+  An op exists because something calls it. Before adding, keeping or
+  redesigning one, find its call sites; an op with none is a candidate for
+  removal, and a generic surface used for a few fixed calls is a candidate for
+  narrowing.
+  Flag: an interface change with no statement of who calls the affected ops;
+  an op kept with no caller.
+  Fix: note the callers (count and where) beside the decision.
+  Source: maintainer question, "how many of those we actually call".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule deferred-concern-is-a-decision: Record a deferred concern as a decision, not as silence
+  When a known concern (permissions, migration, limits) is left for later,
+  the spec records a decision saying what is deferred and what holds until
+  then, and the open questions it depends on point to it.
+  Flag: a known gap mentioned only in prose or a TODO comment; questions that
+  depend on deferred work without naming it.
+  Fix: add a decision stating the deferral and the interim rule.
+  Source: maintainer note, "we eventually wanna enforce permissions on this boundary but its TODO".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```
+
+```mdl
+rule attribute-every-decision: Attribute each decision to whoever made it, and settle the spec before the code
+  A decision the user made is `by: user:`; one the agent made is `by: agent:`
+  with `for:`, marked "Fills in" its user decision, with its reasoning in
+  `why:`. An agent that goes beyond what was asked says so and undoes what the
+  user rejects. Code waits until the spec is settled.
+  Flag: an agent's elaboration recorded as the user's decision; a decision
+  with no `why` from an agent; a rejected decision left in the changelog.
+  Fix: reattribute, add the reasoning, remove what was rejected.
+  Source: an agent-added parameter recorded beside the user's decision and then rejected, "no, I meant keep the http route"; and "lets not edit any code yet. first lets make sure we're happy with the spec".
+  scope: repo
+  files:
+    - **/*.mdl
+  unit: file
+  severity: warn
+```

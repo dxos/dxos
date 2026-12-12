@@ -23,7 +23,7 @@ import { type ProcessEnvironment, filterProcesses } from './trace-filter.ts';
 import { useTraceMenu } from './useTraceMenu.ts';
 
 export type TracePanelProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'resolveLabel' | 'selected' | 'onSelectedChange' | 'onProcessTerminate'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'resolveLabel' | 'runs' | 'selected'> & {
     /** The live process tree; narrowed here by `environments`. */
     processes: readonly Process.Process[];
     /** The trace as a commit graph, built by `useExecutionGraph` (already narrowed to `selected`). */
@@ -53,6 +53,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       onEnvironmentsChange,
       debug = false,
       resolveLabel,
+      runs,
       selected = NO_SELECTION,
       onSelectedChange,
       onProcessTerminate,
@@ -127,6 +128,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
                           processes={processes}
                           environments={environments}
                           resolveLabel={resolveLabel}
+                          runs={runs}
                           selected={selected}
                           onSelectedChange={onSelectedChange}
                           onProcessTerminate={onProcessTerminate}
@@ -216,7 +218,7 @@ const SECTIONS: TraceSection[] = [{ id: 'processes' }, { id: 'trace' }, { id: 'd
 const NO_SELECTION: readonly string[] = [];
 
 type ProcessTreeContainerProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'resolveLabel' | 'selected' | 'onSelectedChange' | 'onProcessTerminate'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'resolveLabel' | 'runs' | 'selected'> & {
     processes: readonly Process.Process[];
     environments: readonly ProcessEnvironment[];
   }
@@ -228,6 +230,7 @@ const ProcessTreeContainer = ({
   processes,
   environments,
   resolveLabel,
+  runs,
   selected,
   onSelectedChange,
   onProcessTerminate,
@@ -247,6 +250,7 @@ const ProcessTreeContainer = ({
       depth={3}
       processes={visibleProcesses}
       resolveLabel={resolveLabel}
+      runs={runs}
       selected={selected}
       onSelectedChange={onSelectedChange}
       onProcessTerminate={onProcessTerminate}

@@ -177,11 +177,16 @@ interface TaskSegment {
  * of `started` and only while no other task holds the stretch: a task merely dismissed
  * (`todo` → `blocked`) claims nothing, a second close (`review` → `done`) mints nothing, and a close
  * arriving while other work is open leaves that work alone rather than overlapping it.
+ *
+ * While the run is live, `inFlight` names the task that stretch will close on, and holds it open from
+ * the last boundary, so its work is drawn as it happens rather than once the task closes; never from
+ * before `after`, so a task that joined the session later is not credited with its earlier requests.
  */
 const buildTaskSegments = (
   events: readonly Trace.FlatEvent[],
   sessionStart: number | undefined,
   taskIds: ReadonlySet<string>,
+  inFlight?: { taskId: string; after: number },
 ): TaskSegment[] => {
   const segments: TaskSegment[] = [];
   const open = new Map<string, TaskSegment>();
@@ -216,6 +221,13 @@ const buildTaskSegments = (
       });
       boundary = event.timestamp;
     }
+  }
+  if (inFlight !== undefined && open.size === 0 && boundary !== undefined) {
+    segments.push({
+      taskId: inFlight.taskId,
+      laneId: taskLaneId(inFlight.taskId),
+      start: Math.max(boundary, inFlight.after),
+    });
   }
   return segments;
 };
@@ -505,7 +517,36 @@ export const buildSessionTimeline = ({
           source.pids.has(event.meta.parentPid) &&
           !(event.meta.pid !== undefined && subAgentPids.has(event.meta.pid))),
     );
-    const segments = buildTaskSegments(ownEvents, begins[0]?.timestamp, chatTaskIds);
+    // Delegation starts every task it hands over, then prompts, and the agent works its checklist in
+    // order, so in a live run the first task still started, and not yet cut, is the one being worked:
+    // since the request in flight began, and not before the task was last started. A task started
+    // since the previous request began was delegated for this one, so it wins over one left started by
+    // an earlier delegation or with no history to say; with only several of those left, which one is
+    // being worked is unknown and the work stays on the session's lane.
+    const lastStart = (task: Task.Task) =>
+      taskStatusChanges?.get(task.id)?.findLast((change) => change.status === 'started')?.timestamp;
+    const candidates = open
+      ? chatTasks.filter(
+          (task) =>
+            task.status === 'started' &&
+            !ownEvents.some(
+              (event) =>
+                event.type === Trace.TaskStatusChanged.key &&
+                decode(Trace.TaskStatusChanged.schema, event.data)?.taskId === task.id,
+            ),
+        )
+      : [];
+    const previousBegin = begins.at(-2)?.timestamp;
+    const inFlightTask =
+      candidates.find((task) => {
+        const started = lastStart(task);
+        return previousBegin === undefined || (started !== undefined && started > previousBegin);
+      }) ?? (candidates.length === 1 ? candidates[0] : undefined);
+    const inFlight = inFlightTask && {
+      taskId: inFlightTask.id,
+      after: Math.max(begins.at(-1)?.timestamp ?? -Infinity, lastStart(inFlightTask) ?? -Infinity),
+    };
+    const segments = buildTaskSegments(ownEvents, begins[0]?.timestamp, chatTaskIds, inFlight);
     segmentsBySession.set(laneId, segments);
     for (const segment of segments) {
       const taskLane = taskLanes.get(segment.taskId);

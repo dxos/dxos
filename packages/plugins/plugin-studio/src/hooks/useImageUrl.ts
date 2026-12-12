@@ -13,7 +13,8 @@ import { type File } from '@dxos/types';
 /**
  * Resolves a renderable `<img src>` URL for a {@link File.File}. Inline blobs resolve to a `data:`
  * URL; external blobs resolve via the backend's `getUrl` when available, else the bytes are read into
- * a `blob:` URL (revoked on unmount). Vendored from plugin-gallery.
+ * a `blob:` URL (revoked on unmount). The backend's URL is shared with every other caller, so only a URL
+ * minted here is revoked. Vendored from plugin-gallery.
  */
 export const useImageUrl = (file: File.File | undefined): string | undefined => {
   const [resolved, setResolved] = useState<string | undefined>(undefined);
@@ -43,7 +44,8 @@ export const useImageUrl = (file: File.File | undefined): string | undefined => 
       // `Uint8Array` is generic over `ArrayBufferLike` (incl. `SharedArrayBuffer`) while DOM's
       // `BlobPart` only covers `ArrayBuffer`-backed views — a gap between the DOM lib types and
       // the TS standard lib, not fixable by typing `bytes` differently.
-      return URL.createObjectURL(new globalThis.Blob([bytes as BlobPart], { type: blob.type }));
+      createdBlobUrl = URL.createObjectURL(new globalThis.Blob([bytes as BlobPart], { type: blob.type }));
+      return createdBlobUrl;
     }).pipe(
       Effect.provide(Database.layer(db)),
       Effect.catch(() => Effect.succeed(undefined)),
@@ -51,13 +53,10 @@ export const useImageUrl = (file: File.File | undefined): string | undefined => 
 
     void EffectEx.runPromise(program).then((url) => {
       if (cancelled) {
-        if (url?.startsWith('blob:')) {
-          URL.revokeObjectURL(url);
+        if (createdBlobUrl) {
+          URL.revokeObjectURL(createdBlobUrl);
         }
         return;
-      }
-      if (url?.startsWith('blob:')) {
-        createdBlobUrl = url;
       }
       setResolved(url);
     });

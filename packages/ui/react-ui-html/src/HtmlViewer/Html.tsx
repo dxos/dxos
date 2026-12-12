@@ -30,7 +30,8 @@ export type HtmlTransform = (root: HTMLElement, context: HtmlTransformContext) =
 /**
  * Resolves a non-http `src` (e.g. `cid:`) to a URL. Returning `undefined` leaves the element alone.
  * Resolution is asynchronous, so matches are swapped in place once resolved rather than blocking the
- * synchronous content attach.
+ * synchronous content attach. The resolver owns the URLs it returns: `Html` never revokes them, since a
+ * `blob:` URL may be shared with other parts of the app.
  */
 export type HtmlSrcResolver = (src: string) => Promise<string | undefined>;
 
@@ -149,10 +150,9 @@ const isMarkup = (text: string): boolean =>
 export const Html = ({ html, loadRemoteImages = false, dialect, classNames }: HtmlProps) => {
   const themeMode = Hooks.useThemeMode();
   const hostRef = useRef<HTMLDivElement>(null);
-  // Resolved src cache, persisted across content rebuilds; blob: urls are revoked on unmount.
+  // Resolved src cache, persisted across content rebuilds.
   const srcCacheRef = useRef<Map<string, string>>(new Map());
-  // Resolution is async, so a promise can settle after unmount — past the cleanup that would have
-  // revoked its url. The flag lets the late completion revoke its own.
+  // Resolution is async, so a promise can settle after unmount; the flag keeps it off the cleared cache.
   const disposedRef = useRef(false);
   // Read at rebuild time rather than depended on, so an inline (unmemoized) dialect doesn't re-parse
   // the document on every render. `key` is what declares a rebuild is actually needed.
@@ -165,11 +165,6 @@ export const Html = ({ html, loadRemoteImages = false, dialect, classNames }: Ht
     disposedRef.current = false;
     return () => {
       disposedRef.current = true;
-      for (const url of srcCacheRef.current.values()) {
-        if (url.startsWith('blob:')) {
-          URL.revokeObjectURL(url);
-        }
-      }
       srcCacheRef.current.clear();
     };
   }, []);
@@ -250,10 +245,7 @@ Html.displayName = 'Html';
 
 /**
  * Swaps each unresolved (non-http, non-data) `src` in place once the caller's resolver returns.
- *
- * `isDisposed` closes a leak on unmount: the resolver may settle after the cleanup that revokes cached
- * urls, and a `blob:` minted then would be cached into a map nobody visits again. A late completion
- * revokes its own url instead.
+ * A resolution that settles after unmount is dropped.
  */
 const resolvePendingSrc = (
   content: HTMLElement,
@@ -282,9 +274,6 @@ const resolvePendingSrc = (
           return;
         }
         if (isDisposed()) {
-          if (url.startsWith('blob:')) {
-            URL.revokeObjectURL(url);
-          }
           return;
         }
 

@@ -4,11 +4,13 @@
 
 import { describe, test } from 'vitest';
 
-import { IdentityDid } from '@dxos/keys';
+import { IdentityDid, PublicKey } from '@dxos/keys';
+import { createBuf, fromPublicKey } from '@dxos/protocols/buf';
+import { IdentitySchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import { CallsService } from '#types';
 
-import { AGENT_NAME, toCallUsers } from './participants.ts';
+import { AGENT_NAME, findMemberIdentityKey, toCallUsers } from './participants.ts';
 import { type UserState } from './types.ts';
 
 const participant = (device: string, overrides: Partial<CallsService.Participant> = {}): CallsService.Participant => ({
@@ -82,6 +84,29 @@ describe('toCallUsers', () => {
 
     expect(first.name).toMatch(/^\S+ \S+$/);
     expect(second.name).toBe(first.name);
+  });
+
+  test('resolves a participant to the identity key of the space member with its DID, but not the agent', ({
+    expect,
+  }) => {
+    const identity = IdentityDid.random();
+    const identityKey = PublicKey.random();
+    const members = [
+      {
+        identity: createBuf(IdentitySchema, {
+          did: IdentityDid.random(),
+          identityKey: fromPublicKey(PublicKey.random()),
+        }),
+      },
+      { identity: createBuf(IdentitySchema, { did: identity, identityKey: fromPublicKey(identityKey) }) },
+    ];
+    const [user, agent] = toCallUsers({
+      participants: [participant('bob', { identity }), participant('dxos-agent-meeting-1', { identity })],
+      presence: {},
+    });
+
+    expect(user.did && findMemberIdentityKey(members, user.did)).toBe(identityKey.toHex());
+    expect(agent.did).toBeUndefined();
   });
 
   test('names a guest that shares no name by the label its identity gave it', ({ expect }) => {

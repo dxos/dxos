@@ -30,7 +30,7 @@ import { Message, Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import * as Addressing from './Addressing.ts';
-import { ensureSession } from './meeting-session.ts';
+import * as MeetingSession from './MeetingSession.ts';
 
 /**
  * Records what the process did with a turn addressed to the agent as a status line in its trace, which the trace panel
@@ -225,7 +225,7 @@ export const make = ({
               return;
             }
             const service = agent.value;
-            const session = yield* ensureSession(meeting);
+            const session = yield* MeetingSession.ensureSession(meeting);
             const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
               spaceId: Obj.getDatabase(meeting)?.spaceId,
               meeting: Obj.getURI(meeting),

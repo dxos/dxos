@@ -44,6 +44,7 @@ type Meeting
     transcript?: Ref<Transcript>      # live transcript feed
     notes?: Ref<Text>                 # freeform markdown notes
     summary?: Ref<Text>               # AI-generated markdown summary
+    attachments?: Ref<any>[]          # objects other plugins' tabs made for the meeting (e.g. a whiteboard)
 ```
 
 ```mdl
@@ -339,6 +340,29 @@ feat F-7: Meetings from Events
       Transcript tab, show beside it
 ```
 
+```mdl
+feat F-8: Contributed Tabs
+  uses: [Meeting, MeetingArticle]
+
+  req F-8.1:
+    when: a plugin contributes a `MeetingCapabilities.Tab`
+    then: MeetingArticle shows it after its own tabs, with the tab's label and icon
+
+  req F-8.2:
+    when: a contributed tab is selected
+    then: its component renders with the meeting and the first of the meeting's attachments its `match` accepts
+
+  req F-8.3:
+    when: a contributed tab attaches an object
+    then: the object is added to the meeting's space and appended to `attachments`, and the tab receives it from then on
+
+  req F-8.5: The meeting article's selected tab, built-in or contributed, is view state under the meeting's EID (`MeetingView`), kept per device; a session following another shows the leader's tab. The meeting shown as a companion keeps its tab under a second aspect, `MeetingView.companionAspect`, also followed, under the EID of the object it sits beside.
+
+  req F-8.4:
+    when: an attachment is deleted
+    then: its tab no longer receives it
+```
+
 ## Acceptance
 
 ```mdl
@@ -465,20 +489,27 @@ test QA-1: Create a meeting, set it active, and generate a summary
 test QA-2: From a calendar event to a four-person meeting call, with notes taken during it
   desc: |
     The local user finds the call in the calendar, creates the event's meeting and opens it from the event's heading,
-    then joins its call after three colleagues have started, is greeted, they talk, and the local user
-    writes the action items into the meeting's notes, which open beside the call. The colleagues are simulated participants
-    (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the
-    local camera and microphone are a fourth video, so the test needs no camera and no EDGE. The
-    seam also carries the script's lines, which stand in for live transcription.
+    then joins its call after three colleagues have started, is greeted, and they talk. When Ben describes his sketch,
+    the local user follows him from his tile: the meeting beside the call switches to the Whiteboard tab Ben has open
+    beside his, where he draws, while the call stays up. The local user goes back to the transcript, which ends the
+    follow, and writes the action items into the meeting's notes beside the call. The colleagues are simulated
+    participants (plugin-calls `SetSimulatedParticipants`) played from pre-recorded avatar videos, and the local camera
+    and microphone are a video too, so the test needs no camera. Ben is also a real peer in a second browser context,
+    invited into the space, whose identity his tile carries. A real call needs an EDGE account, so his session joins a
+    simulated call of its own, which puts the meeting beside it. The invitation, his presence and his drawing travel
+    through the dev EDGE. The seam also carries the script's lines, which stand in for live transcription.
   actors: agent
-  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, T-1]
-  status: passing             # 2026-12-09, recorded by autocue/four-person-call.mjs from the calendar, with face stills voiced by macOS `say` while HeyGen had no credits; outline and transcript entry on each line's speaker
+  covers: [F-1.1, F-1.2, F-7.1, F-7.2, F-7.3, F-8.1, F-8.3, F-8.5, T-1]
+  status: passing             # 2026-12-11, recorded by autocue/four-person-call.mjs; Ben a second browser context followed from his simulated tile, his sketch synced through the dev EDGE
   given:
     - an identity exists, with display name "Astrid Holm"
     - space: the Alien Labs sample space (plugin-debug template) is open
     - event: its Alien Labs calendar holds "Cairn dashboard plugin: scoping", with Astrid Holm, Lucía Ferreira, Ben
       Achterberg and Tomás Vidal, and no meeting yet
     - plugin-calls, plugin-inbox and plugin-meeting are enabled — calls and meetings default ON only in dev builds
+    - ben: a second identity, display name "Ben Achterberg", in its own browser context, joined to the space by an
+      invitation from its Members panel; off camera it opens the new meeting, joins a simulated call of its own, and
+      opens the meeting beside the call on its Whiteboard tab
     - the runtime config names an EDGE calls endpoint (the Call tab and Join need one configured,
       not reachable)
     - tracks: one equal-length WebM per participant (astrid, lucia, ben, tomas), made by
@@ -511,7 +542,7 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
       expect: nothing visible
     - name: Add the colleagues
       do: (no UI — test seam) Fill the call with Lucía Ferreira, Ben Achterberg and Tomás Vidal, with Lucía's screenshare and the script's timed lines.
-      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
+      invoke: org.dxos.operation.calls.setSimulatedParticipants { participants: [{ name: "Lucía Ferreira", src: $given.tracks.lucia, screenshare: $given.screen }, { name: "Ben Achterberg", src: $given.tracks.ben, identityKey: $given.ben.identityKey }, { name: "Tomás Vidal", src: $given.tracks.tomas }], transcript: $given.transcript }
       expect: nothing visible yet — the participants appear on join
     - name: Join with camera and microphone on
       do: Click the meeting's Call button, turn the camera on, unmute, and click Join.
@@ -532,14 +563,32 @@ test QA-2: From a calendar event to a four-person meeting call, with notes taken
         the shared Alien Labs "Cache hit rate, last 60 days" sheet fills the call view, and Lucía opens its chart
         and runs the pointer along it
     - name: The conversation runs
-      do: Watch the call until the last line ("… Thanks, everyone.").
+      do: Watch the call until Ben starts "I sketched it as a plank…".
       expect: |
         each speaker's tile shows the speaking outline while they talk and only then, in the
-        script's order: Lucía, Lucía, Ben, Tomás, Lucía, Ben, Tomás, Lucía; each line appears
-        once in the transcript, under its speaker's name, as it starts
+        script's order: Lucía, Lucía, Ben; each line appears once in the transcript, under its
+        speaker's name, as it starts
       note: |
         Remote speaking state comes from each simulated participant's own audio, as a real
         participant's comes from their microphone; the local tile's comes from the fake microphone.
+    - name: Follow Ben to the whiteboard
+      do: While Ben's "I sketched it as a plank…" plays, unpin the shared screen, hover Ben's tile and click its Follow button.
+      expect: |
+        the meeting beside the call switches from its Transcript tab to the Whiteboard tab Ben has open beside his
+        call, still empty; Ben then sketches, and his cursor and strokes (a frame, a line across its top, table rows
+        under it) appear there as he draws them; the
+        call stays in the plank, and no Help or other companion replaces the meeting
+    - name: Ben marks the slowest misses
+      do: Watch the whiteboard while Ben says "A red badge on any miss over a minute…".
+      expect: the ring he draws appears on the table
+    - name: Back to the transcript
+      do: Once Ben's "A red badge…" ends, click the Transcript tab of the meeting beside the call.
+      expect: the follow ends and the transcript shows again beside the call
+    - name: The conversation ends
+      do: Watch the call until the last line ("… Thanks, everyone.").
+      expect: |
+        through the follow and after it, the speaking outline and the transcript went on in the script's
+        order after Ben's first line (Tomás, Lucía, Ben, Tomás, Lucía), each line once in the transcript
     - name: Write the action items
       do: Open the companion's Notes tab and type the three action items Lucía names.
       expect: the notes hold "Ben: share the sketch", "Tomás: build the plank", "Lucía: check it with Okapi"
@@ -615,7 +664,7 @@ test QA-6: On a call, Kai builds the sales report it is asked for and drafts the
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/ProductDemo` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/ProductDemo` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Click Play the call.
@@ -643,7 +692,7 @@ test QA-7: On a call, Kai builds a sales report as a sheet
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Spreadsheet` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Spreadsheet` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -668,7 +717,7 @@ test QA-8: On a call, Kai draws an architecture diagram
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Diagram` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Diagram` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -694,7 +743,7 @@ test QA-9: On a call, Kai searches the web
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/WebSearch` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/WebSearch` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -718,7 +767,7 @@ test QA-10: The transcript links the people and companies a call names
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Entities` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Entities` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -743,7 +792,7 @@ test QA-11: Facts are extracted from a call into the space's memory
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Facts` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Facts` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -770,7 +819,7 @@ test QA-12: Speakers played from files join a real call and are transcribed
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Speakers` `Default` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Speakers` `Default` in isolation mode
   steps:
     - name: Play the call
       do: Click Play the call.
@@ -795,7 +844,7 @@ test QA-13: On a call, Kai tracks action items as tasks of a project
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Tasks` `Projects` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Tasks` `Projects` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -821,7 +870,7 @@ test QA-14: On a call, Kai tracks action items as a checklist in the meeting's n
   covers: [F-3.5]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Tasks` `Notes` in isolation mode
+    - storybook serves `stories/stories-meeting/demos/Tasks` `Notes` in isolation mode
   steps:
     - name: Play the call
       do: Show the meeting's transcript and click Play the call.
@@ -848,8 +897,8 @@ test QA-15: On a real call, a realtime avatar answers what the user says
   covers: [F-3.5, F-6.1]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-meeting/stories/demos/Avatar` `Default` in isolation mode
-    - "`autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
+    - storybook serves `stories/stories-meeting/demos/Avatar` `Default` in isolation mode
+    - "stories-meeting's `autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
   steps:
     - name: Join the call
       do: Click Join the call and allow the microphone.
@@ -1148,7 +1197,95 @@ decision D-31: plugin-meeting adds `op:Reply` and the Meeting skill whose tool i
 ```
 
 ```mdl
-decision D-32: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
+decision D-32: Other plugins add tabs to MeetingArticle through `AppCapabilities.ObjectTab` in app-toolkit, keyed by the host's typename, and keep what they make in the meeting's `attachments`, an array of refs each tab finds its own in by `match`.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [Meeting, MeetingArticle, F-8]
+  why: plugin-tldraw cannot import plugin-meeting without a package cycle (meeting reaches tldraw through transcription and markdown), so the capability lives below both. An array, not a map keyed by tab, keeps both objects when two peers attach at once.
+  rejected:
+    - `MeetingCapabilities.Tab` in plugin-meeting: a package cycle for every contributor plugin-meeting already reaches.
+    - A `HasSubject` relation from the attachment to the meeting: every lookup becomes a relation query, and the meeting itself would not name its attachments.
+```
+
+```mdl
+decision D-33: op:Create makes new meetings with an empty `attachments`; older meetings get the array on their first attachment. Fills in [D-32].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [Meeting, F-8.3]
+  why: Two peers creating the array at once would each assign it, and one assignment would win; pushing onto an array that already exists merges.
+```
+
+```mdl
+decision D-34: MeetingArticle keeps its selected tab as `MeetingView` view state under the meeting's EID, declared `follow: 'write'`, as plugin-projects keeps a project's tab; it was React state.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [F-8.5]
+  why: Following someone into a meeting should land on the tab they have open.
+```
+
+```mdl
+decision D-35: QA-2 follows Ben from his call tile to the Whiteboard tab while he describes his sketch, mid-call. Ben is a real peer in a second browser context whose identity his simulated tile carries (`identityKey`), so the take now depends on the dev EDGE.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [QA-2]
+  why: The simulated colleagues had no presence to follow; a real peer shows the follow and the whiteboard's sync as they work.
+```
+
+```mdl
+decision D-36: Only the meeting's article keeps its tab as `MeetingView` view state; the meeting's companion keeps its own tab in React state. Amends [D-34].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.5]
+  why: One view state key per meeting made the article and its companion switch tabs together, so opening the transcript beside a call took the article off the Call tab.
+```
+
+```mdl
+decision D-37: The meeting shown as a companion keeps its tab under its own followed aspect, `MeetingView.companionAspect`, under the same EID as the article's. Supersedes [D-36].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-36
+  affects: [F-8.5]
+  why: Following a leader who draws on the whiteboard beside the call should switch only the follower's companion, keeping their call up; React state is not followed.
+```
+
+```mdl
+decision D-38: The companion's tab is keyed by the EID of the object it sits beside (the meeting in its own call, or a channel), not the meeting's; the separate followed aspect stays. Supersedes [D-37].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-37
+  affects: [F-8.5]
+  why: A leader publishes view state only for the objects on its planks; a meeting beside a channel call is not one of them, so under the meeting's EID a follower never got its tab.
+  rejected:
+    - Publishing the subjects of open companions from plugin-space: the deck knows a companion only by its graph path, and resolving its object there reaches into the app graph for one plugin's case.
+```
+
+```mdl
+decision D-39: Ben's own session joins a simulated call with one simulated colleague, so the meeting sits beside his call as a companion, as Astrid's does. Fills in [D-35].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: The dev EDGE refuses a call join from an identity with no account, and the whiteboard Astrid follows him to is the companion beside a call.
+```
+
+```mdl
+decision D-40: Other plugins add tabs to MeetingArticle through `MeetingCapabilities.Tab` in plugin-meeting, and keep what they make in the meeting's `attachments`, which each tab finds its own in by `match`. plugin-tldraw depends on plugin-meeting to contribute the Whiteboard tab; the stories that closed a package cycle through it moved out (the sketch embed in a document and the meeting whiteboard to plugin-tldraw, the entity extraction story to stories-meeting). Supersedes [D-32].
+  date: 2026-12-11
+  by: user:wittjosiah
+  supersedes: D-32
+  affects: [MeetingArticle, F-8]
+  why: An extension point belongs to the type it extends; a typename-keyed capability in app-toolkit served only meetings. The cycle ran only through devDependencies used by stories.
+  rejected:
+    - plugin-meeting adds the Whiteboard tab itself, lazily loading plugin-tldraw's component: plugin-meeting would own another plugin's wiring.
+    - A separate package for the meeting's types that both plugins depend on: a new package to maintain for one capability.
+```
+
+```mdl
+decision D-41: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1156,7 +1293,7 @@ decision D-32: QA-6 walks the product demo story, where the call's lines reach t
 ```
 
 ```mdl
-decision D-33: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-32].
+decision D-42: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-41].
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1165,7 +1302,7 @@ decision D-33: In the product demo the speakers and Kai are plugin-calls' simula
 ```
 
 ```mdl
-decision D-34: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
+decision D-43: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1174,7 +1311,7 @@ decision D-34: The noun routine's pipeline has a `facts` stage that extracts eac
 ```
 
 ```mdl
-decision D-35: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
+decision D-44: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1183,7 +1320,7 @@ decision D-35: The product demo is also distilled into narrow two-panel stories,
 ```
 
 ```mdl
-decision D-36: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
+decision D-45: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1195,7 +1332,7 @@ decision D-36: Kai's reply in a meeting is also shown as a toast on each device 
 ```
 
 ```mdl
-decision D-37: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
+decision D-46: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1208,7 +1345,7 @@ decision D-37: A mention is linked to a person, an organization or the meeting's
 ```
 
 ```mdl
-decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
+decision D-47: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1221,7 +1358,7 @@ decision D-38: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm 
 ```
 
 ```mdl
-decision D-39: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
+decision D-48: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1234,7 +1371,7 @@ decision D-39: A device in a meeting's call plays a cue when Kai starts on a tur
 ```
 
 ```mdl
-decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-39].
+decision D-49: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-48].
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1243,7 +1380,7 @@ decision D-40: Kai's tile in the call says Listening or Working [F-3.10], which 
 ```
 
 ```mdl
-decision D-41: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
+decision D-50: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1256,14 +1393,14 @@ decision D-41: The Avatar demo story (QA-15) hears the user through the meeting'
 ```
 
 ```mdl
-decision D-42: A greeting such as "Hello" is not linked to a person whose name it resembles ("Aisha Bello"); the names a transcript line says are found by a cheap grammatical analysis of its parts of speech.
+decision D-51: A greeting such as "Hello" is not linked to a person whose name it resembles ("Aisha Bello"); the names a transcript line says are found by a cheap grammatical analysis of its parts of speech.
   date: 2026-12-11
   by: user:richburdon
   affects: [F-6.1]
 ```
 
 ```mdl
-decision D-43: The noun routine takes as a name only a run of capitalized words that a tagger running on the device calls proper nouns (PROPN), or that are written in capitals and are not an interjection ("DXOS", but not "OK"); any other capitalized word is not annotated, and splits a run where it stands ("Hello Omar" names Omar). The tagger is `parseTextLocal` in `@dxos/nlp`, wink-nlp's English model returning the package's UPOS `Document`, and `@dxos/nlp` is a module every script may import, in the app and on EDGE. Fills in [D-42].
+decision D-52: The noun routine takes as a name only a run of capitalized words that a tagger running on the device calls proper nouns (PROPN), or that are written in capitals and are not an interjection ("DXOS", but not "OK"); any other capitalized word is not annotated, and splits a run where it stands ("Hello Omar" names Omar). The tagger is `parseTextLocal` in `@dxos/nlp`, wink-nlp's English model returning the package's UPOS `Document`, and `@dxos/nlp` is a module every script may import, in the app and on EDGE. Fills in [D-51].
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon
@@ -1277,13 +1414,13 @@ decision D-43: The noun routine takes as a name only a run of capitalized words 
 ```
 
 ```mdl
-decision D-44: Approve [D-43].
+decision D-53: Approve [D-52].
   date: 2026-12-11
   by: user:richburdon
 ```
 
 ```mdl
-decision D-45: The tagger of [D-43] is imported from `@dxos/nlp/local`, an entry of its own, and that entry, not `@dxos/nlp`, is the module scripts may import.
+decision D-54: The tagger of [D-52] is imported from `@dxos/nlp/local`, an entry of its own, and that entry, not `@dxos/nlp`, is the module scripts may import.
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon
@@ -1292,6 +1429,18 @@ decision D-45: The tagger of [D-43] is imported from `@dxos/nlp/local`, an entry
   rejected:
     - Raising the vendor budget: it bounds what shares the isolate's 128 MB.
     - Loading the model by a dynamic import inside the index: the vendor build still follows the import and carries the model.
+```
+
+```mdl
+decision D-55: The product demo's stories that QA-6 to QA-15 walk, and the autocue flows that record them, live in `@dxos/stories-meeting` beside the other cross-plugin meeting stories, titled `stories/stories-meeting/ProductDemo` and `stories/stories-meeting/demos/<Name>`; plugin-meeting exports `ParticipantControl` and `MeetingSession` so they can drive a meeting's participant from outside the plugin.
+  date: 2026-12-12
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-6, QA-7, QA-8, QA-9, QA-10, QA-11, QA-12, QA-13, QA-14, QA-15, ParticipantControl, MeetingSession]
+  why: The demo composes more than twenty plugins, and plugin-meeting keeps only the stories that exercise it alone; the demo's seed also imports the noun routine's script, which now lives in `@dxos/stories-meeting`.
+  rejected:
+    - Keeping the demo in plugin-meeting: its seed would import the noun script from a package that depends on plugin-meeting.
+    - A copy of the noun script in plugin-meeting: two sources for one routine.
 ```
 
 ## Appendix: Extension Definitions

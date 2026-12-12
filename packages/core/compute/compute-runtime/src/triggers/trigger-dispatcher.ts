@@ -6,6 +6,7 @@ import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Cron from 'effect/Cron';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -128,6 +129,11 @@ export interface TriggerExecutionResult {
  * Unified runtime state for a single trigger, tracking *when/whether the trigger should run again*
  * across every trigger kind (not only cron).
  */
+/** An invocation as the dispatcher sees it: the pid of the process it spawned, absent when it failed before spawning one. */
+type Invocation = TriggerExecutionResult & { pid?: string };
+
+const toResult = ({ pid: _, ...result }: Invocation): TriggerExecutionResult => result;
+
 interface RuntimeTriggerState {
   trigger: Trigger.Trigger;
 
@@ -163,14 +169,19 @@ interface RuntimeTriggerState {
     enqueuedAt: number;
 
     /**
-     * Pid of the run's first invocation, stamped on the retry's trace so it shows as the same run.
-     */
-    runId?: string;
-
-    /**
      * Whether a person asked for the run being continued, so the retry runs a trigger that is switched off.
      */
     manual?: boolean;
+  };
+
+  /**
+   * The run the trigger's next invocation continues, named after the pid of its first invocation: set when an
+   * invocation asks to run again, and while a feed catch-up has more of the feed to deliver. For a feed trigger,
+   * `cursor` is the stored cursor the last page left; a page read from any other cursor (after a reset) is a new run.
+   */
+  continuation?: {
+    runId: string;
+    cursor?: string;
   };
 
   /**
@@ -533,6 +544,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
     entry.staleReference = { error, until };
     entry.cooldownUntil = undefined;
     entry.retry = undefined;
+    entry.continuation = undefined;
     log.warn('trigger reference is stale; parking trigger', { triggerId: trigger.id, until, error });
   };
 
@@ -659,6 +671,16 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
     }).pipe(Effect.provide(this._services));
 
   invokeTrigger = (options: InvokeTriggerOptions): Effect.Effect<TriggerExecutionResult> =>
+    this.#invoke(options).pipe(Effect.map(toResult));
+
+  /**
+   * `onSpawn` hears the pid as soon as the process exists, before it runs; `continues` says the dispatcher continues
+   * the run after this invocation (`Trace.Meta.continues`).
+   */
+  #invoke = (
+    options: InvokeTriggerOptions,
+    { onSpawn, continues }: { onSpawn?: (pid: string) => Effect.Effect<unknown>; continues?: boolean } = {},
+  ): Effect.Effect<Invocation> =>
     Effect.gen({ self: this }, function* () {
       const { trigger, event, runId, manual = false } = options;
       log('running trigger', { triggerId: trigger.id, spec: trigger.spec, event });
@@ -726,9 +748,12 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           environment: { space: db.spaceId },
           // A trigger fires on its own, so what it writes is not a person's action.
           origin: 'system',
-          traceMeta: { trigger: Ref.make(trigger), runId },
+          traceMeta: { trigger: Ref.make(trigger), runId, ...(continues ? { continues } : {}) },
         });
         spawnedPid = handle.pid;
+        if (onSpawn) {
+          yield* onSpawn(handle.pid);
+        }
 
         return yield* handle.runAndExit({ inputs: [inputData] }).pipe(
           Stream.runCollect,
@@ -738,9 +763,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         );
       }).pipe(this._concurrencyLimiter.withPermits(1), Effect.exit);
 
-      const triggerExecutionResult: TriggerExecutionResult = {
+      const triggerExecutionResult: Invocation = {
         triggerId: trigger.id,
         result,
+        pid: spawnedPid,
         feedCursor: trigger.spec?.kind === 'feed' && 'cursor' in event ? event.cursor : undefined,
       };
       const runtimeState = this._getOrCreateRuntimeState(trigger);
@@ -749,14 +775,22 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         log('trigger execution success', {
           triggerId: trigger.id,
         });
-        // A successful run clears both the cooldown and any pending retry.
+        // A successful run clears both the cooldown and any pending retry, and ends its run; the feed loop keeps a
+        // catch-up's run going itself.
         runtimeState.cooldownUntil = undefined;
         runtimeState.retry = undefined;
+        if (trigger.spec?.kind !== 'feed') {
+          runtimeState.continuation = undefined;
+        }
       } else if (isRunAgainRequest(result)) {
         // `RunAgainError` is a request to re-invoke the trigger, not a genuine failure: skip the
         // cooldown and enqueue a pending retry at the tail of the queue.
         runtimeState.cooldownUntil = undefined;
-        runtimeState.retry = { event, enqueuedAt: this._retrySequence++, runId: runId ?? spawnedPid, manual };
+        runtimeState.retry = { event, enqueuedAt: this._retrySequence++, manual };
+        const continued = runId ?? spawnedPid;
+        if (continued !== undefined) {
+          runtimeState.continuation = { ...runtimeState.continuation, runId: continued };
+        }
         log('trigger requested re-invocation', { triggerId: trigger.id });
       } else if (isStaleReferenceCause(result.cause)) {
         // The reference, not the run, is broken: re-running cannot repair it, so park the trigger
@@ -771,6 +805,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         const until = new Date(this.getCurrentTime().getTime() + cooldownMs);
         runtimeState.cooldownUntil = until;
         runtimeState.retry = undefined;
+        runtimeState.continuation = undefined;
         log.error('trigger execution failure', {
           triggerId: trigger.id,
           cooldownUntil: until,
@@ -888,34 +923,65 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
               // Read only what follows the cursor, one page at a time: the cursor is pushed into the
               // index scan, so the cost of a tick is the size of the page rather than of the feed.
+              const pageSize = concurrency * batchSize;
+              const runtimeState = this._getOrCreateRuntimeState(trigger);
               let cursor = readFeedCursor(trigger);
               for (;;) {
                 // Raw, so a reset to `Feed.START` during the first batch still differs from an unset cursor.
                 const storedBefore = readStoredFeedCursor(trigger);
-                const chunk = yield* Feed.query(
+                // A cursor moved since the last page (a reset) reads the feed over, as a new run.
+                if (runtimeState.continuation?.cursor !== storedBefore) {
+                  runtimeState.continuation = undefined;
+                }
+                // One item past the page says whether more follow it, so the page that ends the feed is known
+                // as the last even when it is full.
+                const ready = yield* Feed.query(
                   feed,
-                  Query.select(Filter.feedCursor({ begin: cursor })).limit(concurrency * batchSize),
+                  Query.select(Filter.feedCursor({ begin: cursor })).limit(pageSize + 1),
                 ).run.pipe(Effect.map((objects) => filterReadyFeedItems(objects, cursor)));
+                const chunk = ready.slice(0, pageSize);
                 if (chunk.length === 0) {
+                  runtimeState.continuation = undefined;
                   break;
                 }
 
+                // A page with more items behind it is part of a catch-up. Every batch of a catch-up traces as
+                // one run, named after the pid of its first invocation; batches of the same page run in
+                // parallel, so they wait for the first one's process to exist.
+                const batches = Array.chunksOf(chunk, batchSize);
+                const more = ready.length > pageSize;
+                const runId = runtimeState.continuation?.runId;
+                const first =
+                  runId === undefined && (more || batches.length > 1)
+                    ? yield* Deferred.make<string | undefined>()
+                    : undefined;
                 const invocationsThisIteration = yield* Effect.forEach(
-                  Array.chunksOf(chunk, batchSize),
-                  (batch) =>
-                    this.invokeTrigger({
-                      trigger,
-                      manual,
-                      event: {
-                        feed: feedRef,
-                        item: Array.headNonEmpty(batch).item,
-                        items: batch.map(({ item }) => item),
-                        cursor: Array.lastNonEmpty(batch).cursor,
-                      } satisfies TriggerEvent.FeedEvent,
-                    }),
+                  batches,
+                  (batch, index) => {
+                    const event = {
+                      feed: feedRef,
+                      item: Array.headNonEmpty(batch).item,
+                      items: batch.map(({ item }) => item),
+                      cursor: Array.lastNonEmpty(batch).cursor,
+                    } satisfies TriggerEvent.FeedEvent;
+                    if (first === undefined) {
+                      return this.#invoke({ trigger, manual, event, runId }, { continues: more });
+                    }
+                    if (index === 0) {
+                      // Also settled after the run, for an invocation that failed before it spawned.
+                      return this.#invoke(
+                        { trigger, manual, event },
+                        { onSpawn: (pid) => Deferred.succeed(first, pid), continues: more },
+                      ).pipe(Effect.tap(({ pid }) => Deferred.succeed(first, pid)));
+                    }
+                    return Deferred.await(first).pipe(
+                      Effect.flatMap((runId) => this.#invoke({ trigger, manual, event, runId }, { continues: more })),
+                    );
+                  },
                   { concurrency: 'unbounded' },
                 );
-                invocations.push(...invocationsThisIteration);
+                invocations.push(...invocationsThisIteration.map(toResult));
+                const pageRunId = runId ?? (first ? invocationsThisIteration[0]?.pid : undefined);
 
                 // Update trigger cursor only if the invocation was successful.
                 const lastSuccessfulInvocation = pipe(
@@ -924,10 +990,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   Array.last,
                 );
                 // A reset that landed while the batch ran wins: advancing past it would skip the replay.
-                if (readStoredFeedCursor(trigger) !== storedBefore) {
-                  break;
-                }
-                if (Option.isSome(lastSuccessfulInvocation)) {
+                let written = storedBefore;
+                if (readStoredFeedCursor(trigger) === storedBefore && Option.isSome(lastSuccessfulInvocation)) {
                   const advanced = Feed.Cursor.make(lastSuccessfulInvocation.value.feedCursor ?? failedInvariant());
                   cursor = advanced;
                   Obj.update(trigger, (trigger) => {
@@ -935,8 +999,24 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                     // Drop any checkpoint left by the release that kept it as a foreign key.
                     Obj.deleteKeys(trigger, LEGACY_KEY_FEED_CURSOR);
                   });
+                  written = advanced;
                   yield* Database.flush();
-                } else {
+                }
+                // Read after the flush, so a reset that landed during it ends the run too.
+                const reset = readStoredFeedCursor(trigger) !== written;
+
+                // The run goes on while more of the feed waits or a batch asked to run again; it ends at the page that
+                // empties the feed, a failed batch, or a reset.
+                const failed = invocationsThisIteration.some(
+                  ({ result }) => Exit.isFailure(result) && !isRunAgainRequest(result),
+                );
+                const handedOn = invocationsThisIteration.some(({ result }) => isRunAgainRequest(result));
+                const continued = pageRunId ?? runtimeState.continuation?.runId;
+                runtimeState.continuation =
+                  !reset && !failed && (more || handedOn) && continued !== undefined
+                    ? { runId: continued, cursor: written }
+                    : undefined;
+                if (reset || Option.isNone(lastSuccessfulInvocation)) {
                   break;
                 }
 
@@ -1078,8 +1158,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         const pending: (InvokeTriggerOptions & { enqueuedAt: number })[] = [];
         for (const entry of this._runtimeState.values()) {
           if (entry.retry) {
-            const { enqueuedAt, event, runId, manual } = entry.retry;
-            pending.push({ trigger: entry.trigger, enqueuedAt, event, runId, manual });
+            const { enqueuedAt, event, manual } = entry.retry;
+            pending.push({ trigger: entry.trigger, enqueuedAt, event, runId: entry.continuation?.runId, manual });
           }
         }
         if (pending.length === 0) {

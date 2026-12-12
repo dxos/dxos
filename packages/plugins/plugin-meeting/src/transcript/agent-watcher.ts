@@ -13,7 +13,7 @@ import { Message } from '@dxos/types';
 
 import { type Meeting } from '#types';
 
-import { SESSION_KEY_SOURCE } from '../process/meeting-session.ts';
+import * as MeetingSession from '../process/MeetingSession.ts';
 import * as AgentActivity from './AgentActivity.ts';
 
 export type AgentWatcherOptions = {
@@ -121,7 +121,7 @@ export class AgentWatcher {
       );
     };
     const sessions = db.query(
-      Query.select(Filter.foreignKeys(Agent.Session, [{ source: SESSION_KEY_SOURCE, id: meeting.id }])),
+      Query.select(Filter.foreignKeys(Agent.Session, [{ source: MeetingSession.SESSION_KEY_SOURCE, id: meeting.id }])),
     );
     disposers.push(
       sessions.subscribe(

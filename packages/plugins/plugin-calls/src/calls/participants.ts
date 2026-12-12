@@ -3,8 +3,10 @@
 //
 
 import { type RealtimeKitRemoteParticipant, type RealtimeKitSelf } from '@dxos/av';
+import { type SpaceMember } from '@dxos/client/echo';
 import { generateName } from '@dxos/display-name';
 import { IdentityDid } from '@dxos/keys';
+import { toPublicKey } from '@dxos/protocols/buf';
 import { arrayToHex } from '@dxos/util';
 
 import { CallsService, type MediaService } from '#types';
@@ -38,6 +40,13 @@ const nameFromParticipant = (name: string): string | undefined => {
   );
 };
 
+/** The hex identity key presence knows a participant by: the space member whose DID the call verified. */
+export const findMemberIdentityKey = (
+  members: readonly Pick<SpaceMember, 'identity'>[],
+  did: string,
+): string | undefined =>
+  toPublicKey(members.find(({ identity }) => identity?.did === did)?.identity?.identityKey)?.toHex();
+
 export type ToCallUsersProps = {
   /** RealtimeKit's roster: who is in the call and what each publishes. */
   participants: readonly CallsService.Participant[];
@@ -61,11 +70,12 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
       continue;
     }
     const shared = presence[device];
+    const agent = CallsService.isAgentParticipant(device);
+    const did = !agent && IdentityDid.isValid(participant.identity) ? participant.identity : undefined;
     users.set(device, {
       id: device,
-      name: CallsService.isAgentParticipant(device)
-        ? AGENT_NAME
-        : (shared?.name ?? nameFromParticipant(participant.identity)),
+      name: agent ? AGENT_NAME : (shared?.name ?? nameFromParticipant(participant.identity)),
+      ...(did && { did }),
       raisedHand: shared?.raisedHand ?? false,
       // RealtimeKit keeps the last speaker active after they mute; a muted tile is not speaking.
       speaking: participant.audio && device === activeSpeaker,

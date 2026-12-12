@@ -1,7 +1,6 @@
 {
   "name": "@dxos/plugin-meeting",
   "version": "0.17.0",
-  "private": true,
   "description": "Meeting hub plugin for DXOS Composer",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -97,6 +96,21 @@
       "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
     },
+    "./MeetingSession": {
+      "source": "./src/process/MeetingSession.ts",
+      "types": "./dist/types/src/process/MeetingSession.d.ts",
+      "import": "./dist/lib/MeetingSession.mjs"
+    },
+    "./MeetingView": {
+      "source": "./src/types/MeetingView.ts",
+      "types": "./dist/types/src/types/MeetingView.d.ts",
+      "import": "./dist/lib/MeetingView.mjs"
+    },
+    "./ParticipantControl": {
+      "source": "./src/process/ParticipantControl.ts",
+      "types": "./dist/types/src/process/ParticipantControl.d.ts",
+      "import": "./dist/lib/ParticipantControl.mjs"
+    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
@@ -120,6 +134,15 @@
       ],
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
+      ],
+      "MeetingSession": [
+        "dist/types/src/process/MeetingSession.d.ts"
+      ],
+      "MeetingView": [
+        "dist/types/src/types/MeetingView.d.ts"
+      ],
+      "ParticipantControl": [
+        "dist/types/src/process/ParticipantControl.d.ts"
       ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
@@ -163,53 +186,23 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@dxos/ai": "workspace:*",
-    "@dxos/assistant": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
-    "@dxos/echo-memory": "workspace:*",
-    "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/errors": "workspace:*",
-    "@dxos/link": "workspace:*",
-    "@dxos/nlp": "workspace:*",
-    "@dxos/pipeline": "workspace:*",
-    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
-    "@dxos/plugin-attention": "workspace:*",
-    "@dxos/plugin-canvas": "workspace:*",
-    "@dxos/plugin-connector": "workspace:*",
-    "@dxos/plugin-crm": "workspace:*",
-    "@dxos/plugin-debug": "workspace:*",
-    "@dxos/plugin-deck": "workspace:*",
-    "@dxos/plugin-graph": "workspace:*",
-    "@dxos/plugin-illustrator": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
-    "@dxos/plugin-kanban": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
-    "@dxos/plugin-navtree": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
-    "@dxos/plugin-projects": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
-    "@dxos/plugin-script": "workspace:*",
-    "@dxos/plugin-settings": "workspace:*",
-    "@dxos/plugin-sheet": "workspace:*",
-    "@dxos/plugin-table": "workspace:*",
-    "@dxos/plugin-tasks": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
-    "@dxos/plugin-theme": "workspace:*",
-    "@dxos/plugin-thread": "workspace:*",
     "@dxos/react-client": "workspace:*",
-    "@dxos/react-ui-rdf": "workspace:*",
     "@dxos/react-ui-trace": "workspace:*",
-    "@dxos/storybook-testing": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@effect/atom-react": "catalog:",
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
-    "@types/dom-mediacapture-record": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "livekit-client": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {

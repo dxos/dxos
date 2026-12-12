@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -103,6 +104,53 @@ export const reset = (cursor: Obj.Unknown): Effect.Effect<void, never, Database.
 
 const legacyCursor = (feed: Feed.Feed, name: string): Option.Option<Feed.Cursor> =>
   Annotation.get(feed, CursorsAnnotation).pipe(Option.flatMap((cursors) => Option.fromNullishOr(cursors[name])));
+
+/** How far a run moved the Cursor its input binds as `cursor`, for a host that records runs. */
+export type Range = {
+  /** The Cursor's id. */
+  readonly cursor: string;
+  /** Where the Cursor stood as the run began: {@link Feed.START} for a first run and the first after a reset. */
+  readonly from: Feed.Cursor;
+  /** Where it stood as the run ended. */
+  readonly to: Feed.Cursor;
+};
+
+/**
+ * Told how far each script run moved its Cursor ({@link withRange}). A host that records runs (a script runtime
+ * writing to its trace) provides one, as it does `Stage.Reporter`; absent by default.
+ */
+export const Reporter: Context.Reference<((range: Range) => Effect.Effect<void>) | undefined> = Context.Reference<
+  ((range: Range) => Effect.Effect<void>) | undefined
+>('@dxos/pipeline/Source/Reporter', { defaultValue: () => undefined });
+
+const cursorRef = (input: unknown): Ref.Ref<Obj.Unknown> | undefined =>
+  typeof input === 'object' && input !== null && 'cursor' in input && Ref.isRef(input.cursor)
+    ? input.cursor
+    : undefined;
+
+/**
+ * Runs a script's handler and tells the host's {@link Reporter} how far it moved the Cursor its `input` binds as
+ * `cursor`, however the script reads and advances it. Reports as the run ends, failed or not, so a run that failed
+ * before it saved its position reads as one that left it where it was. Runs `handler` as is for an input with no
+ * Cursor, or where no Reporter is provided.
+ */
+export const withRange = <A, E, R>(
+  input: unknown,
+  handler: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | Database.Service> =>
+  Effect.gen(function* () {
+    const report = yield* Reporter;
+    const ref = cursorRef(input);
+    const target =
+      report === undefined || ref === undefined ? Option.none() : yield* Database.load(ref).pipe(Effect.option);
+    if (report === undefined || Option.isNone(target)) {
+      return yield* handler;
+    }
+    const from = cursor(target.value);
+    return yield* handler.pipe(
+      Effect.ensuring(Effect.suspend(() => report({ cursor: target.value.id, from, to: cursor(target.value) }))),
+    );
+  });
 
 /** Moves the name's position out of {@link CursorsAnnotation} into a Cursor that has never held one, once. */
 const adoptLegacyCursor = (feed: Feed.Feed, name: string, target: Obj.Unknown): void => {

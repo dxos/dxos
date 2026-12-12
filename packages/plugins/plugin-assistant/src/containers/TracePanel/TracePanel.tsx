@@ -30,6 +30,7 @@ import {
   parseProcessEnvironments,
   traceMessagesQuery,
   useExecutionGraph,
+  useProcessRuns,
   useTracedProcessTree,
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
@@ -69,6 +70,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     );
     // What ran on EDGE never passes through this client's process manager; the trace feed reports it.
     const processes = useTracedProcessTree(space, processesAtom);
+    const runs = useProcessRuns(space);
     // A script's operation is defined by the script, not by any plugin here, so its run is known by its trigger.
     const scripts = useQuery(space.db, Filter.type(Script.Script));
     const triggers = useQuery(space.db, Filter.type(Trigger.Trigger));
@@ -160,6 +162,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         onEnvironmentsChange={handleEnvironmentsChange}
         debug={settings.tracePanelDebug ?? false}
         resolveLabel={resolveLabel}
+        runs={runs}
         selected={selectedPids}
         onSelectedChange={setSelected}
         onProcessTerminate={onProcessTerminate}

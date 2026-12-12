@@ -142,6 +142,13 @@ export const Meta = Schema.Struct({
    */
   runId: Schema.optional(Schema.String),
 
+  /**
+   * Another invocation carries on this one's run after it ends in success: set by a dispatcher that has more of the
+   * run to deliver, such as the next batch of a feed trigger's catch-up. A run-again request says the same by its
+   * `operation.end`'s error code.
+   */
+  continues: Schema.optional(Schema.Boolean),
+
   processName: Schema.optional(Schema.String),
 
   /**
@@ -355,6 +362,7 @@ const encodeMetaForWire = (meta: Meta): Meta => ({
   pid: meta.pid,
   parentPid: meta.parentPid,
   runId: meta.runId,
+  continues: meta.continues,
   processName: meta.processName,
   space: meta.space,
   toolCallId: meta.toolCallId,
@@ -554,6 +562,23 @@ export const PipelineStage = EventType('pipeline.stage', {
     downstream: Schema.optional(Schema.Number),
     /** The artifacts the stage said it created. */
     created: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * How far a script's run moved the Cursor its routine binds: where it stood as the run began and as it ended. Written
+ * by the script's host as the run ends, failed or not. A run that began at `Feed.START` (the first run, or the first
+ * after a reset) begins a pass over the whole feed.
+ */
+export const PipelineSource = EventType('pipeline.source', {
+  schema: Schema.Struct({
+    /** The id of the Cursor. */
+    cursor: Schema.String,
+    /** Where the Cursor stood as the run began; the empty string is the start of the feed. */
+    from: Schema.String,
+    /** Where it stood as the run ended. */
+    to: Schema.String,
   }),
   isEphemeral: false,
 });
