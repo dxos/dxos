@@ -274,7 +274,16 @@ export const classedLink = (link: Link, styles: StyleMap | undefined): Link => {
         overrides: resolveSceneStyle(
           { style: link.style, overrides: link.overrides },
           {},
-          { styles: { [link.style]: { color: style.color, stroke: style.stroke, fontSize: style.fontSize } } },
+          {
+            styles: {
+              [link.style]: {
+                color: style.color,
+                stroke: style.stroke,
+                lineWidth: style.lineWidth,
+                fontSize: style.fontSize,
+              },
+            },
+          },
           [],
           {},
         ),

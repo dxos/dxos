@@ -41,6 +41,7 @@ describe('properties', () => {
     expect(struct?._tag === 'Objects' && struct.propertySignatures.map((property) => property.name)).toEqual([
       'color',
       'stroke',
+      'lineWidth',
       'fontSize',
     ]);
     expect(commonSchema([Schema.Struct({ a: Schema.String }), Schema.Struct({ b: Schema.String })])).toBeUndefined();

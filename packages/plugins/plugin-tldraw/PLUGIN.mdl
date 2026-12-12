@@ -294,24 +294,6 @@ feat F-9: Read-only Host
   req F-9.1: When the host contributes `ReadOnly`, every drawing opens in tldraw's read-only mode: the toolbar offers only select, hand and laser, there is no style panel, quick-action menu or comment tool, and the reader can still pan, zoom and select.
 ```
 
-```mdl
-feat F-10: Meeting Whiteboard
-
-  req F-10.1: Every meeting's article has a Whiteboard tab, contributed as a `MeetingCapabilities.Tab`.
-
-  req F-10.2:
-    when: the meeting has no attached Drawing
-    then: the tab shows an empty tldraw drawing held only in memory, and opening the tab adds nothing to the space
-
-  req F-10.3:
-    when: the first shape is drawn on that in-memory drawing
-    then: the drawing and its canvas are added to the meeting's space and attached to the meeting, and the editor stays mounted through the change
-
-  req F-10.4:
-    when: the meeting has an attached Drawing
-    then: the tab shows it, and every peer sees the same whiteboard
-```
-
 ## Acceptance
 
 ```mdl
@@ -588,6 +570,16 @@ decision D-8: plugin-tldraw depends on plugin-meeting and contributes the Whiteb
   supersedes: D-5
   affects: [F-10]
   why: The tab capability moved into plugin-meeting, the type it extends. The package cycle ran only through stories, which moved here: a sketch embedded in a markdown document, and the meeting whiteboard.
+```
+
+```mdl
+decision D-9: The meeting's Whiteboard tab is a Canvas drawing, contributed by plugin-canvas ([org.dxos.plugin.canvas#F-4]); this plugin contributes no meeting tab and no longer depends on plugin-meeting, and F-10 is removed. Supersedes [D-8].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-8
+  affects: [F-10]
+  why: The whiteboard is the canvas editor under its whiteboard profile, which offers drawing tools and a style card only.
 ```
 
 ## Appendix: Extension Definitions

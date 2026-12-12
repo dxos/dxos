@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -11,7 +11,7 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import type * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
 import { useAttention } from '@dxos/react-ui-attention';
-import { Canvas2DHost, SceneEditor } from '@dxos/react-ui-canvas-editor';
+import { Canvas2DHost, SceneEditor, profileConfig } from '@dxos/react-ui-canvas-editor';
 import * as Panel from '@dxos/react-ui/Panel';
 import { Scene } from '@dxos/scene';
 
@@ -23,6 +23,7 @@ import { CanvasCursors } from './CanvasCursors.tsx';
 import { CanvasEditCommands } from './CanvasEditCommands.tsx';
 import { CanvasDatabaseContext } from './CanvasViewNodeView.tsx';
 import { type SceneDimension } from './dimension.ts';
+import { CanvasProfileContext } from './profile.ts';
 import { SceneEditorParts } from './SceneEditorParts.tsx';
 import { type CanvasEditorHost, useCanvasEditor } from './use-canvas-editor.ts';
 import { useDimension2D } from './use-dimension2d.ts';
@@ -99,6 +100,8 @@ const SceneEditorArticle = <C,>({
   const { hasAttention } = useAttention(attendableId);
   const readOnly = ToolkitHooks.useReadOnly();
   const { contextMenu } = useAtomValue(Hooks.useCapability(CanvasCapabilities.Settings));
+  const profile = useContext(CanvasProfileContext);
+  const config = useMemo(() => profileConfig(dimension.config, profile), [dimension.config, profile]);
   const { stored, document } = host;
   if (!stored || !document) {
     return null;
@@ -121,7 +124,7 @@ const SceneEditorArticle = <C,>({
         <Canvas2DHost value={fit}>
           <CanvasDatabaseContext.Provider value={Obj.getDatabase(canvas)}>
             <SceneEditor.Root
-              config={dimension.config}
+              config={config}
               document={document}
               scene={stored.key}
               role={role}
@@ -155,7 +158,7 @@ const SceneEditorArticle = <C,>({
               }
             >
               <CanvasEditCommands element={element} />
-              <SceneEditorParts catalogs={dimension.catalogs} contextMenu={contextMenu} />
+              <SceneEditorParts catalogs={dimension.catalogs} contextMenu={contextMenu} profile={profile} />
             </SceneEditor.Root>
           </CanvasDatabaseContext.Provider>
         </Canvas2DHost>

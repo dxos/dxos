@@ -3,7 +3,7 @@
 //
 // @vitest-environment happy-dom
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { useLayoutEffect, useMemo } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -33,6 +33,7 @@ const view = (): RenderList2D => {
     ViewBuilder.rect('b', box(400)).properties({ label: 'Literal', overrides: { color: '#1e90ff' } }),
     ViewBuilder.rect('c', box(800)).properties({ label: 'Named', overrides: { color: 'grey/1' } }),
     ViewBuilder.note('n', box(0, 200)).properties({ label: 'Note', overrides: { textColor: 'red/3' } }),
+    ViewBuilder.node('icon', 'i', box(400, 200)).properties({ icon: { type: 'star' } }),
     ViewBuilder.link('smart', 'a', 'b')
       .id('ab')
       .properties({ head: 'arrow', overrides: { color: 'blue/2' } }),
@@ -96,9 +97,10 @@ describe('PropertiesInspector', () => {
       'Style',
       'Opacity',
       'Line style',
+      'Width',
+      'Border',
       'Rounded',
       'Fill',
-      'Border',
       'Guide',
       'Font',
       'Font size',
@@ -174,22 +176,22 @@ describe('PropertiesInspector', () => {
   });
 
   test('a kind that draws no fill or border unless asked states one when turned on, and none when turned off', async () => {
-    const probe = mount(['n']);
+    const probe = mount(['i']);
     await screen.findByTestId('overrides.fill');
-    // A note draws its text alone, so both are off while its look states neither.
+    // An icon draws its glyph alone, so both are off while its look states neither.
     expect(isOn('overrides.fill')).toBe(false);
     expect(isOn('overrides.stroke')).toBe(false);
     expect(screen.getByRole('combobox', { name: 'Line style' }).textContent).toContain('Default');
     await press('overrides.fill');
-    await waitFor(() => expect(look(probe, 'n')).toMatchObject({ fill: 'solid' }));
+    await waitFor(() => expect(look(probe, 'i')).toMatchObject({ fill: 'solid' }));
     await waitFor(() => expect(isOn('overrides.fill')).toBe(true));
     await press('overrides.stroke');
-    await waitFor(() => expect(look(probe, 'n')).toMatchObject({ fill: 'solid', stroke: 'solid' }));
+    await waitFor(() => expect(look(probe, 'i')).toMatchObject({ fill: 'solid', stroke: 'solid' }));
     await waitFor(() => expect(isOn('overrides.stroke')).toBe(true));
     await press('overrides.fill');
-    await waitFor(() => expect(look(probe, 'n')).toMatchObject({ fill: 'none', stroke: 'solid' }));
+    await waitFor(() => expect(look(probe, 'i')).toMatchObject({ fill: 'none', stroke: 'solid' }));
     await press('overrides.stroke');
-    await waitFor(() => expect(look(probe, 'n')).toMatchObject({ fill: 'none', stroke: 'none' }));
+    await waitFor(() => expect(look(probe, 'i')).toMatchObject({ fill: 'none', stroke: 'none' }));
   });
 
   test('Rounded writes the corners: off none, on all', async () => {
@@ -238,5 +240,45 @@ describe('PropertiesInspector', () => {
     expect(screen.queryByTestId('overrides.fill')).toBeNull();
     await swatch('style-grid', 'data-style-option', 'red:0');
     await waitFor(() => expect(look(probe, 'ab')).toEqual({ color: 'red/2' }));
+  });
+});
+
+describe('a text note', () => {
+  afterEach(() => cleanup());
+
+  test('shows its text, font and alignment, and no frame or line', async () => {
+    mount(['n']);
+    const style = await screen.findByTestId('group.overrides');
+    expect(headings(style)).toEqual(['Style', 'Opacity', 'Font', 'Font size', 'Text', 'Horizontal', 'Vertical']);
+  });
+});
+
+describe('line width', () => {
+  afterEach(() => cleanup());
+
+  /** A press of the width's step-up key: from unset, the stepper's least width. */
+  const stepWidth = async () => {
+    // A node's size has a width too; the line's is the one an unset value leaves empty.
+    const input = (await screen.findAllByRole('spinbutton', { name: 'Width' })).find(
+      (element) => element.getAttribute('placeholder') === 'Default',
+    );
+    expect(input).toBeDefined();
+    if (!input) {
+      return;
+    }
+    await act(async () => {
+      fireEvent.focus(input);
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      fireEvent.blur(input);
+    });
+  };
+
+  test.each([
+    ['a node writes its border width', 'a'],
+    ['a link writes its line width', 'ab'],
+  ])('%s', async (_, id) => {
+    const probe = mount([id]);
+    await stepWidth();
+    await waitFor(() => expect(look(probe, id)?.lineWidth).toBe(1));
   });
 });

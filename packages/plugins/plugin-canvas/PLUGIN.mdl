@@ -94,6 +94,28 @@ feat F-3: DSL companion
   req F-3.4: When the host contributes `ReadOnly`, the text can be read and switched between its two readings, and cannot be edited: `Rebuild` and `Discard edits` are withheld.
 ```
 
+```mdl
+feat F-4: Meeting Whiteboard
+
+  req F-4.1: Every meeting's article has a Whiteboard tab, contributed as a `MeetingCapabilities.Tab`. It shows a 2D canvas under the whiteboard profile: the drawing tools without hull and view, the actions copy as image, duplicate, delete, undo and redo, and the selection's style in a floating card instead of the inspector panel.
+
+  req F-4.2:
+    when: the meeting has no attached Drawing
+    then: the tab shows an empty canvas held only in memory, and opening the tab adds nothing to the space
+
+  req F-4.3:
+    when: the first shape is drawn on that in-memory canvas
+    then: the drawing, its canvas and the canvas's model, layout and scene are added to the meeting's space, and the drawing is attached to the meeting
+
+  req F-4.4:
+    when: the meeting has an attached Drawing
+    then: the tab shows it, and every peer sees the same whiteboard
+
+  req F-4.5:
+    when: the meeting's attached Drawing is of another variant (a tldraw whiteboard from before this tab)
+    then: the tab opens it in that variant's article
+```
+
 ## QA
 
 Executable tests. Each step carries a human instruction (`do`) and an expectation (`expect`). Report
@@ -722,4 +744,13 @@ decision D-53: The DSL companion's `Rebuild` is enabled whether or not the text 
   by: user:richburdon
   affects: [F-3.3]
   why: The toolbar read as greyed out before any edit, and rebuilding the printed text is useful on its own: it brings the shapes drawn by hand under the DSL.
+```
+
+```mdl
+decision D-54: The meeting's Whiteboard tab ([F-4]) is contributed here, as a Canvas drawing under the whiteboard profile; it replaces tldraw's tab ([org.dxos.plugin.tldraw#D-9]), and a whiteboard tldraw's tab drew still opens in tldraw. This plugin depends on plugin-meeting for the tab capability.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4]
+  why: A whiteboard in a meeting wants the canvas's shapes and styles with a smaller toolbar, which the whiteboard profile already gives the canvas article.
 ```

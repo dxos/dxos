@@ -20,7 +20,7 @@ export type InspectorMode = 'floating' | 'docked';
 
 export type CanvasPropertiesProps = Pick<
   PropertiesInspectorProps,
-  'fields' | 'db' | 'getOptions' | 'overrides' | 'groups' | 'onGroupsChange'
+  'fields' | 'db' | 'getOptions' | 'overrides' | 'groups' | 'onGroupsChange' | 'group'
 > & {
   /** Narrows the scenes a scene shape may open (e.g. to the host's own, not those it shows from elsewhere). */
   sceneFilter?: (id: ViewId) => boolean;
@@ -39,6 +39,7 @@ export const CanvasPropertiesForm = ({
   groups,
   onGroupsChange,
   sceneFilter,
+  group,
 }: CanvasPropertiesProps) => {
   const { draw, atoms, nodeRegistry, capabilities, store, grid } = useCanvasServices('Canvas.PropertiesForm');
   const path = useAtomValue(useCanvasNavigation('Canvas.PropertiesForm').atoms.path);
@@ -58,6 +59,7 @@ export const CanvasPropertiesForm = ({
       grid={grid}
       groups={groups}
       onGroupsChange={onGroupsChange}
+      group={group}
       readonly={!capabilities.update}
     />
   );

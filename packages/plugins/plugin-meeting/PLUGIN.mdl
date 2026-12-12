@@ -997,6 +997,15 @@ decision D-40: Other plugins add tabs to MeetingArticle through `MeetingCapabili
     - A separate package for the meeting's types that both plugins depend on: a new package to maintain for one capability.
 ```
 
+```mdl
+decision D-41: The Whiteboard tab is a Canvas drawing contributed by plugin-canvas under its whiteboard profile ([org.dxos.plugin.canvas#F-4]); plugin-tldraw contributes no meeting tab. QA-2's take enables plugin-canvas, and Ben sketches with the canvas's freehand tool. Amends [D-40].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8]
+  why: The whiteboard offers the canvas's shapes and styles with a smaller toolbar.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

@@ -17,20 +17,26 @@ import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
+import * as Tldraw from '@dxos/plugin-tldraw/Tldraw';
+import { RecordBuilder } from '@dxos/plugin-tldraw/TldrawModel';
+import * as TldrawPlugin from '@dxos/plugin-tldraw/TldrawPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
+import { DEFAULT_CELL } from '@dxos/react-ui-canvas';
+import { nodeKey } from '@dxos/react-ui-canvas/headless';
 import { withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { Transcript } from '@dxos/types';
 
-import * as TldrawPlugin from '#meta';
-import { RecordBuilder } from '#model';
-import { Tldraw } from '#types';
+import * as CanvasPlugin from '#meta';
+import { translations } from '#translations';
 
+import types from '../../capabilities/schema.ts';
+import { addTestCanvas } from '../../testing/canvas.ts';
 import { MeetingWhiteboard } from './MeetingWhiteboard.tsx';
 
 type StoryArgs = {
-  /** Attach a drawing to the meeting before the tab opens. */
-  sketched?: boolean;
+  /** Attach a drawing to the meeting before the tab opens: a canvas, or a tldraw sketch from before the tab was one. */
+  sketched?: 'canvas' | 'tldraw';
 };
 
 /** The meeting article's side of the tab: its attachments, and attaching to the meeting. */
@@ -65,34 +71,65 @@ const DefaultStory = () => {
 };
 
 const meta = {
-  title: 'plugins/plugin-tldraw/containers/MeetingWhiteboard',
+  title: 'plugins/plugin-canvas/containers/MeetingWhiteboard',
   render: DefaultStory,
   decorators: [
     withLayout({ layout: 'fullscreen' }),
-    withPluginManager<StoryArgs>(({ args: { sketched = false } }) => ({
+    withPluginManager<StoryArgs>(({ args: { sketched } }) => ({
       plugins: [
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
         IllustratorPlugin.make(),
+        CanvasPlugin.make(),
         TldrawPlugin.make(),
         ClientPlugin.make({
-          types: [Drawing.Canvas, Drawing.Drawing, Feed.Feed, Meeting.Meeting, Text.Text, Transcript.Transcript],
+          types: [
+            Drawing.Drawing,
+            Drawing.Canvas,
+            Feed.Feed,
+            Meeting.Meeting,
+            Text.Text,
+            Transcript.Transcript,
+            ...types,
+          ],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               const { defaultSpace: space } = yield* initializeIdentity(client);
               const feed = space.db.add(Feed.make());
-              const drawing = sketched
-                ? space.db.add(
-                    Drawing.make({
-                      canvas: Drawing.makeCanvas({
-                        schema: Tldraw.TLDRAW_SCHEMA,
-                        content: new RecordBuilder()
-                          .rectangle({ id: 'plank', x: 0, y: 0, text: 'Plank', color: 'blue', fill: 'solid' })
-                          .build(),
-                      }),
+              const tldraw = () =>
+                space.db.add(
+                  Drawing.make({
+                    canvas: Drawing.makeCanvas({
+                      schema: Tldraw.TLDRAW_SCHEMA,
+                      content: new RecordBuilder()
+                        .rectangle({ id: 'plank', x: 0, y: 0, text: 'Plank', color: 'blue', fill: 'solid' })
+                        .build(),
                     }),
-                  )
-                : undefined;
+                  }),
+                );
+              const drawing =
+                sketched === 'tldraw'
+                  ? tldraw()
+                  : sketched === 'canvas'
+                    ? space.db.add(
+                        Drawing.make({
+                          canvas: addTestCanvas(space.db, (content, scene) => {
+                            content[nodeKey('plank')] = {
+                              kind: 'node',
+                              scene,
+                              node: {
+                                id: 'plank',
+                                kind: 'rect',
+                                z: 'a0',
+                                label: 'Plank',
+                                center: { x: 0, y: 0 },
+                                size: { width: 4 * DEFAULT_CELL, height: 2 * DEFAULT_CELL },
+                              },
+                            };
+                          }),
+                        }),
+                      )
+                    : undefined;
               space.db.add(
                 Obj.make(Meeting.Meeting, {
                   name: 'Standup',
@@ -111,6 +148,7 @@ const meta = {
   ],
   parameters: {
     layout: 'fullscreen',
+    translations,
   },
 } satisfies Meta<StoryArgs>;
 
@@ -121,14 +159,27 @@ type Story = StoryObj<StoryArgs>;
 /** An empty whiteboard: opening the tab attaches nothing to the meeting until someone draws. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelector('.tl-container')).not.toBeNull(), { timeout: 15_000 });
-    await expect(canvasElement.querySelector('.tl-shape')).toBeNull();
+    // The whiteboard profile's actions bar.
+    await waitFor(() => expect(canvasElement.querySelector('[aria-label="Copy as image"]')).not.toBeNull(), {
+      timeout: 15_000,
+    });
+    await expect(canvasElement.querySelector('[data-node-id]')).toBeNull();
   },
 };
 
 /** The meeting's attached drawing. */
 export const Sketched: Story = {
-  args: { sketched: true },
+  args: { sketched: 'canvas' },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('[data-node-id="plank"]')).not.toBeNull(), {
+      timeout: 15_000,
+    });
+  },
+};
+
+/** A tldraw whiteboard attached before the tab drew a canvas opens in tldraw's own article. */
+export const SketchedInTldraw: Story = {
+  args: { sketched: 'tldraw' },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.tl-shape')).not.toBeNull(), { timeout: 15_000 });
   },

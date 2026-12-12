@@ -310,8 +310,11 @@ const FIELD_OVERRIDES: Record<string, FormFieldOverride> = {
   // The named style is the class, edited in the layer's row (`LayerClassField`).
   'style': { hidden: true },
   'overrides.stroke': { label: 'Line style' },
-  // Drawn with the fill's toggle by `FrameTogglesField`, in the panel's own order.
+  // Drawn with the fill's toggle by `FrameTogglesField`.
   'overrides.corners': { hidden: true },
+  'overrides.guide': { hidden: true },
+  // Drawn beside the line style by `LineStyleField`.
+  'overrides.lineWidth': { hidden: true },
   // A diagram's scale, which no shape of the canvas draws by.
   'overrides.weight': { hidden: true },
   'overrides.valign': { hidden: true },
@@ -370,6 +373,8 @@ export type PropertiesInspectorProps = InspectorProps & {
   /** Whether each group (`overrides`, `center`, …) is open, by path, for a host that keeps it; unset, a group is open. */
   groups?: Readonly<Record<string, boolean>>;
   onGroupsChange?: (groups: Record<string, boolean>) => void;
+  /** One group's fields alone (`overrides`, the look), without its heading, for a narrower editor; all when unset. */
+  group?: string;
 };
 
 /** The selection's properties, as one form; read-only too where the projection cannot `update`. */
@@ -389,6 +394,7 @@ export const PropertiesInspector = ({
   grid = DEFAULT_GRID,
   groups,
   onGroupsChange,
+  group,
 }: PropertiesInspectorProps) => {
   const registry = useRegistry();
   const scene = useAtomValue(draw.scene);
@@ -449,9 +455,10 @@ export const PropertiesInspector = ({
       ...(viewOptions ? {} : { scene: { hidden: true } }),
       // A link has no font face, so its size is not drawn by `FontField` and needs its own row.
       ...(elements.some(isLink) ? { 'overrides.fontSize': {} } : {}),
-      // Text is all a note draws, so its colour is a setting of its own there; a shape's label takes its shape's.
+      // Text is all a note draws, so its colour is a setting of its own there, and it has no frame or line to style; a
+      // shape's label takes its shape's colour.
       ...(elements.every((element) => !isLink(element) && isNoteNode(element))
-        ? {}
+        ? { 'overrides.stroke': { hidden: true }, 'overrides.fill': { hidden: true } }
         : { 'overrides.textColor': { hidden: true } }),
       // Shapes of one recipe share its parameters' ranges; of several, each parameter is offered as the form finds it.
       ...(recipes.length === 1 ? shapeOverrides(recipes[0]) : {}),
@@ -608,7 +615,11 @@ export const PropertiesInspector = ({
                           {/* The inspector panel scrolls its sections together, so the form keeps no scroll of its own. */}
                           <Form.Viewport scroll={false}>
                             <Form.Content>
-                              <Form.Fields exclude={exclude} sort={fieldOrder} />
+                              {group ? (
+                                <Form.Fields path={group} />
+                              ) : (
+                                <Form.Fields exclude={exclude} sort={fieldOrder} />
+                              )}
                             </Form.Content>
                           </Form.Viewport>
                         </DashMemory>

@@ -283,7 +283,7 @@ export const SceneLayer = memo(
     );
     const inkOf = (id: LinkId): LineInk => inks.get(lines.get(id)?.color) ?? defaultInk(look);
     const weight = lineWeight(depth, zoom);
-    const linkWidth = look.styleSet.link.width * weight;
+    const linkWidth = (id: LinkId) => (lines.get(id)?.lineWidth ?? look.styleSet.link.width) * weight;
     // End markers keep the line's own weight whatever the set draws the link as, so an arrowhead stays crisp.
     const markerWidth = LINK_WIDTH * weight;
     const canvasFill = canvasFillClass(look, 'opaque');
@@ -381,7 +381,7 @@ export const SceneLayer = memo(
                                   : undefined
                               }
                               emphasis={!plain && (selected?.has(link.id) || hoveredLink === link.id)}
-                              width={linkWidth}
+                              width={linkWidth(link.id)}
                               dash={strokeDash(lines.get(link.id)?.stroke)}
                               linkId={link.id}
                               ends={linkMarkers(link)}
@@ -1233,7 +1233,8 @@ const NodeFrame = memo(
     const look = useSceneLook();
     const variant = nodeVariant(drawn, look);
     const nominal = variant.borderWidth;
-    const border = nominal * lineWeight(props.depth, props.zoom);
+    // The variant's class draws its own width, so any other (the element's own, or thickened) is set inline.
+    const border = (drawn.overrides?.lineWidth ?? nominal) * lineWeight(props.depth, props.zoom);
     const thick = border !== nominal;
     // A bare kind drawing no fill or border has no frame at all: the frame clips its contents, so a transparent border
     // would shave the drawing (a 4px rule drew 2px) and a rounded corner would cut a glyph's sharp corners.
@@ -1252,17 +1253,28 @@ const NodeFrame = memo(
     const line = def?.editor === 'vertices';
     const focused = !props.opening && marked && selected && !line;
     const hinted = !props.opening && marked && hovered && !(line && selected);
+    // The border keeps the shape's own colour and width while selected or hovered: the focus ring is an outline round it.
     const frameLook = props.opening
       ? frameClasses(drawn, false, false, def?.ellipse, look).slice(1)
-      : frameClasses(drawn, focused, hinted, def?.ellipse, look);
+      : frameClasses(drawn, false, false, def?.ellipse, look);
     // A literal colour is no class: stated inline wherever the look's classes go, less the fill a frame being entered
-    // drops and the border the focus colour takes.
+    // drops.
     const literal = frameStyle(drawn, look);
     const literalLook: CSSProperties | undefined = literal && {
       ...literal,
       ...(props.opening ? { backgroundColor: undefined } : {}),
-      ...(focused || hinted ? { borderColor: undefined } : {}),
     };
+    // Outside the border, so a thick or dashed border still shows as drawn; a circle's ring is drawn on its own.
+    const ring = circled
+      ? undefined
+      : focused
+        ? 'outline-focus'
+        : hinted
+          ? 'outline-focus/50'
+          : framed
+            ? 'outline-focus/40'
+            : undefined;
+    const ringWidth = focused ? 2 * hairline : hairline;
     // A guide's title reads in the default text colour, whatever its own is; a fading frame's contents keep theirs.
     const textLiteral = drawn.overrides?.guide || chromeFade ? undefined : textStyleColor(drawn.overrides, look).css;
     const boxStyle: CSSProperties & Record<`--${string}`, string> = {
@@ -1282,8 +1294,8 @@ const NodeFrame = memo(
       ...(padding?.y !== undefined ? { [TEXT_PAD_Y]: `${padding.y}px` } : {}),
       ...(thick ? (chromeFade ? { padding: border } : { borderWidth: border }) : {}),
       ...(borderless ? { borderWidth: 0, borderRadius: 0 } : {}),
-      // An outline, so the frame's layout is untouched; a screen pixel at any zoom.
-      ...(framed && !circled ? { outlineWidth: hairline, outlineStyle: 'solid' } : {}),
+      // An outline, so the frame's layout is untouched; screen pixels at any zoom.
+      ...(ring ? { outlineWidth: ringWidth, outlineStyle: 'solid' } : {}),
       ...fade,
       ...nodeOpacity(drawn, fade),
     };
@@ -1322,7 +1334,7 @@ const NodeFrame = memo(
                 : [BORDER_CLASSES[nominal].border, ...frameLook]),
             interactive && !node.locked && 'cursor-grab',
             ghost && 'opacity-50 border-dashed pointer-events-none',
-            framed && !circled && 'outline-focus/40',
+            ring,
           )}
           style={boxStyle}
           data-node-id={node.id}

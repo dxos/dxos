@@ -132,6 +132,8 @@ export const lineStyleFields = {
   color: Schema.optional(Color.annotate({ title: 'Color', [HueAnnotationId]: true })),
   /** A link's line, or a node's border. */
   stroke: Schema.optional(Stroke.annotate({ title: 'Stroke' })),
+  /** The line's or border's width in scene px; unset is the look's own (the range is the editor's, as a font size's is). */
+  lineWidth: Schema.optional(Schema.Number.annotate({ title: 'Width', [StepAnnotationId]: 1 })),
 };
 
 /** Text size in scene units; unset is the element's own (stored values outside the editor's range are kept). */
@@ -160,6 +162,7 @@ export const styleFields = {
       .pipe(AnimatableAnnotation.set('number')),
   ),
   stroke: lineStyleFields.stroke,
+  lineWidth: lineStyleFields.lineWidth,
   /** Unset, a closed shape is filled with its colour. */
   fill: Schema.optional(Fill.annotate({ title: 'Fill' })),
   corners: Schema.optional(Corners.annotate({ title: 'Corners' })),

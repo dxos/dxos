@@ -41,10 +41,10 @@ export type UseProperties2D = (canvas: CanvasServices) => CanvasPropertiesProps;
 
 /** The 2D Properties form: the canvas's own form over the selection's types (ports, link ends, line type, a frame's object and role, …). */
 const createPropertyForm2D = (useProperties?: UseProperties2D): ComponentType<PropertyFormProps> => {
-  const Properties2D = () => {
+  const Properties2D = ({ group }: PropertyFormProps) => {
     const canvas = useCanvasServices('Properties2D');
     const host = useProperties?.(canvas) ?? {};
-    return <CanvasPropertiesForm {...host} />;
+    return <CanvasPropertiesForm {...host} group={group} />;
   };
   Properties2D.displayName = 'Properties2D';
   return Properties2D;
