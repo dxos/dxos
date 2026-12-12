@@ -77,6 +77,22 @@ export const reply = (state: State, message: Message.Message): State => {
   return { ...state, turns: state.turns.filter((_turn, position) => position !== index) };
 };
 
+/**
+ * Drops the turns that `replies`, the agent's lines in the meeting's transcript, already answer: a reply that names one
+ * of the turn's lines, or one that names none and was written after the turn began. Used when a meeting is watched
+ * again, since a reply written while it was unwatched is never announced.
+ */
+export const settle = (state: State, replies: readonly Message.Message[]): State => {
+  const turns = state.turns.filter(
+    (turn) =>
+      !replies.some((message) => {
+        const replyTo: unknown = message.properties?.meeting?.replyTo;
+        return typeof replyTo === 'string' ? turn.lines.includes(replyTo) : Date.parse(message.created) >= turn.started;
+      }),
+  );
+  return turns.length === state.turns.length ? state : { ...state, turns };
+};
+
 /** When the turn stops counting as being worked on, in epoch milliseconds. */
 const expiryOf = (turn: Turn): number => turn.started + WORKING_TIMEOUT_MS;
 
