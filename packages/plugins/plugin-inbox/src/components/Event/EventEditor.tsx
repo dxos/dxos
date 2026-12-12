@@ -13,9 +13,7 @@ import { EMAIL_REGEX, REF_REGEX, RefEditor } from '@dxos/react-ui-form';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
-import * as Layout from '@dxos/react-ui/Layout';
 import * as Select from '@dxos/react-ui/Select';
 import { type Actor, type Event as EventType, Person } from '@dxos/types';
 
@@ -177,11 +175,6 @@ export const EventEditor = ({ event, db, onContactCreate }: EventEditorProps) =>
     [update, people],
   );
 
-  // The trailing control of each date row (all-day switch, duration select) takes the SAME fixed
-  // width, so the two rows' leading date fields end at the same x and the controls line up as a
-  // column — which the nested grid used to provide.
-  const trailingClasses = 'shrink-0 min-w-32';
-
   return (
     <>
       <Card.Row>
@@ -198,57 +191,44 @@ export const EventEditor = ({ event, db, onContactCreate }: EventEditorProps) =>
         </Field.Root>
       </Card.Row>
 
-      <Field.Root>
-        <Card.Row>
-          <Layout.Block>
-            <Layout.Block>
-              <Icon.Icon icon='ph--calendar--regular' />
-            </Layout.Block>
-          </Layout.Block>
-          {/* Flex, NOT a nested grid: `Card.Row`'s grid placement would collapse a nested grid's children into one track. */}
-          <Layout.Flex align='center' gap='sm'>
-            <div className='grow'>
-              {allDay ? (
-                <Input.Date type='date' value={toDateInput(data.startDate)} onValueChange={handleStartDateChange} />
-              ) : (
-                <Input.Date
-                  type='datetime-local'
-                  value={toDateTimeInput(data.startDate)}
-                  onValueChange={handleStartDateTimeChange}
-                />
-              )}
-            </div>
-            <Input.Switch
-              checked={allDay}
-              onCheckedChange={({ checked }) => handleAllDayChange(checked)}
-              label={t('event-all-day.label')}
+      {/* Each Field holds one control: a Select in a Field takes the Field's control id for its hidden select, which a
+          date input beside it would also take. */}
+      <Card.Row
+        icon='ph--calendar--regular'
+        trailing={
+          <Input.Switch
+            checked={allDay}
+            onCheckedChange={({ checked }) => handleAllDayChange(checked)}
+            label={t('event-all-day.label')}
+          />
+        }
+      >
+        <Field.Root>
+          {allDay ? (
+            <Input.Date type='date' value={toDateInput(data.startDate)} onValueChange={handleStartDateChange} />
+          ) : (
+            <Input.Date
+              type='datetime-local'
+              value={toDateTimeInput(data.startDate)}
+              onValueChange={handleStartDateTimeChange}
             />
-          </Layout.Flex>
-        </Card.Row>
-      </Field.Root>
+          )}
+        </Field.Root>
+      </Card.Row>
 
       {!allDay && (
-        <Field.Root>
-          <Card.Row>
-            <Layout.Block>
-              <Layout.Block>
-                <Icon.Icon icon='ph--calendar--regular' />
-              </Layout.Block>
-            </Layout.Block>
-            <Layout.Flex align='center' gap='sm'>
-              <div className='grow'>
-                <Input.Date
-                  type='datetime-local'
-                  value={toDateTimeInput(data.endDate)}
-                  onValueChange={handleEndDateTimeChange}
-                />
-              </div>
-              <div className={trailingClasses}>
-                <SelectDuration value={presetValue} onValueChange={handleDurationChange} />
-              </div>
-            </Layout.Flex>
-          </Card.Row>
-        </Field.Root>
+        <Card.Row
+          icon='ph--calendar--regular'
+          trailing={<SelectDuration value={presetValue} onValueChange={handleDurationChange} />}
+        >
+          <Field.Root>
+            <Input.Date
+              type='datetime-local'
+              value={toDateTimeInput(data.endDate)}
+              onValueChange={handleEndDateTimeChange}
+            />
+          </Field.Root>
+        </Card.Row>
       )}
 
       {data.attendees.map((attendee, index) => (
@@ -263,10 +243,7 @@ export const EventEditor = ({ event, db, onContactCreate }: EventEditorProps) =>
       ))}
 
       {/* Always-blank row for adding the next attendee. */}
-      <Card.Row classNames='items-center'>
-        <Layout.Block>
-          <Icon.Icon icon='ph--user-plus--regular' />
-        </Layout.Block>
+      <Card.Row icon='ph--user-plus--regular'>
         <RefEditor
           db={db}
           type={Person.Person}
