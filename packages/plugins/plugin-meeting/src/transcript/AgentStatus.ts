@@ -78,18 +78,18 @@ export const reply = (state: State, message: Message.Message): State => {
 };
 
 /**
- * Drops the turns that `replies`, the agent's lines in the meeting's transcript, already answer: a reply that names one
- * of the turn's lines, or one that names none and was written after the turn began. Used when a meeting is watched
- * again, since a reply written while it was unwatched is never announced.
+ * Drops the turns that `replies`, the agent's lines in the meeting's transcript, answer by naming one of the turn's
+ * lines. Used when a meeting is watched again, since a reply written while it was unwatched is never announced. A reply
+ * that names no line is not matched: the history cannot say which turn it answered, and a turn it leaves expires.
  */
 export const settle = (state: State, replies: readonly Message.Message[]): State => {
-  const turns = state.turns.filter(
-    (turn) =>
-      !replies.some((message) => {
-        const replyTo: unknown = message.properties?.meeting?.replyTo;
-        return typeof replyTo === 'string' ? turn.lines.includes(replyTo) : Date.parse(message.created) >= turn.started;
-      }),
+  const answered = new Set(
+    replies.flatMap((message) => {
+      const replyTo: unknown = message.properties?.meeting?.replyTo;
+      return typeof replyTo === 'string' ? [replyTo] : [];
+    }),
   );
+  const turns = state.turns.filter((turn) => !turn.lines.some((line) => answered.has(line)));
   return turns.length === state.turns.length ? state : { ...state, turns };
 };
 

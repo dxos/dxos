@@ -312,15 +312,8 @@ describe('AgentStatus', () => {
     const both = AgentStatus.handOff(AgentStatus.handOff(AgentStatus.initial, first.prompt, NOW), second.prompt, NOW);
     const settled = AgentStatus.settle(both, [answer(second.line)]);
     expect(settled.turns.map(({ id }) => id)).toEqual([first.prompt.id]);
-    // A reply that names no line settles every turn it was written after; one written before settles none.
-    expect(AgentStatus.settle(both, [answer()]).turns).toEqual([]);
-    const early = Obj.make(Message.Message, {
-      created: at(-1_000),
-      sender: { name: 'Kai' },
-      blocks: [{ _tag: 'transcript', started: at(-1_000), text: 'It is ten.' }],
-      properties: { meeting: { agent: true } },
-    });
-    expect(AgentStatus.settle(both, [early])).toBe(both);
+    // A reply that names no line cannot be told apart from one already counted, so it settles no turn.
+    expect(AgentStatus.settle(both, [answer()])).toBe(both);
   });
 
   test('keeps each meeting its own turns, and reports the selected one', ({ expect }) => {
