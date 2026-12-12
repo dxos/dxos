@@ -46,7 +46,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/keys',
   '@dxos/link',
   '@dxos/log',
-  '@dxos/nlp',
+  '@dxos/nlp/local',
   '@dxos/pipeline',
   '@dxos/pipeline-email',
   '@dxos/pipeline-support',
