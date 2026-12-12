@@ -1,5 +1,20 @@
 # @dxos/react-ui-html
 
+## 0.18.0
+
+### Patch Changes
+
+- 2658095: Images in markdown documents, Studio and inline email attachments no longer break after you leave and come back, because consumers stopped revoking the blob backend's shared object URL and each backend now owns, reuses and finally revokes the URLs it hands out. `Html` no longer revokes what `resolveSrc` returns, so a resolver must revoke any URL it mints itself.
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,69 @@
 # @dxos/client
 
+## 0.18.0
+
+### Minor Changes
+
+- d6ea4ea: Calls no longer use the swarm: the call grid, names, raised hands, speaking, shared activities and the lobby count come from RealtimeKit and calls-service, and the meeting's agent shows as Kai with the DXOS logo. `CallSwarmSynchronizer` is removed; `CallManager` takes `findRoomMeeting` and `countMeetingParticipants` instead of a network service, `MediaService` adds `remoteParticipants`, `presence`, `activities`, `activeSpeaker`, `setPresence` and `setActivity`, `CallsServiceClient` adds `countMeetingParticipants`, the call's `UserState`, `ActivityPayload`, `Presence` and plugin-meeting's activity payloads are Effect schemas, `activityAtom` returns the payload itself, `UserState` has a required `id` and no `joined`, `selfAtom` is undefined outside a call, `speakingAtom` and `tracksAtom` are removed, `isAgentParticipant` and `AGENT_ID_PREFIX` live in `CallsService`, and `@dxos/protocols` drops `dxos/edge/calls.proto`, which only the call swarm used.
+  
+  Breaking for mixed versions: a client without this change builds its call grid and the audio it plays from swarm presence, so it neither shows nor plays a client with it, even in the same meeting; update every Composer build that talks to one EDGE together.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [56b78ea]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [6dc833e]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+  - @dxos/echo@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client-services@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/credentials@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/messaging@0.18.0
+  - @dxos/network-manager@0.18.0
+  - @dxos/rpc@0.18.0
+  - @dxos/websocket-rpc@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/worker-framework@0.18.0
+  - @dxos/rpc-tunnel@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/timeframe@0.18.0
+  - @dxos/tracing@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/blob@0.18.0
+  - @dxos/echo-memory@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

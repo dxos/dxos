@@ -1,5 +1,81 @@
 # @dxos/react-ui-canvas-editor
 
+## 0.18.0
+
+### Minor Changes
+
+- 6bea0e3: The canvas display toolbar can show a Cursors toggle that hides collaborators' pointers, offered when the host sets `EditorDisplay.cursors`. In Composer's Canvas plugin it is on by default, remembered per drawing on each device, and its default is the new `showCursors` setting.
+- df3244a: The standalone 2D editor `CanvasEditor` is renamed `Editor2D` (with `Editor2DRootProps`), and `Editor3D` is new: `SceneEditor` with the 3D config, holding its display and camera as `Editor2D` does. The 3D interaction layer `Scene3DEditor` is renamed `Interaction3D` (with `Interaction3DProps`) and moves to `@dxos/react-ui-canvas/3d`, beside `Scene3DView`, with its helpers (`Tool3D`, `faceName`, `partsSummary`, `selectedFace`, `sheetsGroup`, `sheetsUngroup`, `freeIds` and the rest). The 2D camera bar's maths are `camera2D`, beside `camera3D`, and both dimensions fill one view state (`ViewState`, whose atoms are now read-only, with `viewAspects` building the selection and tool aspects from it). `@dxos/react-ui-canvas/3d` adds `useSceneKeys3D`, the 3D layer's keys over the shared bindings, the counterpart of 2D's `useSceneKeys`. Breaking: import `Editor2D` where you imported `CanvasEditor`, and `Interaction3D` from `@dxos/react-ui-canvas/3d` where you imported `Scene3DEditor` from the editor; their parts and props are unchanged. `@dxos/react-ui-canvas/headless` now exports the edge-pan zone, speed and ramp (`EDGE_PAN_ZONE`, `edgeVelocity`), so a test can keep a drag clear of the strip where the canvas pans. A 2D marquee now changes the selection only on its release, as in 3D, so Escape part way through a sweep keeps the selection.
+- fbb1685: The 3D editor edits a solid by its parts and draws lines and surfaces.
+  
+  - **Lines.** The Line tool draws a line across a face, which splits it into faces that Extrude pushes or pulls on their own: pushing a corner through chamfers it, and a face a cut leaves is extruded along its own slant. Line also draws as SketchUp does, click by click: on the ground, on a body's face and off it into space, where the line holds to a world axis the pointer is near and takes that axis's colour. A point snaps to the grid, to the ends of lines already drawn and onto them, and to a body's corners and edges. Each segment is an edge of its own, and a loop of edges that closes, in whatever plane, is filled with a surface: a line across a surface cuts it in two, a rectangle drawn against another shares its side, and lines from a point above a block to its corners make a pyramid on it, each side closed by the block's own edge. An edge is a thin line and a surface a flat sheet with no thickness. Each is selected, swept and deleted by itself: deleting an edge takes the surfaces on it, and deleting a surface leaves its edges. Move carries a surface by its edges.
+  - **Making a solid.** Group (⌘G) over drawn surfaces that close, or that leave one flat rim open, makes them one solid, as a group of faces that encloses a volume is in SketchUp: the rim is capped, and the solid moves, extrudes, joins and is cut as a cube does. Ungroup (⇧⌘G) puts the surfaces back. Any other selection is grouped as before.
+  - **Point inference.** A drag held to one direction (a gizmo arrow, a pull, or a move with X, Y or Z held) takes its length from another body's corner, a pyramid's apex included, or a drawn edge's end, while the pointer is near it, as SketchUp infers: a face pulled while the pointer rests on a taller block's top corner lands level with it. A dashed guide shows the point it was taken from.
+  - **Selection.** With Select, a drag over empty space sweeps a marquee that selects the elements under it, as in 2D; Shift toggles them and Alt takes them away, in 2D too, where Shift used to add. A double-click opens a plain element to its parts: a click then picks the point, edge or face under it, and a marquee picks those wholly inside the box that face the camera. Only what is selected is highlighted, and the part under the pointer shows before a click picks it.
+  - **Reshaping.** With Move, the gizmo stands on the selected parts and moves their corners: an edge moved across its length tilts the two faces on it, and a face with one corner moved out of its plane folds in two. With one face selected the gizmo is turned square to it. A drag stops at the last shape that can be built.
+  - **Removing.** With faces selected of an opened element, Delete erases them and leaves the element drawn open there, with no thickness to its walls; it is still a closed solid to Extrude, Move, Join, Subtract and export. Delete on an edge erases the two faces it lies between, and on a point the faces round it. Deleting a solid that was extruded, moved or erased deletes the steps it was built from too, where it used to draw the step before in its place.
+  - **Fixes.** Every face of a solid that was moved and then extruded can be picked. An element that an undo or a peer removes is no longer selected, and a solid that was moved keeps its place when another solid is built from it. Copying a surface copies its edges, so the pasted surface is drawn.
+  - **Debug.** A Debug toggle in the 3D display panel draws the hidden geometry: every triangle's edges.
+  - **Zoom.** A pinch and the wheel zoom about the pointer in 3D: what is under it stays there.
+  
+  API: two 3D element kinds store drawn lines, `edge` (`along`, its two ends about its centre) and `face` (`edges`, the ids of the edges round it); `faceEdges` reads a face's edges, a `delete` takes the faces that name a deleted edge, and a `move` of a face moves its edges. `@dxos/react-ui-canvas/3d` gains `drawLine` and `loopsThrough` (what a new line cuts, and the loops it closes) and `sketchOf`, `edgeElement`, `faceElement`, `placedEdge`, `facePlace` and `sketchData`; `SceneRenderer3D.sketched` tells how an edge or a face is drawn. Solids have two more operations: `move` (`target`, `vertices`, `by`), written by the new `reshape` layout intent, and `erase` (`target`, `face`, `profile`), written by the new `erase` intent; `reshapedId` tells which element a reshape writes, and a solid intent over an `edge`, a `face` or a `score` is refused. The `shell` layout intent (`id`, `faces`) writes a third, `shell` (`operands`, the faces), and `closesShell` tells whether faces bound one; the editor's `Dimension.solids` gives Group and Ungroup a layout edit to try first, which 3D's `sheetsGroup` and `sheetsUngroup` supply. `MeshData.drawn` holds the triangles drawn of a solid with a face erased. The viewport contract's `face` and `onFaceChange` (`FaceSelection`) are now `parts` and `onPartsChange` (`PartSelection`), and gains `debug`; `SceneRenderer3D.selectFace` is `selectParts`, and `attachHandle` stands a move gizmo free of any item. A `GeometrySource` may say why a solid cannot be built (`problem`).
+- c346f6a: The canvas tool rail splits its create tools into Shapes, Links, Draw and Content groups, each folding into a flyout of its own when the rail runs out of room; the Shapes flyout is a grid of icons, a kind that names one of these groups joins it, and the drawn spline is now called Smooth line. A 2D drawing can be copied to the clipboard as a PNG (Copy as image, on the actions bar), the selection or the whole view when nothing is selected, cropped to the drawing and ready to paste into a chat. A shape dragged in from the rail no longer shows a pink fill while it is placed. `viewWorld` (`@dxos/react-ui-canvas`) draws a view as the diagram renderer's world objects, shared by the SVG export and the copy: outlined shapes (clouds, polygons, polylines, hulls) as their outlines and group instances as their parts. `toSvgFile` (`@dxos/diagram`) takes `crop` to frame the drawing alone rather than from the origin. On the lattice, a batch no longer places a shape on the cell a locked shape in it is given, dynamic placement no longer pins shapes the change did not move, and a move with no mode to place it keeps to the grid.
+- a218123: `@dxos/react-ui-menu` exports `RadialMenu`, a pie menu modelled on Kando: items sit in a ring around the pointer, submenus open in place, and a click or a held stroke released over a slice selects an item by direction; a click past the ring cancels it, and the arrow keys step round the ring. With `submenuLayout: 'arc'`, submenus open on hover as arcs beyond their slice, any number deep; `size` is `sm` (default), `md` or `lg`; an item's optional `angle` fixes its direction in the ring, so the rest stay put when items come and go; the backdrop is opaque and outlined by default (`surface: 'translucent'` shows the surface through). `CanvasEditor.Root` takes `contextMenu: 'radial'`, and with `CanvasEditor.RadialMenu` composed inside it the 2D canvas opens the radial menu on right-click instead of the list menu, with submenus as arcs and a pressed link end's markers as a Start/End submenu (a dimension's `menuLead`). plugin-canvas uses the radial menu by default; its Context menu setting switches back to the list.
+
+### Patch Changes
+
+- 3b9147d: Two fixes to the 3D Extrude drag. The face now stays under the pointer: its distance is where the pointer's ray meets the face's normal, where it was the drag's length scaled at the press, which ran ahead of the pointer as the face came towards a perspective camera. And a selected solid no longer flickers while a drag reshapes it, as an extrusion's preview does after an undo: the renderer puts its new triangles into the mesh it has, where it made a new mesh each move and lost the outline for a frame.
+- ad06e1e: Add slide templates to presentations: a page of nested grid cells that a slide fills, picked in the layout picker and edited with guides and rulers. A markdown document's tables are now edited in place by a table editor, and a tooltip no longer opens over the menu its trigger has opened. A new markdown table is three columns by three rows of empty cells, with the caret in its first cell. The table's toolbar shows only while the focus is in the table, Backspace or Delete beside a table goes into it without deleting it, and a table that holds a suggested change is shown as its markdown so the change stays in view. On a locked canvas the radial menu shows only Copy, where it used to show every command disabled and submenus that did not open. A slide whose frontmatter says `autosize: true` shrinks its body until each region fits its cell.
+- Updated dependencies [05d19a3]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [39790f7]
+- Updated dependencies [0471a3a]
+- Updated dependencies [94efc6d]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [dd603d7]
+  - @dxos/echo@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/animation@0.18.0
+  - @dxos/react-ui-animation@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

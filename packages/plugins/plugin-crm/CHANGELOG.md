@@ -1,5 +1,90 @@
 # @dxos/plugin-crm
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [79f5961]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [2c50285]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [d9141bc]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/plugin-projects@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/extractor@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-meeting",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Cross-cutting meeting stories: from a calendar event to a meeting, then into the meeting's call, with the real inbox, meeting, calls and transcription surfaces.",
   "homepage": "https://dxos.org",

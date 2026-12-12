@@ -1,5 +1,90 @@
 # @dxos/assistant-toolkit
 
+## 0.18.0
+
+### Minor Changes
+
+- c9e6cdc: Skills gain `resources`, named documents read on demand. Code mode's reference docs are now the resources of a Code mode skill that every Effect-dialect turn states; there, a program finds documentation with `yield* search(words)`, a full-text query over skills, their resources, operations and types that ranks what the query names first, and reads it with `yield* read(skill, resource?)`. `EFFECT_API` is replaced by `CodeModeSkill.API`. Ref traversal follows a map of refs, and a plugin's bundled spec is linked as the `spec` resource of its skills. Code mode has `Feed` in scope, and its docs cover feeds and foreign keys. An operation whose fields are all optional is handed `{}` when invoked with no input, and a routine whose runnable is a Script runs from "Run now".
+
+### Patch Changes
+
+- 4a8493f: echo-client's registry can now consult async sources for what it does not hold. `HypergraphImpl.registerRegistrySource(source)` takes a `RegistrySource` (`resolve(uri)`, and optionally `query(query)`) and replaces `registerTypeSource`. A registry query's `run()` asks the sources before it answers: by key, or, for a query that names none, by enumerating. A registry URI (`dxn:`) resolves through them too. `runSync()` and `results` still read only what the registry holds, and `@dxos/echo`'s `Registry` interface is unchanged. The compute runtime's `typeSource` option becomes `registrySource`. `describeTypes` now takes the type entities to describe rather than a database. The skill manager's `queryTypes` reads them with a registry-scoped database query, so it also lists types from the registry's sources.
+  
+  `PluginProtocol.Env` gains an optional `REGISTRY` (`PluginProtocol.Registry`). EDGE uses it to resolve and list the types, skills and operation records its enabled plugins publish, and a plugin bundle's host makes it the source of each invocation's registry. A skill bound by registry URI, `querySkills` and `queryTypes` then reach whichever plugin contributes the entity, not only the bundle's own. `TYPE_REGISTRY` remains for hosts published before `REGISTRY`.
+- 1ae3f18: Past `maxTurns` (still unset by default), code mode gives the model calls without tools to write its answer, instead of ending the request on a fixed notice. The Skill Manager's `queryTypes` lists the skills that manage a type (`skills`), and the projects skill tells the model to use it, so a model creates a project with `projects-create` instead of building it by hand. A hook can now run on `failed-request`, when a turn fails with an error; plugin-agent uses it to tell a channel conversation that its request failed before it replied, instead of leaving it silent.
+- 79f5961: On EDGE, `search` now sees which skills the conversation has enabled: it declares `Agent.Service` and `Process.ManagerService`, which a host gives an operation only when it declares them. A Discord channel's chat, which binds the Discord skill, therefore finds `discord.sendDirectMessage` as enabled. A search hit for an operation hidden in code mode (`Operation.hiddenInCodeMode`, such as `space.updateObject`) is marked, and the Effect dialect's `search` leaves it out, since `Database.resolve` cannot find it there. The Discord skill's description says to link an object by `space.getObjectLink`'s Composer URL, since an `echo://` reference does not open in Discord.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [96ee92a]
+- Updated dependencies [0849479]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/agent-runtime@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/mcp-client@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-services",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Spike: plugin services called in memory, over a port to a worker or sandboxed frame, and (mocked) on EDGE.",
   "homepage": "https://dxos.org",

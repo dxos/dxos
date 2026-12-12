@@ -1,5 +1,52 @@
 # @dxos/react-ui-transcription
 
+## 0.18.0
+
+### Minor Changes
+
+- 2a3c74c: Transcripts show annotations that a pipeline appends to their feed as `ContentBlock.Annotation` messages: each resolved span becomes an object chip led by the object's type icon, and each unresolved one is emphasized. Updating several transcript messages at once, or a message whose text spans several lines, no longer duplicates or drops lines.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [f82fd9c]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b930857]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/echo@0.18.0
+  - @dxos/av@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/pipeline-transcription@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

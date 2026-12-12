@@ -1,5 +1,0 @@
----
-'@dxos/compute-runtime': minor
----
-
-The services EDGE provides to an operation are now built from one `Service.provide` provider per service in `EdgeServices`, over root tags each host fills (`EdgeServices.HostContext`); `FunctionContext.createLayer` builds that list. A host adds its own providers and per-call roots through the `services` option of `wrapFunctionHandler` (`EdgeServices.Extension`); a host provider replaces a shared one of the same tag, and a provider that requires `ServiceBroker` gets the stack's own broker, from which `EdgeServices.resolveContext` builds a fresh context. The new opt-in `signal` option interrupts the handler's fiber when that signal aborts; the EDGE plugin host does not pass it, so its cancellation stays cooperative. Breaking for EDGE plugin bundles: an operation or contract a handler calls in the same bundle runs in a fresh context of only the services it declares, plus `Operation.Service`, `Cancellation` and `Registry`; it no longer inherits the caller's undeclared services. `makeOperationServiceLayer` is no longer exported from the package root.

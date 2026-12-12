@@ -1,5 +1,17 @@
 # @dxos/av
 
+## 0.18.0
+
+### Minor Changes
+
+- f82fd9c: Calls are now Effect services: `@dxos/plugin-calls/CallsService` is a `Service.make` contract for finding a room's meeting, reading its roster and streaming its transcript (speaker segments and gaps), and `@dxos/plugin-calls/MediaService` owns the device's capture and tracks over one shared `RealtimeKitSession`. Breaking: `@dxos/av` no longer exports `monitorAudioLevel` or `transcriptStarted`, `RealtimeKitTranscript.date` is now required (read `date.toISOString()`), and `@dxos/plugin-calls/CallManager` exports `LocalMediaState` in place of `MediaState`.
+
+### Patch Changes
+
+- @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/log@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

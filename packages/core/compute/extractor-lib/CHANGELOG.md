@@ -1,5 +1,31 @@
 # @dxos/extractor-lib
 
+## 0.18.0
+
+### Minor Changes
+
+- d9141bc: A pipeline the assistant builds can now save the people the user corresponds with as contacts, summarize each conversation with them, draft a reply to each question they wait on, write a research document for each of their companies from the mail with it, and keep each company on a sales-funnel kanban. The Inbox and CRM skills hold a resource for each stage with the prompt it uses, `crm.researchOrganization` takes researched sections to write into the document, and `@dxos/extractor-lib` exports the correspondent rules. Opening an organization or person from CRM's Organizations or People list now opens its record instead of stopping on "Loading...".
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [2a3c74c]
+  - @dxos/echo@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/extractor@0.18.0
+  - @dxos/log@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

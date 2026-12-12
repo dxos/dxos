@@ -1,5 +1,144 @@
 # @dxos/plugin-routine
 
+## 0.18.0
+
+### Minor Changes
+
+- b5c2622: `Source.feed` runs a pipeline over the items of a feed past its own named position, given the feed or a query that finds it (`Query.type(Mailbox).reference('feed')`), and `Pipeline.run`'s `sink` is optional; stages report each item they handle, and a pipeline routine's new Items tab shows one card per item with how it went through each stage. Scripts can import `@dxos/echo-memory` and are given the services their operation declares, and the Support pipeline skill builds a support inbox's pipeline a stage at a time.
+- cc0397f: Pipelines: a routine marked by a new `pipeline` field on `Routine`, here backed by a script, that the assistant builds, tests against the data its feed already holds, and the user deploys. Under the routine's form, the routine article shows a pipeline's state and its last run as a horizontal chain of Hypercube cards, source to sink, whose rows are the items processed out of the feed's total, each stage's in and out counts and the artifacts it created, and the outputs, with Test, Deploy, Reset, Run now and Enable in the toolbar. Run now takes the feed's next batch and moves its cursor even while the pipeline is switched off, through the new `Trigger.Manager.runPending`. `@dxos/pipeline` stages and the sink report their counts through `Stage.Reporter`, which a script run writes to the trace as `pipeline.stage` events with each stage's position in the chain, `Stage.created` lets a stage say what it made and `Pipeline.run` takes a `name` for its sink, and a trigger enabled while the dispatcher runs takes effect at once. plugin-debug adds a Follow-ups space template: an inbox and an empty task list. `Hypercube.Root` takes `sideCardMode`, so cards outside the focus column can render in full.
+- d3c40db: A routine's article opens on Overview, Pipeline and Script tabs, with Enable as a switch at the end of its toolbar and the script shown as a section, without its own toolbar. Hypercube cards can lay their properties out in two columns, a card title that holds an icon-only button stays level with the header's other controls, and removing a tag now matches its space-relative and absolute keys, so archiving mail in an imported or sample space takes it out of the Inbox.
+
+### Patch Changes
+
+- 48eee56: A reactive query can be marked low priority with `.options({ priority: 'low' })`. The host re-runs it outside the batch of invalidated queries, only once no batch is pending, and at most once per window proportional to what its last run cost, so a heavy view such as a trace no longer slows every other query down. Results are the same; they may lag behind writes by up to ten seconds.
+  
+  An autosized slide is fitted before it is painted, so redrawing it no longer flashes a frame at full size.
+- be7d2db: A feed trigger's catch-up now traces as one run, so a routine's run history, its pipeline view and the trace panel's process tree each show one run for it instead of one per batch. A routine's pipeline counts now start from its latest pass over the whole feed, so resetting it starts them over.
+- 3094061: A pipeline with a remote trigger runs on EDGE: enabling it publishes its script as a function and points the remote trigger at it, and EDGE's script runtime now serves `@dxos/pipeline`.
+- 52a4d2f: Enabling a routine or pipeline no longer publishes its script as a function: its trigger keeps running the Script, so an edit takes effect from the next run, locally and on EDGE (`PublishRoutine` is deprecated). Reset now rewinds a pipeline whose trigger runs on EDGE, through the new `ResetRoutine` operation, and a switched-off feed trigger can run its pending batches locally. In the assistant chat, each code-mode `eval` call carries a title the model gives it, and a tool call that is still streaming joins its run instead of rendering below it.
+- c9e6cdc: Skills gain `resources`, named documents read on demand. Code mode's reference docs are now the resources of a Code mode skill that every Effect-dialect turn states; there, a program finds documentation with `yield* search(words)`, a full-text query over skills, their resources, operations and types that ranks what the query names first, and reads it with `yield* read(skill, resource?)`. `EFFECT_API` is replaced by `CodeModeSkill.API`. Ref traversal follows a map of refs, and a plugin's bundled spec is linked as the `spec` resource of its skills. Code mode has `Feed` in scope, and its docs cover feeds and foreign keys. An operation whose fields are all optional is handed `{}` when invoked with no input, and a routine whose runnable is a Script runs from "Run now".
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [24286eb]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [96ee92a]
+- Updated dependencies [0849479]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [ede3361]
+- Updated dependencies [79f5961]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [7fdf7bc]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [2c50285]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [3d2162a]
+- Updated dependencies [23ae207]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/agent-runtime@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/react-ui-explorer@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/cli-util@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-search@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

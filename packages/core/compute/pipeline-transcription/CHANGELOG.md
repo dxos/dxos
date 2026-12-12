@@ -1,5 +1,41 @@
 # @dxos/pipeline-transcription
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [0064379]
+- Updated dependencies [38ced3f]
+- Updated dependencies [4a8493f]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [a7553d3]
+- Updated dependencies [98f93bc]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [2a3c74c]
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/log@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

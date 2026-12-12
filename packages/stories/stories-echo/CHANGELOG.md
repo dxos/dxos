@@ -1,5 +1,52 @@
 # @dxos/stories-echo
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [8352d6b]
+- Updated dependencies [bb40afe]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b382ee0]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [b930857]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [cc0397f]
+- Updated dependencies [2a3c74c]
+  - @dxos/echo@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/plugin-canvas@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/plugin-explorer@0.18.0
+  - @dxos/plugin-kanban@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/plugin-illustrator@0.18.0
+  - @dxos/plugin-table@0.18.0
+  - @dxos/storybook-testing@0.18.0
+  - @dxos/plugin-preview@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-table@0.18.0
+  - @dxos/plugin-mermaid@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

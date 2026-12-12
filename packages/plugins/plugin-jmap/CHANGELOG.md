@@ -1,5 +1,78 @@
 # @dxos/plugin-jmap
 
+## 0.18.0
+
+### Minor Changes
+
+- 40b7d31: The canvas editor takes an `EditorProfile` that picks its tools and actions and can show the selection's style in a floating card (`WHITEBOARD_PROFILE` is the whiteboard preset), scene styles gain `lineWidth` for lines and borders, and selection draws a ring outside the shape that keeps its own border visible. Meetings' Whiteboard tab is now a canvas under the whiteboard profile, contributed by plugin-canvas instead of plugin-tldraw, and a tldraw whiteboard already attached to a meeting still opens in tldraw.
+  
+  Fastmail and other JMAP accounts can now sync calendars and contacts read-only, alongside mail: contacts over JMAP Contacts, and calendars over JMAP Calendars when the account offers them, otherwise over CalDAV with an optional app password on the connection.
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [2c50285]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [d9141bc]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [2a3c74c]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-connector@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/extractor@0.18.0
+  - @dxos/pipeline-email@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

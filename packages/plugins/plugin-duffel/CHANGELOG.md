@@ -1,5 +1,32 @@
 # @dxos/plugin-duffel
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [95565bc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [2c50285]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-trip@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

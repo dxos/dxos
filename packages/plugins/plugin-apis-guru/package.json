@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-apis-guru",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "The APIs.guru directory of public OpenAPI definitions as a searchable service registry for Composer.",
   "homepage": "https://dxos.org",

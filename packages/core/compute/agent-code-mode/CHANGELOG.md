@@ -1,5 +1,89 @@
 # @dxos/agent-code-mode
 
+## 0.18.0
+
+### Minor Changes
+
+- 1f59605: Code mode now defaults to the Effect dialect, whose much smaller prompt has the model look up operations, types and skill instructions on demand, and a program can call the operations of a skill it enabled in the same `eval`, on EDGE too; pass `dialect: PlainDialect` to keep the plain dialect. On EDGE, operations invoked for a conversation (such as enabling a skill) work again, and the sheet skill is exported as `@dxos/plugin-sheet/SheetSkill`.
+- f3b7b73: Code mode runs the Effect dialect, with its real ECHO bindings, in a Cloudflare Worker Loader isolate, and MCP's `runScript` runs that dialect too.
+  
+  - `WorkerSandboxWorkerd` is a `WorkerSandbox` spawner for a Worker Loader isolate, as `WorkerSandboxBrowser` is for a Web Worker: a deployment bundles `@dxos/agent-code-mode/workerd-worker-entry` and hands it to `WorkerSandboxWorkerd.spawn`. The isolate's ECHO services are limited to its own space (`WorkerHandle.limit`). `WorkerSandbox.Options` gains `refresh` and `workingSet` for services that, like EDGE's, can neither report nor wait for heads, and its `echo` is passed the space it serves.
+  - `Operation.hiddenInCodeMode` (`HiddenInCodeModeAnnotation`, read with `isHiddenInCodeMode`) hides an operation from the dialects that hold the database (`Dialect.database`: the Effect dialect, and MCP scripts) while the plain dialect and tool callers still see it; plugin-space and plugin-markdown hide the operations the database API does entirely. `EFFECT_API` exports the Effect dialect's API reference.
+  - MCP `runScript` scripts are written against the DXOS API (`Database.query(Filter.type(...)).run`, `Obj.update`, `Database.add`, `print`, `DOCS`) on the space `spaceId` names. `yield* Operation.invoke(yield* Database.resolve(key), input)` runs an operation as `invokeOperation` does, through the skill gate with the script's `skillTokens`.
+  
+  Breaking for `@dxos/mcp-server`: `invoke(key, input?, { spaceId }?)` and runScript's other verbs are gone; an operation's failure fails the program rather than being a `ToolFailure`; `spaceId` is required. `ScriptOptions` takes a code mode `Sandbox` or a `runner` (`Operation.ScriptRunner`) that the request is handed to. `inProcessScriptSandbox`, `isolateScriptSandbox`, `scriptIsolateModule`, `SCRIPT_EFFECT_MODULE`, `scriptRunner`, `scriptDispatch`, `scriptCallOutcome`, `ScriptCall` and `ScriptOutcome` are removed.
+- b3a4549: `dx eval` and the MCP server's `runScript` now run a program the way a Composer agent's `eval` call runs: as a script process spawned through the host's process manager, and in the CLI on a worker thread with its own ECHO client, so a program that outruns its timeout is stopped. `dx eval` also reaches the operations and skills of the plugins enabled in the profile, not only the CLI's built-in set, and binds the service broker to the space it opens, so a program reaches space-scoped services that read the space's credentials. Breaking: `evaluate` needs `Process.ManagerService` in its `runtime`, and `McpServer`'s `script: { sandbox }` option also takes `processes`. `WorkerSandbox.echoServices` builds the worker's services from a client's rpc surface. A script that ran and failed is logged at info level instead of error, since the failure is the program's answer.
+  
+  Services can now be discovered through the `ServiceBroker`. A contract may declare `metadata`, a record of schemas like its methods and properties, and several providers can then serve it at once, each declared with `Service.provide(contract, { id, metadata, … })`. `ServiceBroker.query(contract, filter?)` returns every provider the broker reaches, in its own host and over rpc, as a list of `Service.Instance`: each carries the provider's typed metadata and, yielded, gives its client. The filter is an ECHO `Filter` over the metadata, so it is data a broker can forward. `ServiceBroker.get(contract)` picks the first provider when there are several. Code that holds no contract uses `ServiceBroker.list`, and `ServiceBroker.query(key, filter?)`, whose instances call each method by name with plain JSON. `ServiceInfo` gains `contract` and `metadata`. plugin-finance uses it: `GetPriceHistory` now asks the `PriceSource` services whose metadata names the instrument's asset class, and plugin-yahoo provides one instead of handling the operation.
+  
+  Catalogs too large to list are `ServiceRegistry`s, which plugins contribute through `Capabilities.ServiceRegistry` (`AppCapability.serviceRegistry`). Every broker now has `search({ text, key, filter, limit })`, answering `{ services, errors }`: the app's broker asks its own services and every contributed registry in parallel, reports a registry that fails instead of failing the search, and resolves a registry's listing under the caller's space, so `ServiceBroker.query(key)` finds and calls a listing a search returned. `ServiceBroker.fromRegistries` builds such a broker. The new plugin-apis-guru, plugin-modelcontextprotocol and plugin-apify cover the APIs.guru directory, the official MCP registry and the Apify Store, which bills runs to the Apify token stored in the space. Code mode's worker sandbox reaches `list`, `search`, `query` and the found services through the process's broker.
+  
+  plugin-studio adds a second discoverable contract, `VideoGenerator`, whose metadata states a price per second, and two operations on it: `listVideoGenerators` lists the generators the broker reaches, cheapest first, and `generateClip` makes one clip with a generator whose listed price fits a budget, reporting what is left. The new plugin-cloudflare-ai provides the contract once per text-to-video model in Cloudflare's AI catalog, billed to the account connected through plugin-cloudflare.
+  
+  Spend on services is recorded and capped as an aspect, without changing any type. Every call a process makes through its broker to a priced service writes a `Trace.ServiceCall` to the space's trace, billed to the tool call that made it and to the operations that call started; a provider can state what a call cost with `Budget.reportCost`, as plugin-apify does from the run's usage. `Budget` reads spend from those records and a cap from the `org.dxos.annotation.budget` annotation on any object, such as a chat or a task. The new plugin-budget shows both through three new surface roles that hosts render where they have room: `AppSurface.PromptAspect` (a budget strip by the prompt), `AppSurface.ItemAspect` (spend on a task row) and `AppSurface.ToolCallAspect` (the cost of a tool row, and the total in a run's header). plugin-registry adds a Services page to space settings that shows the space's registries and searches them.
+- c9e6cdc: Skills gain `resources`, named documents read on demand. Code mode's reference docs are now the resources of a Code mode skill that every Effect-dialect turn states; there, a program finds documentation with `yield* search(words)`, a full-text query over skills, their resources, operations and types that ranks what the query names first, and reads it with `yield* read(skill, resource?)`. `EFFECT_API` is replaced by `CodeModeSkill.API`. Ref traversal follows a map of refs, and a plugin's bundled spec is linked as the `spec` resource of its skills. Code mode has `Feed` in scope, and its docs cover feeds and foreign keys. An operation whose fields are all optional is handed `{}` when invoked with no input, and a routine whose runnable is a Script runs from "Run now".
+
+### Patch Changes
+
+- b1e0afd: Code mode shows `console.log`, `info`, `warn`, `error`, `debug` and `dir` output to the model, in the same output as `print`, in every sandbox, and an `eval` that printed and returned nothing now says it ran instead of returning `null` or an empty result. The plain dialect's `describe()` also takes an object's id or an operation's output, such as `{ object }`, and describes the stored object it names.
+- 1ae3f18: Past `maxTurns` (still unset by default), code mode gives the model calls without tools to write its answer, instead of ending the request on a fixed notice. The Skill Manager's `queryTypes` lists the skills that manage a type (`skills`), and the projects skill tells the model to use it, so a model creates a project with `projects-create` instead of building it by hand. A hook can now run on `failed-request`, when a turn fails with an error; plugin-agent uses it to tell a channel conversation that its request failed before it replied, instead of leaving it silent.
+- 79f5961: On EDGE, `search` now sees which skills the conversation has enabled: it declares `Agent.Service` and `Process.ManagerService`, which a host gives an operation only when it declares them. A Discord channel's chat, which binds the Discord skill, therefore finds `discord.sendDirectMessage` as enabled. A search hit for an operation hidden in code mode (`Operation.hiddenInCodeMode`, such as `space.updateObject`) is marked, and the Effect dialect's `search` leaves it out, since `Database.resolve` cannot find it there. The Discord skill's description says to link an object by `space.getObjectLink`'s Composer URL, since an `echo://` reference does not open in Discord.
+- 0748726: A portfolio summary lists the positions of every account, with stored lots or not, and states `invested`, `cash` and each holding's value in base currency; `MergePortfolio` and `MergeInstruments` fold a portfolio or a duplicate instrument into another, and an instrument is found by symbol when no key matches. The portfolio chart no longer dips when only the sending broker recorded an in-kind transfer. `file.read` takes `offset` and `length` and reports the range served and the total. `convertToPipeline` turns a routine that runs a script into a pipeline, the Pipeline skill carries the script format, and a pipeline test returns its stage counts. A Bitcoin account can hold an extended public key (xpub, ypub, zpub), whose used addresses the sync derives, and adding an existing Bitcoin or Ethereum account schedules its daily sync. `removeObjects` reports the children removed with a parent, and code mode can read an object an operation has just removed.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [96ee92a]
+- Updated dependencies [0849479]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [79f5961]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [2a3c74c]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/agent-runtime@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

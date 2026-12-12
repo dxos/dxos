@@ -1,5 +1,52 @@
 # @dxos/react-ui-canvas
 
+## 0.18.0
+
+### Minor Changes
+
+- bb40afe: A shape dragged onto a hull joins it, and one dragged out past its border leaves it; on a lattice a shape dropped onto a taken cell lands on the nearest free cell and the border grows round it. The 2D editor adds Add to hull and Remove from hull commands, and a shape stays selected when it joins a hull. Links keep their lattice routes for the whole of a move, stretched to the shapes in flight, and a drag held near the canvas's edge pans the canvas. The DSL tab prints shapes drawn by hand (`adoptDrawn`), so a new drawing is no longer empty there, and Rebuild replaces them rather than adding copies; its toolbar follows the drawing's attention instead of staying dimmed, and Rebuild is offered before any edit.
+- ceb9448: A shape's ports stand on the grid's lines, where they stood at even fractions of each side: a whole number of half major cells apart about the side's middle, on whole lines where they can be and half lines otherwise, by the gap nearest the side's length over their count (`portPitch`). Breaking: `sidePorts` takes the frame's size, `nodePorts`, `latticeEnds` and `toDiagramObjects` take the drawing's grid, and `defaultPorts` is removed.
+- c346f6a: The canvas tool rail splits its create tools into Shapes, Links, Draw and Content groups, each folding into a flyout of its own when the rail runs out of room; the Shapes flyout is a grid of icons, a kind that names one of these groups joins it, and the drawn spline is now called Smooth line. A 2D drawing can be copied to the clipboard as a PNG (Copy as image, on the actions bar), the selection or the whole view when nothing is selected, cropped to the drawing and ready to paste into a chat. A shape dragged in from the rail no longer shows a pink fill while it is placed. `viewWorld` (`@dxos/react-ui-canvas`) draws a view as the diagram renderer's world objects, shared by the SVG export and the copy: outlined shapes (clouds, polygons, polylines, hulls) as their outlines and group instances as their parts. `toSvgFile` (`@dxos/diagram`) takes `crop` to frame the drawing alone rather than from the origin. On the lattice, a batch no longer places a shape on the cell a locked shape in it is given, dynamic placement no longer pins shapes the change did not move, and a move with no mode to place it keeps to the grid.
+
+### Patch Changes
+
+- f75abf8: The move gizmo on a solid built from others, such as an extrusion or a join, stands at the solid's middle. It stood at the world's origin, where a solid's triangles are placed, which is often on another body.
+- 7ee0859: On a lattice, a dragged hull's shapes land on whole cells and the hull is fitted round them; they used to land wherever the drag left them, off the cells and out of line with the hull. A drag of several shapes may now move one into the cell another leaves, as a move always could. A shape dragged on the lattice follows the pointer and is held only by the cell it will land on, not by the grid.
+- 3b9147d: Two fixes to the 3D Extrude drag. The face now stays under the pointer: its distance is where the pointer's ray meets the face's normal, where it was the drag's length scaled at the press, which ran ahead of the pointer as the face came towards a perspective camera. And a selected solid no longer flickers while a drag reshapes it, as an extrusion's preview does after an undo: the renderer puts its new triangles into the mesh it has, where it made a new mesh each move and lost the outline for a frame.
+- dd603d7: A drawing whose views place one another on many paths, such as views on the last level that place the first ones again, no longer hangs. The views tree is built breadth-first and stops expanding after `MAX_VIEW_TREE_ROWS` rows, so the levels nearest the root are always complete, and `layoutTree` in `@dxos/scene` walks each layout once while still reporting every cycle.
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [695e9c0]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [39790f7]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b930857]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [d3c40db]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/animation@0.18.0
+  - @dxos/react-ui-animation@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
