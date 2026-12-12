@@ -6,10 +6,6 @@ import { describe, test } from 'vitest';
 
 import { localParser, parseTextLocal } from './parse-local.ts';
 
-/** Each token as `text/UPOS`, sentence by sentence. */
-const tags = (text: string) =>
-  parseTextLocal(text).sentences.map(({ tokens }) => tokens.map(({ text, upos }) => `${text}/${upos}`).join(' '));
-
 describe('parseTextLocal', () => {
   test('a greeting is an interjection, not a name', ({ expect }) => {
     expect(tags('Hello. Hello everyone.')).toEqual(['Hello/INTJ ./PUNCT', 'Hello/INTJ everyone/PRON ./PUNCT']);
@@ -41,3 +37,7 @@ describe('parseTextLocal', () => {
     expect(await localParser('Hello Omar.')).toEqual(parseTextLocal('Hello Omar.'));
   });
 });
+
+/** Each token as `text/UPOS`, sentence by sentence. */
+const tags = (text: string) =>
+  parseTextLocal(text).sentences.map(({ tokens }) => tokens.map(({ text, upos }) => `${text}/${upos}`).join(' '));
