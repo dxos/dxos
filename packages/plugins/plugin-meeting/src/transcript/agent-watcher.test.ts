@@ -387,6 +387,47 @@ describe('AgentStatus', () => {
   );
 
   it.effect(
+    'applies a missed reply before a recent one, so each settles the turn it answers',
+    Effect.fnUntraced(function* (_) {
+      const { meeting, feed } = yield* makeMeeting;
+      const tracker = new AgentStatusTracker({ onChange: () => {} });
+      tracker.select(meeting.id);
+      const now = Date.now();
+      const sources = [handOffPrompt('Kai, what time is it?'), handOffPrompt('Kai, and the date?')];
+      for (const source of sources) {
+        tracker.handOff(meeting.id, promptEvent(new Date(now - 90_000).toISOString(), source));
+      }
+      const [first] = Option.getOrThrow(
+        Annotation.getDictionary(sources[0].annotations, Addressing.PromptSourceAnnotation),
+      ).lines;
+      const agentLine = (text: string, created: string, replyTo?: string) =>
+        Obj.make(Message.Message, {
+          created,
+          sender: { name: 'Kai' },
+          blocks: [{ _tag: 'transcript', started: created, text }],
+          properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
+        });
+      // The answer to the first turn was written a minute ago, unwatched; the one naming no line just now.
+      yield* Feed.append(feed, [
+        agentLine('It is ten.', new Date(now - 60_000).toISOString(), first),
+        agentLine('The eleventh.', new Date(now).toISOString()),
+      ]);
+      yield* Database.flush();
+
+      const watcher = new AgentWatcher({
+        onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
+        onReply: (target, message) => tracker.reply(target.id, message),
+        onMissedReplies: (target, messages) => tracker.settle(target.id, messages),
+        now: () => now,
+      });
+      watcher.setMeetings([meeting]);
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('listening'));
+      tracker.reset();
+      watcher.dispose();
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'settles a turn whose reply, naming no line, was written while the meeting was unwatched, and only once',
     Effect.fnUntraced(function* (_) {
       const { meeting } = yield* makeMeeting;

@@ -94,15 +94,20 @@ export class AgentWatcher {
         const result = db.query(Query.select(Filter.type(Message.Message)).from(feed));
         return result.subscribe(
           () => {
-            for (const message of AgentActivity.selectReplies(result.results, options)) {
-              this.#seen.add(message.id);
-              this.#onReply?.(meeting, message);
-            }
-            // Marked seen, so each reply settles a turn once, whether it was announced or missed.
-            const missed = AgentActivity.selectReplies(result.results, { since: -Infinity, seen: this.#seen });
+            const announced = AgentActivity.selectReplies(result.results, options);
+            const fresh = new Set(announced.map(({ id }) => id));
+            // The missed replies are older than the announced ones and settle first, so replies apply in the order
+            // written; each is marked seen, so it settles a turn once.
+            const missed = AgentActivity.selectReplies(result.results, { since: -Infinity, seen: this.#seen }).filter(
+              ({ id }) => !fresh.has(id),
+            );
             missed.forEach((message) => this.#seen.add(message.id));
             if (missed.length > 0) {
               this.#onMissedReplies?.(meeting, missed);
+            }
+            for (const message of announced) {
+              this.#seen.add(message.id);
+              this.#onReply?.(meeting, message);
             }
           },
           { fire: true },
