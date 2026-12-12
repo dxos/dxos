@@ -29,8 +29,15 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
 import { Message, Organization, Person } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
-import { createDecorators, storyParameters } from '../../testing/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
+import {
+  EdgeFrame,
+  createDecorators,
+  edgeConfig,
+  provisionEdgeAgent,
+  runTriggersOnEdge,
+  storyParameters,
+} from '../../testing/index.ts';
 
 const TIMEOUT = { timeout: 60_000 };
 
@@ -66,10 +73,12 @@ type Seeded = { sheet: Sheet.Sheet; script?: Script.Script; routine?: Routine.Ro
 type SeedOptions = {
   /** Whether the pipeline exists already, built and not yet deployed, or is left for the agent to build. */
   readonly pipeline?: boolean;
+  /** Whether the pipeline's trigger runs on EDGE rather than in this page. */
+  readonly remote?: boolean;
 };
 
 /** The support mailbox and the sheet, and (when asked) the pipeline as the agent would leave it before a test. */
-const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Promise<Seeded> => {
+const seedSpace = async (db: Database.Database, { pipeline, remote }: SeedOptions): Promise<Seeded> => {
   const { mailbox } = await seed(db);
   const sheet = db.add(Sheet.make({ name: PipelineSkill.COUNT_EMAILS_SHEET }));
   if (!pipeline) {
@@ -81,6 +90,7 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
     runnable: Ref.make(script),
     spec: Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE }),
     enabled: false,
+    ...(remote ? { remote } : {}),
   });
   const routine = db.add(
     Routine.make({
@@ -95,8 +105,20 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
   return { sheet, script, routine };
 };
 
-const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleContainer.Layout, skills?: string[]) =>
-  createDecorators({
+type DecoratorOptions = SeedOptions & {
+  /** Whether the agent's turns run in code mode. */
+  readonly codeMode?: boolean;
+};
+
+/** A `remote` story boots against the EDGE `StoryEdge.Toolbar` chose, read when the harness boots. */
+const decorators = (
+  { codeMode, ...options }: DecoratorOptions,
+  layout: (seeded: Seeded) => ModuleContainer.Layout,
+  skills?: string[],
+) =>
+  createDecorators(() => ({
+    config: options.remote ? edgeConfig() : undefined,
+    codeMode,
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -118,7 +140,13 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
       SheetPlugin.make(),
       ModuleSurfacesPlugin.make('org.dxos.stories.support.modules', supportSurfaces),
     ],
-    onInit: async ({ space }) => layout(await seedSpace(space.db, options)),
+    onInit: async ({ client, space }) => {
+      if (options.remote) {
+        await provisionEdgeAgent(client);
+        runTriggersOnEdge(space.db);
+      }
+      return layout(await seedSpace(space.db, options));
+    },
     onChatCreated: async ({ db, binder }) => {
       const objects = [
         ...(await db.query(Filter.type(Mailbox.Mailbox)).run()),
@@ -127,32 +155,72 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
       await binder.bind({ objects: objects.map((object) => Ref.make(object)) });
     },
     skills,
-  });
+  }));
+
+const AGENT_SKILLS = [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY];
+
+/** What {@link AgentEdge} offers above its prompt: the request that has the agent build the pipeline. */
+const BUILD_REQUEST =
+  'Build a pipeline that counts the support mail from each company into the Email counts sheet, skipping personal addresses.';
+
+/** {@link Default}'s two requests: a pipeline per sender, then the change to per company. */
+const DEFAULT_REQUESTS = [
+  'Build a pipeline that counts the support mail from each sender into the Email counts sheet.',
+  'Group by company instead, and skip personal addresses.',
+];
+
+/** The chat, with `suggestions` offered one at a time above its prompt, beside the inbox, the sheet and the pipeline. */
+const agentLayout =
+  (suggestions: readonly string[] = []) =>
+  ({ sheet }: Seeded): ModuleContainer.Layout => [
+    [{ type: StoryRole.Chat, data: { suggestions } satisfies ChatModuleData }],
+    [SupportRole.Messages, Cell.article(sheet)],
+    [SupportRole.Routine],
+  ];
 
 /**
  * An inbox, an empty sheet and no pipeline, with the chat bound to both.
  *
- * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each sender into
- *    the Email counts sheet." The agent creates the pipeline, writes its script and tests it over the mail so far:
- *    the pipeline's article shows it tested, with each stage's counts, and the sheet fills.
- * 2. Ask for a change: "Group by company instead, and skip personal addresses." The agent rewrites the script and
- *    tests again: the stages, their counts and the sheet change.
+ * 1. Send a few messages, then pick the suggestion above the prompt (a pipeline per sender): the agent creates the
+ *    pipeline, writes its script and tests it over the mail so far, the pipeline's article shows it tested, with each
+ *    stage's counts, and the sheet fills.
+ * 2. Pick the next suggestion (group by company, skip personal addresses): the agent rewrites the script and tests
+ *    again, and the stages, their counts and the sheet change.
  * 3. Click Enable in the pipeline's toolbar: it reads live.
  * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
  */
 export const Default: Story = {
-  decorators: decorators(
-    {},
-    ({ sheet }) => [
-      [StoryRole.Chat],
-      [SupportRole.Messages, Cell.article(sheet)],
-      [SupportRole.Routine, SupportRole.Script],
-    ],
-    [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY],
-  ),
+  decorators: decorators({}, agentLayout(DEFAULT_REQUESTS), AGENT_SKILLS),
   args: {
     columns: 'minmax(20rem,28rem)_1fr_1fr',
   },
+};
+
+/** Places a story under the toolbar that picks its EDGE. */
+const renderEdge: Story['render'] = (args) => (
+  <EdgeFrame>
+    <SupportProvider pipeline={false}>
+      <ModuleContainer.Root {...args} />
+    </SupportProvider>
+  </EdgeFrame>
+);
+
+/**
+ * {@link Default} on EDGE, in code mode: the agent writes programs against the workspace, run in a worker sandbox, to
+ * build and test the pipeline here, and every trigger in the space is remote, so once enabled the pipeline runs on EDGE.
+ * The toolbar picks the EDGE (local, `pnpm stack start` in dxos/edge on :8787, unless changed), whose ai-service serves
+ * the model. Live, so excluded from CI.
+ *
+ * 1. Send a few messages, then pick the suggestion above the prompt (or ask the same in your own words): the agent creates
+ *    the pipeline, writes its script and tests it.
+ * 2. Click Enable in the pipeline's toolbar, then send more messages: EDGE runs the script on each, and the sheet and the
+ *    pipeline's counters follow.
+ */
+export const AgentEdge: Story = {
+  render: renderEdge,
+  decorators: decorators({ remote: true, codeMode: true }, agentLayout([BUILD_REQUEST]), AGENT_SKILLS),
+  args: Default.args,
+  tags: ['!test'],
 };
 
 /** The pipeline as the agent leaves it before a run: run by hand from its toolbar, then enabled, with no model. */
@@ -160,7 +228,6 @@ export const Flow: Story = {
   decorators: decorators({ pipeline: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
     [SupportRole.Routine],
-    [SupportRole.Script],
   ]),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
@@ -214,12 +281,32 @@ export const Flow: Story = {
       await waitFor(() => expect(outputs()).toBe(5), TIMEOUT);
     });
 
-    await step('Reset sends it back over its feed from the beginning', async () => {
+    await step('Reset sends it back over its feed from the beginning, and the counts start over', async () => {
       const before = runs();
       await userEvent.click(await toolbarControl('routine.toolbar.reset'));
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
       await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
-      await waitFor(() => expect(outputs()).toBe(8), TIMEOUT);
+      // Outputs count from the run that read the feed from its start, which committed all three.
+      await waitFor(() => expect(outputs()).toBe(3), TIMEOUT);
     });
   },
+};
+
+/**
+ * {@link Flow} on the EDGE the toolbar picks (local, on :8787, unless changed): the trigger is remote, so
+ * once enabled each run happens on EDGE, through the identity's agent, and its writes replicate back to the sheet.
+ * Live, so excluded from CI.
+ *
+ * 1. Click Run: the pipeline runs here, by hand, over the mail so far.
+ * 2. Click Enable, then send more messages: EDGE runs the pipeline on each, and the sheet follows.
+ * 3. Edit the script and send another message: the next run on EDGE uses the edit.
+ * 4. Click Reset: EDGE reads the feed again from the start.
+ */
+export const Edge: Story = {
+  render: renderEdge,
+  decorators: decorators({ pipeline: true, remote: true }, ({ sheet }) => [
+    [SupportRole.Messages, Cell.article(sheet)],
+    [SupportRole.Routine],
+  ]),
+  tags: ['!test'],
 };

@@ -105,6 +105,16 @@ export const operationHandler: Maker<typeof Capabilities.OperationHandler> = Cap
 );
 
 /**
+ * Module maker contributing a {@link Capabilities.DurableOperation}. Only EDGE hosts a contributed process, so the
+ * module loads in `workerd` alone.
+ */
+export const durableOperation: Maker<typeof Capabilities.DurableOperation> = Capability$.moduleMaker(
+  'DurableOperation',
+  Capabilities.DurableOperation,
+  { activatesOn: ActivationEvents.Startup, environments: ['workerd'] },
+);
+
+/**
  * Module maker contributing a {@link Capabilities.ServiceProvider}.
  *
  * The process manager builds its service stack from the providers present at boot and adds any
@@ -115,6 +125,16 @@ export const operationHandler: Maker<typeof Capabilities.OperationHandler> = Cap
 export const serviceProvider: Maker<typeof Capabilities.ServiceProvider> = Capability$.moduleMaker(
   'ServiceProvider',
   Capabilities.ServiceProvider,
+  { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
+);
+
+/**
+ * Module maker contributing a {@link Capabilities.ServiceRegistry}: a searchable catalog of services, such as an
+ * API marketplace. Gated on the startup pass like service providers, so a search during boot finds it.
+ */
+export const serviceRegistry: Maker<typeof Capabilities.ServiceRegistry> = Capability$.moduleMaker(
+  'ServiceRegistry',
+  Capabilities.ServiceRegistry,
   { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
 );
 

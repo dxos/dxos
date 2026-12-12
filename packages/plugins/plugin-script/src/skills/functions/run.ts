@@ -19,7 +19,9 @@ export default RunScript.pipe(
         meta: { key: DXN.make('org.dxos.operation.script.run'), ...(name !== undefined ? { name } : {}) },
         source: Operation.scriptRef(script),
       });
-      return yield* runOnce(operation, input, { spaceId });
+      // The stages stay out of the answer: RunScript's caller reads a script's output, and only a pipeline's test reads its stages.
+      const { stages: _, ...result } = yield* runOnce(operation, input, { spaceId });
+      return result;
     }),
   ),
 );

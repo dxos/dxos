@@ -479,9 +479,6 @@ export interface DurableDefinition<_Input, _Output, _Requirements = never, _Rpcs
   /** Schemas to register with the process's database; see {@link DurableProps.types}. */
   readonly types?: readonly Type.AnyEntity[];
 
-  /** See {@link DurableProps.resumable}. */
-  readonly resumable?: boolean;
-
   // Runtime RPC group, stored as `any`. `RpcGroup`/`RpcClient` are invariant in their type
   // argument (and `DurableHandler.rpcHandlers` is contravariant in it), so referencing `_Rpcs` in the
   // structural fields would block `Durable<…, never>` from being assignable to `Durable.Any`.
@@ -600,12 +597,6 @@ export interface DurableProps {
    * rather than a missing schema.
    */
   readonly types?: readonly Type.AnyEntity[];
-
-  /**
-   * False when a process interrupted by a restart could only fail on resuming. Such a process is kept in
-   * memory rather than persisted, unless a persisted parent waits on it. Defaults to true.
-   */
-  readonly resumable?: boolean;
 }
 
 /**
@@ -1070,6 +1061,13 @@ export const Operation = Schema$.Union([Type.getSchema(PersistentOperation), Typ
  */
 export const SCRIPT_OBJECT_KEY = DXN.make('org.dxos.operation.script.run');
 
+/**
+ * Wall-clock bound on one run of a `Script` object, in milliseconds. A trigger or routine runs it unattended over
+ * whatever arrived since the last run (a page of mail can take a model call per message), and a pipeline saves its
+ * progress per page, so the runtime's default bound for a quick run would end the run before its first page saved.
+ */
+export const SCRIPT_OBJECT_TIMEOUT = 10 * 60_000;
+
 /** Whether `value` is an ECHO-storable operation, as {@link Operation} decodes it. */
 export const isStored = (value: unknown): value is PersistentOperation | Script.Script =>
   Obj.instanceOf(PersistentOperation, value) || Obj.instanceOf(Script.Script, value);
@@ -1083,6 +1081,7 @@ export const toDefinition = (operation: Operation): Definition.Any => {
     return makeScript({
       meta: { key: SCRIPT_OBJECT_KEY, name: operation.name },
       source: scriptRef(Ref.make(operation)),
+      timeout: SCRIPT_OBJECT_TIMEOUT,
     });
   }
   if (Obj.instanceOf(PersistentOperation, operation)) {

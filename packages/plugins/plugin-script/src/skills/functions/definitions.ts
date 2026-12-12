@@ -31,7 +31,8 @@ const FUNCTION_FORMAT = trim`
   import * as Effect from 'effect/Effect';
   import * as Schema from 'effect/Schema';
 
-  import { Operation } from '@dxos/compute';
+  import * as Operation from '@dxos/compute/Operation';
+  import { DXN } from '@dxos/echo';
 
   const MyFunction = Operation.make({
     meta: {
@@ -72,17 +73,17 @@ const AVAILABLE_PACKAGES = trim`
 
   DXOS SDK:
   - \`@dxos/echo\` — Reactive local-first database: query, filter, and mutate ECHO objects in spaces.
-  - \`@dxos/functions\` — Edge function framework: triggers, queues, and function definitions.
+  - \`@dxos/compute\` — Define and handle typed operations with input/output schemas (\`@dxos/compute/Operation\`).
   - \`@dxos/ai\` — AI/LLM integration via AiService (access models like Claude, GPT).
+  - \`@dxos/pipeline\` — Stream items through named stages.
   - \`@dxos/schema\` — Schema utilities and built-in DXOS types.
   - \`@dxos/types\` — DXOS type definitions.
-  - \`@dxos/operation\` — Define and handle typed operations with input/output schemas.
   - \`@dxos/util\` — General utility functions.
   - \`@dxos/log\` — Structured logging.
 
   Effect-TS (functional programming toolkit):
-  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Either, Match, etc.
-  - \`@effect/platform\` — HTTP client (\`HttpClient\`), platform abstractions for making typed API requests.
+  - \`effect\` — Core effect system with sub-modules: Effect, Schema, Stream, Schedule, Array, Record, Option, Result, Match, etc.
+  - \`effect/http\` — HTTP client (\`effect/http/HttpClient\`, \`effect/http/FetchHttpClient\`) for making typed API requests.
 
   Data format parsing & querying:
   - \`jsonata\` — Powerful query and transformation expressions for JSON data (filter, sort, group, aggregate, reshape).
@@ -106,9 +107,10 @@ const AVAILABLE_PACKAGES = trim`
 
 /**
  * How a script that runs in Composer is written. Kept beside the operations that write and run it, since this text is
- * what the model codes against.
+ * what the model codes against. WriteScript's description and the Pipeline skill's `script-format.md` resource are
+ * both this one text.
  */
-const SCRIPT_FORMAT = [
+export const SCRIPT_FORMAT = [
   trim`
   A script is a TypeScript module that defines one operation and \`export default\`s it with its handler.
   It runs in Composer, in the user's own space, when the user clicks "Run once" (or when you call RunScript).
@@ -139,12 +141,38 @@ const SCRIPT_FORMAT = [
 
   A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
   each new item. Unless the user asks for something else, write it in this shape:
-  1. Read the feed with \`Feed.query(feed, filter).run\`.
+  1. Read only the new items. Declare the operation's input as
+     \`Source.Input.mapFields((fields) => ({ ...fields, cursor: Schema.optional(Ref.Ref(Cursor.Cursor)) }))\`
+     (\`Source\` from @dxos/pipeline, \`Cursor\` from @dxos/link), and list \`Cursor.Cursor\` in the operation's \`types\`. The handler's \`cursor\` input is this pipeline's own position, which
+     the routine passes to every run; the routine's trigger only decides when the script runs, not what it reads.
+     Load it (\`const position = cursor ? yield* Database.load(cursor) : undefined\`) and query the items past it, in
+     feed order: \`Filter.feedCursor({ begin: Feed.Cursor.make(position.max) })\` when \`position?.max\` is set, else
+     \`Filter.feedCursor()\`, combined with the type filter in \`Feed.query(feed, Query.select(Filter.and(range, filter))).run\`.
+     A run by hand has no cursor: it reads the whole feed and advances nothing.
+     Per-item work (a contact, a task, a summary, any model call) MUST read past the Cursor this way. Read the whole
+     feed with \`Feed.query(feed, filter).run\` only to recompute an aggregate that each run rewrites (a count in a
+     sheet; it still advances the Cursor to the last item it read, after the write), or for context a stage looks up without a model call (who the user corresponds with, a thread's earlier
+     messages).
   2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
-     drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
+     then \`Stream.grouped(PAGE)\`, drained by \`Pipeline.run({ name, sink })\`, rather than a hand-written loop. The sink
+     takes a page: it advances the position past the page's last item with
+     \`Cursor.advance(position, Feed.getCursor(page[page.length - 1]))\`, after the page's work is saved, so a run that
+     fails keeps the pages it finished. On failure record it with \`Cursor.recordError(position, message)\` in
+     \`Effect.onError\`; after the stream, advance once more to the last item read, since a stage may have dropped it.
+     Never loop over the whole feed, and never read past a Cursor without advancing it.
   3. Make a second run give the same result: replace what the last run wrote, or skip what it already did (a task
      already filed). Replace a sheet's table with one \`setRange\` call that also writes \`''\` over the rows the last run
      wrote and this one does not; clearing in a separate call first shows the sheet empty in between.
+  A good pipeline:
+  - has one named stage per step, and writes only in the sink or in a stage that ends with \`Stage.created()\`;
+  - skips what an earlier run did before any model call, never after it;
+  - calls the model at most once per new item, or once per batch (\`Stage.batch\`) where the prompt can take several;
+  - uses the ready-made stages before writing its own. For mail, \`InboxStage\` from @dxos/pipeline-email saves
+    contacts and organizations (\`InboxStage.contacts\`), summarizes conversations (\`InboxStage.summaries\`) and files
+    tasks (\`InboxStage.tasks\`), each skipping its own earlier work before calling the model;
+    \`InboxStage.correspondents\`, \`InboxStage.threads\` and \`InboxStage.summarizedMessages\` read the context they
+    need. Do not hand-write contact rules, \`buildContactGraph\` loops or task and summary prompts where these exist;
+  - is checked with TestPipeline, which shows each stage's counts.
   This script files a task for each message that asks a question:
   `,
   `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
@@ -171,11 +199,15 @@ const SCRIPT_FORMAT = [
   - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
     reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
+  - To ask the language model where no ready-made stage does (to draft a reply), declare \`AiService.AiService\` in \`services\`
+    beside \`Database.Service\`, as an operation does, and provide a model to \`LanguageModel.generateText\`
+    (\`import { AiService } from '@dxos/ai'\`, \`import * as LanguageModel from 'effect/ai/LanguageModel'\`):
+    \`const { text } = yield* LanguageModel.generateText({ prompt }).pipe(Effect.provide(AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(Layer.orDie)));\`
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
-    effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
-    effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
+    effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Cause,
+    effect/Console, effect/Layer, effect/ai/LanguageModel), @dxos/ai, @dxos/compute/Operation, @dxos/echo,
+    @dxos/extractor-lib, @dxos/keys, @dxos/link, @dxos/pipeline, @dxos/pipeline-email, @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`
@@ -187,7 +219,7 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. To change part of an existing script, pass \`edits\` instead of \`source\`: each replaces one exact passage, which must occur once. A script that works per item of a feed reads only the items past the routine's Cursor and advances it, never the whole feed. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
@@ -195,7 +227,19 @@ export const WriteScript = Operation.make({
       description:
         'The Script object to write into (the one open beside the chat, or one found by query). Omit it to create a new Script.',
     }),
-    source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
+    source: Schema.optional(Schema.String).annotate({
+      description: 'The complete TypeScript module. Give either this or `edits`.',
+    }),
+    edits: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          oldText: Schema.String.annotate({ description: 'The exact passage to replace; it must occur once.' }),
+          newText: Schema.String.annotate({ description: 'The text to put in its place; empty deletes it.' }),
+        }),
+      ),
+    ).annotate({
+      description: "Changes to the existing script's source, applied in order, instead of a whole new `source`.",
+    }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
   }),
   output: Schema.Struct({
@@ -262,7 +306,9 @@ export const CreatePipeline = Operation.make({
     description:
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
-      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask.',
+      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask. ' +
+      "The script reads the feed's items past the routine's Cursor and advances it; the trigger only decides when it runs. " +
+      'For a routine that already runs a script, call ConvertToPipeline instead, which keeps the routine and its script.',
     icon: 'ph--flow-arrow--regular',
   },
   input: Schema.Struct({
@@ -281,22 +327,73 @@ export const CreatePipeline = Operation.make({
   services: [Database.Service],
 });
 
+export const ConvertToPipeline = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.convertToPipeline'),
+    name: 'Convert to pipeline',
+    description:
+      'Turns a routine that already runs a Script into a pipeline, in place: the Routine, its Script, their ids, ' +
+      'everything stored under them (a chat) and the run history are kept. ' +
+      "The routine's trigger becomes a feed trigger, which keeps a cursor in the feed; it stays switched on or off as it was. " +
+      'Then rewrite the script as a pipeline of stages with WriteScript and check it with TestPipeline.',
+    icon: 'ph--flow-arrow--regular',
+  },
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The routine to convert; its action must be a Script.',
+    }),
+    source: Schema.optional(Ref.Ref(Obj.Unknown)).annotate({
+      description:
+        "The feed the pipeline reads, or an object that has one (a Mailbox). Omit it when the routine's trigger already watches the feed.",
+    }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({
+      description: 'URI of the pipeline (the same Routine). Pass it to TestPipeline.',
+    }),
+    script: Schema.String.annotate({ description: "URI of the pipeline's Script. Pass it to WriteScript." }),
+  }),
+  services: [Database.Service],
+});
+
+/** What one stage of a pipeline did over a run, as the agent reads it. */
+const StageCounts = Schema.Struct({
+  id: Schema.String.annotate({ description: "The stage's name; the sink is the last one." }),
+  kind: Schema.String.annotate({ description: 'What built the stage: map, filter, batch, window or sink.' }),
+  received: Schema.Number.annotate({ description: 'Items that reached the stage.' }),
+  passed: Schema.Number.annotate({ description: 'Items the stage passed on.' }),
+  created: Schema.optional(Schema.Number).annotate({
+    description: 'Artifacts the stage said it created with Stage.created; absent when it said none.',
+  }),
+});
+
 export const TestPipeline = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.runPipelineTest'),
     name: 'Test pipeline',
     description:
-      "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
-      "Returns what the script printed; each stage's counts go to the pipeline's page, where the user reads them. " +
-      'Have the script print what you need to judge the run (how many items it read and how many it wrote). When it fails, fix the source with WriteScript and test again.',
+      "Runs a pipeline's script once and records the run in the pipeline's history. A script that reads past the routine's Cursor reads the items past its own position: everything on the first test, and only what arrived since on the next. " +
+      "Returns what the script printed and each stage's counts, in pipeline order, which the user also reads on the pipeline's page. " +
+      'Judge the run by the stages: items that reached the sink with nothing created is what a second run of a pipeline that skips its own earlier work looks like, ' +
+      'while no stages at all means the script ran no pipeline. When it fails, fix the source with WriteScript and test again.',
     icon: 'ph--flask--regular',
   },
   input: Schema.Struct({
     routine: Ref.Ref(Routine.Routine).annotate({
       description: 'The pipeline: the Routine object CreatePipeline returned.',
     }),
+    fromStart: Schema.optional(Schema.Boolean).annotate({
+      description:
+        'Move the pipeline back to the start of its feed first, so the test reads every item again: use it to check a fix. ' +
+        'Stages that skip their own earlier work repeat only what saved nothing.',
+    }),
   }),
-  output: RunScript.output,
+  output: Schema.Struct({
+    ...RunResult.fields,
+    stages: Schema.Array(StageCounts).annotate({
+      description: 'What each stage of the run did, in pipeline order with the sink last; empty when no stage ran.',
+    }),
+  }),
   services: [Database.Service, Process.ManagerService],
 });
 
@@ -305,7 +402,8 @@ export const DeployPipeline = Operation.make({
     key: DXN.make('org.dxos.operation.script.deployPipeline'),
     name: 'Deploy pipeline',
     description:
-      'Deploys a pipeline, so its script runs by itself on every new item in its feed; or pauses a deployed one. ' +
+      'Switches a pipeline on, so its script runs by itself on every new item in its feed (on EDGE when its trigger is remote); or pauses one. ' +
+      'Nothing is published: each run reads the script as it is then, so an edit takes effect from the next run. ' +
       'Deploy only a pipeline whose last test passed, and only when the user asks.',
     icon: 'ph--rocket-launch--regular',
   },

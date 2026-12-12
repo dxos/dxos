@@ -10,23 +10,30 @@ import { DraftMessage } from '@dxos/types';
 
 import { InboxOperation, SystemTags } from '#types';
 
+import { createDraftMessage } from '../util/index.ts';
+
 const handler: Operation.WithHandler<typeof InboxOperation.DraftEmail> = InboxOperation.DraftEmail.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ subject, to, body, replyTo, mailbox: mailboxRef }) {
       const replyToMessage = !replyTo ? undefined : yield* Database.load(replyTo);
       const mailbox = yield* Database.load(mailboxRef);
-      const mailboxUri = Obj.getURI(mailbox);
 
+      // The same props the composer builds, so a reply joins its thread (`threadId`, `parentMessage`)
+      // and carries the threading headers send needs.
+      const props = createDraftMessage({
+        mode: replyToMessage ? 'reply' : 'compose',
+        message: replyToMessage,
+        subject,
+        body,
+        mailbox,
+      });
       const message = yield* Database.add(
         DraftMessage.make({
-          created: new Date().toISOString(),
-          sender: { name: 'Me' },
-          blocks: [{ _tag: 'text', text: body }],
+          ...props,
           properties: {
-            to,
-            subject,
-            inReplyTo: replyToMessage?.properties?.messageId,
-            mailbox: mailboxUri,
+            ...props.properties,
+            to: to || props.properties?.to,
+            subject: subject || props.properties?.subject,
           },
         }),
       );

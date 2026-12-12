@@ -145,6 +145,11 @@
       "source": "./src/types/Variant.ts",
       "types": "./dist/types/src/types/Variant.d.ts",
       "import": "./dist/lib/Variant.mjs"
+    },
+    "./VideoGenerator": {
+      "source": "./src/types/VideoGenerator.ts",
+      "types": "./dist/types/src/types/VideoGenerator.d.ts",
+      "import": "./dist/lib/VideoGenerator.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

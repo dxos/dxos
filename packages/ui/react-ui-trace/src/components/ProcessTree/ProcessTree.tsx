@@ -8,12 +8,24 @@ import * as Option from 'effect/Option';
 import React, { useCallback, useContext, useMemo, useRef } from 'react';
 
 import * as Process from '@dxos/compute/Process';
+import { useNow } from '@dxos/react-hooks';
 import { Tree, type TreeNode, type TreeSelectEvent, createStaticTreeModel } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import * as Util from '@dxos/react-ui/Util';
 import { Unit } from '@dxos/util';
+
+import { translationKey } from '../../translations.ts';
+import {
+  type ProcessRun,
+  type RunSummary,
+  type TracedProcessInfo,
+  getTracedProcessInfo,
+  isRemoteRuntime,
+  summarizeRun,
+} from './traced-processes.ts';
 
 const DEFAULT_DEPTH = 1;
 /** Nested subprocess rows (level > 1) only surface still-active processes. */
@@ -39,6 +51,13 @@ export type ProcessTreeProps = {
    * Must be referentially stable — `ProcessTree` is memoized on its props.
    */
   resolveLabel?: (process: Process.Process) => string | undefined;
+  /**
+   * Invocations of runs that span several, by pid (see `runsFromTrace`). A run's root invocations are drawn as
+   * one collapsed row with the invocations beneath it.
+   *
+   * Must be referentially stable — `ProcessTree` is memoized on its props.
+   */
+  runs?: ReadonlyMap<string, ProcessRun>;
   /** Pids drawn as selected; the tree is controlled, so a click reports through `onSelectedChange`. */
   selected?: readonly string[];
   /** The selection after a click: the clicked pid alone, or toggled among the others on a meta-click. */
@@ -51,13 +70,23 @@ type ProcessNode = {
   id: string;
   /** Absent on the synthetic root, which anchors the top-level processes and is never rendered. */
   process?: Process.Process;
+  /** A run of several invocations, which are its children. */
+  run?: RunNode;
   children: ProcessNode[];
+};
+
+type RunNode = RunSummary & {
+  /** The first invocation, which names the run and says where it ran. */
+  first: Process.Process;
+  pids: string[];
 };
 
 /** Synthetic root; the tree renders its children, never the root itself. */
 const ROOT_ID = 'processes';
 
 const NO_SELECTION: readonly string[] = [];
+
+const NO_RUNS: ReadonlyMap<string, ProcessRun> = new Map();
 
 /**
  * The agent's running processes as a tree, one row per process with its status glyph and metrics
@@ -71,6 +100,7 @@ export const ProcessTree = React.memo(
         processes,
         depth = DEFAULT_DEPTH,
         resolveLabel,
+        runs = NO_RUNS,
         selected = NO_SELECTION,
         onSelectedChange,
         onProcessTerminate,
@@ -83,18 +113,22 @@ export const ProcessTree = React.memo(
       // undone by the next one.
       const openRef = useRef(new Map<string, boolean>());
       const registry = useContext(RegistryContext);
-      const root = useMemo(() => buildProcessForest(processes, depth), [processes, depth]);
+      const root = useMemo(() => buildProcessForest(processes, depth, runs), [processes, depth, runs]);
 
       const model = useMemo(
         () =>
           createStaticTreeModel<ProcessNode>(root, {
             getChildren: (node) => node.children,
-            getProps: (node) => ({
-              label: (node.process && resolveLabel?.(node.process)) ?? node.process?.params.name ?? node.id,
-            }),
-            // Expanded by default, matching the flattened view this replaced.
-            isOpen: (_node, path) => openRef.current.get(path.join('/')) ?? true,
-            isCurrent: (node) => node.process !== undefined && selected.includes(node.process.pid),
+            getProps: (node) => {
+              const process = node.process ?? node.run?.first;
+              return { label: (process && resolveLabel?.(process)) ?? process?.params.name ?? node.id };
+            },
+            // Expanded by default, matching the flattened view this replaced; a run's invocations stay folded.
+            isOpen: (node, path) => openRef.current.get(path.join('/')) ?? node.run === undefined,
+            isCurrent: (node) =>
+              node.process !== undefined
+                ? selected.includes(node.process.pid)
+                : node.run !== undefined && node.run.pids.every((pid) => selected.includes(pid)),
           }),
         [root, resolveLabel, selected],
       );
@@ -112,13 +146,13 @@ export const ProcessTree = React.memo(
 
       const handleSelect = useCallback(
         ({ item, current, meta }: TreeSelectEvent<ProcessNode>) => {
-          if (!item.process) {
+          // Picking a run picks every invocation of it.
+          const pids = item.process ? [item.process.pid.toString()] : (item.run?.pids ?? []);
+          if (pids.length === 0) {
             return;
           }
-          const pid = item.process.pid.toString();
-          onSelectedChange?.(
-            !meta ? [pid] : current ? [...selected, pid] : selected.filter((candidate) => candidate !== pid),
-          );
+          const others = selected.filter((candidate) => !pids.includes(candidate));
+          onSelectedChange?.(!meta ? pids : current ? [...others, ...pids] : others);
         },
         [selected, onSelectedChange],
       );
@@ -148,29 +182,44 @@ export const ProcessTree = React.memo(
   ),
 );
 
-/** Disclosure, status glyph, label, then the elapsed time and the terminate control. */
-const COLUMNS = 'var(--dx-half-block-size) var(--dx-block-size) minmax(0, 1fr) min-content min-content';
+/** Disclosure, status glyph, label, then the origin marker, the elapsed time and the terminate control. */
+const COLUMNS = 'var(--dx-half-block-size) var(--dx-block-size) minmax(0, 1fr) min-content min-content min-content';
 
 type ProcessRowProps = {
   node: TreeNode<ProcessNode>;
   onProcessTerminate?: (process: Process.Process) => void;
 };
 
-/** One process: its status glyph (animated, coloured and tooltipped per state), elapsed time and terminate control. */
+/**
+ * One process: its status glyph (animated, coloured and tooltipped per state), where it runs when that is
+ * not this client, its elapsed time and terminate control.
+ */
 const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
+  const run = node.item?.run;
+  if (run) {
+    return <RunRow node={node} run={run} />;
+  }
   const process = node.item?.process;
+  const traced = process && getTracedProcessInfo(process);
   return (
     <Tree.Item node={node}>
       <Tree.ItemIndicator />
-      <Tree.ItemIcon>{process && <StatusIcon process={process} />}</Tree.ItemIcon>
+      <Tree.ItemIcon>{process && <StatusIcon state={process.state} lost={traced?.lost ?? false} />}</Tree.ItemIcon>
       <Tree.ItemText />
+      <span>{traced && <OriginMarker traced={traced} />}</span>
       <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
-        {process &&
-          [Process.State.FAILED, Process.State.SUCCEEDED].includes(process.state) &&
-          Unit.Duration(process.metrics.wallTime).toString()}
+        {process && (
+          <ProcessDuration
+            state={process.state}
+            startedAt={process.startedAt}
+            wallTime={process.metrics.wallTime}
+            lost={traced?.lost ?? false}
+          />
+        )}
       </span>
       <span>
-        {process && onProcessTerminate && process.state !== Process.State.TERMINATED && (
+        {/* A traced process has no live handle here to terminate. */}
+        {process && !traced && onProcessTerminate && process.state !== Process.State.TERMINATED && (
           <Button.Root
             icon='ph--x--regular'
             iconOnly
@@ -188,31 +237,90 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
   );
 };
 
-const StatusIcon = ({ process }: { process: Process.Process }) => (
-  <Tooltip.Trigger content={process.state.toString()}>
-    <Icon.Icon
-      size='md'
-      spin={process.state === Process.State.RUNNING}
-      valence={
-        process.state === Process.State.FAILED
-          ? 'error'
-          : process.state === Process.State.SUCCEEDED
-            ? 'success'
-            : undefined
-      }
-      icon={Match.value(process.state).pipe(
-        Match.when(Process.State.RUNNING, () => 'ph--spinner-gap--regular'),
-        Match.when(Process.State.SUCCEEDED, () => 'ph--check-circle--regular'),
-        Match.when(Process.State.FAILED, () => 'ph--warning--regular'),
-        Match.when(Process.State.HYBERNATING, () => 'ph--spinner--regular'),
-        Match.when(Process.State.IDLE, () => 'ph--moon-stars--regular'),
-        Match.when(Process.State.TERMINATING, () => 'ph--x-circle--regular'),
-        Match.when(Process.State.TERMINATED, () => 'ph--x-circle--regular'),
-        Match.orElse(() => 'ph--spinner-gap--regular'),
-      )}
-    />
-  </Tooltip.Trigger>
-);
+/** A run of several invocations: its state and time span across them, with the invocations folded beneath. */
+const RunRow = ({ node, run }: { node: TreeNode<ProcessNode>; run: RunNode }) => {
+  const traced = getTracedProcessInfo(run.first);
+  return (
+    <Tree.Item node={node}>
+      <Tree.ItemIndicator />
+      <Tree.ItemIcon>
+        <StatusIcon state={run.state} lost={false} />
+      </Tree.ItemIcon>
+      <Tree.ItemText />
+      <span>{traced && <OriginMarker traced={traced} />}</span>
+      <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
+        <ProcessDuration
+          state={run.state}
+          startedAt={run.startedAt}
+          wallTime={(run.completedAt ?? run.startedAt) - run.startedAt}
+          lost={false}
+        />
+      </span>
+      <span />
+    </Tree.Item>
+  );
+};
+
+type ProcessDurationProps = Pick<Process.Process, 'state' | 'startedAt'> & { wallTime: number; lost: boolean };
+
+/**
+ * How long the process has run: counting up each second while RUNNING, its wall time once it has ended, and
+ * for a lost one how long it ran before it went silent.
+ */
+const ProcessDuration = ({ state, startedAt, wallTime, lost }: ProcessDurationProps) => {
+  const running = state === Process.State.RUNNING;
+  const now = useNow(running);
+  if (running) {
+    // Whole seconds: a value that ticks once a second would show a fraction it never updates.
+    const elapsed = Math.max(0, now - startedAt);
+    return <>{elapsed < 60_000 ? `${Math.floor(elapsed / 1_000)}s` : Unit.Duration(elapsed).toString()}</>;
+  }
+  if (lost || state === Process.State.FAILED || state === Process.State.SUCCEEDED) {
+    return <>{Unit.Duration(wallTime).toString()}</>;
+  }
+  return null;
+};
+
+/** Marks a process this client knows only from the trace: an EDGE runtime's, or one with no live handle here. */
+const OriginMarker = ({ traced }: { traced: TracedProcessInfo }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const remote = isRemoteRuntime(traced);
+  return (
+    <Tooltip.Trigger
+      content={remote ? t('process-remote.label', { runtime: traced.runtimeName }) : t('process-traced.label')}
+    >
+      <Icon.Icon
+        size='sm'
+        classNames='text-fg-muted'
+        icon={remote ? 'ph--cloud--regular' : 'ph--clock-counter-clockwise--regular'}
+        data-testid={remote ? 'process-tree.remote' : 'process-tree.traced'}
+      />
+    </Tooltip.Trigger>
+  );
+};
+
+const StatusIcon = ({ state, lost }: { state: Process.State; lost: boolean }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  return (
+    <Tooltip.Trigger content={lost ? t('process-lost.label') : state.toString()}>
+      <Icon.Icon
+        size='md'
+        spin={state === Process.State.RUNNING}
+        valence={state === Process.State.FAILED ? 'error' : state === Process.State.SUCCEEDED ? 'success' : undefined}
+        icon={Match.value(state).pipe(
+          Match.when(Process.State.RUNNING, () => 'ph--spinner-gap--regular'),
+          Match.when(Process.State.SUCCEEDED, () => 'ph--check-circle--regular'),
+          Match.when(Process.State.FAILED, () => 'ph--warning--regular'),
+          Match.when(Process.State.HYBERNATING, () => 'ph--spinner--regular'),
+          Match.when(Process.State.IDLE, () => 'ph--moon-stars--regular'),
+          Match.when(Process.State.TERMINATING, () => 'ph--x-circle--regular'),
+          Match.when(Process.State.TERMINATED, () => 'ph--x-circle--regular'),
+          Match.orElse(() => 'ph--spinner-gap--regular'),
+        )}
+      />
+    </Tooltip.Trigger>
+  );
+};
 
 const sortProcesses = (processes: readonly Process.Process[]): Process.Process[] => {
   return [
@@ -241,7 +349,11 @@ const sortNestedActive = (processes: readonly Process.Process[]): Process.Proces
  * Builds the process forest, pruned to `maxDepth` from each root. Nested levels surface only still-
  * active processes, so a deep tree stays readable while completed work collapses out of view.
  */
-const buildProcessForest = (processes: readonly Process.Process[], maxDepth: number): ProcessNode => {
+const buildProcessForest = (
+  processes: readonly Process.Process[],
+  maxDepth: number,
+  runs: ReadonlyMap<string, ProcessRun>,
+): ProcessNode => {
   const pidSet = new Set(processes.map((process) => String(process.pid)));
   const childrenByParent = new Map<string, Process.Process[]>();
   const roots: Process.Process[] = [];
@@ -267,8 +379,34 @@ const buildProcessForest = (processes: readonly Process.Process[], maxDepth: num
     };
   };
 
-  return {
-    id: ROOT_ID,
-    children: sortProcesses(roots).map((process) => visit(process, 1)),
-  };
+  // A run's root invocations collapse into one node, placed where its newest invocation sorts.
+  const runRoots = new Map<string, Process.Process[]>();
+  for (const process of roots) {
+    const run = runs.get(process.pid);
+    if (run) {
+      runRoots.set(run.runId, [...(runRoots.get(run.runId) ?? []), process]);
+    }
+  }
+  const children: ProcessNode[] = [];
+  const placed = new Set<string>();
+  for (const process of sortProcesses(roots)) {
+    const runId = runs.get(process.pid)?.runId;
+    const invocations = runId !== undefined ? runRoots.get(runId) : undefined;
+    if (runId === undefined || invocations === undefined || invocations.length < 2) {
+      children.push(visit(process, 1));
+      continue;
+    }
+    if (placed.has(runId)) {
+      continue;
+    }
+    placed.add(runId);
+    const ordered = [...invocations].sort((left, right) => left.startedAt - right.startedAt);
+    children.push({
+      id: `run:${runId}`,
+      run: { ...summarizeRun(ordered, runs), first: ordered[0], pids: ordered.map((invocation) => invocation.pid) },
+      children: ordered.map((invocation) => visit(invocation, 1)),
+    });
+  }
+
+  return { id: ROOT_ID, children };
 };

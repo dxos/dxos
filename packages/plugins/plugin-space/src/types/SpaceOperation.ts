@@ -11,7 +11,7 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import { SpaceMember_Role, SpaceSchema } from '@dxos/client/echo';
 import { CancellableInvitationObservable, Invitation_AuthMethod, Invitation_Type } from '@dxos/client/invitations';
 import * as Operation from '@dxos/compute/Operation';
-import { Collection, Database, DXN, Entity, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
+import { Collection, Database, DXN, Entity, Key, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
 import { SpacesService } from '@dxos/protocols/rpc';
 
 // `Module` suffix because the client's `SpaceSchema` (the Space entity schema) already holds the
@@ -234,6 +234,15 @@ export const ContainerSlot = Schema.Struct({
 
 export type ContainerSlot = Schema.Schema.Type<typeof ContainerSlot>;
 
+/** An object removed because its parent was, not because the caller named it. */
+export const CascadedObject = Schema.Struct({
+  id: Schema.String.annotate({ description: 'ID of the object removed by cascade.' }),
+  typename: Schema.optional(Schema.String).annotate({ description: 'Its typename.' }),
+  parent: Schema.String.annotate({ description: 'ID of the removed parent that owned it.' }),
+});
+
+export type CascadedObject = Schema.Schema.Type<typeof CascadedObject>;
+
 export const RemoveObjectsOutput = Schema.Struct({
   objects: Schema.Array(Entity.Unknown).annotate({ description: 'The removed entities.' }),
   parentCollection: Schema.optional(Type.getSchema(Collection.Collection)).annotate({
@@ -242,6 +251,10 @@ export const RemoveObjectsOutput = Schema.Struct({
   indices: Schema.Array(Schema.Number).annotate({ description: 'The indices the objects were at.' }),
   containerSlots: Schema.optional(Schema.Array(ContainerSlot)).annotate({
     description: 'The container lists the objects were unlinked from, in the order they were unlinked.',
+  }),
+  cascaded: Schema.Array(CascadedObject).annotate({
+    description:
+      'Objects removed along with the named ones because a named object (or one of its descendants) was their parent.',
   }),
   wasActive: Schema.Array(Schema.String).annotate({
     description: 'IDs of objects that were active before removal.',
@@ -256,8 +269,9 @@ export const RemoveObjects = Operation.make({
     name: 'Remove Objects',
     description:
       'Deletes entities (objects, relations, or persisted types) from the space and unlinks them ' +
-      'from the collection that held them. Name them with `refs` (as returned by queryObjects) ' +
-      'when the entities themselves are not held.',
+      'from the collection that held them. Every object whose parent is removed is removed with it, ' +
+      'up to ten levels down, and is reported in `cascaded`; move a child to another parent first to keep it. ' +
+      'Name them with `refs` (as returned by queryObjects) when the entities themselves are not held.',
     icon: 'ph--trash--regular',
   },
   services: [Capability.Service, Database.Service],
@@ -587,6 +601,36 @@ export const OpenMembers = Operation.make({
   output: Schema.Void,
 });
 
+/** A peer in a space, by hex identity key. */
+const PeerInput = Schema.Struct({
+  spaceId: Key.SpaceId,
+  identityKey: Schema.String,
+});
+
+export const NavigateToPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.navigateToPeer'),
+    name: 'Navigate To Peer',
+    description: 'Open the object a peer is on in a space, where they are in it.',
+    icon: 'ph--arrow-right--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
+  output: Schema.Void,
+});
+
+export const StartFollowingPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.startFollowingPeer'),
+    name: 'Start Following Peer',
+    description: 'Follow a peer in a space, opening what they open until the follow stops.',
+    icon: 'ph--eye--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
+  output: Schema.Void,
+});
+
 export const GetShareLink = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.space.getShareLink'),
@@ -740,6 +784,10 @@ export const RestoreObjects = Operation.make({
     indices: Schema.Array(Schema.Number).annotate({ description: 'The indices to restore at.' }),
     containerSlots: Schema.optional(Schema.Array(ContainerSlot)).annotate({
       description: 'The container lists to relink the objects into, as RemoveObjects returned them.',
+    }),
+    // Accepted so RemoveObjects' output can be handed back whole.
+    cascaded: Schema.optional(Schema.Array(CascadedObject)).annotate({
+      description: 'The objects removed by cascade, as RemoveObjects returned them.',
     }),
     wasActive: Schema.Array(Schema.String).annotate({
       description: 'IDs of objects that were active before deletion.',

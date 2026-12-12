@@ -3,15 +3,20 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { EID } from '@dxos/keys';
+import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import { useMembers } from '@dxos/react-client/echo';
 
-import { CallsCapabilities } from '#types';
+import { CallsCapabilities, CallsService } from '#types';
 
-import { type UserState } from '../../calls/index.ts';
+import { type UserState, findMemberIdentityKey } from '../../calls/index.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
+import { AgentAvatar } from './AgentAvatar.tsx';
+import { ParticipantToolbar } from './ParticipantToolbar.tsx';
 
 export const SCREENSHARE_SUFFIX = '_screenshare';
 
@@ -21,12 +26,32 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   const videoEnabled = useAtomValue(call.videoEnabledAtom);
   const localVideoStream = useAtomValue(call.localVideoStreamAtom);
   const screenshareVideoStream = useAtomValue(call.screenshareVideoStreamAtom);
-  const isSelf: boolean = self.id !== undefined && user.id !== undefined && user.id.startsWith(self.id);
-  const isScreenshare = user.id?.endsWith(SCREENSHARE_SUFFIX);
+  const roomId = useAtomValue(call.roomIdAtom);
+  // A call for an object (a meeting, a channel) is in that object's space, where the participant's presence is.
+  const roomKey = roomId ? EID.tryParse(roomId) : undefined;
+  const spaceId = roomKey && EID.getSpaceId(roomKey);
+  const isSelf = self !== undefined && user.id.startsWith(self.id);
+  const isScreenshare = user.id.endsWith(SCREENSHARE_SUFFIX);
+  // The call verified the participant's DID, a hash of its identity key; presence knows it by the key itself.
+  const members = useMembers(spaceId);
+  const identityKey = user.identityKey ?? (user.did ? findMemberIdentityKey(members, user.did) : undefined);
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const handleGoTo = useCallback(() => {
+    if (spaceId && identityKey) {
+      void invokePromise(SpaceOperation.NavigateToPeer, { spaceId, identityKey });
+    }
+  }, [invokePromise, spaceId, identityKey]);
+  const handleFollow = useCallback(() => {
+    if (spaceId && identityKey) {
+      void invokePromise(SpaceOperation.StartFollowingPeer, { spaceId, identityKey });
+    }
+  }, [invokePromise, spaceId, identityKey]);
 
-  // A remote tile shows its device's camera, or for the screenshare tile its screen, once the swarm says it is on.
+  // A remote tile shows its device's camera, or for the screenshare tile its screen, once RealtimeKit says it is on.
   const remoteVideoEnabled = Boolean(isScreenshare ? user.tracks?.screenshareEnabled : user.tracks?.videoEnabled);
-  const deviceKey = isScreenshare ? user.id?.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
+  const deviceKey = isScreenshare ? user.id.slice(0, -SCREENSHARE_SUFFIX.length) : user.id;
+  // An agent's camera tile shows its avatar; a screen it shares is still video.
+  const agent = !isScreenshare && CallsService.isAgentParticipant(deviceKey);
   const pulledVideoStream = useAtomValue(
     call.videoStreamAtom(
       !isSelf && remoteVideoEnabled ? deviceKey : undefined,
@@ -41,7 +66,7 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
     return pulledVideoStream;
   }, [isSelf, isScreenshare, localVideoStream, screenshareVideoStream, pulledVideoStream]);
 
-  // For self tiles use local media state; for remote tiles use the participant's swarm-reported state.
+  // For self tiles use local media state; for remote tiles use the participant's RealtimeKit state.
   // Self screenshare tiles gate on screenshareVideoStream, not camera state.
   const participantVideo = isSelf
     ? isScreenshare
@@ -57,18 +82,28 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       self={isSelf}
       screenshare={isScreenshare && participantVideo}
       video={participantVideo}
-      mute={user ? !user.tracks?.audioEnabled : false}
+      // The agent only listens, so a mute badge on it says nothing.
+      mute={!agent && !user.tracks?.audioEnabled}
       wave={user.raisedHand}
       speaking={user.speaking}
       debug={debug}
+      toolbar={
+        !isSelf && !isScreenshare && spaceId && identityKey ? (
+          <ParticipantToolbar onGoTo={handleGoTo} onFollow={handleFollow} />
+        ) : undefined
+      }
     >
-      <VideoObject
-        // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
-        videoStream={participantVideo ? videoStream : undefined}
-        flip={isSelf && !isScreenshare}
-        contain={!!isScreenshare}
-        classNames='rounded-md'
-      />
+      {agent ? (
+        <AgentAvatar />
+      ) : (
+        <VideoObject
+          // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
+          videoStream={participantVideo ? videoStream : undefined}
+          flip={isSelf && !isScreenshare}
+          contain={!!isScreenshare}
+          classNames='rounded-md'
+        />
+      )}
     </ResponsiveGridItem>
   );
 });

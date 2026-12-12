@@ -27,7 +27,7 @@ import {
   parseDxnImportSpecifier,
 } from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
-import { Stage } from '@dxos/pipeline';
+import { Source, Stage } from '@dxos/pipeline';
 
 import { formatValue } from './format.ts';
 
@@ -85,6 +85,15 @@ export const DIALECTS: readonly Operation.ScriptDialect[] = [
 
 const DEFAULT_TIMEOUT: Duration.Input = '60 seconds';
 
+/**
+ * A stage's counts for whoever spawned the run to read off its process, as it reads the script's prints:
+ * `Trace.PipelineStage` is durable, and a process hands its live subscribers ephemeral events only.
+ */
+export const StageReport = Trace.EventType('script.pipelineStage', {
+  schema: Trace.PipelineStage.schema,
+  isEphemeral: true,
+});
+
 /** What a script's handler runs against: the space's database, and the invoker and process manager of its own process. */
 type HandlerServices = Echo.Database.Service | ScriptRunner.Requirements;
 
@@ -126,20 +135,30 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
 
     // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
     const trace = yield* Effect.serviceOption(Trace.TraceService);
-    const reportStage = Option.isSome(trace)
-      ? (metric: Stage.Metric) =>
-          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
-      : undefined;
+    const reportStage = (metric: Stage.Metric) =>
+      Effect.sync(() => writer.write(StageReport, metric)).pipe(
+        Effect.andThen(
+          Option.isSome(trace)
+            ? Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+            : Effect.void,
+        ),
+      );
     // And each item's progress through them, which a pipeline's page shows as a card per item.
     const reportItem = Option.isSome(trace)
       ? (event: Stage.ItemEvent) =>
           Trace.write(Trace.PipelineItem, event).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+    // And how far the run moved its routine's Cursor, which a pipeline's page counts from.
+    const reportRange = Option.isSome(trace)
+      ? (range: Source.Range) =>
+          Trace.write(Trace.PipelineSource, range).pipe(Effect.provideService(Trace.TraceService, trace.value))
       : undefined;
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
       Effect.provideService(Stage.Reporter, reportStage),
       Effect.provideService(Stage.ItemReporter, reportItem),
+      Effect.provideService(Source.Reporter, reportRange),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -228,9 +247,13 @@ const runModule = Effect.fnUntraced(function* (
   }
 
   const decode = Schema.decodeUnknownEffect(exported.input);
+  // A trigger passes its input as stored, with live refs (a pipeline's `cursor`), which only the type side admits.
+  const accept = Schema.decodeUnknownEffect(Schema.toType(exported.input));
   // "Run once" passes no input, which a struct of optional fields reads as `{}`.
   const decoded = yield* decode(input).pipe(
-    Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
+    Effect.catch((error) =>
+      input === undefined ? decode({}) : accept(input).pipe(Effect.catch(() => Effect.fail(error))),
+    ),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );
   // The services the script declares beyond those its process already supplies come from the process's broker, as an
@@ -240,7 +263,10 @@ const runModule = Effect.fnUntraced(function* (
       const supplied = yield* Effect.context<never>();
       const declared = (exported.services ?? []).filter((tag) => Option.isNone(Context.getOption(supplied, tag)));
       const services = yield* ServiceBroker.resolveAll(declared, {});
-      return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(services));
+      return yield* Source.withRange(
+        decoded,
+        Effect.suspend(() => exported.handler(decoded)),
+      ).pipe(Effect.provide(services));
     }),
   );
   const output = yield* program;

@@ -29,7 +29,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
 import { Message, Organization, Person } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters } from '../../testing/index.ts';
 
 const TIMEOUT = { timeout: 60_000 };
@@ -131,20 +131,26 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
     skills,
   });
 
+/** {@link Default}'s two requests: the script, then the routine that runs it. */
+const DEFAULT_REQUESTS = [
+  'Write a script that counts the emails from each sender into the Email counts sheet, and run it.',
+  'Run it on every new email.',
+];
+
 /**
  * An empty inbox, an empty sheet and an empty script, with the chat bound to both.
  *
- * 1. Send six messages, then ask the chat: "Write a script that counts the emails from each sender into the Email
- *    counts sheet, and run it." The agent writes the script and runs it: the sheet fills with one row per sender.
+ * 1. Send six messages, then pick the suggestion above the prompt (a script that counts the mail): the agent writes
+ *    the script and runs it, and the sheet fills with one row per sender.
  * 2. Send more messages, then click Run once on the script: the counts include the new mail.
- * 3. Ask the chat to run it on every new email: a routine appears under the script, and each message sent after that
- *    updates the sheet by itself.
+ * 3. Pick the next suggestion (run it on every new email): a routine appears under the script, and each message sent
+ *    after that updates the sheet by itself.
  */
 export const Default: Story = {
   decorators: decorators(
     { source: 'empty' },
     ({ sheet, script }) => [
-      [StoryRole.Chat],
+      [{ type: StoryRole.Chat, data: { suggestions: DEFAULT_REQUESTS } satisfies ChatModuleData }],
       [SupportRole.Messages, Cell.article(sheet)],
       [Cell.article(script), SupportRole.Routines],
     ],

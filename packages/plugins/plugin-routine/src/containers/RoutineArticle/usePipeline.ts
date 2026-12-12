@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Option from 'effect/Option';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -11,20 +10,20 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { filterReadyFeedItems } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
-import { Annotation, type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
+import { type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
 
 import { type PipelineView } from '#components';
 
 import { pipelineState } from '../../util/index.ts';
-import { type RoutineRun } from '../RoutineTraceCompanion/runs.ts';
+import { type RoutineRun, pipelineStages, sinceReplay } from '../RoutineTraceCompanion/runs.ts';
 import { useRoutineRuns } from '../RoutineTraceCompanion/useRoutineRuns.ts';
 
 /** A pipeline's state, derived from its action, its trigger and its runs in the trace feed. */
 export const usePipeline = (db: Database.Database, routine: Routine.Routine): PipelineView => {
   // Subscribed so a change of action or trigger re-derives the state.
   const [snapshot] = useObject(routine);
-  // MVP enforces at most one trigger, so it alone says whether the routine is deployed.
+  // The first trigger says whether the routine is deployed, as Run and Enable act on it.
   const [trigger] = useObject(routine.triggers.at(0));
   const [runnable] = useObject(Routine.runnableRef(routine));
   const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
@@ -40,12 +39,13 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
     deployed: trigger?.enabled === true,
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
-  const outputs = useMemo(() => committed(runs), [runs]);
+  // Counted since the latest pass over the whole feed began, so a reset starts the counts over. Runs from before hosts
+  // said where the Cursor started leave no such pass: the stages are then the latest run's, and outputs all runs'.
+  const window = useMemo(() => sinceReplay(runs), [runs]);
+  const outputs = useMemo(() => committed(window ?? runs), [window, runs]);
+  const stages = useMemo(() => pipelineStages(runs), [runs]);
   // Newest run first, and within a run the item that arrived last first, so the newest item is on top.
   const items = useMemo(() => runs.flatMap((run) => (run.items ?? []).toReversed()), [runs]);
-  // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
-  const staged = runs.find((run) => run.stages !== undefined);
-
   const { invokePromise } = Hooks.useOperationInvoker();
   const sourceObject = pending?.source;
   const sourceIcon = sourceObject ? Obj.getIcon(sourceObject) : undefined;
@@ -57,7 +57,7 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
 
   return {
     state,
-    stages: last?.stages ?? staged?.stages,
+    stages,
     error: last?.error,
     runs: runs.length,
     source: pending?.label,
@@ -85,7 +85,7 @@ const sourceLabel = (feed: Feed.Feed): string | undefined => Obj.getLabel(feed) 
 
 const NO_FEED = Query.select(Filter.nothing());
 
-/** A feed trigger's items, and those past its cursor that a deployed pipeline has yet to process. */
+/** A pipeline's feed items, and those past its position that it has yet to process. */
 type PendingItems = {
   readonly pending: number;
   readonly total: number;
@@ -94,20 +94,21 @@ type PendingItems = {
   readonly source?: Obj.Unknown;
 };
 
-/** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
+/**
+ * How far the routine's Cursor is through the feed its feed trigger watches. Undefined for a routine with no feed
+ * trigger. The Cursor, not the trigger's cursor, is what decides which items the pipeline reads (F-7.9).
+ */
 const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
-  const [trigger] = useObject(routine.triggers.at(0));
+  const [snapshot] = useObject(routine);
+  const triggerRef = snapshot.triggers.find((ref) => ref.target?.spec?.kind === 'feed') ?? snapshot.triggers.at(0);
+  const [trigger] = useObject(triggerRef);
   const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
   // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
   useObject(spec?.feed);
   const feed = spec?.feed?.target;
   const items = useQuery(db, feed ? Query.select(Filter.everything()).from(feed) : NO_FEED);
-  // The cursor is an annotation, which an object's snapshot does not carry, so it is read on each change.
-  const target = routine.triggers.at(0)?.target;
-  const stored = useSyncExternalStore(
-    useCallback((onChange: () => void) => (target ? Obj.subscribe(target, onChange) : () => {}), [target]),
-    () => (target ? Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrUndefined) : undefined),
-  );
+  const [cursor] = useObject(snapshot.cursor);
+  const stored = cursor?.max;
   const label = feed ? sourceLabel(feed) : undefined;
   // A new item gets its place in the feed by a change of the item itself, which the query does not report.
   const positioned = useSyncExternalStore(
@@ -126,11 +127,11 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     if (!spec) {
       return undefined;
     }
-    const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
+    const position = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
     return {
       source: feed ? sourceOf(feed) : undefined,
       label,
-      pending: filterReadyFeedItems(items, cursor).length,
+      pending: filterReadyFeedItems(items, position).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
   }, [spec, label, items, stored, positioned]);

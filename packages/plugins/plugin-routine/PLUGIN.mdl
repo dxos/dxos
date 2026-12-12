@@ -59,6 +59,7 @@ Existing types used by this plugin (defined in `@dxos/compute` and `@dxos/functi
 | `Script`             | `@dxos/compute`           | Source script that produces one or more `PersistentOperation`s    |
 | `Feed`               | `@dxos/echo`              | Feed object that a `feed`-spec trigger listens to                 |
 | `ComputeGraph`       | `@dxos/conductor`         | Visual workflow graph selectable as a trigger function            |
+| `Cursor`             | `@dxos/link`              | A pipeline routine's position in its feed (`Routine.cursor`)      |
 
 New types defined by this plugin:
 
@@ -186,7 +187,7 @@ component PipelinePanel
     pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
     source?: string          # the feed's name, or that of the object that holds it
     total?: number           # items in the feed, processed or not; absent without a feed trigger
-    outputs?: number         # items the sink committed, over all runs
+    outputs?: number         # items the sink committed, since the latest pass over the whole feed began
 ```
 
 ```mdl
@@ -402,12 +403,24 @@ feat F-7: Pipeline State
              or live when the trigger is enabled.
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
              trace, and its error, read from the operation that failed.
-  req F-7.5: Processed is the feed's items at or before the trigger's cursor, shown out of all the feed's
-             items; outputs is the sum, over the runs, of the items the sink committed; a stage's created
-             count is what its `pipeline.stage` event carries.
+  req F-7.5: Processed is the feed's items at or before the pipeline's position, the `max` of the routine's
+             Cursor, shown out of all the feed's items. The stage counts and outputs are summed over the runs since
+             the latest pass over the whole feed began: the newest run whose Cursor started at the feed's start (its
+             `pipeline.source` event), and every run after it. Without such a run (runs from before hosts wrote it), a
+             stage shows the latest run's counts and outputs sum all runs. A stage's created count is what its
+             `pipeline.stage` event carries.
   req F-7.6:
-    when: the pipeline's trigger is a feed trigger
-    then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
+    when: the pipeline has a feed trigger
+    then: a Reset action clears the cursor of every trigger the routine has and the routine's Cursor, so the
+          pipeline runs over the feed from the beginning
+  req F-7.9: A pipeline's position in its source is its own, kept apart from its triggers' cursors: a trigger's
+             cursor decides when the pipeline runs, and the pipeline's position decides which items it reads. A
+             pipeline may have more than one trigger. The position is an `org.dxos.type.cursor` Cursor the routine
+             owns in its `cursor` field; every trigger passes it to the script as the `cursor` input, beside the
+             event that fired it as `event`, and the script reads the items past its `max`, then advances `max` and writes `lastTick` page by page
+             (`Cursor.advance` of `@dxos/link`), and writes `lastError` when it fails, keeping the pages it finished. A run with no Cursor, such as a dry run, reads from the start and keeps no
+             position.
+  req F-7.8: Reset rewinds only this routine's Cursor and leaves the Cursors of other pipelines over the same feed.
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
@@ -420,18 +433,34 @@ feat F-8: Article Tabs
   uses: [PipelinePanel, PipelineItems]
 
   req F-8.1: The routine article's toolbar leads with its tabs, and its actions follow at the far end. Overview,
-             the routine's form, is always there; Pipeline and Items are there when the routine is a pipeline (F-7.1);
-             Script is there when the routine's action is a script.
+             the routine's form, is always there; Pipeline is there when the routine is a pipeline (F-7.1); Items is
+             hidden while its per-item view is broken (F-8.4); Script is there when the routine's action is a script.
   req F-8.2:
     when: the Script tab is selected
     then: the script's editor shows in the tab as a section, without the script's own toolbar, so the script
           can be read and edited without leaving the routine
   req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
-             Pipeline or Items after the routine stops being a pipeline, reads as Overview.
+             Pipeline or Items after the routine stops being a pipeline, or Items while that tab is hidden, reads as
+             Overview.
   req F-8.4:
-    when: the Items tab is selected
+    when: the Items tab is selected, once it shows again; it is hidden while its per-item view is broken
     then: the tab shows PipelineItems, one card per item the runs reported on, or a line saying there are none yet;
           the Pipeline tab shows only the chain of stages
+```
+
+```mdl
+feat F-9: Run History
+
+  req F-9.1: The runs companion lists the routine's runs from the space's trace feed, newest first, one row per
+             run with its start, its status and its duration; a run-again chain is one run, and so is a feed
+             trigger's catch-up, whose stage counts are the sum of its batches.
+  req F-9.2:
+    when: a run recorded no end, no live process belongs to it, and it has been silent for longer than three
+          times the median duration of the routine's finished runs, and never less than five minutes
+    then: the row reads Lost, with the duration up to its last event, instead of Running; the run and its
+          events stay in the list
+  req F-9.3: A Running row's duration counts up each second from the run's start; nothing ticks while no run
+             is running, and the timer stops when the companion closes.
 ```
 
 ## Acceptance
@@ -697,6 +726,242 @@ decision D-14: The per-item cards move out from under the Pipeline tab's chain o
   affects: [F-8.1, F-8.3, F-8.4, PipelineItems, PipelinePanel]
   why: The user wanted the cards in a separate tab, so the chain and the cards each get the full height.
 ```
+
+```mdl
+decision D-15: A pipeline may have more than one trigger, and its position in its source is separate from its triggers' cursors; the two are not unified into one.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.9]
+```
+
+```mdl
+decision D-16: Resetting a pipeline resets both its triggers' cursors and its own position. Revises [D-4].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.6]
+```
+
+```mdl
+decision D-17: Reset rewinds the pipeline's position by the pipeline's name, not every position kept in the feed. Fills in [D-16].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.8]
+  why: Positions are keyed by pipeline name on the feed so that two pipelines over one mailbox keep their own; rewinding all of them would make a reset of one pipeline reprocess the other's items too.
+  rejected: Clearing every position on the feed, which is what resetting with no name does.
+```
+
+```mdl
+decision D-18: The routine's Items tab is hidden, since it appears to be broken. Revises [D-14].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-8.1, F-8.4, PipelineItems]
+```
+
+```mdl
+decision D-19: The Items tab is hidden behind a flag in the article rather than removed, and a kept Items tab reads as Overview while it is hidden. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, PipelineItems]
+  why: The per-item view is meant to come back once it works, and a viewer who last left a routine on Items must still land on a tab that exists.
+  rejected:
+    - Deleting the Items tab and PipelineItems, which would drop the view the fix needs.
+```
+
+```mdl
+decision D-20: The runs companion joins the runs read from the trace with the live process state, and a run that reads Running but has no live process and is older than a tolerance, a few times the routine's typical duration with a floor, is no longer shown as running.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-9.2]
+```
+
+```mdl
+decision D-21: Such a run stays in the list and reads Lost, rather than being removed. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The trace is the only record of the run, and its events say how far it got before whatever ran it died; removing the row would make a crash look like a run that never happened. Lost is derived when the list is read, so a late event or a live process turns it back into Running.
+  rejected: [removing the run from the list — it hides the failure it is evidence of]
+```
+
+```mdl
+decision D-22: The tolerance is three times the median duration of the routine's finished runs, and at least five minutes; silence counts from the run's last event, and a run is live while any of its pids is a process that has not exited in the process tree. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2]
+  why: The median ignores one slow outlier; counting from the last event keeps a long run that is still reporting progress from being called lost; the floor covers routines with no finished runs or very quick ones. A run on EDGE has no process in this client's tree, so for it the tolerance alone decides.
+  rejected: [counting from the run's start — a long backfill that still reports would read Lost]
+```
+
+```mdl
+decision D-23: A running run's duration counts up live, from a timer that runs only while something is running and is cleaned up on unmount.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-9.3]
+```
+
+```mdl
+decision D-24: Each Running row holds its own one-second timer and shows whole seconds; the companion re-checks runs against the stale tolerance every thirty seconds, only while a run is running. Fills in [D-23].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2, F-9.3]
+  why: A timer in the row re-renders only that row, and ends with it; a fraction of a second on a value updated once a second would never be current.
+```
+
+```mdl
+decision D-25: A pipeline keeps its position as an `org.dxos.type.cursor` Cursor, the type connector syncers use. Revises [D-17].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.5, F-7.9, F-7.8]
+```
+
+```mdl
+decision D-26: The Cursor is attached to the routine, and the routine passes it to its script as a reference in the script's input. Fills in [D-25].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.9]
+```
+
+```mdl
+decision D-27: The routine holds its Cursor in an owned `cursor` field. The Cursor is a feed Cursor whose `source` is the feed of the routine's feed trigger and whose `target` is the routine, and every trigger of the routine binds the `cursor` input to it. A pipeline routine gets its Cursor when it is created, converted, deployed, run or reset. Fills in [D-26].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: Reset and Processed know the routine, so a field finds the Cursor with no query; a reference survives a rename of the routine or of the name in its script; one Cursor shared by every trigger is what keeps the position apart from the triggers' cursors (D-15).
+  rejected: A new owner field on the Cursor's feed spec that a query matches against the routine, since `target` already names the consumer and a query is slower than a field; keying the Cursor by the name the script passes, which reset does not know.
+```
+
+```mdl
+decision D-28: The script declares the `cursor` input with `Source.Input` of `@dxos/pipeline` and passes it to `Source.feed`. A run reads the items past the Cursor's `max`; a run that succeeds moves `max` past the last item read, writes `lastTick` and clears `lastError`; a run that fails writes `lastError` and leaves `max` where it was. A run with no Cursor, such as TestPipeline's dry run or a script run outside a routine, reads from the start and writes nothing. Fills in [D-26].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: `max`, `lastTick` and `lastError` are the fields connector syncers already write, so a pipeline's Cursor reads the same as theirs; a dry run that moved the position would hide items from the pipeline it tests.
+  rejected: Reading the routine from the trigger event or the invocation context, which the script cannot see the same way locally and on EDGE; a `Source.Input` that refers to the Cursor type itself, since `@dxos/link` depends on `@dxos/pipeline`.
+```
+
+```mdl
+decision D-29: A position a pipeline already keeps in the feed's `CursorsAnnotation`, under the name its script passes, moves into its Cursor on the first run that has both, and the annotation's entry is removed, so it moves once. A run with no Cursor whose name still has an entry in the annotation keeps advancing that entry, until the script declares the `cursor` input. Fills in [D-25].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: No pipeline reprocesses its feed when it changes over, and a deployed script written before the Cursor, which takes no `cursor` input, does not reread the whole feed on every run.
+  rejected: Dropping the annotation's positions, which makes every pipeline reprocess its feed; keeping the entry after the move, which would let a later run move an old position over a reset.
+```
+
+```mdl
+decision D-30: Processed reads the routine's Cursor, not the trigger's cursor. Revises [D-6], [D-8].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.5]
+  why: The Cursor decides which items the pipeline reads, so it is what says how many it has processed; a trigger's cursor says only how far the trigger has fired.
+  rejected: The trigger's cursor, which a pipeline with several triggers does not have one of.
+```
+
+```mdl
+decision D-31: Reset rewinds every trigger of the routine through the trigger manager, and sets this routine's Cursor's `max` to the start of the feed, flushed before any trigger is rewound. A routine may have any number of triggers, and a trigger with no cursor to rewind is passed over. Revises [D-17].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, F-7.8]
+  why: The Cursor is this routine's alone, so rewinding it leaves other pipelines over the feed where they are; `max` is set to the start rather than cleared so that a reset Cursor never takes an old position from the annotation (D-29); EDGE replays a remote trigger as soon as it is rewound, so the Cursor must already be at the start.
+  rejected: Clearing every position on the feed; rewinding only the first trigger.
+```
+
+```mdl
+decision D-32: F-7.6 and F-7.8 drop their "not built yet" notes, and F-7.9 states the position as the routine's Cursor in place of a name in the feed. Reset rewinds every trigger and only this routine's Cursor, as [D-31] builds it, and two pipelines over one feed keep separate positions because each routine owns its own Cursor, whatever names their scripts pass. Fills in [D-31].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, F-7.8, F-7.9]
+  why: The notes said what Reset did before the routine owned a Cursor; once Reset is built they describe behaviour the code no longer has.
+```
+
+```mdl
+decision D-33: A trigger that had no input binds `event` to the whole trigger event (`{{event}}`) beside `cursor`, and `Source.Input` declares an optional `event`. Fills in [D-27].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: A trigger with no input hands the script its event as the whole payload, and one with an input hands only the fields the input names, so binding `cursor` alone dropped the event on every run; a run on local EDGE received only `cursor`.
+  rejected: [leaving the event out, since a pipeline reads through `Source.feed` — a script that reads the item that fired it would silently get nothing]
+```
+
+```mdl
+decision D-34: Before it rewinds a remote trigger, Reset waits, for at most thirty seconds, until EDGE holds every document of the space, so EDGE's replay reads the rewound Cursor. Revises [D-31].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6]
+  why: A flush reaches only local storage. On local EDGE, Reset of a remote pipeline replayed nothing: EDGE started the replay before the rewound Cursor replicated, so the script read past the old position.
+  rejected: [rewinding the Cursor on EDGE from the trigger reset — the Cursor belongs to the routine, which EDGE does not know about]
+```
+
+```mdl
+decision D-35: Create routine gives a pipeline routine its position Cursor (`ensurePipelineCursor`) after it adds the scaffolded routine, and `Wire.makePipelineRoutine` builds the routine Create pipeline and the pipeline templates share: a Script action, one disabled feed trigger at the largest batch size, concurrency 1. Fills in [D-26], org.dxos.plugin.inbox#D-15.
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: A template's scaffold must not add objects, and the Cursor targets the saved routine, so only the create flow can make it; without one a template's pipeline would read the whole mailbox on every run.
+  rejected: [an in-memory Cursor made in the scaffold — `ensurePipelineCursor` is the one path that binds `cursor` into every trigger's input]
+```
+
+```mdl
+decision D-36: Pipeline scripts use the existing `@dxos/link` Cursor pattern, advancing the routine's Cursor per page in the sink, not a new Source API (org.dxos.plugin.script#D-102, #D-103). Revises [D-28].
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.9]
+```
+
+```mdl
+decision D-37: A run that fails leaves `max` past the last page it finished, not where the run started, and records `lastError`. Fills in [D-36].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: The per-page advance is what keeps a failed run from asking the model about the same messages again.
+  rejected: [rolling `max` back on failure — it would undo the reason for advancing per page]
+```
+
+```mdl
+decision D-38: The trigger dispatcher stamps every batch of a feed trigger's catch-up with the pid of its first invocation as `runId`, from a full page until the page that comes back short, a failed batch, or a moved cursor; the run sums each stage's counts across its invocations, except one that ran again, which counts only while it is the latest.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A 5,397-message catch-up traced as 54 runs, and the pipeline view showed the newest, an empty batch, as In 0 / Out 0. Only the dispatcher knows which invocations belong to one catch-up, since the feed batch is not persisted in the trace.
+  rejected: [grouping in the reader by trigger and time — the trace does not say where a catch-up ends]
+```
+
+```mdl
+decision D-39: A catch-up batch with more of the feed behind it carries `continues` on its trace meta, which the dispatcher sets at spawn, so the process writes it on every message without reading it. A run-again request says the same by its `operation.end`'s error code. The dispatcher keeps one continuation per trigger for both, and a run whose latest invocation ended in success under `continues`, or asked to run again, reads Incomplete. The dispatcher reads one item past each page to know whether more follow, so a feed that ends on a full page still ends the run. Fills in [D-38].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.1]
+  why: A batch ends in plain success, unlike a run-again ending, so without a mark a catch-up read Success for the seconds between ticks and then grew again. The dispatcher knows it at spawn, and trace meta is what the process manager stamps on every message from the spawn, so neither the operation nor its end needs to know.
+  rejected: [`continues` on `operation.end`, which the process wrote from a context entry — the process had to read what only its spawner knows; treating a full page as more to come — a feed that ends on a full page would leave the run Incomplete for good]
+```
+
+```mdl
+decision D-40: The script host writes a `pipeline.source` event as each run ends, failed or not, with where the routine's Cursor stood as the run began and as it ended. The pipeline article sums stage counts and outputs from the newest run that began at the feed's start, so a reset, a first run and a run that follows one that failed before saving all start the counts over. The Cursor and ResetRoutine are unchanged.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-7.5]
+  why: The article showed one run's counts, so a catch-up read as its last batch, and summing every run would count a replay twice. The template pipelines read and advance the Cursor themselves, so only the host sees every pipeline's range.
+  rejected: [reporting the range from `Source.feed` — deprecated, and no template pipeline calls it; a reset marker on the Cursor — the user preferred to leave the Cursor and ResetRoutine unchanged]
+```
+
 
 ## Appendix: Extension Definitions
 

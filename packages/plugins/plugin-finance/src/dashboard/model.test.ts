@@ -4,17 +4,21 @@
 
 import { describe, test } from 'vitest';
 
+import * as Analytics from '../analytics/Analytics.ts';
 import { makeSamplePortfolio } from '../testing/sample.ts';
 import {
   type DashboardInput,
   DEFAULT_VIEW,
+  type LotInfo,
   type PriceInput,
   type TransactionInfo,
   buildDashboard,
   byPriority,
+  inferArrivals,
   lotsFromTransactions,
   navFromPrices,
   navPointsOf,
+  positionsOf,
   rebaseOnReports,
 } from './model.ts';
 
@@ -431,7 +435,7 @@ describe('rebasing on reports', () => {
       storedComputed: [],
       transactions,
       lots: [{ instrument: 'acme', symbol: 'ACME', account: 'ibkr', quantity: 2_000, value: 217_600, currency: 'USD' }],
-      storedLots: true,
+      storedAccounts: new Set(['ibkr']),
       prices,
       base: 'USD',
       today: '2026-01-06',
@@ -452,7 +456,7 @@ describe('rebasing on reports', () => {
       storedComputed: [],
       transactions: [{ id: '1', date: '2026-01-02', kind: 'deposit', amount: 500, currency: 'USD', account: 'a' }],
       lots: [{ instrument: 'acme', symbol: 'ACME', account: 'a', quantity: 10, value: 3_000, currency: 'USD' }],
-      storedLots: true,
+      storedAccounts: new Set(['a']),
       prices: { closes: new Map([['acme', [{ date: '2026-01-02', close: 1 }]]]), currencies: new Map(), fx: new Map() },
       base: 'USD',
       today: '2026-01-03',
@@ -535,5 +539,137 @@ describe('byPriority', () => {
       ],
     );
     expect(points.map((point) => point.total)).toEqual([1, 3, 4]);
+  });
+});
+
+describe('positionsOf', () => {
+  const buy = (account: string, symbol: string): TransactionInfo => ({
+    id: `${account}-${symbol}`,
+    date: '2026-01-02',
+    kind: 'buy',
+    amount: -1_000,
+    currency: 'USD',
+    account,
+    instrument: symbol.toLowerCase(),
+    symbol,
+    quantity: 10,
+    price: 100,
+  });
+  const lot = (account: string | undefined): LotInfo => ({
+    instrument: 'acme',
+    symbol: 'ACME',
+    account,
+    quantity: 5,
+    value: 600,
+    currency: 'USD',
+  });
+
+  test('an account without lots shows what its trades imply beside the stored lots of another', ({ expect }) => {
+    const positions = positionsOf(
+      [lot('synced')],
+      [buy('synced', 'ACME'), buy('statement', 'MSFT')],
+      undefined,
+      'USD',
+      '2026-01-03',
+    );
+    // The synced account's own trade is not replayed on top of its lots.
+    expect(positions.map(({ account, symbol, quantity }) => ({ account, symbol, quantity }))).toEqual([
+      { account: 'synced', symbol: 'ACME', quantity: 5 },
+      { account: 'statement', symbol: 'MSFT', quantity: 10 },
+    ]);
+  });
+
+  test('lots that name no account stand for the whole portfolio', ({ expect }) => {
+    expect(positionsOf([lot(undefined)], [buy('statement', 'MSFT')], undefined, 'USD', '2026-01-03')).toHaveLength(1);
+  });
+});
+
+describe('inferArrivals', () => {
+  const departure: TransactionInfo = {
+    id: 'out',
+    date: '2026-02-11',
+    kind: 'withdrawal',
+    amount: 0,
+    currency: 'USD',
+    account: 'sender',
+    instrument: 'acme-by-ticker',
+    symbol: 'ACME',
+    quantity: -100,
+  };
+  const held = (account: string): LotInfo => ({
+    instrument: 'acme-by-broker',
+    symbol: 'ACME',
+    account,
+    quantity: 120,
+    value: 12_000,
+    currency: 'USD',
+  });
+
+  test('adds the arriving half to the one account that holds lots of the symbol', ({ expect }) => {
+    expect(inferArrivals([departure], [held('receiver')])).toEqual([
+      departure,
+      {
+        id: 'out:arrival',
+        date: '2026-02-11',
+        kind: 'deposit',
+        amount: 0,
+        currency: 'USD',
+        account: 'receiver',
+        instrument: 'acme-by-broker',
+        symbol: 'ACME',
+        quantity: 100,
+      },
+    ]);
+  });
+
+  test('adds nothing when the arrival is recorded, or when no single account could have received it', ({ expect }) => {
+    const arrival: TransactionInfo = { ...departure, id: 'in', kind: 'deposit', account: 'receiver', quantity: 100 };
+    expect(inferArrivals([departure, arrival], [held('receiver')])).toHaveLength(2);
+    expect(inferArrivals([departure], [])).toHaveLength(1);
+    expect(inferArrivals([departure], [held('receiver'), held('another')])).toHaveLength(1);
+    expect(inferArrivals([departure], [held('sender')])).toHaveLength(1);
+  });
+
+  test('a transfer only the sender recorded does not move the portfolio total', ({ expect }) => {
+    const closes = [
+      { date: '2026-02-01', close: 100 },
+      { date: '2026-02-12', close: 100 },
+    ];
+    const points = navPointsOf({
+      reported: [{ date: '2026-03-01', account: 'receiver', total: 12_000, cash: 0 }],
+      storedComputed: [],
+      transactions: [
+        {
+          id: 'buy',
+          date: '2026-02-01',
+          kind: 'buy',
+          amount: -10_000,
+          currency: 'USD',
+          account: 'sender',
+          instrument: 'acme-by-ticker',
+          symbol: 'ACME',
+          quantity: 100,
+          price: 100,
+        },
+        { id: 'cash', date: '2026-02-01', kind: 'deposit', amount: 10_000, currency: 'USD', account: 'sender' },
+        departure,
+      ],
+      lots: [held('receiver')],
+      storedAccounts: new Set(['receiver']),
+      prices: {
+        closes: new Map([
+          ['acme-by-ticker', closes],
+          ['acme-by-broker', closes],
+        ]),
+        currencies: new Map(),
+        fx: new Map(),
+      },
+      base: 'USD',
+      today: '2026-02-12',
+      toBase: (amount) => amount,
+    });
+    const total = (date: string) => Analytics.navWalk(points, { until: date }).find((day) => day.date === date)?.total;
+    expect(total('2026-02-10')).toBe(10_000);
+    expect(total('2026-02-11')).toBe(10_000);
   });
 });

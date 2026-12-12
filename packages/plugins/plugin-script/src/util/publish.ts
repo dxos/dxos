@@ -19,10 +19,12 @@ import { FunctionError } from '../skills/functions/errors.ts';
 import { deployScript, isScriptDeployed } from './deploy.ts';
 
 /**
- * Makes a routine's `remote` triggers runnable on EDGE, which invokes only a deployed function: deploys the Script the
+ * Points a routine's `remote` triggers at a published function: deploys the Script the
  * routine runs (again only if it changed since) and points those triggers at the function. The routine itself keeps
  * the Script, which is what a person edits and what a local trigger runs. Returns the function, or undefined for a
  * routine with no remote trigger or whose action is already a deployed function.
+ *
+ * @deprecated EDGE runs a Script runnable itself; only the deprecated `PublishRoutine` operation calls this.
  */
 export const publishRoutine = Effect.fnUntraced(function* (routine: Routine.Routine) {
   const triggers = yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref).pipe(Effect.orDie));

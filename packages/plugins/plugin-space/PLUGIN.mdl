@@ -334,7 +334,7 @@ op SpaceOperation.RemoveObjects
   input:
     objects: Obj.Unknown[]
     target?: Collection
-  output: { objects: Obj.Unknown[]; parentCollection: Collection; indices: number[]; wasActive: string[] }
+  output: { objects: Obj.Unknown[]; parentCollection: Collection; indices: number[]; cascaded: { id: string; typename?: string; parent: string }[]; wasActive: string[] }
   effects: [echo:write]
 ```
 
@@ -519,6 +519,7 @@ feat F-3: Object Lifecycle
 
   req F-3.2: op:SpaceOperation.AddObject adds an object to a collection and fires navigation if navigable.
   req F-3.3: op:SpaceOperation.RemoveObjects records undo data; op:SpaceOperation.RestoreObjects reverts the removal.
+  req F-3.3a: op:SpaceOperation.RemoveObjects reports in `cascaded` every object it removed because a removed object was its parent, up to the ten levels a removal reaches, and that the call did not name. A call that names a parent and its children removes each once and does not fail.
   req F-3.4: op:SpaceOperation.DuplicateObject creates a shallow copy of an object in the same target.
 ```
 
@@ -614,6 +615,7 @@ feat F-8: Presence and Sync Status
   req F-8.24: A follow is marked in amber on every screen in it. While a session follows someone in a space or someone follows it there, the Members companion's rail tab shows an amber dot. A follower's list starts with the leader's own row ([F-8.23]); a leader's starts with a "Following you" group of its followers' rows. Those rows wash in amber, and joining a follow slides a row from its place to the top as the wash fades in. A leader may have any number of followers, and every session keeps whom each peer session follows, from their viewing messages, so each knows the whole follow. While the session follows or is followed in the space its deck shows, every plank heading there, companions included and in a flat or sliding deck, takes a light amber wash over a one-pixel amber underline. The follow is also a state of the presence indicator: the avatars of those in the session's follow ring in amber.
   req F-8.25: An article's scroll follows with no code of its plugin. The layout tracks the outermost scrolling area of each plank's article, and any other area named for it, as the object's `ScrollPosition` view state, keyed by its EID and declared `write`, so a follower restores the leader's scroll when its plank mounts and whenever the leader's value arrives. A position is the element at the top of the area marked with `data-scroll-anchor`, or with the `data-object-id` that object rows and tiles carry, with how far the area is scrolled past it, else the fraction of the area scrolled. An area opts out with `follow={false}`. A view-state aspect that mixes where the reader is with the reader's own preferences declares only the fields that follow, and the follower merges the leader's values of those fields into its own.
   req F-8.26: SpacePresence can list everyone attending something in its space instead of one object's viewers. Each row carries the actions on what that person (or session) attends, and when the host names an object, the avatars of those on it are lit and the rest dimmed.
+  req F-8.28: op:SpaceOperation.NavigateToPeer does Go to on a peer in a space, by identity key, at the object their most recently moved session attends; with none, it does nothing. op:SpaceOperation.StartFollowingPeer follows the peer as their node's Follow does. Other plugins (a call's participant tiles) act on a peer through them.
   req F-8.27: An object's navtree row shows a still amber star once nothing on it is working while it, or a companion session of it, has unread items (`Agent.unreadAtom`).
 ```
 
@@ -2287,6 +2289,35 @@ decision D-150: Unread reaches an object's navtree glyph from `Agent.unreadAtom`
   affects: [F-8.27, SpacePresence]
   why: Unread is stored state that outlives a session, while the registry holds work under way in memory. The atom reads only the feeds of the row's own object and its companions, so the cost follows the rows on screen.
   rejected: A done progress monitor per unread object: something has to find every unread object in the space to register it, which needs a query per chat.
+```
+
+```mdl
+decision D-151: op:SpaceOperation.RemoveObjects answers with the objects its removal cascaded to, as `cascaded`: the id, typename and removed parent of each descendant the call did not name. It still removes them; it does not refuse a chat.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3a, SpaceOperation.RemoveObjects]
+  why: An assistant that deleted a routine could not see that the chat parented under it would go too. The handler already walks the owned descendants to close their planks, so reporting them costs nothing, and op:SpaceOperation.RestoreObjects brings them back with the parent.
+  rejected: Refuse to cascade into a chat, which makes plugin-space name another plugin's type and blocks deleting a project together with its chats. A dry-run input, which needs a second call that a caller who does not expect a cascade never makes.
+```
+
+```mdl
+decision D-152: `cascaded` lists the descendants up to ten levels below a removed object, the depth to which ECHO traces a removal. Amends [D-151].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3a, SpaceOperation.RemoveObjects]
+  why: ECHO reads an object as deleted through at most ten parent hops, so a deeper descendant stays live; reporting it as removed told the caller it was gone when it was not.
+  rejected: Marking every descendant deleted to make the cascade unbounded, a change to ECHO's deletion model that this report does not need.
+```
+
+```mdl
+decision D-153: Go to and Follow on a peer are also operations, `NavigateToPeer` and `StartFollowingPeer`, keyed by space and identity key, sharing Go to's body with the peer node's action. Named for the verbs operation keys allow.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.28]
+  why: plugin-calls offers both on a participant's tile; an operation is how another plugin acts here without reading this plugin's graph nodes or state.
 ```
 
 ## Appendix: Extension Definitions

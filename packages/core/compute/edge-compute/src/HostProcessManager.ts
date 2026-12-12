@@ -32,8 +32,8 @@ export const PROCESS_MANAGER_HOST_KEY = '@dxos/compute/Process.ManagerService';
 /**
  * The process routes as EDGE serves them to an operation running in a plugin bundle (the
  * {@link PROCESS_MANAGER_HOST_KEY} host service), instead of over HTTP with a signed identity: an
- * operation has no identity of its own, so EDGE binds every call to the invocation's space (whatever
- * `spaceId` a request names) and checks every pid against it.
+ * operation has no identity of its own, so EDGE binds every call to the invocation's space and refuses a
+ * target that names another (EDGE spec ProcessManager: a target names its space and pid).
  */
 export type Control = RemoteProcessManager.Control;
 
@@ -101,16 +101,19 @@ const callHost = <A>(host: Host, method: string, schema: Schema.Codec<A>, ...arg
 
 /** The process routes over a host service; see {@link Control}. */
 export const makeControl = (host: Host): Control => ({
-  // The host binds every process to the invocation's space and has no parent or conversation to give it, so those
-  // are refused rather than dropped.
+  // The host binds every process to the invocation's space and has no parent to give it, so one is refused rather
+  // than dropped.
   spawn: ({ key, name, annotations, idempotencyKey, parentPid, environment }) =>
-    parentPid !== undefined || environment?.conversation !== undefined
-      ? Effect.die(new Error('The host spawns top-level processes only, with no parent or conversation.'))
+    parentPid !== undefined
+      ? Effect.die(new Error('The host spawns top-level processes only, with no parent.'))
       : callHost(host, 'spawn', ProcessInfo, {
           key,
           ...(name !== undefined ? { name } : {}),
           ...(annotations !== undefined ? { annotations } : {}),
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+          ...(environment?.conversation !== undefined
+            ? { environment: { conversation: environment.conversation } }
+            : {}),
         }).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
 
   // The host filters by key alone; state and target are applied to what it answers.
@@ -129,16 +132,17 @@ export const makeControl = (host: Host): Control => ({
       ),
     ),
 
-  status: ({ pid }) => callHost(host, 'status', ProcessInfo, pid).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
+  status: ({ spaceId, pid }) =>
+    callHost(host, 'status', ProcessInfo, { spaceId, pid }).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
 
-  terminate: ({ pid, idempotencyKey }) =>
-    callHost(host, 'terminate', Schema.Unknown, pid, idempotencyKey ?? null).pipe(Effect.asVoid),
+  terminate: ({ spaceId, pid, idempotencyKey }) =>
+    callHost(host, 'terminate', Schema.Unknown, { spaceId, pid }, idempotencyKey ?? null).pipe(Effect.asVoid),
 
-  submitInput: ({ pid, input, idempotencyKey }) =>
-    callHost(host, 'submitInput', ProcessInfo, pid, input, idempotencyKey ?? null).pipe(Effect.asVoid),
+  submitInput: ({ spaceId, pid, input, idempotencyKey }) =>
+    callHost(host, 'submitInput', ProcessInfo, { spaceId, pid }, input, idempotencyKey ?? null).pipe(Effect.asVoid),
 
-  readEvents: ({ pid, cursor }) =>
-    callHost(host, 'readEvents', EventsPage, pid, cursor).pipe(
+  readEvents: ({ spaceId, pid, cursor }) =>
+    callHost(host, 'readEvents', EventsPage, { spaceId, pid }, cursor).pipe(
       Effect.map((page): RemoteProcessManager.EventPage => ({
         events: page.events.map(ProcessProtocolCodec.decodeEvent),
         cursor: page.cursor,
@@ -148,6 +152,7 @@ export const makeControl = (host: Host): Control => ({
     ),
 
   makeRpcClient: <Rpcs extends Rpc.Any>({
+    spaceId,
     pid,
     group,
   }: RemoteProcessManager.ProcessTarget & { readonly group: RpcGroup.RpcGroup<Rpcs> }): Effect.Effect<
@@ -163,7 +168,7 @@ export const makeControl = (host: Host): Control => ({
           Effect.gen(function* () {
             const body = request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : '';
             const contentType = request.headers['content-type'];
-            const response = yield* callHost(host, 'rpc', RpcResponse, pid, body, contentType ?? null);
+            const response = yield* callHost(host, 'rpc', RpcResponse, { spaceId, pid }, body, contentType ?? null);
             return HttpClientResponse.fromWeb(
               request,
               new Response(response.body, {

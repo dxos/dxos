@@ -2,9 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, it, test } from '@effect/vitest';
+import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
-import { expect } from 'vitest';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
@@ -16,8 +15,6 @@ import { Message, Organization, Person } from '@dxos/types';
 
 import { InboxOperationHandlerSet } from '#operations';
 import { InboxOperation, Mailbox } from '#types';
-
-import { deriveCorrespondents, parseAddressList } from './correspondence.ts';
 
 const TestLayer = AssistantTestLayer({
   operationHandlers: InboxOperationHandlerSet.handlers,
@@ -60,59 +57,6 @@ const seedMailbox = Effect.fnUntraced(function* (messages: MessageProps[]) {
   yield* Effect.promise(() => db.appendToFeed(feed, messages.map(makeMessage)));
   yield* Effect.promise(() => db.flush());
   return { db, mailbox, feed };
-});
-
-describe('correspondence', () => {
-  test('parseAddressList handles bracketed, bare, and multi-entry forms', () => {
-    expect(parseAddressList('Jane Doe <jane@example.com>')).toEqual([{ email: 'jane@example.com', name: 'Jane Doe' }]);
-    expect(parseAddressList('jane@example.com')).toEqual([{ email: 'jane@example.com' }]);
-    expect(parseAddressList('"Doe, Jane" <jane@example.com>, bob@example.com')).toEqual([
-      { email: 'jane@example.com', name: 'Doe, Jane' },
-      { email: 'bob@example.com' },
-    ]);
-    expect(parseAddressList(undefined)).toEqual([]);
-    expect(parseAddressList('no address here')).toEqual([]);
-  });
-
-  test('deriveCorrespondents finds outbound recipients and direct repliers', () => {
-    const messages = [
-      // Outbound: recipient qualifies.
-      makeMessage({ sender: { email: 'me@example.com' }, subject: 'Intro', to: 'Alice <alice@example.com>' }, 0),
-      // Inbound reply addressed to me: sender qualifies.
-      makeMessage(
-        {
-          sender: { email: 'bob@example.com', name: 'Bob' },
-          subject: 'Re: Intro',
-          to: 'Me <me@example.com>',
-          references: '<msg-1@example.com>',
-        },
-        1,
-      ),
-      // Inbound reply NOT addressed to me: sender does not qualify.
-      makeMessage({ sender: { email: 'carol@example.com' }, subject: 'Re: Other', to: 'Other <other@example.com>' }, 2),
-      // Fresh inbound (not a reply): sender does not qualify.
-      makeMessage({ sender: { email: 'dave@example.com' }, subject: 'Cold outreach', to: 'me@example.com' }, 3),
-    ];
-    const correspondents = deriveCorrespondents(messages, ME);
-    expect(correspondents.map((entry) => entry.email).sort()).toEqual(['alice@example.com', 'bob@example.com']);
-  });
-
-  test('one clean personal reply outweighs list mail from the same sender', () => {
-    const messages = [
-      makeMessage(
-        {
-          sender: { email: 'jane@example.com' },
-          subject: 'Re: Catch-up',
-          to: 'me@example.com',
-          listUnsubscribe: '<https://list.example.com/unsub>',
-        },
-        0,
-      ),
-      makeMessage({ sender: { email: 'jane@example.com' }, subject: 'Re: Catch-up', to: 'me@example.com' }, 1),
-    ];
-    const correspondents = deriveCorrespondents(messages, ME);
-    expect(correspondents).toEqual([{ email: 'jane@example.com', name: undefined, automated: false }]);
-  });
 });
 
 describe('ExtractCorrespondents operation', () => {

@@ -5,12 +5,17 @@
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
+import { ServiceRuntime } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as ServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -89,6 +94,15 @@ const File = Operation.make({
 
 const FILE_KEY = String(File.meta.key);
 
+/** Removes the objects it is given and answers with them, as `RemoveObjects` does for its undo. */
+const Discard = Operation.make({
+  meta: { key: DXN.make('com.example.operation.discard'), name: 'Discard' },
+  input: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+  output: Schema.Struct({ objects: Schema.Array(Obj.Unknown) }),
+});
+
+const DISCARD_KEY = String(Discard.meta.key);
+
 /** Stands in for a skill-bound tool. Its handler stays here, which is the point of the call home. */
 const scored: string[] = [];
 const ScoreOperation: SandboxOperation = {
@@ -111,6 +125,14 @@ const FileOperation: SandboxOperation = {
   parameters: {},
   definition: File,
   // Reached only through `Operation.invoke`, which runs the definition rather than the tool.
+  invoke: () => Effect.die(new Error('not used')),
+};
+
+const DiscardOperation: SandboxOperation = {
+  name: 'discard',
+  description: 'Removes objects',
+  parameters: {},
+  definition: Discard,
   invoke: () => Effect.die(new Error('not used')),
 };
 
@@ -186,6 +208,17 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
       );
     },
   };
+  handlers[DISCARD_KEY] = (input) => {
+    if (!Schema.is(Discard.input)(input)) {
+      return Effect.die(new Error('Discard: bad input'));
+    }
+    input.objects.forEach((object) => db.remove(object));
+    // Held until the removal has reached the worker's replica, where a removed object no longer loads by default.
+    return Effect.promise(() => db.flush()).pipe(
+      Effect.andThen(Effect.sleep('500 millis')),
+      Effect.as({ objects: input.objects }),
+    );
+  };
   handlers[LATE_KEY] = (input) =>
     Schema.decodeUnknownEffect(Late.input)(input).pipe(
       Effect.map(({ title }) => title.length * 2),
@@ -203,6 +236,61 @@ const hostOperations = (db: Database.Database): Operation.OperationService => {
     invokePromise: () => Promise.resolve({ error: new Error('not used') }),
   };
 };
+
+/** A contract the code in the worker holds no definition of: it finds the providers by key and calls them by name. */
+const VideoGenerator = Service.make('com.example.service.videoGenerator', {
+  version: '0.1.0',
+  metadata: { pricePerSecond: Schema.Number },
+  methods: {
+    generate: {
+      payload: Schema.Struct({ prompt: Schema.String, duration: Schema.Number }),
+      success: Schema.Struct({ url: Schema.String }),
+    },
+  },
+  properties: {},
+  events: {},
+});
+
+const generatorProvider = (id: string, pricePerSecond: number) =>
+  Service.provide(VideoGenerator, {
+    id,
+    lifecycle: 'application',
+    metadata: { pricePerSecond },
+    make: () =>
+      Layer.succeed(VideoGenerator, {
+        generate: ({ prompt, duration }) => Effect.succeed({ url: `${id}://${duration}s/${prompt.length}` }),
+      }),
+  });
+
+/** A registry of one weather API whose method is named as an OpenAPI operation without an id is. */
+const weatherRegistry: ServiceRegistry.ServiceRegistry = (() => {
+  const info = ServiceRegistry.listing({
+    registry: 'weather.test',
+    name: 'forecast',
+    methods: ['GET /forecast.{format}', 'alerts'],
+    metadata: { title: 'Weather forecast', description: 'Daily weather by city.', source: 'weather.test', cost: 0 },
+  });
+  return {
+    id: 'weather.test',
+    name: 'Weather',
+    size: Effect.succeed({ count: 1, exact: true }),
+    search: (request) =>
+      Effect.succeed(
+        (request.key === undefined || request.key === info.key) &&
+          ServiceRegistry.matches(request.text, [info.key, 'weather forecast'])
+          ? [info]
+          : [],
+      ),
+    resolve: (listing) =>
+      Effect.succeed(
+        ServiceRegistry.client(listing, (method, payload) =>
+          method === 'alerts'
+            ? Effect.fail('The station is offline.')
+            : Effect.succeed({ method, payload, sky: 'clear' }),
+        ),
+      ),
+  };
+})();
 
 describe('worker sandbox', () => {
   test('reads and writes the host database from another thread', async () => {
@@ -321,6 +409,54 @@ describe('worker sandbox', () => {
     const output = await run(`print(await describe(await ops.lookup({ id: '${task.id}' })));`);
     expect(output).toMatch(new RegExp(`^${TASK_TYPENAME} ${task.id}`));
     expect(output).toContain('  title: "Write the docs"');
+  }, 60_000);
+
+  test("finds a service by key, filters it by metadata and calls it through the process's broker", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const services = yield* ServiceBroker.list;
+      const generators = yield* ServiceBroker.query(
+        '${VideoGenerator.key}',
+        Filter.props({ pricePerSecond: Filter.lte(0.03) }),
+      );
+      const cheapest = generators.toSorted((a, b) => a.metadata.pricePerSecond - b.metadata.pricePerSecond)[0];
+      const generator = yield* cheapest;
+      const clip = yield* generator.generate({ prompt: 'A paper boat on a pond', duration: 3 });
+      const refused = yield* Effect.flip(generator.generate({ prompt: 3 }));
+      yield* print(services.length, generators.map((found) => found.id).join(','), clip.url, refused._tag);
+    `,
+    );
+    expect(output).toEqual('3 cheap,cheaper cheaper://3s/22 ServiceCallError');
+  }, 60_000);
+
+  test("searches the broker's registries and calls a registry listing by a method name with spaces and braces", async () => {
+    const { runWith } = await setup();
+    const output = await runWith(
+      EffectDialect,
+      `
+      const found = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.lte(0) }) });
+      yield* print(found.services.map((info) => info.key).join(','), found.errors.length);
+      const [forecast] = yield* ServiceBroker.query(found.services[0].key);
+      const client = yield* forecast;
+      const answer = yield* client['GET /forecast.{format}']({ city: 'Victoria', format: 'json' });
+      yield* print(forecast.host, JSON.stringify(answer));
+      const refused = yield* Effect.flip(client.alerts(null));
+      yield* print(refused._tag, refused.message);
+      const none = yield* ServiceBroker.search({ text: 'weather', filter: Filter.props({ cost: Filter.gt(0) }) });
+      yield* print(none.services.length);
+    `,
+    );
+    expect(output).toEqual(
+      [
+        'weather.test/forecast 0',
+        'weather.test {"method":"GET /forecast.{format}","payload":{"city":"Victoria","format":"json"},"sky":"clear"}',
+        // The context is stated once, though the failure crossed from the host.
+        'ServiceCallError The station is offline.: {"key":"weather.test/forecast","member":"alerts"}',
+        '0',
+      ].join('\n'),
+    );
   }, 60_000);
 
   test('reports a throw in the worker as a failed tool call rather than failing the turn', async () => {
@@ -451,6 +587,26 @@ describe('worker sandbox', () => {
       await expect
         .poll(async () => (await db.query(Filter.type(Task)).run()).map((task) => [task.title, task.status]))
         .toEqual([['Write the docs', 'filed']]);
+    }, 60_000);
+
+    test('reads the objects an operation removed and answered with', async () => {
+      const { db, runWith } = await setup();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const first = yield* Database.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));
+        const second = Obj.make(Task, { title: 'Ship the release', status: 'open' });
+        Obj.setParent(second, first);
+        yield* Database.add(second);
+        const result = yield* Operation.invoke((yield* Database.resolve('${DISCARD_KEY}')), { objects: [first, second] });
+        yield* print(result.objects.map((object) => object.id === first.id || object.id === second.id).join(' '));
+        yield* print(result.objects.map((object) => Obj.isDeleted(object)).join(' '));
+      `,
+      );
+      expect(output).toEqual('true true\ntrue true');
+      expect(await db.query(Filter.type(Task)).run()).toEqual([]);
     }, 60_000);
 
     test('passes a detached object to an operation as an object of its type', async () => {
@@ -641,7 +797,18 @@ const setup = async () => {
     echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
   });
 
-  const { manager, dispose } = await makeProcessManager();
+  const services = new ServiceRuntime.ServiceRuntime({
+    hostId: 'test',
+    providers: [
+      generatorProvider('cheap', 0.02),
+      generatorProvider('cheaper', 0.01),
+      generatorProvider('premium', 0.1),
+    ],
+  });
+  onTestFinished(() => EffectEx.runPromise(services.destroy()));
+  const { manager, dispose } = await makeProcessManager(
+    ServiceBroker.compose(services.broker, ServiceBroker.fromRegistries([weatherRegistry])),
+  );
 
   onTestFinished(dispose);
 
@@ -691,7 +858,7 @@ const setup = async () => {
           dialect,
           sandbox,
           runtime,
-          operations: [ScoreOperation, FileOperation, WeatherTool, LookupOperation],
+          operations: [ScoreOperation, FileOperation, DiscardOperation, WeatherTool, LookupOperation],
           ...(lookupOperation !== undefined ? { lookupOperation } : {}),
           timeout,
         });
@@ -699,7 +866,7 @@ const setup = async () => {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code }),
+          input: JSON.stringify({ title: 'Run the program', code }),
           providerExecuted: false,
         });
       }),

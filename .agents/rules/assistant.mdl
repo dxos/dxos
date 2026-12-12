@@ -42,6 +42,31 @@ rule machine-written-prompt-text-is-synthetic: Text the reader did not write goe
   question: Does this change put text the reader did not write into a conversation as a user-role text block without `disposition: 'synthetic'`?
 ```
 
+```mdl
+rule assistant-stories-offer-prompt-suggestions: A story with a live assistant chat offers the prompts it is meant to be driven with
+  A reader opening a story should be able to drive it with a click rather than retype the
+  request its doc comment describes. Flag a story that renders an assistant chat the reader
+  prompts (a `StoryRole.Chat` cell, a chat column, a `Chat.Prompt`) and whose doc comment,
+  walkthrough steps or seeded scenario names one or more requests to send, when the chat carries
+  no `suggestions` (the cell's `ChatModuleData`, a chat column's or `Chat.Suggestions`'
+  `suggestions`). The suggestions are the walkthrough's requests, in the order it sends them,
+  since they are offered one at a time; and the doc comment refers to them rather than quoting
+  them again. Do not flag a story whose chat is driven by a play function or a scripted model
+  alone, one where the reader is meant to type freely and no request makes sense (an empty
+  playground with nothing seeded), a story that shows no prompt, or a component story of the
+  chat itself. Fix: put the requests in the chat cell's `data: { suggestions }` (see
+  `packages/stories/stories-assistant/src/stories/chat/Pipeline.stories.tsx`).
+  scope: repo
+  files:
+    - packages/**/*.stories.tsx
+  grep: StoryRole\.Chat|ChatModuleData|Chat\.Prompt|ChatColumn|createDecorators
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this story render an assistant chat the reader prompts, and name a request to send, without offering it as a prompt suggestion?
+```
+
 ## Appendix
 
 ```mdl

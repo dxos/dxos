@@ -45,4 +45,29 @@ describe('useFeedModelAdapter', () => {
     rerender({ objects: [first] });
     expect(result.current.chunks).toHaveLength(1);
   });
+  test('re-renders an item whose rendering changed, and only that one', () => {
+    const textRenderer = (message: Message.Message) => [Message.extractText(message)];
+    const first = makeMessage('one');
+    const second = makeMessage('two');
+    const { result, rerender } = renderHook(({ objects }) => useFeedModelAdapter(textRenderer, objects), {
+      initialProps: { objects: [first, second] },
+    });
+    const updates: string[] = [];
+    const updateChunk = result.current.updateChunk.bind(result.current);
+    result.current.updateChunk = (chunk) => {
+      updates.push(chunk.id);
+      return updateChunk(chunk);
+    };
+
+    // The same id with new text, as when annotations are folded into a message already shown.
+    const changed = Obj.make(Message.Message, {
+      id: first.id,
+      created: first.created,
+      sender: first.sender,
+      blocks: [{ _tag: 'text', text: 'one, annotated' }],
+    });
+    rerender({ objects: [changed, second] });
+    expect(updates).toEqual([first.id]);
+    expect(result.current.doc.toString()).toContain('one, annotated');
+  });
 });

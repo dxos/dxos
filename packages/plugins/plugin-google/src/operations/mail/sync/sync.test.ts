@@ -17,6 +17,7 @@ import * as Trace from '@dxos/compute/Trace';
 import { Blob, Database, Feed, Filter, Obj, Order, Query, Ref, Scope, Tag } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { invariant } from '@dxos/invariant';
 import { Cursor } from '@dxos/link';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MailSync from '@dxos/plugin-inbox/MailSync';
@@ -108,6 +109,25 @@ const withDeletedMessages = (ids: readonly string[], dataset: GmailDataset): Lay
           deleted.has(messageId)
             ? Effect.fail(new GoogleApiError(404, 'Requested entity was not found.'))
             : inner.getMessage(userId, messageId),
+      });
+    }),
+  ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
+
+/**
+ * A mock {@link GoogleMailApi} whose `resultSizeEstimate` is one more than the page it answers, as real Gmail's
+ * often is however large the query, so a test can tell an estimate from a count.
+ */
+const roughEstimateGmailApi = (dataset: GmailDataset): Layer.Layer<GoogleMailApi> =>
+  Layer.effect(
+    GoogleMailApi,
+    Effect.gen(function* () {
+      const inner = yield* GoogleMailApi;
+      return GoogleMailApi.of({
+        ...inner,
+        listMessages: (userId, query, pageSize, pageToken) =>
+          inner
+            .listMessages(userId, query, pageSize, pageToken)
+            .pipe(Effect.map((page) => ({ ...page, resultSizeEstimate: (page.messages?.length ?? 0) + 1 }))),
       });
     }),
   ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
@@ -340,9 +360,49 @@ describe('runGoogleSync against a mock Gmail API', () => {
     expect(statusUpdates.at(-1)?.progress?.key).toBe(MailSync.createSyncProgressKey(mailbox));
   });
 
-  // One meter for the whole chain: each run's total sizes the backfill it has left (Gmail's
-  // `resultSizeEstimate`), not just its own capped share, and its count is the messages it keeps. The
-  // progress sink places each run's numbers after the chain's, so the total is known from the first run.
+  // The progress sink removes a monitor on `progress.complete`, so a capped run reporting it would drop
+  // the meter (and re-enable Sync) between every continuation of one backfill.
+  test('only the final run of a capped sync reports the terminal status', async ({ expect }) => {
+    const now = new Date();
+    const dataset = generateGmailDataset({ count: 25, seed: 29, start: subDays(now, 5), end: subDays(now, 1) });
+    const { db, binding } = await seedGmailBinding(builder);
+
+    const runOnce = async () => {
+      const messages: (string | undefined)[] = [];
+      const traceLayer = Trace.testTraceService().pipe(
+        Layer.provide(
+          Layer.succeed(Trace.TraceSink, {
+            write: (message) => {
+              for (const event of Trace.flatten(message)) {
+                if (Trace.isOfType(Trace.StatusUpdate, event)) {
+                  messages.push(event.data.message);
+                }
+              }
+            },
+          }),
+        ),
+      );
+      const exit = await EffectEx.runPromise(
+        Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10 })).pipe(
+          Effect.provide(googleSyncTestServices(db, dataset, { traceLayer })),
+        ),
+      );
+      return { exit, messages };
+    };
+
+    let run = await runOnce();
+    expect(Exit.isFailure(run.exit)).toBe(true);
+    while (Exit.isFailure(run.exit)) {
+      expect(run.messages).not.toContain(Progress.STATUS_COMPLETE);
+      run = await runOnce();
+    }
+    expect(run.messages.at(-1)).toBe(Progress.STATUS_COMPLETE);
+  });
+
+  // One meter for the whole chain: each run's total is the backfill it has left, not just its own capped
+  // share, and its count is the messages it keeps. The progress sink places each run's numbers after the
+  // chain's, so the total is known from the first run. Gmail only estimates a query's size, so the first run
+  // counts the window and later runs count down from it.
   test('each run of a capped sync reports a total covering the rest of the backfill', async ({ expect }) => {
     const now = new Date();
     const dataset = generateGmailDataset({ count: 25, seed: 31, start: subDays(now, 5), end: subDays(now, 1) });
@@ -365,7 +425,7 @@ describe('runGoogleSync against a mock Gmail API', () => {
       );
       const exit = await EffectEx.runPromise(
         Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10 })).pipe(
-          Effect.provide(googleSyncTestServices(db, dataset, { traceLayer })),
+          Effect.provide(Layer.mergeAll(roughEstimateGmailApi(dataset), ambientSyncServices(db, { traceLayer }))),
         ),
       );
       const totals = progress.flatMap((update) => (update.total === undefined ? [] : [update.total]));
@@ -377,12 +437,93 @@ describe('runGoogleSync against a mock Gmail API', () => {
       runs.push(await runOnce());
     }
     expect(runs).toHaveLength(3);
-    // The first run sizes the whole backfill; the later ones size what is left, plus a day-granular
-    // query's already-synced boundary day.
     expect(runs.map((run) => run.current)).toEqual([10, 10, 5]);
-    expect(runs[0].total).toBe(25);
-    expect(runs[1].total).toBeGreaterThanOrEqual(15);
-    expect(runs[2].total).toBeGreaterThanOrEqual(5);
+    expect(runs.map((run) => run.total)).toEqual([25, 15, 5]);
+  });
+
+  // A run that has to count the backfill (no count kept from the last run) lists the forward window first. The new
+  // mail there is a small total that would read as nearly done, so no total goes out until the backfill is counted.
+  test('a run counting the backfill reports no total until it is counted', async ({ expect }) => {
+    const now = new Date();
+    const backfill = generateGmailDataset({ count: 25, seed: 31, start: subDays(now, 8), end: subDays(now, 3) });
+    const { db, binding } = await seedGmailBinding(builder);
+    invariant(Cursor.isExternal(binding));
+    await EffectEx.runPromise(
+      Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10, now })).pipe(
+        Effect.provide(googleSyncTestServices(db, backfill)),
+      ),
+    );
+    Cursor.writeBacklog(binding, undefined);
+    const arrivals = generateGmailDataset({ count: 3, seed: 32, start: subDays(now, 1), end: now, idPrefix: 'new' });
+
+    const totals: number[] = [];
+    const traceLayer = Trace.testTraceService().pipe(
+      Layer.provide(
+        Layer.succeed(Trace.TraceSink, {
+          write: (message) => {
+            for (const event of Trace.flatten(message)) {
+              if (Trace.isOfType(Trace.StatusUpdate, event) && event.data.progress?.total !== undefined) {
+                totals.push(event.data.progress.total);
+              }
+            }
+          },
+        }),
+      ),
+    );
+    await EffectEx.runPromise(
+      Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10, now })).pipe(
+        Effect.provide(
+          googleSyncTestServices(
+            db,
+            { labels: backfill.labels, messages: [...backfill.messages, ...arrivals.messages] },
+            { traceLayer },
+          ),
+        ),
+      ),
+    );
+
+    // The 3 arrivals plus the 15 the backfill has left; the committed mail its day-rounded query lists again is not counted.
+    expect(totals.length).toBeGreaterThan(0);
+    expect(Math.min(...totals)).toBe(18);
+    expect(Math.max(...totals)).toBe(18);
+  });
+
+  test('a forward window scan reports its total before it fetches', async ({ expect }) => {
+    const now = new Date();
+    const backfill = generateGmailDataset({ count: 5, seed: 41, start: subDays(now, 8), end: subDays(now, 3) });
+    const { db, binding } = await seedGmailBinding(builder);
+    await EffectEx.runPromise(
+      runGoogleSync({ binding: Ref.make(binding), now }).pipe(Effect.provide(googleSyncTestServices(db, backfill))),
+    );
+    const arrivals = generateGmailDataset({ count: 20, seed: 42, start: subDays(now, 1), end: now, idPrefix: 'new' });
+
+    const progress: { current?: number; total?: number }[] = [];
+    const traceLayer = Trace.testTraceService().pipe(
+      Layer.provide(
+        Layer.succeed(Trace.TraceSink, {
+          write: (message) => {
+            for (const event of Trace.flatten(message)) {
+              if (Trace.isOfType(Trace.StatusUpdate, event) && event.data.progress) {
+                progress.push(event.data.progress);
+              }
+            }
+          },
+        }),
+      ),
+    );
+    await EffectEx.runPromise(
+      runGoogleSync({ binding: Ref.make(binding), now }).pipe(
+        Effect.provide(
+          googleSyncTestServices(
+            db,
+            { labels: backfill.labels, messages: [...backfill.messages, ...arrivals.messages] },
+            { traceLayer },
+          ),
+        ),
+      ),
+    );
+
+    expect(progress.find((update) => (update.current ?? 0) > 0)?.total).toBe(20);
   });
 
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {

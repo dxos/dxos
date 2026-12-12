@@ -49,7 +49,6 @@ import { markWork, trim } from '@dxos/util';
 import { mcpServerTypes } from '../mcp-server-types.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
 import { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
-import { type SessionControlRpc, SessionControlRpcs } from './session-control.ts';
 import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
 import { type MakeTurnProducer, type TurnProducer, makeAiSessionTurnProducer } from './turn-producer.ts';
 import { withTurnStatus } from './turn-status.ts';
@@ -164,10 +163,10 @@ export const makeInputMessage = (input: AgentInput): Message.Message => {
 
 /**
  * A process that can run a chat in place of {@link SessionProcess}: it takes the same input and serves
- * the same {@link SessionControlRpcs}, so a session drives it without knowing which one it is. Its
+ * the same {@link Agent.SessionControlRpcs}, so a session drives it without knowing which one it is. Its
  * requirements are its own; the host resolves them when it spawns the process.
  */
-export type SessionProcessDefinition = Operation.Durable<AgentInput, void, any, SessionControlRpc>;
+export type SessionProcessDefinition = Operation.Durable<AgentInput, void, any, Agent.SessionControlRpc>;
 
 /**
  * How long to wait before re-reading a queue that contradicts a write this process just made, and
@@ -244,7 +243,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
     optionalServices: [SqlService.SqlService],
-    rpcs: SessionControlRpcs,
+    rpcs: Agent.SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -630,6 +629,29 @@ export const SessionProcess = (options: SessionProcessOptions) =>
 
         const maybeComplete = Effect.flatMap(sessionStore.loadPending(feed), maybeCompleteWith);
 
+        // The reader's prompts queued since the running turn began, which it takes up at its next step boundary. A
+        // follow-up this process queued for itself waits for the turn to end, as it asked to.
+        // Each prompt taken is recorded in `taken`, the running turn's, so once the turn ends it is acked like the
+        // turn's own prompt.
+        const steer = (taken: string[]) =>
+          Effect.gen(function* () {
+            const queued = yield* sessionStore.loadQueued(feed);
+            const prompts = queued.filter(
+              (message) => isUserPrompt(message) && !selfQueued.has(message.id) && !ackedEntries.includes(message.id),
+            );
+            for (const message of prompts) {
+              // Read back: the completion check need not wait for it any more.
+              unseenWriteIds.delete(message.id);
+              taken.push(message.id);
+            }
+            // The reader spoke, so the agent's self-wake budget starts over, as it does for a dequeued prompt; the turn
+            // saves it when it ends.
+            if (prompts.length > 0) {
+              selfWakes = 0;
+            }
+            return prompts;
+          });
+
         // One turn, answering a dequeued message or alarm (or a tool result, with none); in `thread` when it runs in a
         // light thread. Acks what it answered.
         const executeTurn = Effect.fnUntraced(function* ({
@@ -655,6 +677,10 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             Database.Service | Registry.Service | Credential.CredentialsService
           >();
           markWork('agent.turn-begin');
+          // Lanes give every queued prompt a turn of its own, and a tenant's turn answers only what was addressed to
+          // it, so only the process's own turn on main takes up what the reader queued while it runs.
+          const steerable = threading === undefined && thread === undefined && tenant === undefined;
+          const steered: string[] = [];
           yield* (tenant?.producer ?? session)
             .runTurn({
               prompt,
@@ -673,6 +699,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
               model: tenant?.model ?? model,
               thread,
               delegation,
+              steer: steerable ? steer(steered) : undefined,
             })
             .pipe(
               withTurnStatus(chat),
@@ -710,6 +737,12 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             ackedEntries = [...ackedEntries, dequeued.id];
             yield* AckedEntriesCell.set(ackedEntries);
           }
+          // The prompts it took up mid-turn are consumed too, and a lagging read must not hand them out again either.
+          if (steered.length > 0) {
+            ackedEntries = [...ackedEntries, ...steered];
+            yield* AckedEntriesCell.set(ackedEntries);
+            yield* SelfWakesCell.set(selfWakes);
+          }
         });
 
         return {
@@ -729,7 +762,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           }),
           // Control plane (§4.3): handlers run on the host process's server fiber, writing their
           // durable effect to the feed inline.
-          rpcHandlers: yield* SessionControlRpcs.toHandlers({
+          rpcHandlers: yield* Agent.SessionControlRpcs.toHandlers({
             setAlarm: Effect.fn(function* ({ at, message }) {
               const alarm = yield* sessionStore.setAlarm(feed, {
                 wakeAt: DateTime.toEpochMillis(at),
