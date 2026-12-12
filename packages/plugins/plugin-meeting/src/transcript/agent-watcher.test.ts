@@ -351,6 +351,21 @@ describe('AgentStatus', () => {
     }
   });
 
+  test('keeps a reply that names no line until its hand-off arrives', ({ expect }) => {
+    vi.useFakeTimers({ now: NOW + 1_000 });
+    try {
+      const changes: AgentStatus.Status[] = [];
+      const tracker = new AgentStatusTracker({ onChange: (status) => changes.push(status) });
+      tracker.select('a');
+      tracker.reply('a', answer());
+      tracker.handOff('a', turn('Kai, what time is it?').prompt);
+      expect(tracker.status).toBe('listening');
+      expect(changes).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.effect(
     'follows a watched meeting: listening, working on a hand-off, listening on the reply, and nothing for history',
     Effect.fnUntraced(function* (_) {

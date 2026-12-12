@@ -68,7 +68,7 @@ export class AgentStatusTracker {
     const now = this.#now();
     for (const [meetingId, state] of this.#states) {
       const current = AgentStatus.expire(state, now);
-      if (current.turns.length === 0 && current.answered.length === 0) {
+      if (current.turns.length === 0 && current.answered.length === 0 && current.unattributed.length === 0) {
         this.#states.delete(meetingId);
       } else {
         this.#states.set(meetingId, current);
