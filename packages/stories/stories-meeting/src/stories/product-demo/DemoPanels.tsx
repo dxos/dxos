@@ -206,7 +206,7 @@ const openView = (root: HTMLElement, name: MeetingView): boolean => {
   return true;
 };
 
-/** Clicks the view in the article's toolbar once it renders: the article keeps its view in its own state and takes no default. */
+/** Clicks the view in the article's toolbar once it renders: the article's tab is view state that defaults to notes. */
 const useMeetingView = (root: HTMLElement | null, meetingView: MeetingView) => {
   useEffect(() => {
     if (!root || openView(root, meetingView)) {

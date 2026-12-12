@@ -1,5 +1,7 @@
 ---
+'@dxos/ai': minor
 '@dxos/nlp': minor
+'@dxos/plugin-calls': minor
 '@dxos/plugin-meeting': minor
 ---
 

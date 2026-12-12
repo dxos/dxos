@@ -21,6 +21,11 @@ export type AgentWatcherOptions = {
   onWorking?: (meeting: Meeting.Meeting, prompt: Trajectory.Event) => void;
   /** Called once per reply the agent writes to a watched meeting while it is watched. */
   onReply?: (meeting: Meeting.Meeting, message: Message.Message) => void;
+  /**
+   * Called once with the agent's replies in a watched meeting that were never announced, oldest first, so a meeting
+   * watched again can settle the turns answered while it was not; nothing is announced from them.
+   */
+  onMissedReplies?: (meeting: Meeting.Meeting, messages: readonly Message.Message[]) => void;
   /** The clock an item's age is measured against; a test sets it. */
   now?: () => number;
 };
@@ -33,15 +38,17 @@ export type AgentWatcherOptions = {
 export class AgentWatcher {
   readonly #onWorking: AgentWatcherOptions['onWorking'];
   readonly #onReply: AgentWatcherOptions['onReply'];
+  readonly #onMissedReplies: AgentWatcherOptions['onMissedReplies'];
   readonly #now: () => number;
   /** The watched meetings by id, each with the disposer of its subscriptions. */
   readonly #watched = new Map<string, () => void>();
   /** Kept across meetings, so a meeting watched again never announces an item twice. */
   readonly #seen = new Set<string>();
 
-  constructor({ onWorking, onReply, now = Date.now }: AgentWatcherOptions) {
+  constructor({ onWorking, onReply, onMissedReplies, now = Date.now }: AgentWatcherOptions) {
     this.#onWorking = onWorking;
     this.#onReply = onReply;
+    this.#onMissedReplies = onMissedReplies;
     this.#now = now;
   }
 
@@ -87,7 +94,18 @@ export class AgentWatcher {
         const result = db.query(Query.select(Filter.type(Message.Message)).from(feed));
         return result.subscribe(
           () => {
-            for (const message of AgentActivity.selectReplies(result.results, options)) {
+            const announced = AgentActivity.selectReplies(result.results, options);
+            const fresh = new Set(announced.map(({ id }) => id));
+            // The missed replies are older than the announced ones and settle first, so replies apply in the order
+            // written; each is marked seen, so it settles a turn once.
+            const missed = AgentActivity.selectReplies(result.results, { since: -Infinity, seen: this.#seen }).filter(
+              ({ id }) => !fresh.has(id),
+            );
+            missed.forEach((message) => this.#seen.add(message.id));
+            if (missed.length > 0) {
+              this.#onMissedReplies?.(meeting, missed);
+            }
+            for (const message of announced) {
               this.#seen.add(message.id);
               this.#onReply?.(meeting, message);
             }

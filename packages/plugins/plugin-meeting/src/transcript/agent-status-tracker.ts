@@ -54,6 +54,15 @@ export class AgentStatusTracker {
     this.#refresh();
   }
 
+  /** Drops the meeting's turns that the agent's replies in its transcript already answer; plays and shows nothing. */
+  settle(meetingId: string, replies: readonly Message.Message[]): void {
+    const state = this.#states.get(meetingId);
+    if (state) {
+      this.#states.set(meetingId, AgentStatus.settle(state, replies));
+      this.#refresh();
+    }
+  }
+
   /** Forgets every turn of every meeting: the call was left, and the next one starts with the agent listening. */
   reset(): void {
     this.#states.clear();

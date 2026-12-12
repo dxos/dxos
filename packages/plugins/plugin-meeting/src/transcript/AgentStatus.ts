@@ -91,6 +91,24 @@ export const reply = (state: State, message: Message.Message): State => {
   return { ...state, turns: state.turns.filter((_turn, position) => position !== index) };
 };
 
+/**
+ * Settles the turns that `replies` answer, the agent's replies this device missed while the meeting was unwatched,
+ * oldest first: each applied once, as `reply` would, except that a reply naming no line answers the oldest turn it was
+ * written after, and a reply to no known turn is not remembered.
+ */
+export const settle = (state: State, replies: readonly Message.Message[]): State => {
+  const turns = replies.reduce<readonly Turn[]>((pending, message) => {
+    const replyTo: unknown = message.properties?.meeting?.replyTo;
+    const written = Date.parse(message.created);
+    const index =
+      typeof replyTo === 'string'
+        ? pending.findIndex((turn) => turn.lines.includes(replyTo))
+        : pending.findIndex((turn) => turn.started <= written);
+    return index === -1 ? pending : pending.filter((_turn, position) => position !== index);
+  }, state.turns);
+  return turns.length === state.turns.length ? state : { ...state, turns };
+};
+
 /** When the turn stops counting as being worked on, in epoch milliseconds. */
 const expiryOf = (turn: Turn): number => turn.started + WORKING_TIMEOUT_MS;
 

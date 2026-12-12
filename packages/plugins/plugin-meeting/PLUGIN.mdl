@@ -902,7 +902,7 @@ test QA-15: On a real call, a realtime avatar answers what the user says
   status: unverified
   given:
     - storybook serves `stories/stories-meeting/demos/Avatar` `Default` in isolation mode
-    - "stories-meeting's `autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
+    - "`packages/stories/stories-meeting/autocue/avatar-session.mjs` has written session tokens to storybook's static directory"
   steps:
     - name: Join the call
       do: Click Join the call and allow the microphone.
