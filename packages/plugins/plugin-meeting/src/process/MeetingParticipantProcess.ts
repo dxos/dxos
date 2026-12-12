@@ -30,7 +30,7 @@ import { Message, Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import * as Addressing from './Addressing.ts';
-import { ensureSession } from './meeting-session.ts';
+import * as MeetingSession from './MeetingSession.ts';
 
 /**
  * Records what the process did with a turn addressed to the agent as a status line in its trace, which the trace panel
@@ -115,6 +115,18 @@ export const dedupeKey = (event: CallsService.TranscriptEvent): string =>
     ? ['gap', event.from, event.to].join('\u0000')
     : [event.speaker, event.started, event.text].join('\u0000');
 
+/**
+ * Who a segment's speaker is, from the participant name calls-service gave it: a guest by the label its identity
+ * presents it under, an identity by its verified DID, anyone else by the name RealtimeKit has.
+ */
+export const toSender = (speaker: string): { identityDid: string } | { name: string } => {
+  const { identity, label } = CallsService.parseParticipantName(speaker);
+  if (label !== undefined) {
+    return { name: label };
+  }
+  return IdentityDid.isValid(identity) ? { identityDid: identity } : { name: identity };
+};
+
 /** The feed message for an event: a transcript line from its speaker, or a status marker for a gap. */
 export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Message.Message =>
   CallsService.isTranscriptGap(event)
@@ -132,8 +144,7 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
     : Obj.make(Message.Message, {
         id,
         created: event.started,
-        // calls-service names each participant by its verified DID; anyone else keeps the name RealtimeKit has.
-        sender: IdentityDid.isValid(event.speaker) ? { identityDid: event.speaker } : { name: event.speaker },
+        sender: toSender(event.speaker),
         blocks: [{ _tag: 'transcript', started: event.started, text: event.text }],
       });
 
@@ -214,7 +225,7 @@ export const make = ({
               return;
             }
             const service = agent.value;
-            const session = yield* ensureSession(meeting);
+            const session = yield* MeetingSession.ensureSession(meeting);
             const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
               spaceId: Obj.getDatabase(meeting)?.spaceId,
               meeting: Obj.getURI(meeting),
@@ -374,7 +385,15 @@ export const make = ({
               // Speech may be missing, so whatever the speaker said to the agent so far goes now.
               yield* flushTurn;
             } else {
-              yield* observe({ id: accepted.id, speaker: event.speaker, text: event.text, started: event.started });
+              // A guest addresses the agent under its label: its identity's DID would name whoever added it.
+              const { identity, label } = CallsService.parseParticipantName(event.speaker);
+              yield* observe({
+                id: accepted.id,
+                speaker: label ?? identity,
+                text: event.text,
+                started: event.started,
+                ...(label !== undefined ? { guest: true } : {}),
+              });
             }
           });
 

@@ -236,6 +236,17 @@ capability CallsCapabilities.CallMenu
   multi: true
 ```
 
+```mdl
+capability CallsCapabilities.ParticipantStatus
+  desc: |
+    A status another plugin shows on a participant's tile (e.g. plugin-meeting's Listening or Working on the agent's),
+    so the calls plugin knows nothing about what it means. `status(participantId)` is an atom of a status (`id`, a
+    label, `active`), undefined for a participant the contributor says nothing about. It is this device's own reading:
+    nothing is written to the call.
+  type: ParticipantStatus
+  multi: true
+```
+
 ## Components
 
 ```mdl
@@ -547,6 +558,24 @@ feat F-3: Participant Grid
           participant's identity key; self, screenshare and the agent's tiles have none
   req F-3.5: A simulated participant (`SetSimulatedParticipants`) may name the identity key of a real peer it stands in
              for, and its tile then carries that key, with the toolbar of [F-3.4].
+  req F-3.6:
+    when: user clicks "Mute for me" on a remote participant's tile
+    then: this device stops playing that participant's sound until the user
+          clicks "Unmute for me"; the participant and the others hear no
+          change
+  req F-3.7: The local user's own tile shows their name followed by
+             " (You)".
+  req F-3.8: A participant that shares no presence name is named from its
+             RealtimeKit name: `<identityDid>/<label>` shows the label, a
+             plain identity DID a name generated from it.
+  req F-3.9:
+    when: a plugin contributes a status for a participant through
+          capability:CallsCapabilities.ParticipantStatus
+    then: that participant's camera tile shows the status as a tag before
+          the name, in the row that starts clear of the speaking indicator;
+          the tag keeps its width and the name truncates; an active status
+          pulses unless motion is reduced or animations are disabled; the
+          tag carries the status id for a test to read
 ```
 
 ```mdl
@@ -1148,6 +1177,58 @@ decision D-27: A remote tile's hover toolbar offers Go to and Follow through plu
   supersedes: D-24
   affects: [F-3.4]
   why: D-24 decoded the key from the DID, which never matched; and the toolbar's icons were hard to see over a participant's video.
+```
+
+```mdl
+decision D-28: A remote participant's tile has a "Mute for me" control, which stops that participant's sound on this device only. Adds [F-3.6].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6, ParticipantTile, CallManager]
+  why: The product demo's call needed a way to silence one speaker from the call itself, and a tile showed only the participant's own mute.
+  rejected:
+    - A mute switch in the demo story: it would silence a stand-in for the call, not the call.
+```
+
+```mdl
+decision D-29: The local user's own tile shows their name followed by " (You)". Adds [F-3.7].
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-3.7, ParticipantTile]
+  why: The user's display name is generated at random, so in a call with several tiles nothing told them which one was theirs.
+```
+
+```mdl
+decision D-30: One identity can put more than one participant in a call. `CallsService.joinRoom` takes a `guestName` beside a participant id of the caller's choosing, calls-service names that participant `<identityDid>/<guestName>`, and `CallsService.parseParticipantName` is the one reader of a participant's name: the roster shows a guest by its label, and a server that does not know `guestName` names the guest by the DID alone. Adds [F-3.8].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8, CallManager]
+  why: The product demo's speakers each needed a client, an identity, a test account and a space invitation of their own to be heard as different people; the user asked for one client whose speakers override their identity at the calls service.
+  rejected:
+    - A client and identity for each speaker: four clients in one page, each admitted to the space, to play a file.
+    - The label carried only in the session store's presence: transcription attributes speech by the participant's RealtimeKit name, which presence does not reach.
+```
+
+```mdl
+decision D-31: `CallManager.addSimulated` adds one participant to the simulation `CallManager.simulate` set and returns a handle that plays, pauses and removes it, so each simulated participant can be owned by a process of its own.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CallManager, op:SetSimulatedParticipants]
+  why: The user asked for a process per fake speaker, and `simulate` replaces every participant at once.
+```
+
+```mdl
+decision D-32: A plugin attaches a status to a participant's tile through `CallsCapabilities.ParticipantStatus`, an atom per participant that the tile reads on this device, as `CallsCapabilities.CallMenu` attaches items to the call's toolbar. Adds [F-3.9].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [capability:CallsCapabilities.ParticipantStatus, F-3.9]
+  why: The user asked for Kai's tile to say whether Kai is listening or working. plugin-meeting knows that and plugin-calls owns the tile, and a contributed atom keeps the meaning in the plugin that has it.
+  rejected:
+    - A per-participant status set on `CallManager`, as "Mute for me" is: the contributor would have to push every change and clear it on leave, where an atom is derived and cannot go stale.
+    - The call's shared presence or activity: the status is each device's reading of the same feed, so writing it to the call adds a writer and nothing a device does not already know.
 ```
 
 ## Appendix: Extension Definitions

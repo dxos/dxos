@@ -34,7 +34,9 @@ export const SCRIPT_MODULES: Readonly<Record<string, ModuleRunner.ModuleLoader>>
   '@dxos/extractor-lib': () => import('@dxos/extractor-lib'),
   '@dxos/keys': () => import('@dxos/keys'),
   '@dxos/link': () => import('@dxos/link'),
+  '@dxos/nlp/local': () => import('@dxos/nlp/local'),
   '@dxos/pipeline': () => import('@dxos/pipeline'),
   '@dxos/pipeline-email': () => import('@dxos/pipeline-email'),
+  '@dxos/pipeline-rdf': () => import('@dxos/pipeline-rdf'),
   '@dxos/types': () => import('@dxos/types'),
 };

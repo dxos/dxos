@@ -63,6 +63,16 @@
       "types": "./dist/types/src/types/CallOperation.d.ts",
       "import": "./dist/lib/CallOperation.mjs"
     },
+    "./Call": {
+      "source": "./src/Call.ts",
+      "types": "./dist/types/src/Call.d.ts",
+      "import": "./dist/lib/ns/Call.mjs"
+    },
+    "./CallGuest": {
+      "source": "./src/CallGuest.ts",
+      "types": "./dist/types/src/CallGuest.d.ts",
+      "import": "./dist/lib/ns/CallGuest.mjs"
+    },
     "./CallManager": {
       "source": "./src/CallManager.ts",
       "types": "./dist/types/src/CallManager.d.ts",

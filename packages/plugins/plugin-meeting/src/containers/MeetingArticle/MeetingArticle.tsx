@@ -22,7 +22,7 @@ import { MeetingNamespace } from '../../namespace.ts';
 
 type BuiltInTab = 'notes' | 'transcript' | 'summary' | 'call';
 
-const TAB_ORDER: BuiltInTab[] = ['notes', 'transcript', 'summary', 'call'];
+const TAB_ORDER: BuiltInTab[] = ['notes', 'summary', 'call', 'transcript'];
 
 const TAB_ICONS: Record<BuiltInTab, string> = {
   notes: 'ph--note--regular',
@@ -118,6 +118,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId, companion
                     label: [`${key}.label`, { ns: MeetingNamespace.key }],
                     icon: TAB_ICONS[key],
                     checked: tab === key,
+                    testId: `meeting.tab.${key}`,
                   },
                   () => setTab(key),
                 );

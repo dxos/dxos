@@ -263,6 +263,7 @@ catalog:
   '@types/d3-hierarchy': ^3.1.6
   '@types/debug': ^4.1.10
   '@types/deep-equal': ^1.0.4
+  '@types/dom-mediacapture-record': ^1.0.22
   '@types/dom-speech-recognition': ^0.0.6
   '@types/flubber': ^0.4.0
   '@types/geojson': ^7946.0.14
@@ -514,6 +515,7 @@ catalog:
   lib0: ^0.2.65
   linkedom: ^0.18.5
   lit: ^3.3.3
+  livekit-client: 2.26.3
   localforage: ^1.10.0
   lodash.debounce: ^4.0.8
   lodash.defaultsdeep: ^4.6.1
@@ -723,6 +725,8 @@ catalog:
   webpack: ^5.104.1
   webrtc-adapter: ^9.0.1
   websocket-stream: ^5.5.2
+  wink-eng-lite-web-model: ^1.8.1
+  wink-nlp: ^2.4.0
   wnfs: 0.2.2
   wordgard: ^0.7.0
   workbox-expiration: ^7.4.1

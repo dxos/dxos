@@ -65,10 +65,16 @@
       "path": "../../core/compute/link"
     },
     {
+      "path": "../../core/compute/nlp"
+    },
+    {
       "path": "../../core/compute/pipeline"
     },
     {
       "path": "../../core/compute/pipeline-email"
+    },
+    {
+      "path": "../../core/compute/pipeline-rdf"
     },
     {
       "path": "../../core/compute/pipeline-support"

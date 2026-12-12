@@ -32,6 +32,8 @@ export type Line = {
   readonly speaker: string;
   readonly text: string;
   readonly started: string;
+  /** The speaker is a guest's label, never an identity, even when the label reads as a DID. */
+  readonly guest?: boolean;
 };
 
 /**
@@ -91,7 +93,7 @@ export const step = (
   if (isAgentSpeaker(line.speaker, names)) {
     return { state };
   }
-  if (state.turn?.speaker === line.speaker) {
+  if (state.turn?.speaker === line.speaker && !state.turn.lines[0].guest === !line.guest) {
     return { state: { ...state, turn: { ...state.turn, lines: [...state.turn.lines, line] } } };
   }
   const flushed = state.turn;
@@ -184,7 +186,10 @@ export const toAgentPrompt = (turn: Turn, source: Source): AgentPrompt => {
 
   return {
     prompt,
-    sender: IdentityDid.isValid(turn.speaker) ? { identityDid: turn.speaker } : { name: turn.speaker },
+    sender:
+      !turn.lines[0].guest && IdentityDid.isValid(turn.speaker)
+        ? { identityDid: turn.speaker }
+        : { name: turn.speaker },
     annotations: Annotation.buildDictionary((dictionary) =>
       Annotation.setDictionary(dictionary, PromptSourceAnnotation, {
         ...(source.spaceId !== undefined ? { spaceId: source.spaceId } : {}),

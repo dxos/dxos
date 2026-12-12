@@ -55,10 +55,12 @@ const config: Plugin.PluginConfig = Plugin.config({
       'CallExtension',
       {
         requires: [MeetingCapabilities.State, CallsCapabilities.Manager],
-        provides: [],
+        provides: [CallsCapabilities.ParticipantStatus],
         // The module subscribes to the call manager, which rides the client-initialized event, so the two
         // features starting is not enough for the pull to find it.
         activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        // It needs the app's meeting state and plays cues, neither of which EDGE's plugin host has.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/call-extension.ts', { with: { type: 'module-url' } }),
     ),

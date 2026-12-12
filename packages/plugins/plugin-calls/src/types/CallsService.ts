@@ -8,6 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Service from '@dxos/compute/Service';
 import { BaseError } from '@dxos/errors';
+import { IdentityDid } from '@dxos/keys';
 
 /** calls-service or RealtimeKit refused or failed. */
 export class CallsError extends BaseError.extend('CallsError', 'The calls service failed.') {}
@@ -29,6 +30,25 @@ export const AGENT_ID_PREFIX = 'dxos-agent-';
 
 /** True for a meeting's agent participant, by its device id (`customParticipantId`). */
 export const isAgentParticipant = (device: string | undefined): boolean => device?.startsWith(AGENT_ID_PREFIX) ?? false;
+
+/** A participant's RealtimeKit `name`, split into who calls-service verified and the voice that identity presents. */
+export type ParticipantName = {
+  /** The verified identity DID; the whole name when calls-service did not name the participant. */
+  identity: string;
+  /** What the identity calls a voice it added beside itself (`guestName`); absent for the identity's own device. */
+  label?: string;
+};
+
+/**
+ * Splits a participant's RealtimeKit `name`: calls-service sets it to the caller's identity DID, or to
+ * `<identityDid>/<label>` for a guest that identity added. Any other name is kept whole.
+ */
+export const parseParticipantName = (name: string): ParticipantName => {
+  const separator = name.indexOf('/');
+  const identity = separator < 0 ? name : name.slice(0, separator);
+  const label = separator < 0 ? '' : name.slice(separator + 1);
+  return label.length > 0 && IdentityDid.isValid(identity) ? { identity, label } : { identity: name };
+};
 
 /** What a failed call carries as its `cause`. */
 export type Failure = CallsError | NotAllowedError | NotJoinedError | NotSupportedError;
@@ -60,7 +80,10 @@ export type RoomTicket = Schema.Schema.Type<typeof RoomTicket>;
 
 /** One participant of a meeting, as RealtimeKit reports it. */
 export const Participant = Schema.Struct({
-  /** The participant's RealtimeKit `name`, which calls-service sets to the verified identity DID. */
+  /**
+   * The participant's RealtimeKit `name`, which calls-service sets to the verified identity DID, or to
+   * `<identityDid>/<label>` for a guest; read it through {@link parseParticipantName}.
+   */
   identity: Schema.String,
   /** `customParticipantId`; client-supplied, so never used to attribute speech. */
   device: Schema.String,
@@ -74,7 +97,7 @@ export type Participant = Schema.Schema.Type<typeof Participant>;
 
 /** One final transcribed span of one speaker's speech. */
 export const SpeakerSegment = Schema.Struct({
-  /** The speaker's identity DID, from the participant's `name`. */
+  /** The participant's `name`: the speaker's identity DID, or `<identityDid>/<label>` for a guest. */
   speaker: Schema.String,
   text: Schema.String,
   /** ISO-8601, when RealtimeKit received it; with `speaker`, the dedupe key. */
@@ -103,7 +126,13 @@ export const isTranscriptGap = Schema.is(TranscriptGap);
 export const RoomRequest = Schema.Struct({ roomId: RoomId });
 export type RoomRequest = Schema.Schema.Type<typeof RoomRequest>;
 
-export const JoinRoomRequest = Schema.Struct({ roomId: RoomId, deviceKey: Schema.String });
+export const JoinRoomRequest = Schema.Struct({
+  roomId: RoomId,
+  /** The joining device's key, or for a guest an id of the caller's choosing. */
+  deviceKey: Schema.String,
+  /** Joins a voice the caller presents beside itself, named `<identityDid>/<guestName>`. */
+  guestName: Schema.optional(Schema.String),
+});
 export type JoinRoomRequest = Schema.Schema.Type<typeof JoinRoomRequest>;
 
 /** Names a meeting by its RealtimeKit meeting id. */
