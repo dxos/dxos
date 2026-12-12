@@ -304,7 +304,13 @@ feat F-9: Read-only Host
 ```mdl
 feat F-10: Meeting Whiteboard
 
-  req F-10.1: A meeting's Whiteboard tab is plugin-canvas's ([org.dxos.plugin.canvas#F-4]); this plugin contributes no tab, and a tldraw whiteboard a meeting already holds opens in this plugin's article there ([D-10]).
+  req F-10.1: A meeting's Whiteboard tab is plugin-canvas's ([org.dxos.plugin.canvas#F-4.1]); this plugin contributes no tab ([D-10]).
+
+  req F-10.2: A meeting with no attached Drawing shows an in-memory canvas ([org.dxos.plugin.canvas#F-4.2]).
+
+  req F-10.3: The first shape drawn attaches that canvas's drawing to the meeting ([org.dxos.plugin.canvas#F-4.3]).
+
+  req F-10.4: A meeting's attached Drawing is shown to every peer ([org.dxos.plugin.canvas#F-4.4]); a tldraw whiteboard a meeting already holds opens in this plugin's article ([org.dxos.plugin.canvas#F-4.5]).
 ```
 
 ## Acceptance
