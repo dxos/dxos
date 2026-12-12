@@ -43,6 +43,13 @@ describe('markupAnnotations', () => {
       '*Astrid* asked Omar about Cairn.',
     );
   });
+
+  test('where two spans start at the same place, the one that names an object wins', () => {
+    const omar = Obj.make(Person.Person, { fullName: 'Omar Haddad' });
+    const ref = Ref.make(omar);
+    const unlinked = { ...span('Omar about'), end: span('Omar about').end };
+    expect(markupAnnotations(TEXT, [unlinked, span('Omar', ref)])).toBe(`Astrid asked [Omar](${ref.uri}) about Cairn.`);
+  });
 });
 
 describe('foldAnnotations', () => {

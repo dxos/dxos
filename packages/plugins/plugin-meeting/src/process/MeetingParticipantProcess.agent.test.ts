@@ -41,8 +41,8 @@ import { type ContentBlock, Message, Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import * as Addressing from './Addressing.ts';
-import { SESSION_KEY_SOURCE } from './meeting-session.ts';
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
+import * as MeetingSession from './MeetingSession.ts';
 
 const RTK_MEETING = CallsService.MeetingId.make('rtk-meeting');
 const ALICE = IdentityDid.random();
@@ -253,7 +253,7 @@ describe('MeetingParticipantProcess and the agent', () => {
 
         expect(handoffs).toHaveLength(1);
         const [{ session, prompt, options }] = handoffs;
-        expect(Obj.getKeys(session, SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
+        expect(Obj.getKeys(session, MeetingSession.SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
         expect(Obj.getParent(session)?.id).toBe(meeting.id);
         const texts = textOf(prompt);
         expect(texts[0]).toMatch(/^\[meeting Standup; you are Kai; meeting echo:.*; call rtk-meeting; line \w+; from/);

@@ -96,10 +96,20 @@
       "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
     },
+    "./MeetingSession": {
+      "source": "./src/process/MeetingSession.ts",
+      "types": "./dist/types/src/process/MeetingSession.d.ts",
+      "import": "./dist/lib/MeetingSession.mjs"
+    },
     "./MeetingView": {
       "source": "./src/types/MeetingView.ts",
       "types": "./dist/types/src/types/MeetingView.d.ts",
       "import": "./dist/lib/MeetingView.mjs"
+    },
+    "./ParticipantControl": {
+      "source": "./src/process/ParticipantControl.ts",
+      "types": "./dist/types/src/process/ParticipantControl.d.ts",
+      "import": "./dist/lib/ParticipantControl.mjs"
     },
     "./Settings": {
       "source": "./src/types/Settings.ts",
@@ -125,8 +135,14 @@
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
       ],
+      "MeetingSession": [
+        "dist/types/src/process/MeetingSession.d.ts"
+      ],
       "MeetingView": [
         "dist/types/src/types/MeetingView.d.ts"
+      ],
+      "ParticipantControl": [
+        "dist/types/src/process/ParticipantControl.d.ts"
       ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
@@ -159,6 +175,7 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
+    "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/schema": "workspace:*",

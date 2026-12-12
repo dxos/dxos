@@ -2151,6 +2151,14 @@ decision D-107: An aggregate that recounts the whole feed still takes the routin
   affects: [F-10.10]
   why: The routine shows Processed from its Cursor (F-7.9), so an aggregate that never advanced it read 2 of 2 messages and still showed 0/2.
   rejected: [having the routine fall back to the trigger's cursor for Processed — two positions for one pipeline, which F-7.9 removed]
+
+decision D-108: A script may also import `@dxos/pipeline-rdf`, in the app and on EDGE, so a pipeline extracts RDF facts into the space's memory with `indexFactsBatch` over `FactStoreMemory`, as the Discord crawl does. Extends [D-21].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: plugin-meeting's noun routine extracts a transcript line's facts, and `@dxos/pipeline-email`, which a script could already import, bundles the package without exporting its extractor.
+  rejected: [contributing the module from plugin-meeting through `ScriptCapabilities.Modules` — the script would pass in the app and fail once deployed, which the runtime test forbids]
 ```
 
 

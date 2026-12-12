@@ -68,17 +68,19 @@ const fakeMeeting = (meetingId: string, remote: RealtimeKitRemoteParticipant[] =
 /** A fake EDGE answering calls-service's proxy by `METHOD path`; an unrouted call throws, as its 404 would. */
 const fakeEdge = (answers: Record<string, unknown>) => {
   const routes: string[] = [];
+  const requests: { route: string; body?: unknown }[] = [];
   const client = new CallsServiceClient({
-    request: async (_ctx: Context, path: string, { method }: { method?: string }) => {
+    request: async (_ctx: Context, path: string, { method, body }: { method?: string; body?: unknown }) => {
       const route = `${method} ${path.replace(/^\/calls\/realtimekit/, '')}`;
       routes.push(route);
+      requests.push({ route, body });
       if (!(route in answers)) {
         throw new Error(`unrouted ${route}`);
       }
       return answers[route];
     },
   });
-  return { client, routes };
+  return { client, routes, requests };
 };
 
 const setup = async (meetingId = 'meeting-1', remote: RealtimeKitRemoteParticipant[] = []) => {
@@ -213,6 +215,27 @@ describe('local CallsService', () => {
       meetingId: CallsService.MeetingId.make('meeting-1'),
       authToken: 'auth-token',
     });
+  });
+
+  test('joinRoom asks calls-service to name a guest', async ({ expect }) => {
+    const { session } = await setup();
+    const { client, requests } = fakeEdge({
+      'GET /meetings?search=echo%3A%2Froom&status=ACTIVE&per_page=50': [{ id: 'meeting-1', title: 'echo:/room' }],
+      'GET /meetings/meeting-1/participants?page_no=1&per_page=100': [],
+      'POST /meetings/meeting-1/participants': { id: 'participant-2', token: 'guest-token' },
+    });
+    const service = makeLocalCallsService({ client: () => client, session });
+
+    const ticket = await EffectEx.runPromise(
+      service.joinRoom({
+        roomId: CallsService.RoomId.make('echo:/room'),
+        deviceKey: 'guest-astrid',
+        guestName: 'Astrid Holm',
+      }),
+    );
+
+    expect(ticket.authToken).toBe('guest-token');
+    expect(requests.at(-1)?.body).toEqual({ custom_participant_id: 'guest-astrid', guest_name: 'Astrid Holm' });
   });
 
   test('findMeeting returns the room meeting', async ({ expect }) => {

@@ -12,7 +12,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 
 import {
   ProcessManager,
@@ -29,7 +29,7 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
-import { IdentityDid } from '@dxos/keys';
+import { EntityId, IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
 import { Message, Transcript } from '@dxos/types';
@@ -239,7 +239,22 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
-  it('dedupes on speaker, start and text', () => {
+  test('attributes a line to the identity calls-service verified, and a guest to its label', () => {
+    expect(MeetingParticipantProcess.toSender(ALICE)).toEqual({ identityDid: ALICE });
+    expect(MeetingParticipantProcess.toSender(`${ALICE}/Astrid Holm`)).toEqual({ name: 'Astrid Holm' });
+    expect(MeetingParticipantProcess.toSender('Astrid Holm')).toEqual({ name: 'Astrid Holm' });
+
+    const started = '2026-12-09T12:00:00Z';
+    const guest = MeetingParticipantProcess.toMessage(
+      EntityId.random(),
+      segment(`${ALICE}/Astrid Holm`, 'hi', started),
+    );
+    expect(guest.sender).toEqual({ name: 'Astrid Holm' });
+    const member = MeetingParticipantProcess.toMessage(EntityId.random(), segment(ALICE, 'hi', started));
+    expect(member.sender).toEqual({ identityDid: ALICE });
+  });
+
+  test('dedupes on speaker, start and text', () => {
     const line = segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z');
     expect(MeetingParticipantProcess.dedupeKey(line)).toBe(MeetingParticipantProcess.dedupeKey({ ...line }));
     expect(MeetingParticipantProcess.dedupeKey(line)).not.toBe(
