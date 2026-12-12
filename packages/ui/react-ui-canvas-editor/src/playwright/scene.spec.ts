@@ -85,7 +85,7 @@ test.describe('Canvas', () => {
     await expect(ports).toHaveCount(0);
     const box = await scene.box(scene.node('scene:root/a'));
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(scene.node('scene:root/a')).toHaveClass(/border-focus\/50/);
+    await expect(scene.node('scene:root/a')).toHaveClass(/outline-focus\/50/);
     await expect(ports).not.toHaveCount(0);
     await page.mouse.move(box.x + box.width + 200, box.y + box.height + 200);
     await expect(ports).toHaveCount(0);
@@ -263,8 +263,8 @@ test.describe('Canvas', () => {
     expect(await scene.selectedNodes()).toEqual([]);
     // The hover follows the pointer, not the gesture: the source is no longer highlighted, the target under
     // the released pointer is.
-    await expect(scene.node('scene:root/a')).not.toHaveClass(/border-focus\/50/);
-    await expect(scene.node('scene:root/c')).toHaveClass(/border-focus\/50/);
+    await expect(scene.node('scene:root/a')).not.toHaveClass(/outline-focus\/50/);
+    await expect(scene.node('scene:root/c')).toHaveClass(/outline-focus\/50/);
   });
 
   test('the line tool draws nothing when a press on a node never moves', async () => {

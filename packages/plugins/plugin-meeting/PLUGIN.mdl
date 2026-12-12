@@ -13,6 +13,10 @@ uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and ac
 ```
 
 ```mdl
+uses org.dxos.plugin.canvas: The Whiteboard tab ([org.dxos.plugin.canvas#F-4]), which plugin-canvas contributes through `MeetingCapabilities.Tab`.
+```
+
+```mdl
 uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (org.dxos.meetings.architecture#F-6), which `op:Reply` serves.
 ```
 
@@ -1285,7 +1289,16 @@ decision D-40: Other plugins add tabs to MeetingArticle through `MeetingCapabili
 ```
 
 ```mdl
-decision D-41: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
+decision D-41: The Whiteboard tab is a Canvas drawing contributed by plugin-canvas under its whiteboard profile ([org.dxos.plugin.canvas#F-4]); plugin-tldraw contributes no meeting tab. QA-2's take enables plugin-canvas, and Ben sketches with the canvas's freehand tool. Amends [D-40].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8]
+  why: The whiteboard offers the canvas's shapes and styles with a smaller toolbar.
+```
+
+```mdl
+decision D-42: QA-6 walks the product demo story, where the call's lines reach the participant process through a scripted calls service and Kai's model is scripted, so the hand-off is shown without EDGE or a network.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1293,7 +1306,7 @@ decision D-41: QA-6 walks the product demo story, where the call's lines reach t
 ```
 
 ```mdl
-decision D-42: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-41].
+decision D-43: In the product demo the speakers and Kai are plugin-calls' simulated participants, played from tracks rendered from the script, so the meeting's Call tab shows the call and its tiles mute a voice. Fills in [D-42].
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1302,7 +1315,7 @@ decision D-42: In the product demo the speakers and Kai are plugin-calls' simula
 ```
 
 ```mdl
-decision D-43: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
+decision D-44: The noun routine's pipeline has a `facts` stage that extracts each new transcript line's RDF facts into the space's memory, as the Discord crawl does for a message: the speaker is the fact's agent, the line its source, and the space's people and organizations the known entities. It runs only where the routine's `facts` input is set and the run has a memory and a model, and a failed extraction leaves the line annotated.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1311,7 +1324,7 @@ decision D-43: The noun routine's pipeline has a `facts` stage that extracts eac
 ```
 
 ```mdl
-decision D-44: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
+decision D-45: The product demo is also distilled into narrow two-panel stories, the meeting on the left and Kai or the artifact on the right, one per capability (QA-7 to QA-14). A story fakes only by swapping an implementation at a named boundary — the call, the model, an external service — and shows on screen which it swapped; the participant process, the hand-off, tools, routines and what they write always run for real.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1320,7 +1333,7 @@ decision D-44: The product demo is also distilled into narrow two-panel stories,
 ```
 
 ```mdl
-decision D-45: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
+decision D-46: Kai's reply in a meeting is also shown as a toast on each device that is in the meeting's call or has the meeting active [F-3.8]. The device reads the reply from the meeting's transcript feed, where `op:Reply` marks it as the agent's; `op:Reply` itself raises nothing.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1332,7 +1345,7 @@ decision D-45: Kai's reply in a meeting is also shown as a toast on each device 
 ```
 
 ```mdl
-decision D-46: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
+decision D-47: A mention is linked to a person, an organization or the meeting's agent first, and otherwise to the one document, project, drawing or sheet titled so; of two kinds that share a title the earlier in that order is meant. A title is matched whole, or by a word it writes in capitals said in capitals; never by a misspelling, and never by one capitalized word that opens a sentence. The demo stories whose space had no noun routine (Diagram, Speakers) seed it.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1345,7 +1358,7 @@ decision D-46: A mention is linked to a person, an organization or the meeting's
 ```
 
 ```mdl
-decision D-47: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
+decision D-48: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm and Kofi Mensah, who speaks in a deep British voice; each one's tile is the headshot lip-synced to the lines, with a listening loop between them. Every demo story's speaker tracks are stored by a hash of what decides them in the `agent-artifacts` bucket, under `autocue/product-demo-tracks/<hash>/`, and each story commits a manifest (`tracks.json`) with its timeline and the tracks' dx.pub address; a story plays the hosted tracks unless tracks for the same script were rendered on the machine.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1358,7 +1371,7 @@ decision D-47: The two people on the demo calls (QA-6 to QA-14) are Astrid Holm 
 ```
 
 ```mdl
-decision D-48: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
+decision D-49: A device in a meeting's call plays a cue when Kai starts on a turn and another when Kai answers [F-3.9]. The start is the prompt the meeting's agent session queues in its own feed when it takes a hand-off, which the device reads as it reads the reply; the cues are synthesized in the page by `createSoundEffect`.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1371,7 +1384,7 @@ decision D-48: A device in a meeting's call plays a cue when Kai starts on a tur
 ```
 
 ```mdl
-decision D-49: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-48].
+decision D-50: Kai's tile in the call says Listening or Working [F-3.10], which each device derives from the hand-off and the reply it already reads for the cues, and the cues are louder (about a third of full scale, with the octave above and a longer tail). Amends [D-49].
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1380,7 +1393,7 @@ decision D-49: Kai's tile in the call says Listening or Working [F-3.10], which 
 ```
 
 ```mdl
-decision D-50: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
+decision D-51: The Avatar demo story (QA-15) hears the user through the meeting's transcript: each new transcript line is told to the avatar's process, which has HeyGen's model answer it unless the line is the avatar's own, known by the name calls-service gave it or by repeating the words HeyGen reported giving the avatar to say. The user's microphone goes to the call only.
   date: 2026-12-11
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1393,14 +1406,14 @@ decision D-50: The Avatar demo story (QA-15) hears the user through the meeting'
 ```
 
 ```mdl
-decision D-51: A greeting such as "Hello" is not linked to a person whose name it resembles ("Aisha Bello"); the names a transcript line says are found by a cheap grammatical analysis of its parts of speech.
+decision D-52: A greeting such as "Hello" is not linked to a person whose name it resembles ("Aisha Bello"); the names a transcript line says are found by a cheap grammatical analysis of its parts of speech.
   date: 2026-12-11
   by: user:richburdon
   affects: [F-6.1]
 ```
 
 ```mdl
-decision D-52: The noun routine takes as a name only a run of capitalized words that a tagger running on the device calls proper nouns (PROPN), or that are written in capitals and are not an interjection ("DXOS", but not "OK"); any other capitalized word is not annotated, and splits a run where it stands ("Hello Omar" names Omar). The tagger is `parseTextLocal` in `@dxos/nlp`, wink-nlp's English model returning the package's UPOS `Document`, and `@dxos/nlp` is a module every script may import, in the app and on EDGE. Fills in [D-51].
+decision D-53: The noun routine takes as a name only a run of capitalized words that a tagger running on the device calls proper nouns (PROPN), or that are written in capitals and are not an interjection ("DXOS", but not "OK"); any other capitalized word is not annotated, and splits a run where it stands ("Hello Omar" names Omar). The tagger is `parseTextLocal` in `@dxos/nlp`, wink-nlp's English model returning the package's UPOS `Document`, and `@dxos/nlp` is a module every script may import, in the app and on EDGE. Fills in [D-52].
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon
@@ -1414,13 +1427,13 @@ decision D-52: The noun routine takes as a name only a run of capitalized words 
 ```
 
 ```mdl
-decision D-53: Approve [D-52].
+decision D-54: Approve [D-53].
   date: 2026-12-11
   by: user:richburdon
 ```
 
 ```mdl
-decision D-54: The tagger of [D-52] is imported from `@dxos/nlp/local`, an entry of its own, and that entry, not `@dxos/nlp`, is the module scripts may import.
+decision D-55: The tagger of [D-53] is imported from `@dxos/nlp/local`, an entry of its own, and that entry, not `@dxos/nlp`, is the module scripts may import.
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon
@@ -1432,7 +1445,7 @@ decision D-54: The tagger of [D-52] is imported from `@dxos/nlp/local`, an entry
 ```
 
 ```mdl
-decision D-55: The product demo's stories that QA-6 to QA-15 walk, and the autocue flows that record them, live in `@dxos/stories-meeting` beside the other cross-plugin meeting stories, titled `stories/stories-meeting/ProductDemo` and `stories/stories-meeting/demos/<Name>`; plugin-meeting exports `ParticipantControl` and `MeetingSession` so they can drive a meeting's participant from outside the plugin.
+decision D-56: The product demo's stories that QA-6 to QA-15 walk, and the autocue flows that record them, live in `@dxos/stories-meeting` beside the other cross-plugin meeting stories, titled `stories/stories-meeting/ProductDemo` and `stories/stories-meeting/demos/<Name>`; plugin-meeting exports `ParticipantControl` and `MeetingSession` so they can drive a meeting's participant from outside the plugin.
   date: 2026-12-12
   by: agent:claude-code
   for: user:richburdon

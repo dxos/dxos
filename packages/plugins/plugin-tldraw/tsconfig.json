@@ -70,9 +70,6 @@
       "path": "../../sdk/schema"
     },
     {
-      "path": "../../sdk/types"
-    },
-    {
       "path": "../../ui/react-primitives/react-hooks"
     },
     {
@@ -98,9 +95,6 @@
     },
     {
       "path": "../plugin-markdown"
-    },
-    {
-      "path": "../plugin-meeting"
     },
     {
       "path": "../plugin-preview"

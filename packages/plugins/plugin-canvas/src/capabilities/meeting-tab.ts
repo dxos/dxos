@@ -10,14 +10,14 @@ import * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
 
 import { MeetingWhiteboard } from '#containers';
 
-import { TldrawNamespace } from '../namespace.ts';
+import { CanvasNamespace } from '../namespace.ts';
 
 /** A whiteboard tab in every meeting. */
 export default Capability.makeModule(() =>
   Effect.succeed(
     Capability.contribute(MeetingCapabilities.Tab, {
       id: 'whiteboard',
-      label: ['whiteboard.label', { ns: TldrawNamespace.key }],
+      label: ['whiteboard.label', { ns: CanvasNamespace.key }],
       icon: 'ph--compass-tool--regular',
       match: Drawing.isDrawing,
       component: MeetingWhiteboard,

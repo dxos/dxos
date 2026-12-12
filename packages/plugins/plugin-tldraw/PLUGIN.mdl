@@ -6,6 +6,12 @@ version: 0.1.0
 
 A collaborative whiteboard plugin for `DXOS` Composer — powered by tldraw, persisted in ECHO, and available as a first-class workspace object.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.canvas: The Canvas drawing variant, whose Whiteboard tab ([org.dxos.plugin.canvas#F-4]) replaced this plugin's, and which opens a meeting's tldraw whiteboard in this plugin's article.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -20,6 +26,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`          |
 | `test`      | `org.dxos.mdl.test@1.0`        |
 | `decision`  | `org.dxos.mdl.decision@1.0`    |
+| `uses`      | `dxos.spec.core/uses`          |
 
 ## Types
 
@@ -297,19 +304,13 @@ feat F-9: Read-only Host
 ```mdl
 feat F-10: Meeting Whiteboard
 
-  req F-10.1: Every meeting's article has a Whiteboard tab, contributed as a `MeetingCapabilities.Tab`.
+  req F-10.1: A meeting's Whiteboard tab is plugin-canvas's ([org.dxos.plugin.canvas#F-4.1]); this plugin contributes no tab ([D-10]).
 
-  req F-10.2:
-    when: the meeting has no attached Drawing
-    then: the tab shows an empty tldraw drawing held only in memory, and opening the tab adds nothing to the space
+  req F-10.2: A meeting with no attached Drawing shows an in-memory canvas ([org.dxos.plugin.canvas#F-4.2]).
 
-  req F-10.3:
-    when: the first shape is drawn on that in-memory drawing
-    then: the drawing and its canvas are added to the meeting's space and attached to the meeting, and the editor stays mounted through the change
+  req F-10.3: The first shape drawn attaches that canvas's drawing to the meeting ([org.dxos.plugin.canvas#F-4.3]).
 
-  req F-10.4:
-    when: the meeting has an attached Drawing
-    then: the tab shows it, and every peer sees the same whiteboard
+  req F-10.4: A meeting's attached Drawing is shown to every peer ([org.dxos.plugin.canvas#F-4.4]); a tldraw whiteboard a meeting already holds opens in this plugin's article ([org.dxos.plugin.canvas#F-4.5]).
 ```
 
 ## Acceptance
@@ -588,6 +589,23 @@ decision D-8: plugin-tldraw depends on plugin-meeting and contributes the Whiteb
   supersedes: D-5
   affects: [F-10]
   why: The tab capability moved into plugin-meeting, the type it extends. The package cycle ran only through stories, which moved here: a sketch embedded in a markdown document, and the meeting whiteboard.
+```
+
+```mdl
+decision D-9: The meeting's tldraw Whiteboard tab becomes a canvas, under the canvas editor's new whiteboard profile.
+  date: 2026-12-11
+  by: user:richburdon
+  affects: [F-10]
+```
+
+```mdl
+decision D-10: The meeting's Whiteboard tab is a Canvas drawing, contributed by plugin-canvas ([org.dxos.plugin.canvas#F-4]); this plugin contributes no meeting tab and no longer depends on plugin-meeting, and F-10 only points to the canvas's tab. Fills in [D-9]; supersedes [D-8].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-8
+  affects: [F-10]
+  why: The whiteboard is the canvas editor under its whiteboard profile, which offers drawing tools and a style card only.
 ```
 
 ## Appendix: Extension Definitions

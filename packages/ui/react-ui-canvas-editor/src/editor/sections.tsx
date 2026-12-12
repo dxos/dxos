@@ -46,6 +46,7 @@ import {
   useSceneServices,
   useSceneTools,
 } from './aspects/index.ts';
+import { type PropertyFormProps } from './config.ts';
 import {
   type DrawingValues,
   drawingOverrides,
@@ -109,7 +110,7 @@ const useOpenLayout = (consumer: string): Scene.LayoutRecord | undefined => {
  * Properties: the config's form over the one selected element, with the dimension's line above it (3D: the selected parts). The
  * form shows the element as drawn, its object's size, type and look applied, so a field it inherits is not blank.
  */
-export const PropertiesSection = () => {
+export const PropertiesSection = ({ group }: Pick<PropertyFormProps, 'group'> = {}) => {
   const { config, atoms, commands } = useSceneDocument('SceneEditor.Properties');
   const document = useAtomValue(atoms.document);
   const layout = useAtomValue(atoms.layout);
@@ -139,6 +140,7 @@ export const PropertiesSection = () => {
           key={selected.element.id}
           element={selected.element}
           readonly={readonly}
+          group={group}
           onIntents={(intents) => intents.length > 0 && commands.intent(selected.layout, { kind: 'batch', intents })}
         />
       </LayersContext.Provider>

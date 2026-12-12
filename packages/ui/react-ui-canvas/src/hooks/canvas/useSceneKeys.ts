@@ -21,6 +21,7 @@ import {
   type LinkRegistry,
   type NodeRegistry,
   type RenderList2D,
+  type Tool,
   isToolKey,
   keyAction,
   nodeDef,
@@ -39,6 +40,8 @@ export type UseSceneKeysOptions = {
   linkRegistry: LinkRegistry;
   draw: DrawScene;
   capabilities: Capabilities;
+  /** The tools the host offers; a key for any other picks nothing. Every tool when unset. */
+  allowTool?: (tool: Tool) => boolean;
   navigation: NavigationCommands;
   /** Minor grid spacing in scene px; an arrow nudges by it. */
   grid: number;
@@ -75,6 +78,7 @@ export const useSceneKeys = ({
   linkRegistry,
   draw,
   capabilities,
+  allowTool,
   navigation,
   grid,
   select,
@@ -275,7 +279,7 @@ export const useSceneKeys = ({
           break;
         case undefined:
           if (isToolKey(event)) {
-            const next = toolForKey(nodeRegistry, linkRegistry, capabilities, event.key);
+            const next = toolForKey(nodeRegistry, linkRegistry, capabilities, event.key, allowTool);
             if (next) {
               setTool(next);
             }
@@ -299,6 +303,7 @@ export const useSceneKeys = ({
       select,
       navigation,
       capabilities,
+      allowTool,
       draw,
       scene,
       nodeRegistry,
