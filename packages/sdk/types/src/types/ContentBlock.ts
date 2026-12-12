@@ -122,6 +122,12 @@ export const ToolCall = Schema.TaggedStruct('toolCall', {
   /** Phosphor icon identifier (`ph--<name>--<variant>`) shown with {@link displayName}. */
   displayIcon: Schema.optional(Schema.String),
 
+  /**
+   * Provider-specific data the model returned with the call, keyed by provider, which must be sent back
+   * with it when the conversation is replayed (e.g. Gemini's thought signature).
+   */
+  providerMetadata: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Json))),
+
   ...Base.fields,
 });
 

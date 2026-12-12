@@ -84,3 +84,26 @@ export type FilterOperator = {
 
 /** An `Email/query` filter: a single condition or an AND/OR/NOT combination. */
 export type Filter = FilterCondition | FilterOperator;
+
+/** A `Foo/query` result (RFC 8620 §5.5), shared by every data type. */
+export const QueryResult = Schema.Struct({
+  accountId: Schema.optional(Schema.String),
+  queryState: Schema.optional(Schema.String),
+  position: Schema.optional(Schema.Number),
+  total: Schema.optional(Schema.Number),
+  limit: Schema.optional(Schema.Number),
+  ids: Schema.Array(Schema.String),
+});
+export type QueryResult = Schema.Schema.Type<typeof QueryResult>;
+
+/** A `Foo/changes` delta since an opaque `sinceState` (RFC 8620 §5.2), shared by every data type. */
+export const ChangesResult = Schema.Struct({
+  accountId: Schema.optional(Schema.String),
+  oldState: Schema.String,
+  newState: Schema.String,
+  hasMoreChanges: Schema.Boolean,
+  created: Schema.Array(Schema.String),
+  updated: Schema.Array(Schema.String),
+  destroyed: Schema.Array(Schema.String),
+});
+export type ChangesResult = Schema.Schema.Type<typeof ChangesResult>;

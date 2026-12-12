@@ -23,6 +23,7 @@ import {
   type ActiveTool,
   CREATE_GROUP,
   FLOATING_BAR,
+  FLOATING_PANEL,
   GROUP_LAYOUTS,
   SceneContextMenu,
   type ToolGroup,
@@ -70,8 +71,15 @@ import {
   useSceneTools,
 } from './aspects/index.ts';
 import { ACTION_GROUPS, type Command, MENU_ONLY_COMMANDS } from './commands.ts';
-import { type DimensionConfig, type LibraryItem, type ToolCategory, type ToolDef } from './config.ts';
-import { SceneEditorInspector } from './sections.tsx';
+import {
+  type DimensionConfig,
+  type LibraryItem,
+  type PropertyFormProps,
+  type ToolCategory,
+  type ToolDef,
+} from './config.ts';
+import { type EditorProfile } from './profile.ts';
+import { PropertiesSection, SceneEditorInspector } from './sections.tsx';
 import { keySelection, placementFields } from './timeline.ts';
 
 /** The rail's group for each tool category, as 2D's rail names them. */
@@ -547,14 +555,22 @@ const addCommand = (builder: ActionGroupBuilder, command: Command, collapse?: nu
  * The actions bar: the command table's commands in their groups (`ACTION_GROUPS`), then the dimension's others, then
  * undo and redo, which collapse last; locked, it hides, as every one edits the scene but Copy.
  */
-const SceneEditorActions = ({ classNames = 'bottom-2 left-1/2 -translate-x-1/2' }: { classNames?: string }) => {
+const SceneEditorActions = ({
+  classNames = 'bottom-2 left-1/2 -translate-x-1/2',
+  actions,
+}: { classNames?: string } & Pick<EditorProfile, 'actions'>) => {
   const { atoms } = useSceneDocument('SceneEditor.Actions');
   const readonly = useAtomValue(atoms.readonly);
-  return readonly ? null : <ActionsBar classNames={classNames} />;
+  return readonly ? null : <ActionsBar classNames={classNames} actions={actions} />;
 };
 
-const ActionsBar = ({ classNames }: { classNames: string }) => {
-  const table = useAtomValue(useSceneCommands('SceneEditor.Actions').atoms.table);
+const ActionsBar = ({ classNames, actions }: { classNames: string } & Pick<EditorProfile, 'actions'>) => {
+  const all = useAtomValue(useSceneCommands('SceneEditor.Actions').atoms.table);
+  // The bar shows the profile's actions alone; the rest still run from their keys and the context menu.
+  const table = useMemo(
+    () => (actions ? { ...all, commands: all.commands.filter((command) => actions.includes(command.id)) } : all),
+    [all, actions],
+  );
   const graph = useMemo(() => {
     const history = (command: Command) => command.id === 'undo' || command.id === 'redo';
     const named = new Set(ACTION_GROUPS.flat());
@@ -911,9 +927,35 @@ const ShotsBar = ({
   );
 };
 
+/**
+ * The selection's properties in a card of their own over the viewport, for an editor with no inspector panel: it shows
+ * while one element is selected and is gone otherwise.
+ */
+const SceneEditorProperties = ({
+  classNames = 'top-2 right-2',
+  group,
+}: { classNames?: string } & Pick<PropertyFormProps, 'group'>) => (
+  <FloatingBar
+    classNames={mx(
+      // As tall as the form, and never past the bottom toolbars, so they stay reachable.
+      'z-10 w-80 max-w-[calc(100%-1rem)] max-h-[calc(100%-4.25rem)] overflow-y-auto p-2 select-none empty:hidden',
+      FLOATING_PANEL,
+      'bg-base-surface',
+      classNames,
+    )}
+  >
+    <InspectorPanel.Detached>
+      <PropertiesSection group={group} />
+    </InspectorPanel.Detached>
+  </FloatingBar>
+);
+
+SceneEditorProperties.displayName = 'SceneEditor.Properties';
+
 export const SceneEditor = {
   Root: SceneEditorRoot,
   Inspector: SceneEditorInspector,
+  Properties: SceneEditorProperties,
   Viewport: SceneEditorViewport,
   Navigation: SceneEditorNavigation,
   Tools: SceneEditorTools,

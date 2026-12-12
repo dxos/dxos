@@ -3840,6 +3840,9 @@
         "stroke": {
           "$ref": "#/$defs/Stroke"
         },
+        "lineWidth": {
+          "type": "number"
+        },
         "fontSize": {
           "type": "number"
         }
@@ -3860,6 +3863,9 @@
         },
         "stroke": {
           "$ref": "#/$defs/Stroke"
+        },
+        "lineWidth": {
+          "type": "number"
         },
         "fill": {
           "$ref": "#/$defs/Fill"
@@ -3940,6 +3946,9 @@
         },
         "stroke": {
           "$ref": "#/$defs/Stroke"
+        },
+        "lineWidth": {
+          "type": "number"
         },
         "fill": {
           "$ref": "#/$defs/Fill"
@@ -4088,6 +4097,9 @@
           "type": "number"
         },
         "emissive": {
+          "type": "number"
+        },
+        "lineWidth": {
           "type": "number"
         },
         "weight": {

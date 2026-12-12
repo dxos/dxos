@@ -175,6 +175,23 @@ export const deepseekV4Pro: Model = make('com.deepseek.model.deepseek-v4-pro.def
   characteristics: { thinking: true, tools: true },
 });
 
+export const gemini35Flash: Model = make('com.google.model.gemini-3-5-flash.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-3.5-flash',
+  label: 'Gemini 3.5 Flash',
+  characteristics: { thinking: true, tools: true },
+  pricing: { input: 1.5, output: 9, cacheRead: 0.15 },
+});
+
+export const gemini31ProPreview: Model = make('com.google.model.gemini-3-1-pro-preview.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-3.1-pro-preview',
+  label: 'Gemini 3.1 Pro (Preview)',
+  characteristics: { thinking: true, tools: true },
+  // Prompts over 200K tokens are billed at a higher tier; this catalog prices the short-prompt tier.
+  pricing: { input: 2, output: 12, cacheRead: 0.2 },
+});
+
 //
 // Decision models, which answer typed questions rather than generating text, as served by each
 // provider. All speak TypeSafe's System One wire. Distinct ids so `AiService.decisionModel(id)` picks
@@ -256,6 +273,11 @@ export const all: readonly Model[] = [
   deepseekV4Flash,
   deepseekV4Pro,
 
+  // Edge — Gemini via Vertex AI, through the DXOS edge intermediary (OpenAI-compatible chat
+  // completions). Vertex names the model with its publisher prefix.
+  gemini35Flash,
+  gemini31ProPreview,
+
   // Local models — the same catalog served by the bundled sidecar, an external Ollama server, and
   // LM Studio, each under its own back-end name.
   ...localModelsFor(Provider.builtIn.id, (model) => model.ollama),
@@ -275,7 +297,7 @@ export const all: readonly Model[] = [
 /**
  * The developer authority an id belongs to: the leading reverse-DNS segments of the NSID
  * (`com.deepseek.model.deepseek-v4-flash.default` → `com.deepseek`). A provider that fronts several
- * upstreams — `edge` serves both Anthropic and DeepSeek — has each resolver claim its own models by
+ * upstreams — `edge` serves Anthropic, DeepSeek and Gemini — has each resolver claim its own models by
  * this, so the catalog entry needs no separate marker.
  */
 export const developer = (id: DXN.DXN): string => DXN.getName(id).split('.').slice(0, 2).join('.');
