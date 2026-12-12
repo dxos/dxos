@@ -97,7 +97,9 @@ import {
   elementLayer,
   fitHulls,
   fontFamily,
+  frameBorderWidth,
   frameClasses,
+  frameRing,
   frameStyle,
   grooveBounds,
   grooveHeads,
@@ -1234,7 +1236,7 @@ const NodeFrame = memo(
     const variant = nodeVariant(drawn, look);
     const nominal = variant.borderWidth;
     // The variant's class draws its own width, so any other (the element's own, or thickened) is set inline.
-    const border = (drawn.overrides?.lineWidth ?? nominal) * lineWeight(props.depth, props.zoom);
+    const border = frameBorderWidth(nominal, drawn.overrides?.lineWidth, lineWeight(props.depth, props.zoom));
     const thick = border !== nominal;
     // A bare kind drawing no fill or border has no frame at all: the frame clips its contents, so a transparent border
     // would shave the drawing (a 4px rule drew 2px) and a rounded corner would cut a glyph's sharp corners.
@@ -1264,17 +1266,7 @@ const NodeFrame = memo(
       ...literal,
       ...(props.opening ? { backgroundColor: undefined } : {}),
     };
-    // Outside the border, so a thick or dashed border still shows as drawn; a circle's ring is drawn on its own.
-    const ring = circled
-      ? undefined
-      : focused
-        ? 'outline-focus'
-        : hinted
-          ? 'outline-focus/50'
-          : framed
-            ? 'outline-focus/40'
-            : undefined;
-    const ringWidth = focused ? 2 * hairline : hairline;
+    const ring = frameRing({ selected: focused, hovered: hinted, framed, circled }, hairline);
     // A guide's title reads in the default text colour, whatever its own is; a fading frame's contents keep theirs.
     const textLiteral = drawn.overrides?.guide || chromeFade ? undefined : textStyleColor(drawn.overrides, look).css;
     const boxStyle: CSSProperties & Record<`--${string}`, string> = {
@@ -1295,7 +1287,7 @@ const NodeFrame = memo(
       ...(thick ? (chromeFade ? { padding: border } : { borderWidth: border }) : {}),
       ...(borderless ? { borderWidth: 0, borderRadius: 0 } : {}),
       // An outline, so the frame's layout is untouched; screen pixels at any zoom.
-      ...(ring ? { outlineWidth: ringWidth, outlineStyle: 'solid' } : {}),
+      ...(ring ? { outlineWidth: ring.width, outlineStyle: 'solid' } : {}),
       ...fade,
       ...nodeOpacity(drawn, fade),
     };
@@ -1334,7 +1326,7 @@ const NodeFrame = memo(
                 : [BORDER_CLASSES[nominal].border, ...frameLook]),
             interactive && !node.locked && 'cursor-grab',
             ghost && 'opacity-50 border-dashed pointer-events-none',
-            ring,
+            ring?.className,
           )}
           style={boxStyle}
           data-node-id={node.id}

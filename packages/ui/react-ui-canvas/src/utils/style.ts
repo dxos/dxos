@@ -357,6 +357,36 @@ export const surfaceClasses = (
 const hidesBorder = (node: Node, style: Style2D): boolean =>
   style.stroke === 'none' && !style.guide && !isViewNode(node);
 
+/** The ring a frame draws outside its border: its outline class and width in scene px. */
+export type FrameRing = { className: string; width: number };
+
+/**
+ * The ring outside a node's frame, so a thick or dashed border still shows as drawn: selection, hover, or the edge of
+ * a frame being entered, a screen pixel (`hairline`) wide and twice that when selected. A circle draws its own ring.
+ */
+export const frameRing = (
+  {
+    selected,
+    hovered,
+    framed,
+    circled,
+  }: { selected?: boolean; hovered?: boolean; framed?: boolean; circled?: boolean },
+  hairline: number,
+): FrameRing | undefined =>
+  circled
+    ? undefined
+    : selected
+      ? { className: 'outline-focus', width: 2 * hairline }
+      : hovered
+        ? { className: 'outline-focus/50', width: hairline }
+        : framed
+          ? { className: 'outline-focus/40', width: hairline }
+          : undefined;
+
+/** A frame's border width in scene px: the element's own line width, else its variant's, times the layer's weight. */
+export const frameBorderWidth = (nominal: number, lineWidth: number | undefined, weight: number): number =>
+  (lineWidth ?? nominal) * weight;
+
 /**
  * Frame classes for a node in `look` (the default flat look when unset): fill and text colour, border and corner radius from
  * its look; a guide is dashed and unfilled. `ellipse` rounds it as an ellipse whatever the node's kind (its
