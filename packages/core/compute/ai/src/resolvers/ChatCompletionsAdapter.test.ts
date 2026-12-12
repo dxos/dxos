@@ -678,33 +678,6 @@ describe('streamed parallel tool calls', () => {
 /** What Gemini on Vertex attaches to a tool call, and rejects the next turn without. */
 const THOUGHT_SIGNATURE = { google: { thought_signature: 'c2lnbmF0dXJl' } };
 
-/** Answers every request with one non-streamed completion carrying `message`. */
-const serveCompletion = (message: Record<string, unknown>, finishReason: string) => {
-  const stub = HttpClient.make((request) =>
-    Effect.succeed(
-      HttpClientResponse.fromWeb(
-        request,
-        new Response(
-          JSON.stringify({
-            id: 'test',
-            object: 'chat.completion',
-            created: 0,
-            model: 'test-model',
-            choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finishReason }],
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        ),
-      ),
-    ),
-  );
-  const clientLayer = ChatCompletionsAdapter.clientLayer({
-    baseUrl: 'http://test',
-    apiFormat: 'openai',
-    provider: 'vertex',
-  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, stub)));
-  return ChatCompletionsAdapter.layer('test-model').pipe(Layer.provide(clientLayer));
-};
-
 describe('tool call extra_content (Gemini thought signature)', () => {
   it.effect(
     'a non-streamed tool call keeps its extra_content and sends it back on the next turn',
@@ -826,3 +799,30 @@ describe('tool call extra_content (Gemini thought signature)', () => {
     }),
   );
 });
+
+/** Answers every request with one non-streamed completion carrying `message`. */
+const serveCompletion = (message: Record<string, unknown>, finishReason: string) => {
+  const stub = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          JSON.stringify({
+            id: 'test',
+            object: 'chat.completion',
+            created: 0,
+            model: 'test-model',
+            choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finishReason }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    ),
+  );
+  const clientLayer = ChatCompletionsAdapter.clientLayer({
+    baseUrl: 'http://test',
+    apiFormat: 'openai',
+    provider: 'vertex',
+  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, stub)));
+  return ChatCompletionsAdapter.layer('test-model').pipe(Layer.provide(clientLayer));
+};

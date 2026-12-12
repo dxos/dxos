@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Layer from 'effect/Layer';
+import { test } from 'vitest';
 
 import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
@@ -26,56 +27,8 @@ const DEEPSEEK = 'com.deepseek.model.deepseek-v4-flash.default';
 /** Request bodies the stub received, in order. */
 type Captured = Record<string, unknown>[];
 
-/** An AiService whose only resolver is Gemini, over a client that records each request and answers `ok`. */
-const serviceLayer = (captured: Captured) => {
-  const stub = HttpClient.make((request) =>
-    Effect.gen(function* () {
-      const body = request.body;
-      invariant(body._tag === 'Uint8Array', `unexpected request body: ${body._tag}`);
-      captured.push(JSON.parse(new TextDecoder().decode(body.body)));
-      return HttpClientResponse.fromWeb(
-        request,
-        new Response(
-          JSON.stringify({
-            id: 'test',
-            object: 'chat.completion',
-            created: 0,
-            model: 'test',
-            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        ),
-      );
-    }),
-  );
-  const clientLayer = ChatCompletionsAdapter.clientLayer({
-    baseUrl: 'http://test',
-    apiFormat: 'openai',
-    provider: 'vertex',
-  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, stub)));
-  return AiModelResolver.buildAiService.pipe(Layer.provide(GeminiResolver.make()), Layer.provide(clientLayer));
-};
-
-/** Asks the resolved model for one reply and returns the request body it sent. */
-const send = (model: string, options?: AiService.ResolveOptions) =>
-  Effect.gen(function* () {
-    const captured: Captured = [];
-    yield* LanguageModel.generateText({ prompt: 'hi' }).pipe(
-      Effect.provide(AiService.languageModel(model, options).pipe(Layer.provide(serviceLayer(captured)))),
-    );
-    invariant(captured.length === 1, `expected one request, got ${captured.length}`);
-    return captured[0];
-  });
-
-/** The error raised when the resolver declines the model. */
-const declined = (model: string, options?: AiService.ResolveOptions) =>
-  LanguageModel.generateText({ prompt: 'hi' }).pipe(
-    Effect.provide(AiService.languageModel(model, options).pipe(Layer.provide(serviceLayer([])))),
-    Effect.flip,
-  );
-
 describe('GeminiResolver', () => {
-  it('catalogs Gemini under the edge provider with the Vertex publisher prefix', ({ expect }) => {
+  test('catalogs Gemini under the edge provider with the Vertex publisher prefix', ({ expect }) => {
     const info = Model.get(Provider.edge.id, DXN.make(FLASH));
     expect(info?.backend).toBe('google/gemini-3.5-flash');
     expect(Model.developer(DXN.make(FLASH))).toBe('com.google');
@@ -133,3 +86,51 @@ describe('GeminiResolver', () => {
     }),
   );
 });
+
+/** An AiService whose only resolver is Gemini, over a client that records each request and answers `ok`. */
+const serviceLayer = (captured: Captured) => {
+  const stub = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const body = request.body;
+      invariant(body._tag === 'Uint8Array', `unexpected request body: ${body._tag}`);
+      captured.push(JSON.parse(new TextDecoder().decode(body.body)));
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          JSON.stringify({
+            id: 'test',
+            object: 'chat.completion',
+            created: 0,
+            model: 'test',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    }),
+  );
+  const clientLayer = ChatCompletionsAdapter.clientLayer({
+    baseUrl: 'http://test',
+    apiFormat: 'openai',
+    provider: 'vertex',
+  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, stub)));
+  return AiModelResolver.buildAiService.pipe(Layer.provide(GeminiResolver.make()), Layer.provide(clientLayer));
+};
+
+/** Asks the resolved model for one reply and returns the request body it sent. */
+const send = (model: string, options?: AiService.ResolveOptions) =>
+  Effect.gen(function* () {
+    const captured: Captured = [];
+    yield* LanguageModel.generateText({ prompt: 'hi' }).pipe(
+      Effect.provide(AiService.languageModel(model, options).pipe(Layer.provide(serviceLayer(captured)))),
+    );
+    invariant(captured.length === 1, `expected one request, got ${captured.length}`);
+    return captured[0];
+  });
+
+/** The error raised when the resolver declines the model. */
+const declined = (model: string, options?: AiService.ResolveOptions) =>
+  LanguageModel.generateText({ prompt: 'hi' }).pipe(
+    Effect.provide(AiService.languageModel(model, options).pipe(Layer.provide(serviceLayer([])))),
+    Effect.flip,
+  );
