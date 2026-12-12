@@ -13,6 +13,10 @@ uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and ac
 ```
 
 ```mdl
+uses org.dxos.plugin.canvas: The Whiteboard tab ([org.dxos.plugin.canvas#F-4]), which plugin-canvas contributes through `MeetingCapabilities.Tab`.
+```
+
+```mdl
 uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (org.dxos.meetings.architecture#F-6), which `op:Reply` serves.
 ```
 
@@ -995,6 +999,15 @@ decision D-40: Other plugins add tabs to MeetingArticle through `MeetingCapabili
   rejected:
     - plugin-meeting adds the Whiteboard tab itself, lazily loading plugin-tldraw's component: plugin-meeting would own another plugin's wiring.
     - A separate package for the meeting's types that both plugins depend on: a new package to maintain for one capability.
+```
+
+```mdl
+decision D-41: The Whiteboard tab is a Canvas drawing contributed by plugin-canvas under its whiteboard profile ([org.dxos.plugin.canvas#F-4]); plugin-tldraw contributes no meeting tab. QA-2's take enables plugin-canvas, and Ben sketches with the canvas's freehand tool. Amends [D-40].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8]
+  why: The whiteboard offers the canvas's shapes and styles with a smaller toolbar.
 ```
 
 ## Appendix: Extension Definitions

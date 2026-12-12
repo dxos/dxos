@@ -49,12 +49,14 @@ const TEMPLATE = 'Alien Labs';
 const ACTION_ITEMS = ['Ben: share the sketch', 'Tomás: build the plank', 'Lucía: check it with Okapi'];
 
 const CALLS = 'org.dxos.plugin.calls';
+/** Contributes the meeting's Whiteboard tab. */
+const CANVAS = 'org.dxos.plugin.canvas';
 /** Contributes the Alien Labs space template. */
 const DEBUG = 'org.dxos.plugin.debug';
 /** Contributes calendars and events. */
 const INBOX = 'org.dxos.plugin.inbox';
 const MEETINGS = 'org.dxos.plugin.meeting';
-const PLUGINS = [CALLS, DEBUG, INBOX, MEETINGS];
+const PLUGINS = [CALLS, CANVAS, DEBUG, INBOX, MEETINGS];
 const SIDEBAR = '[data-testid="deck.sidebar"]';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
@@ -70,8 +72,10 @@ const tile = (name) => `${PLANK} .dx-expand:has-text("${name}")`;
 const FOLLOW = '[data-testid="call.participant.follow"]';
 /** The meeting toolbar's tabs, by label, in the plank or (`COMPANION`) the companion. */
 const TAB = (label, within = PLANK) => `${within} button[aria-label="${label}"]`;
-/** The tldraw canvas in the meeting's companion. */
-const WHITEBOARD = `${COMPANION} .tl-container`;
+/** The whiteboard's canvas in the meeting's companion. */
+const WHITEBOARD = `${COMPANION} [data-testid="scene-view"]`;
+/** The canvas's freehand tool, which returns to Select after each stroke. */
+const FREEHAND = `${COMPANION} [data-testid="canvas.tool.node:freehand"]`;
 /** Seconds into the line that Ben sketches on, before Astrid follows him. */
 const FOLLOW_AT = 0.4;
 /** How long the follow's captions and its hover stay up before the conversation's captions return. */
@@ -217,12 +221,24 @@ const SKETCH = {
   ],
 };
 
-/** Ben draws `strokes` with tldraw's draw tool, a beat apart, on the whiteboard beside his call, off camera. */
+/** Selects the freehand tool by its key; the canvas keeps focus after a stroke, so each stroke re-arms it this way. */
+const armFreehand = async (page) => {
+  await page.keyboard.press('s');
+  await waitForPage(
+    page,
+    (selector) => document.querySelector(selector)?.getAttribute('aria-pressed') === 'true',
+    FREEHAND,
+    10_000,
+  );
+};
+
+/** Ben draws `strokes` with the freehand tool, a beat apart, on the whiteboard beside his call, off camera. */
 const sketch = async (strokes) => {
   const { page } = state.ben;
   const box = await page.locator(WHITEBOARD).first().boundingBox();
   const at = ([x, y]) => [box.x + x * box.width, box.y + y * box.height];
   for (const stroke of strokes) {
+    await armFreehand(page);
     await page.mouse.move(...at(stroke[0]));
     await page.mouse.down();
     for (const point of stroke.slice(1)) {
@@ -532,18 +548,12 @@ export const steps = [
       await meetingTab.click({ timeout: 30_000 });
       await ben.locator(TAB('Whiteboard', COMPANION)).first().click({ timeout: 30_000 });
       await ben.locator(WHITEBOARD).first().waitFor({ state: 'visible', timeout: 30_000 });
-      // tldraw's toolbar in the narrow companion never settles enough to click, so the draw tool is chosen by its key.
+      // The canvas takes tool keys once focused; the click lands in empty space, clear of the tool rail.
       await ben
         .locator(WHITEBOARD)
         .first()
-        .click({ position: { x: 8, y: 8 }, force: true });
-      await ben.keyboard.press('d');
-      await waitForPage(
-        ben,
-        (selector) => document.querySelector(selector)?.getAttribute('aria-checked') === 'true',
-        `${COMPANION} [data-testid="tools.draw"]`,
-        10_000,
-      );
+        .click({ position: { x: 120, y: 8 }, force: true });
+      await armFreehand(ben);
       // The active meeting receives the simulated transcript.
       await page.evaluate(
         async ([spaceId, meetingId]) => {

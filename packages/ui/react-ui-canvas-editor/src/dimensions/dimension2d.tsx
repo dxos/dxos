@@ -37,6 +37,7 @@ import {
   type NodeRegistry,
   type PartSelection,
   SceneLayer,
+  type Tool,
   type ViewPlace,
   chainEdits,
   compositeBounds,
@@ -86,12 +87,13 @@ import {
   type ViewState,
   drawnGrid,
   keep,
+  useSceneDocument,
   useSceneLook,
   viewAspects,
 } from '../editor/index.ts';
 import { CameraShare, FOLLOW_GLIDE_MS } from './camera-share.ts';
 import { camera2D } from './camera2d.ts';
-import { fromTool2D, toTool2D } from './tools2d.ts';
+import { fromTool2D, toolId, toTool2D } from './tools2d.ts';
 
 /** The shortcuts the shared editor's command table handles, which the 2D engine leaves to it. */
 const HOST_KEYS: ReadonlySet<KeyAction> = new Set<KeyAction>([
@@ -578,6 +580,12 @@ export const createDimension2D =
 
     const Root: Dimension['Root'] = ({ Frame, children }) => {
       const { display, options: look } = useSceneLook('SceneEditor.Root2D');
+      const { config } = useSceneDocument('SceneEditor.Root2D');
+      // A profile's rail leaves tools out, and their keys must not pick them either.
+      const allowTool = useMemo(() => {
+        const ids = new Set(config.tools.map(({ id }) => id));
+        return (tool: Tool) => ids.has(toolId(tool));
+      }, [config.tools]);
       const drawn = useDrawnDocument(useAtomValue(atoms.shown));
       const scene = useAtomValue(atoms.scene);
       const open = useAtomValue(atoms.layout);
@@ -643,6 +651,7 @@ export const createDimension2D =
           initialCamera={initialCamera}
           onCameraChange={report}
           hostKeys={options.standalone ? undefined : HOST_KEYS}
+          allowTool={allowTool}
           onContextMenu={picture || (options.standalone && !options.hostMenu) ? undefined : onContextMenu}
           shell={Frame}
           generators={options.generators}
