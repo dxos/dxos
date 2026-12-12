@@ -23,7 +23,9 @@ import * as HelpOperation from '@dxos/plugin-support/HelpOperation';
 import { osTranslations } from '@dxos/ui-theme';
 
 import { AUTHORIZING_DEVICE_DIALOG, WELCOME_SCREEN } from './constants.ts';
+import { bindTestAccount } from './credentials/index.ts';
 import { OnboardingNamespace } from './namespace.ts';
+import { PendingAccountBind } from './pending-account-bind.ts';
 import { PendingSpaceInvitation } from './pending-space-invitation.ts';
 import {
   isInvalidRecoveryToken,
@@ -52,6 +54,8 @@ export type OnboardingManagerProps = {
   email?: string;
   /** Holds a space invitation across the welcome gate; defaults to `localStorage`. */
   pendingSpaceInvitation?: PendingSpaceInvitation;
+  /** Holds a test-email account bind until the hub admits it; defaults to `localStorage`. */
+  pendingAccountBind?: PendingAccountBind;
 };
 
 export class OnboardingManager {
@@ -68,6 +72,9 @@ export class OnboardingManager {
   private readonly _accountInvitationCode?: string;
   private readonly _email?: string;
   private readonly _pendingSpaceInvitation: PendingSpaceInvitation;
+  private readonly _pendingAccountBind: PendingAccountBind;
+  /** The gate-passing bind in flight, shared so the welcome screen and the identity subscription close it once. */
+  private _accountBind?: Promise<boolean>;
 
   private _identity: Identity | null = null;
   /**
@@ -91,6 +98,7 @@ export class OnboardingManager {
     accountInvitationCode,
     email,
     pendingSpaceInvitation = new PendingSpaceInvitation(),
+    pendingAccountBind = new PendingAccountBind(),
   }: OnboardingManagerProps) {
     this._ctx.onDispose(() => this._subscriptions.clear());
 
@@ -105,6 +113,7 @@ export class OnboardingManager {
     this._accountInvitationCode = accountInvitationCode;
     this._email = email;
     this._pendingSpaceInvitation = pendingSpaceInvitation;
+    this._pendingAccountBind = pendingAccountBind;
 
     this._identity = this._client.halo.identity.get();
 
@@ -115,10 +124,11 @@ export class OnboardingManager {
       const wasNull = this._identity === null;
       this._identity = identity;
 
-      // The gate is identity-presence: the moment a local identity exists, dismiss
-      // the welcome dialog. Account binding / activation can complete asynchronously.
+      // The gate is identity-presence: the moment a local identity exists, dismiss the welcome dialog.
+      // A test-email sign-up is the exception: it binds first, since an identity left unbound cannot use
+      // the account-gated services and nothing else would bind it.
       if (identity && wasNull) {
-        void this._passGate();
+        void (this._pendingAccountBind.peek() === undefined ? this._passGate() : this.completeAccountBind());
       }
     });
     // Bound closure: a detached `subscription.unsubscribe` loses its receiver and throws on dispose.
@@ -143,6 +153,10 @@ export class OnboardingManager {
       if (this._deviceInvitationCode !== undefined) {
         await this._confirmJoinNewIdentity();
         return;
+      }
+      // The page went away before the hub admitted a test-email bind; the gate is already open, so bind quietly.
+      if (this._pendingAccountBind.peek() !== undefined) {
+        void this._bindPendingAccount();
       }
       // For users who already have a local identity but a fresh `?email=...`
       // URL param: hand it to the redeem endpoint, which is idempotent (the
@@ -242,6 +256,8 @@ export class OnboardingManager {
    * the caller already opened the join or recovery flow that brings the next identity in.
    */
   async onIdentityDeleted({ target }: { target?: string } = {}): Promise<void> {
+    // Otherwise the next identity, however it arrives, would be bound to this email.
+    this._pendingAccountBind.clear();
     if (this._destroyed || target !== undefined) {
       return;
     }
@@ -252,9 +268,61 @@ export class OnboardingManager {
     }
   }
 
+  /** Holds `email` for binding to the identity about to be created (the test-email sign-up). */
+  holdAccountBind(email: string): void {
+    this._pendingAccountBind.stash(email);
+  }
+
+  /** Drops a held bind whose identity was never created. */
+  dropAccountBind(): void {
+    this._pendingAccountBind.clear();
+  }
+
+  /**
+   * Binds the held email to the local identity and, once the hub admits it, lets the user through the welcome
+   * gate. Resolves true when nothing is left to bind, false while the hub has not admitted the identity.
+   */
+  completeAccountBind(): Promise<boolean> {
+    this._accountBind ??= (async () => {
+      const outcome = await this._bindPendingAccount();
+      // Nothing held means an earlier bind already admitted the identity and passed the gate.
+      if (outcome === 'admitted' && !this._destroyed) {
+        await this._passGate();
+      }
+      return outcome !== 'failed';
+    })().finally(() => {
+      this._accountBind = undefined;
+    });
+    return this._accountBind;
+  }
+
   async destroy(): Promise<void> {
     this._destroyed = true;
     await this._ctx.dispose();
+  }
+
+  /** Clears the held email only once the hub admits the identity, so a later boot retries any other outcome. */
+  private async _bindPendingAccount(): Promise<'admitted' | 'none' | 'failed'> {
+    const email = this._pendingAccountBind.peek();
+    if (email === undefined) {
+      return 'none';
+    }
+    const identity = this._client.halo.identity.get();
+    if (!identity || !this._hubUrl) {
+      return 'failed';
+    }
+    try {
+      const admitted = await bindTestAccount({ hub: ToolkitAccount.createHubClient(this._hubUrl), email, identity });
+      if (!admitted) {
+        log.warn('hub did not admit the account bind; holding it for retry');
+        return 'failed';
+      }
+      this._pendingAccountBind.clear();
+      return 'admitted';
+    } catch (error) {
+      log.warn('account bind failed; holding it for retry', { error });
+      return 'failed';
+    }
   }
 
   private async _queryRecoveryCredentials(): Promise<Credential[]> {
