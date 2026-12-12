@@ -1,7 +1,7 @@
 {
   "name": "@dxos/plugin-jmap",
   "version": "0.17.0",
-  "description": "DXOS plugin that syncs mail from a JMAP server (RFC 8620/8621) into a Mailbox.",
+  "description": "DXOS plugin that syncs mail, calendars and contacts from a JMAP server (Fastmail) into Composer.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
   "repository": {
@@ -110,7 +110,8 @@
     "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "date-fns": "catalog:"
+    "date-fns": "catalog:",
+    "fast-xml-parser": "catalog:"
   },
   "devDependencies": {
     "@dxos/echo-client": "workspace:*",

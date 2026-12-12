@@ -15460,6 +15460,9 @@ importers:
       date-fns:
         specifier: 'catalog:'
         version: 3.6.0
+      fast-xml-parser:
+        specifier: '>=5.3.6'
+        version: 5.7.1
     devDependencies:
       '@dxos/echo-client':
         specifier: workspace:*
