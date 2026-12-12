@@ -193,6 +193,7 @@ const CanvasEngine = ({
   compileGenerator,
   createGeneratorWorker,
   hostKeys,
+  allowTool,
   onContextMenu: onHostContextMenu,
   children,
 }: CanvasEngineProps) => {
@@ -489,6 +490,7 @@ const CanvasEngine = ({
     linkRegistry,
     draw,
     capabilities,
+    allowTool,
     navigation,
     grid,
     select,

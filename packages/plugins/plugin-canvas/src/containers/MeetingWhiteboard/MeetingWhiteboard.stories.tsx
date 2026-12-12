@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useCallback } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -55,12 +55,18 @@ const Whiteboard = ({ meeting }: { meeting: Meeting.Meeting }) => {
   );
 
   return (
-    <MeetingWhiteboard
-      attendableId='story'
-      subject={meeting}
-      attachment={attachments.filter(Obj.isObject).find(Drawing.isDrawing)}
-      attach={handleAttach}
-    />
+    <>
+      <MeetingWhiteboard
+        attendableId='story'
+        subject={meeting}
+        attachment={attachments.filter(Obj.isObject).find(Drawing.isDrawing)}
+        attach={handleAttach}
+      />
+      {/* What the meeting holds, for the play functions to read. */}
+      <span hidden data-testid='meeting-attachments'>
+        {attachments.length}
+      </span>
+    </>
   );
 };
 
@@ -157,13 +163,56 @@ export default meta;
 type Story = StoryObj<StoryArgs>;
 
 /** An empty whiteboard: opening the tab attaches nothing to the meeting until someone draws. */
-export const Default: Story = {
+export const Default: Story = {};
+
+/**
+ * Test:
+ * 1. The tab opens on an empty whiteboard, and the meeting holds nothing.
+ * 2. Press R and drag: a rectangle lands, and the meeting holds one drawing.
+ * 3. Press R and drag elsewhere: a second rectangle lands in the same drawing, and the meeting still holds one.
+ */
+export const FirstStroke: Story = {
   play: async ({ canvasElement }) => {
-    // The whiteboard profile's actions bar.
-    await waitFor(() => expect(canvasElement.querySelector('[aria-label="Copy as image"]')).not.toBeNull(), {
-      timeout: 15_000,
-    });
-    await expect(canvasElement.querySelector('[data-node-id]')).toBeNull();
+    const canvas = within(canvasElement);
+    await canvas.findByTestId('scene-view', undefined, { timeout: 30_000 });
+    // Attaching the drawing re-renders the editor, so the view is looked up afresh each time.
+    const view = () => canvas.getByTestId('scene-view', { suggest: false });
+    const attachments = () => canvas.getByTestId('meeting-attachments', { suggest: false }).textContent;
+    const nodes = () => view().querySelectorAll('[data-node-id]').length;
+    // A rectangle is dragged out: a click alone draws nothing.
+    const draw = async (dx: number) => {
+      const target = view();
+      const frame = target.getBoundingClientRect();
+      const at = (x: number, y: number) => ({
+        clientX: frame.left + frame.width / 2 + x,
+        clientY: frame.top + frame.height / 2 + y,
+        button: 0,
+        buttons: 1,
+        pointerId: 1,
+      });
+      target.focus();
+      await userEvent.keyboard('r');
+      await fireEvent.pointerMove(target, at(dx, 0));
+      await fireEvent.pointerDown(target, at(dx, 0));
+      for (const step of [1, 2, 3, 4, 5]) {
+        await fireEvent.pointerMove(target, at(dx + step * 20, step * 20));
+      }
+      await fireEvent.pointerUp(target, at(dx + 100, 100));
+    };
+
+    // 1.
+    await expect(nodes()).toBe(0);
+    await expect(attachments()).toBe('0');
+
+    // 2.
+    await draw(-250);
+    await waitFor(() => expect(nodes()).toBe(1));
+    await waitFor(() => expect(attachments()).toBe('1'));
+
+    // 3.
+    await draw(150);
+    await waitFor(() => expect(nodes()).toBe(2));
+    await expect(attachments()).toBe('1');
   },
 };
 

@@ -6,6 +6,12 @@ version: 0.1.0
 
 A collaborative whiteboard plugin for `DXOS` Composer — powered by tldraw, persisted in ECHO, and available as a first-class workspace object.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.canvas: The Canvas drawing variant, whose Whiteboard tab ([org.dxos.plugin.canvas#F-4]) replaced this plugin's, and which opens a meeting's tldraw whiteboard in this plugin's article.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.

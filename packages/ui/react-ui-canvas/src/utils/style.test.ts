@@ -377,17 +377,25 @@ describe('frame ring', () => {
   const ring = (state: Parameters<typeof frameRing>[0]) => frameRing(state, 0.5);
 
   test('selection is a ring two screen pixels wide, outside the border', ({ expect }) => {
-    expect(ring({ selected: true, hovered: true, framed: true })).toEqual({ className: 'outline-focus', width: 1 });
+    expect(ring({ selected: true, hovered: true, framed: true })).toEqual({
+      outline: 'outline-focus',
+      border: 'border-focus',
+      width: 1,
+    });
   });
 
   test('hover and a frame being entered are a screen pixel at less strength', ({ expect }) => {
-    expect(ring({ hovered: true })).toEqual({ className: 'outline-focus/50', width: 0.5 });
-    expect(ring({ framed: true })).toEqual({ className: 'outline-focus/40', width: 0.5 });
+    expect(ring({ hovered: true })).toMatchObject({
+      outline: 'outline-focus/50',
+      border: 'border-focus/50',
+      width: 0.5,
+    });
+    expect(ring({ framed: true })).toMatchObject({
+      outline: 'outline-focus/40',
+      border: 'border-focus/40',
+      width: 0.5,
+    });
     expect(ring({})).toBeUndefined();
-  });
-
-  test('a circle draws its own ring', ({ expect }) => {
-    expect(ring({ selected: true, circled: true })).toBeUndefined();
   });
 });
 

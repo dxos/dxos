@@ -2,14 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Obj } from '@dxos/echo';
+import { Entity, Obj } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import type * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
+import { useManagerOptional } from '@dxos/react-ui-attention';
 import { Scene } from '@dxos/scene';
 
 import { makeCanvas } from '#model';
@@ -17,6 +18,7 @@ import { Canvas } from '#types';
 
 import { CanvasArticle } from '../CanvasArticle/CanvasArticle.tsx';
 import { CanvasProfileContext, WHITEBOARD_PROFILE } from '../CanvasArticle/profile.ts';
+import { canvasViewAspect } from '../CanvasArticle/view-state.ts';
 
 export type MeetingWhiteboardProps = MeetingCapabilities.TabProps;
 
@@ -62,6 +64,22 @@ export const MeetingWhiteboard = ({ role, attendableId, subject, attachment, att
     );
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [draft, canvas, attach]);
+
+  // The editor keeps its view (camera, snap, guides) by the canvas's URI, which saving the draft qualifies with the
+  // space, so the view set while drawing the first shape moves to the saved canvas's.
+  const viewState = useManagerOptional();
+  const uri = Canvas.isCanvas(canvas) ? Entity.getURI(canvas) : undefined;
+  const seen = useRef<{ canvas: Canvas.Canvas; uri: string }>(undefined);
+  useEffect(() => {
+    if (!Canvas.isCanvas(canvas) || !uri) {
+      return;
+    }
+    const previous = seen.current;
+    seen.current = { canvas, uri };
+    if (viewState && previous?.canvas === canvas && previous.uri !== uri) {
+      viewState.set(canvasViewAspect, uri, viewState.get(canvasViewAspect, previous.uri));
+    }
+  }, [viewState, canvas, uri]);
 
   // A meeting whiteboard drawn before this tab was a canvas (a tldraw one) opens in its own variant's article.
   const otherData = useMemo(

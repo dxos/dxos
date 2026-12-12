@@ -32,6 +32,8 @@ const view = (): RenderList2D => {
     ViewBuilder.rect('a', box(0)).properties({ label: 'Rect', overrides: { color: 'teal', stroke: 'dashed' } }),
     ViewBuilder.rect('b', box(400)).properties({ label: 'Literal', overrides: { color: '#1e90ff' } }),
     ViewBuilder.rect('c', box(800)).properties({ label: 'Named', overrides: { color: 'grey/1' } }),
+    ViewBuilder.rect('w4', box(0, 400)).properties({ overrides: { lineWidth: 4 } }),
+    ViewBuilder.rect('w8', box(400, 400)).properties({ overrides: { lineWidth: 8 } }),
     ViewBuilder.note('n', box(0, 200)).properties({ label: 'Note', overrides: { textColor: 'red/3' } }),
     ViewBuilder.node('icon', 'i', box(400, 200)).properties({ icon: { type: 'star' } }),
     ViewBuilder.link('smart', 'a', 'b')
@@ -280,5 +282,15 @@ describe('line width', () => {
     const probe = mount([id]);
     await stepWidth();
     await waitFor(() => expect(look(probe, id)?.lineWidth).toBe(1));
+  });
+
+  test('widths that differ read as mixed, not as the default', async () => {
+    mount(['w4', 'w8']);
+    const placeholders = (await screen.findAllByRole('spinbutton', { name: 'Width' })).map((element) =>
+      element.getAttribute('placeholder'),
+    );
+    // The harness mounts no translations, so the form's key stands in for its "Mixed".
+    expect(placeholders).toContain('indeterminate.placeholder');
+    expect(placeholders).not.toContain('Default');
   });
 });

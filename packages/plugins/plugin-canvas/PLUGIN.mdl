@@ -15,6 +15,7 @@ plugin CanvasPlugin: An infinite, zoomable canvas of typed nodes and links at mu
     - DrawingVariant: the canvas drawing variant and its article, for the illustrator
     - Exporter: print and save a 2D canvas drawing as SVG
     - ExtensionNodeTypes: the plugin's own extension tools for the canvas, the space graph first
+    - MeetingTab: the Whiteboard tab of every meeting, a canvas under the whiteboard profile
     - LegacyMigration: moves a space's legacy scene drawings onto `Canvas`es when the space loads
     - Library: the library objects the editor's library tool offers
     - MarkdownExtension: a `diagram` fence in a markdown document, drawn as the canvas would draw it
@@ -57,6 +58,14 @@ uses org.dxos.ui.react-ui-canvas.3d: The 3D variant, which a 3D Canvas drawing s
 
 ```mdl
 uses org.dxos.scene: The data a drawing stores — models, layouts and scenes as ECHO objects — and the migration target of its legacy content.
+```
+
+```mdl
+uses org.dxos.plugin.meeting: `MeetingCapabilities.Tab`, through which the Whiteboard tab ([F-4]) is added to every meeting.
+```
+
+```mdl
+uses org.dxos.plugin.tldraw: The tldraw drawing variant, which converts to a canvas and opens a meeting whiteboard drawn before the tab was a canvas.
 ```
 
 ## Extensions

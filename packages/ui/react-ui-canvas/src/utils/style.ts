@@ -358,30 +358,24 @@ const hidesBorder = (node: Node, style: Style2D): boolean =>
   style.stroke === 'none' && !style.guide && !isViewNode(node);
 
 /** The ring a frame draws outside its border: its outline class and width in scene px. */
-export type FrameRing = { className: string; width: number };
+export type FrameRing = { outline: string; border: string; width: number };
 
 /**
- * The ring outside a node's frame, so a thick or dashed border still shows as drawn: selection, hover, or the edge of
- * a frame being entered, a screen pixel (`hairline`) wide and twice that when selected. A circle draws its own ring.
+ * The ring round a node, so a thick or dashed border still shows as drawn: selection, hover, or the edge of a frame
+ * being entered, a screen pixel (`hairline`) wide and twice that when selected. A frame draws it as an outline outside
+ * its border (`outline`); a circle-fit shape as the border of the circle inside it (`border`).
  */
 export const frameRing = (
-  {
-    selected,
-    hovered,
-    framed,
-    circled,
-  }: { selected?: boolean; hovered?: boolean; framed?: boolean; circled?: boolean },
+  { selected, hovered, framed }: { selected?: boolean; hovered?: boolean; framed?: boolean },
   hairline: number,
 ): FrameRing | undefined =>
-  circled
-    ? undefined
-    : selected
-      ? { className: 'outline-focus', width: 2 * hairline }
-      : hovered
-        ? { className: 'outline-focus/50', width: hairline }
-        : framed
-          ? { className: 'outline-focus/40', width: hairline }
-          : undefined;
+  selected
+    ? { outline: 'outline-focus', border: 'border-focus', width: 2 * hairline }
+    : hovered
+      ? { outline: 'outline-focus/50', border: 'border-focus/50', width: hairline }
+      : framed
+        ? { outline: 'outline-focus/40', border: 'border-focus/40', width: hairline }
+        : undefined;
 
 /** A frame's border width in scene px: the element's own line width, else its variant's, times the layer's weight. */
 export const frameBorderWidth = (nominal: number, lineWidth: number | undefined, weight: number): number =>

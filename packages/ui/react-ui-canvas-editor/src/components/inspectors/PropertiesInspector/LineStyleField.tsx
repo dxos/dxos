@@ -6,6 +6,8 @@ import * as Schema from 'effect/Schema';
 import React, { type PropsWithChildren, createContext, useContext, useMemo, useState } from 'react';
 
 import { BooleanField, Form, type FormFieldRenderer, SelectControl, useFormFieldState } from '@dxos/react-ui-form';
+import { translationKey as formTranslationKey } from '@dxos/react-ui-form/translations';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Corners, type Dash, DASHES, Fill, LineStyle, Stroke, strokeDash } from '@dxos/scene';
@@ -47,8 +49,9 @@ export const FrameDefaultsContext = createContext<FrameDefaults>({});
 
 const LINE_WIDTH = { min: 1, max: 32, step: 1 };
 
-/** The line's or border's width in px; unset is the look's own, shown as an empty field. */
+/** The line's or border's width in px; unset is the look's own, shown as an empty field, and widths that differ as mixed. */
 const LineWidthControl = ({ path, readonly }: { path: string[]; readonly?: boolean }) => {
+  const { t } = Hooks.useTranslation(formTranslationKey);
   const field = useFormFieldState('LineWidthControl', path);
   const width: unknown = field.getValue();
   return (
@@ -57,7 +60,7 @@ const LineWidthControl = ({ path, readonly }: { path: string[]; readonly?: boole
         disabled={!!readonly}
         {...LINE_WIDTH}
         formatOptions={{ maximumFractionDigits: 1 }}
-        placeholder='Default'
+        placeholder={field.getStatus().indeterminate ? t('indeterminate.placeholder') : 'Default'}
         value={typeof width === 'number' ? String(width) : ''}
         onValueChange={(_, next) => {
           // A stepper press never blurs, so each value commits itself; cleared, the look's own width draws.

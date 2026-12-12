@@ -13,6 +13,10 @@ uses org.dxos.plugin.calls: `CallsCapabilities.Manager`, whose call state and ac
 ```
 
 ```mdl
+uses org.dxos.plugin.canvas: The Whiteboard tab ([org.dxos.plugin.canvas#F-4]), which plugin-canvas contributes through `MeetingCapabilities.Tab`.
+```
+
+```mdl
 uses org.dxos.meetings.architecture: the Meeting Participant Process and how Kai answers in a meeting (org.dxos.meetings.architecture#F-6), which `op:Reply` serves.
 ```
 

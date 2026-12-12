@@ -332,13 +332,13 @@ export const SceneLayer = memo(
                     >
                       {run.links.map(({ link, path, diagram }) => (
                         <g key={link.id} style={faded?.has(link.id) ? OUTSIDE : undefined}>
-                          {/* A wide transparent twin makes the thin stroke easy to press. */}
+                          {/* A wide transparent twin makes a thin stroke easy to press, and covers a thick one. */}
                           {handlers && (
                             <path
                               d={path}
                               className='fill-none stroke-transparent pointer-events-auto cursor-pointer'
                               style={{ pointerEvents: 'stroke' }}
-                              strokeWidth={12 * unit}
+                              strokeWidth={Math.max(12 * unit, linkWidth(link.id))}
                               onPointerDown={(event) => handlers.onLinkPointerDown?.(link, event)}
                               onPointerEnter={() => handlers.onLinkHover?.(link.id)}
                               onPointerLeave={() => handlers.onLinkHover?.(undefined)}
@@ -1266,7 +1266,9 @@ const NodeFrame = memo(
       ...literal,
       ...(props.opening ? { backgroundColor: undefined } : {}),
     };
-    const ring = frameRing({ selected: focused, hovered: hinted, framed, circled }, hairline);
+    const ring = frameRing({ selected: focused, hovered: hinted, framed }, hairline);
+    // A circle-fit shape draws its ring on the circle inside it, not round its square frame.
+    const outlineRing = circled ? undefined : ring;
     // A guide's title reads in the default text colour, whatever its own is; a fading frame's contents keep theirs.
     const textLiteral = drawn.overrides?.guide || chromeFade ? undefined : textStyleColor(drawn.overrides, look).css;
     const boxStyle: CSSProperties & Record<`--${string}`, string> = {
@@ -1287,7 +1289,7 @@ const NodeFrame = memo(
       ...(thick ? (chromeFade ? { padding: border } : { borderWidth: border }) : {}),
       ...(borderless ? { borderWidth: 0, borderRadius: 0 } : {}),
       // An outline, so the frame's layout is untouched; screen pixels at any zoom.
-      ...(ring ? { outlineWidth: ring.width, outlineStyle: 'solid' } : {}),
+      ...(outlineRing ? { outlineWidth: outlineRing.width, outlineStyle: 'solid' } : {}),
       ...fade,
       ...nodeOpacity(drawn, fade),
     };
@@ -1326,7 +1328,7 @@ const NodeFrame = memo(
                 : [BORDER_CLASSES[nominal].border, ...frameLook]),
             interactive && !node.locked && 'cursor-grab',
             ghost && 'opacity-50 border-dashed pointer-events-none',
-            ring?.className,
+            outlineRing?.outline,
           )}
           style={boxStyle}
           data-node-id={node.id}
@@ -1370,12 +1372,15 @@ const NodeFrame = memo(
           ) : (
             <Component {...props} node={drawn} editing={editing} onOpen={onOpen} />
           )}
-          {(framed || selected) && circled && (
+          {circled && ring && (
             // Inside the frame, which clips: the circle the shape fits, as wide as the frame's shorter side.
             <div
               aria-hidden
-              className='absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid border-focus/40 pointer-events-none'
-              style={{ height: Math.min(bounds.width, bounds.height), borderWidth: hairline }}
+              className={mx(
+                'absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid pointer-events-none',
+                ring.border,
+              )}
+              style={{ height: Math.min(bounds.width, bounds.height), borderWidth: ring.width }}
             />
           )}
           {debug && (
