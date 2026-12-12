@@ -1,5 +1,52 @@
 # @dxos/echo-host
 
+## 0.18.0
+
+### Patch Changes
+
+- 2a4a00c: A feed item written locally now gets its position in the query index once the position authority assigns it. Before, the index kept such an item unpositioned, so `Filter.feedCursor` never returned it, `Feed.getCursor` stayed empty and feed triggers never fired for it.
+- f00bc5d: `Feed.walk` with a `limit` stops after `limit` items instead of reading the whole path, using a new index of block payload ids (migration 0007, built once on upgrade). A live query that reads a feed from the store, such as a walk of every branch, now re-runs on writes the index does not see, such as an agent writing on its own branch.
+- c53dd84: Fix the ECHO host keeping a document handle it could never evict for each garbage-collected document that a client subscribed to again.
+- Updated dependencies [05d19a3]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [f00bc5d]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b382ee0]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+  - @dxos/echo@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/feed@0.18.0
+  - @dxos/index-core@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/teleport@0.18.0
+  - @dxos/teleport-extension-automerge-replicator@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/crypto@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/tracing@0.18.0
+  - @dxos/typings@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

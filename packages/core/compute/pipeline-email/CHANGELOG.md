@@ -1,5 +1,58 @@
 # @dxos/pipeline-email
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d9141bc]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [2a3c74c]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/extractor@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/markdown@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/echo-memory@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-cloudflare-ai",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Cloudflare AI video-generation models as discoverable services for Composer.",
   "homepage": "https://dxos.org",

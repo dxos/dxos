@@ -1,5 +1,104 @@
 # @dxos/stories-brain
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [b49ed40]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [0849479]
+- Updated dependencies [ff7c6a9]
+- Updated dependencies [b3a4967]
+- Updated dependencies [cfeff71]
+- Updated dependencies [d5b9a80]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [eed4132]
+- Updated dependencies [79f5961]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [a751852]
+- Updated dependencies [2c50285]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [8d2c135]
+  - @dxos/echo@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-discord@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-brain@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/pipeline-email@0.18.0
+  - @dxos/crawler@0.18.0
+  - @dxos/pipeline-discord@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/nlp@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/react-ui-rdf@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/markdown@0.18.0
+  - @dxos/brain@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @dxos/nlp
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [0064379]
+- Updated dependencies [38ced3f]
+  - @dxos/ai@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

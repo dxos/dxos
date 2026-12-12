@@ -1,5 +1,61 @@
 # @dxos/react-ui-form
 
+## 0.18.0
+
+### Minor Changes
+
+- a7af8ed: Breaking: an `ObjectPicker` rendered outside `Form.Root` now throws when its create form opens (`createSchema`). The create form renders its fields through the dispatcher `Form.Root` provides, and the picker no longer imports it. Pickers inside a form are unaffected.
+- 52312c9: `Form.Actions` takes `iconOnly` for compact forms such as popovers, and `@dxos/react-ui-editor` exports `TableEditorFrame` so other editors can draw a document table with the grid table editor. Both support the new `@dxos/react-ui-document` package. In the table editor, a row or column inserted from the toolbar puts the focus in its new cell, and a focused cell shows one square frame. `@dxos/react-ui-editor/testing` exports the stand-in preview card, provider and embedded card its stories use, for other editors' stories.
+- cc0397f: Reference pickers in forms show each candidate's type icon on the list rows and on the selected value, including for options built by a caller's `getOptions`, and a single reference field gains an "Open object" button, shown only when the host says the target can be opened (`RefNavigationProvider`), that navigates to it; option rows are one line, with the description ellipsized after the label.
+
+### Patch Changes
+
+- 174b0e2: Fix `Form.Fields` rendering as `undefined` when a bundle evaluates `Form.tsx` while the form field modules are still initializing.
+- Updated dependencies [05d19a3]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b930857]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/echo@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-query@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/lit-ui@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,5 +1,32 @@
 # @dxos/react-ui-chat
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b930857]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

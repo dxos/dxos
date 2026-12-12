@@ -1,5 +1,44 @@
 # @dxos/scene
 
+## 0.18.0
+
+### Minor Changes
+
+- 40b7d31: The canvas editor takes an `EditorProfile` that picks its tools and actions and can show the selection's style in a floating card (`WHITEBOARD_PROFILE` is the whiteboard preset), scene styles gain `lineWidth` for lines and borders, and selection draws a ring outside the shape that keeps its own border visible. Meetings' Whiteboard tab is now a canvas under the whiteboard profile, contributed by plugin-canvas instead of plugin-tldraw, and a tldraw whiteboard already attached to a meeting still opens in tldraw.
+  
+  Fastmail and other JMAP accounts can now sync calendars and contacts read-only, alongside mail: contacts over JMAP Contacts, and calendars over JMAP Calendars when the account offers them, otherwise over CalDAV with an optional app password on the connection.
+- 39790f7: A 2D layout gains an optional `viewScale` (`fit` or `grid`), set from the drawing inspector and the canvas properties: `grid` scales the scenes its Views place by powers of the grid ratio, so the grid's lines carry on across levels. In `@dxos/react-ui-canvas` a breadcrumb jump of more than two levels cuts to the target and fades it in rather than zooming through every level, and bars floating over the canvas keep the wheel, with a vertical wheel scrolling a bar that scrolls sideways.
+- 5cb7fec: Breaking: a stored drawing uses one set of names. `kind` tells an element, a node and a model object apart (every link is `kind: 'link'` with a `path`); a style states `color`, `fill`, `stroke`, `corners`, `font`, `align` and `valign` in 2D and 3D alike; a colour is one string (`blue`, `blue/2`, `#1e90ff`) and a font is a slot of the theme, which may define named colours and typefaces; a port is a point of its node's frame. A stored element is the node or link itself, with no `props.canvas`: layouts, models and style catalogs move to version 0.2.0, and plugin-canvas migrates a drawing stored at 0.1.0 when its space loads. `@dxos/scene` also exports `Ontology`, the registry of every schema of a stored drawing, from which `moon run scene:gen-ontology` writes `ontology.schema.json` and the docs page.
+  
+  In the 3D editor the select-all chord selects every element of the open layout, a selection's box stays round its element while it is dragged, the scale tool sizes an element in step with its handle's travel, and the inspector panel's titles and labels no longer select as text.
+  
+  In the 2D editor a group made through the scene model draws its members where they were (they disappeared before), and it can still be ungrouped after it is moved. A group of a group draws all of its members, and ungrouping a moved group takes a group inside it along.
+  
+  A model object's kind now names the container it is: `group`, `hull` and `view`, and any other object with parts is a reusable Object (`containerOf`). The 2D editor no longer stores `view:` and `instance:` objects: a node keeps the object that places its layout. Make object draws as an Object where it drew as a View, a hull can be ungrouped, ungrouping a resized group keeps its members' size, the Objects panel lists reusable Objects only, and a selected group has a selection box in 3D. A `.dx` object drawn as a View says `view` as its kind.
+  
+  Group and Ungroup are the model's `group` and `ungroup` intents in every editor. The 2D engine's `composeSelection` and `ungroupInstance` are removed; it gives the intents where a group stands (`groupIntent2D`, `ungroupIntent2D`). A group made in the plugin's 2D canvas now stretches its members when it is resized, and Ungroup takes an Object's instance apart, leaving its definition.
+  
+  A canvas drawing, and its card, opened before its scene has loaded now draws when the scene loads. It stayed empty until the canvas changed: the compiled article kept the editor it chose from the unloaded scene.
+  
+  A text part edited in place no longer moves when its editor opens: a card's title dropped 3 px. Text longer than its part now overflows the part while it is edited, as it does drawn, where the editor scrolled inside the part.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+  - @dxos/echo@0.18.0
+  - @dxos/animation@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

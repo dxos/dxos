@@ -1,5 +1,179 @@
 # @dxos/plugin-script
 
+## 0.18.0
+
+### Minor Changes
+
+- ba17115: Finance gets one model with a portfolio dashboard, and IBKR becomes a connector that imports into it. `Plot` gains a `line` type for time series (ISO dates on a time axis, `dashed` series, and `masked` values for line and bar charts), and `Board.Root` takes `initialScroll: 'start'` for boards read from the top. `@dxos/plugin-google/Gmail` exposes the Gmail API service, its credentials and message types so a script can read mail without syncing a mailbox. Scripts may import `effect/Stream` and `@dxos/pipeline` to run pipeline stages, and `Database.resolve('dxn:<operation key>')` in a script resolves another plugin's operation for `Operation.invoke`, as in agent code mode.
+- a7553d3: Mailbox pipelines become routines a user can start from a template, and each routine keeps its own position in its feed.
+  
+  - **Routine templates.** Seven templates scaffold a pipeline over a mailbox: Sender counts (totals per sender in a sheet), Contacts from mail, Summarize every message, Draft replies, Organization research, Sales funnel (a Kanban board), and Inbox assistant, which runs every stage at once. Each starts disabled and reads only the mail past its routine's Cursor. `@dxos/plugin-sheet` exports `SheetOperationHandlerSet` and `@dxos/plugin-crm` exports `CrmOperationHandlerSet`.
+  - **Pipeline position.** A pipeline routine owns an `org.dxos.type.cursor` Cursor (`Routine.cursor`), and every trigger passes it, with the event, to the script as the `cursor` input. A script declares that input with `Source.Input`, reads the items past the Cursor's `max`, and advances it with `Cursor.advance` in `Pipeline.run`'s sink after each page, so a run that fails keeps the pages it finished and records `lastError`, and the next run resumes there. A run with no Cursor reads from the start and keeps no position. Scripts can import `@dxos/link` and `effect/Cause`, and `Source.feed` is deprecated. A position kept in the feed's `CursorsAnnotation` moves into the Cursor on its first run. Create routine gives a pipeline routine its Cursor. Resetting a routine rewinds every trigger and only its own Cursor, and waits for EDGE to hold the rewound Cursor; a routine may have more than one trigger. **Breaking:** `Source.cursor` and `Source.reset` take the Cursor object instead of a feed and a name.
+  - **Mail stages.** `@dxos/pipeline-email`'s `InboxStage` runs over a mailbox's new messages: `contacts`, `summaries`, `tasks`, `messageSummaries`, `drafts`, `research`, `funnel` and `senderCounts`, each skipping what an earlier run saved before it calls the model, plus `correspondents`, `threads` and `summarizedMessages` for the context they read. `@dxos/extractor-lib`'s `contactRejection` names why a sender is not made a contact, and `ownerAddresses` infers the user's address from the mail when the mailbox name is not one.
+  - **Writing pipeline scripts.** The Pipeline skill teaches the read-past-the-Cursor shape, points mail pipelines at these stages, and ends with a reference generated from the pipeline operations and the mail and task schemas. WriteScript takes `edits` to change part of an existing script, and its advice flags per-item work in `Pipeline.run`'s sink, whole-feed reads and a script that never advances its Cursor. The Inbox skill's recipes use the stages and gain a `tasks` resource.
+  - **Code mode.** The Effect dialect states the instructions of enabled skills in its prompt while they fit a 24,000-character budget. `print(Type)` prints a type's DXN and fields. A skill resource the registry does not hold is no longer listed and no longer fails with "Resolver is not set". The Skill Manager's `search` ranks a type first when the query is its name.
+- 94efc6d: `Ref.Ref` accepts a union of object types' schemas (`Ref.Ref(Schema.Union([Type.getSchema(A), Type.getSchema(B)]))`): the ref decodes to an instance of either, survives a JSON-schema round trip, and form ref pickers offer only the member types. `Operation.Operation` is the union of a registry record and a `Script`, and replaces `Runnable.Runnable` (removed) as the type of `Trigger.runnable` and a routine's operation action, so a trigger can fire a `Script` object directly. `Operation.invoke` also takes a stored operation, resolved with the new `Operation.toDefinition`. The Script skill's new `AutomateScript` makes a Script run on every new item in a feed (a mailbox's new emails) by adding a routine whose trigger, a subscription to the feed, fires the Script itself.
+- cc0397f: Pipelines: a routine marked by a new `pipeline` field on `Routine`, here backed by a script, that the assistant builds, tests against the data its feed already holds, and the user deploys. Under the routine's form, the routine article shows a pipeline's state and its last run as a horizontal chain of Hypercube cards, source to sink, whose rows are the items processed out of the feed's total, each stage's in and out counts and the artifacts it created, and the outputs, with Test, Deploy, Reset, Run now and Enable in the toolbar. Run now takes the feed's next batch and moves its cursor even while the pipeline is switched off, through the new `Trigger.Manager.runPending`. `@dxos/pipeline` stages and the sink report their counts through `Stage.Reporter`, which a script run writes to the trace as `pipeline.stage` events with each stage's position in the chain, `Stage.created` lets a stage say what it made and `Pipeline.run` takes a `name` for its sink, and a trigger enabled while the dispatcher runs takes effect at once. plugin-debug adds a Follow-ups space template: an inbox and an empty task list. `Hypercube.Root` takes `sideCardMode`, so cards outside the focus column can render in full.
+- 6b6ec2e: Scripts run just in time in Composer. A "Run once" action in the script toolbar invokes the Script object as a script operation, which this plugin's local `ScriptRunner` serves for the `typescript` and `javascript` dialects: a module that `export default`s an operation with its handler, transpiled with esbuild and bound to the app's own `effect` and `@dxos` modules. Its output shows under the editor.
+  
+  The Script skill now offers `WriteScript` and `RunScript` in place of the deploy, invoke and function-management tools. `CreateScript` no longer takes a `db` input (it resolves nothing from it); the space menu never passed one, so creating a Script from it works again.
+- d9141bc: A pipeline the assistant builds can now save the people the user corresponds with as contacts, summarize each conversation with them, draft a reply to each question they wait on, write a research document for each of their companies from the mail with it, and keep each company on a sales-funnel kanban. The Inbox and CRM skills hold a resource for each stage with the prompt it uses, `crm.researchOrganization` takes researched sections to write into the document, and `@dxos/extractor-lib` exports the correspondent rules. Opening an organization or person from CRM's Organizations or People list now opens its record instead of stopping on "Loading...".
+- d602fd7: The Script skill's guidance shows a whole script over a feed and recommends its shape: process the items with a `@dxos/pipeline` pipeline, and make a second run give the same result. `WriteScript` returns advice when a script over a feed has no pipeline, and its guidance has a script resolve an app operation with `Database.resolve('dxn:<key>')`. Scripts may now import `@dxos/pipeline-email`. The script editor highlights TypeScript but, for now, runs no type checking, so a script's imports are not marked as errors. The sheet grid now shows cells written outside the editor, and a cut keeps its cells until the paste moves them.
+
+### Patch Changes
+
+- 7d8cddb: The script Test panel shows each JSON reply in full instead of a narrow empty strip.
+- 3094061: A pipeline with a remote trigger runs on EDGE: enabling it publishes its script as a function and points the remote trigger at it, and EDGE's script runtime now serves `@dxos/pipeline`.
+- 23ae207: EDGE's script runtime now serves `@dxos/extractor-lib`, so a script that imports it runs on EDGE as it does in the app, and the Create function tool names only packages both runtimes serve. The Debug plugin can add a sample space's mail to a mailbox, and a routine's Items tab is hidden while its per-item view is broken.
+- 8d94d3b: Fix script deploy from Composer: a deploy bundles against the script runtime served by the EDGE it deploys to (`<edge>/compute/script-runtime/`). The Data Generator template now uses `@dxos/compute/Operation` instead of the removed `dxos:functions` API, so it deploys again. `@dxos/edge-compute/bundler` exports `getScriptRuntimeUrl`, which derives that URL from an EDGE URL. `@dxos/edge-compute/script-runtime` exports the runtime's module list (`SCRIPT_RUNTIME_PACKAGES`) and `getMissingScriptRuntimeDependencies`, which checks that the package building the runtime declares every runtime package; `@dxos/edge-compute/native` exports the builder, `buildScriptRuntime`.
+  
+  Breaking: script deploy from Composer needs an EDGE whose compute-service serves `/compute/script-runtime/` (dxos/edge#1598). Against an older EDGE it fails at bundling, so update EDGE first. `bundleFunction` from `@dxos/edge-compute/bundler` now requires a `runtimeUrl`, and keeps `node:*` and `cloudflare:*` imports external.
+- 7971b35: The support inbox example script declares the types its stages create (`Organization`, `Person`, `Task`), so it runs on EDGE, where a function's database registers only the types its operation declares.
+- Updated dependencies [1f59605]
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [24286eb]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [ee536b6]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [ede3361]
+- Updated dependencies [79f5961]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [98f93bc]
+- Updated dependencies [2c50285]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [d9141bc]
+- Updated dependencies [3d2162a]
+- Updated dependencies [d602fd7]
+- Updated dependencies [23ae207]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [620eb9f]
+- Updated dependencies [a092e50]
+- Updated dependencies [e816eb3]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/plugin-sheet@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/devtools@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/plugin-explorer@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-kanban@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/react-ui-mosaic@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/pipeline-email@0.18.0
+  - @dxos/plugin-chess@0.18.0
+  - @dxos/plugin-game@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-query@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-query@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

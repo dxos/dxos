@@ -1,5 +1,63 @@
 # @dxos/plugin-uml
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [6bea0e3]
+- Updated dependencies [df3244a]
+- Updated dependencies [fbb1685]
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [695e9c0]
+- Updated dependencies [664db09]
+- Updated dependencies [39790f7]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [2c50285]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [a218123]
+- Updated dependencies [d3c40db]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [2718cd4]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [dd603d7]
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/react-ui-canvas-editor@0.18.0
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/plugin-canvas@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-illustrator@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

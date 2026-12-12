@@ -1,5 +1,136 @@
 # @dxos/plugin-discord
 
+## 0.18.0
+
+### Minor Changes
+
+- 0849479: plugin-discord's `sendMessage`, `sendDirectMessage` and `addReaction` operations take `agent` as optional: left out, they act as the agent that is running, read from `Agent.Service`, and fail asking for `agent` when no agent is running. They now declare `Agent.Service`, so EDGE runs them in the caller's conversation.
+  
+  `Agent.currentAgent` from agent-runtime's `AgentService` falls back to the agent the current session runs as when the process carries no `AgentAnnotation`, as EDGE's bundle host already answers. EDGE's operation-service stamps a conversation's process with its session alone, so before this the running agent read as none there.
+  
+  Breaking: a host that resolves declared services before the handler runs (the app's `OperationInvoker`, the process manager) now refuses these operations when it has no `Agent.Service`, even when the call names `agent`. Such a host must provide `Agent.Service`, for example by loading plugin-assistant; plugin-discord does not depend on it, so Composer with the Assistant plugin turned off cannot run these operations.
+- ff7c6a9: The Discord channel backend posts every send through the bot's `act` on EDGE, so a relay into another Discord thread and a DM the agent opens are posted at once, with Kai's token too; Discord sends no longer call Discord's REST API from the client with a pasted token. Mirrored delivery is removed: `ChannelBackendProvider.mirrored` and `ChannelBackend.isMirrored` are gone, and an agent posts every channel message through `SendToChannel`. Where the backend's capability is not visible (its own bundle on EDGE), `SendToChannel` and `OpenDirect` invoke the backend's own operations from `ThreadOperation.backendOperations(kind)`, which plugin-discord handles. `ThreadOperation.SendReceipt` gains an optional `thread`, the thread a message landed in; a DM opened by its first post reports its DM channel there, and plugin-agent keys the conversation's chat by it.
+- b3a4967: plugin-discord's direct-message operation records the DM it sends in the agent's chat for that DM (keyed by the DM channel the post opened, with the bot's receipt), through plugin-agent's new `RecordChannelSend` operation, so the person's answer reads in context. EDGE's Discord bot no longer records DMs it posts; the agent owns the DM's chat.
+- b382ee0: Plugins can contribute durable operations to EDGE with `AppCapability.durableOperation`. The plugin protocol moves to version 3: a bundle's catalog lists its `processes`, and the bundle exports a `PluginProcess` Durable Object class that EDGE runs as a facet, one per process.
+  
+  A process in a facet gets its space's database, queues, AI and credentials, runs its own plugin's operations in its isolate, runs any other plugin's through `COMPUTE`, and reaches the services only EDGE holds through `SERVICE_BROKER`, bound to its space; both are bindings in a bundle's env. `REGISTRY.listSkills` may also answer the enabled plugins' `hooks`.
+  
+  A plugin host now routes every call through its env bindings: other plugins' operations through `COMPUTE`, host services and other plugins' contracts through `SERVICE_BROKER`, and credentials through `CREDENTIALS_SERVICE`, whose request names its space. A nested call carries the caller's `InvocationContext` (`PluginProtocol.InvocationContext`); the access token service, working set and agent pass only to a call in the same space.
+  
+  `PluginProtocol.AgentService` replaces the flattened `AgentSession`: one method per verb. A plugin drives processes, including `spawn`, `enqueueMessage` and `setAlarm` on the session, through ProcessManager, whose targets are `{ spaceId, pid }`. `SessionControlRpcs` moves from `@dxos/agent-runtime` to `Agent` in `@dxos/compute`. `DiscordSource.DiscordHttp` is gone: a host serves Discord HTTP through `DiscordService.fetch`.
+  
+  Env bindings are renamed: `FUNCTIONS_AI_SERVICE` is `AI_SERVICE` for bundles and functions, a function's `ACCESS_TOKEN_SERVICE` is `CREDENTIALS_SERVICE`, and a bundle reads `REGISTRY` only, no longer `TYPE_REGISTRY`. EDGE still binds the old names for bundles built before this release, but a bundle built from this release needs an EDGE that serves the new ones, so deploy EDGE first.
+  
+  `Operation.makeDurable` no longer takes `resumable`: a durable operation is always resumable. The runtime keeps only the processes it builds around a script or a non-idempotent operation in memory.
+
+### Patch Changes
+
+- cfeff71: The Discord skill asks an agent to finish a request in as few rounds of calls as it can (one `eval` in code mode) and gives `space.getObjectLink`'s input and output, so a request such as making a project and replying with its link takes fewer model calls.
+- d5b9a80: The Discord skill's description names its reply operation by DXN (`dxn:org.dxos.operation.discord.sendMessage`), the form `Database.resolve` takes. A code-mode agent on EDGE sees only the description, and with the bare key it searched for the DXN on the first turn of every thread, about 9 s before its first reply.
+- eed4132: On EDGE, a registry query that names no type, such as `search`'s full-text query, now enumerates EDGE's types, skills and operations, and the registry keeps the ones that match, so an agent's `search` finds other plugins' skills and operations. The Discord skill's description names its send operation by its full DXN and says `channel` is a string, so a code-mode agent answers a Discord message without looking the operation up.
+- 79f5961: On EDGE, `search` now sees which skills the conversation has enabled: it declares `Agent.Service` and `Process.ManagerService`, which a host gives an operation only when it declares them. A Discord channel's chat, which binds the Discord skill, therefore finds `discord.sendDirectMessage` as enabled. A search hit for an operation hidden in code mode (`Operation.hiddenInCodeMode`, such as `space.updateObject`) is marked, and the Effect dialect's `search` leaves it out, since `Database.resolve` cannot find it there. The Discord skill's description says to link an object by `space.getObjectLink`'s Composer URL, since an `echo://` reference does not open in Discord.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [7a34270]
+- Updated dependencies [96ee92a]
+- Updated dependencies [ff7c6a9]
+- Updated dependencies [b3a4967]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [98f93bc]
+- Updated dependencies [2c50285]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [d38490c]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/plugin-agent@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-thread@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-connector@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/crawler@0.18.0
+  - @dxos/pipeline-discord@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/blob@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

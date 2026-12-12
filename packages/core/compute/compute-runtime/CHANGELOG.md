@@ -1,5 +1,87 @@
 # @dxos/compute-runtime
 
+## 0.18.0
+
+### Minor Changes
+
+- ac5df84: An operation that runs in a plugin bundle on EDGE gets the full `Agent.Service` from the EDGE process that hosts its session (`PluginProtocol.InvocationScope.agent`), and the bundle runs no process of its own. There, `Agent.running` answers an atom fixed at the time of the call rather than a live one, since a live atom would hold an RPC open past the invocation. `Agent.open` there takes no `provider`, `systemPrompt` or `location` and dies if given them, since EDGE opens a session's process as the session was created. `Agent.conversationService` is removed. The `ProcessProtocol` decoders are now `ProcessProtocolCodec` in `@dxos/compute-runtime/remote-process`, and `@dxos/agent-runtime` exports `prepareSessionDelegation` and `prepareAgentDelegation`.
+  
+  `Database.absorbWorkingSet` now waits until the documents a refresh delivered are integrated (`RepoProxy.integrated`), so a caller resolves the objects a nested call created instead of falling back to a lagging index.
+- 4a8493f: echo-client's registry can now consult async sources for what it does not hold. `HypergraphImpl.registerRegistrySource(source)` takes a `RegistrySource` (`resolve(uri)`, and optionally `query(query)`) and replaces `registerTypeSource`. A registry query's `run()` asks the sources before it answers: by key, or, for a query that names none, by enumerating. A registry URI (`dxn:`) resolves through them too. `runSync()` and `results` still read only what the registry holds, and `@dxos/echo`'s `Registry` interface is unchanged. The compute runtime's `typeSource` option becomes `registrySource`. `describeTypes` now takes the type entities to describe rather than a database. The skill manager's `queryTypes` reads them with a registry-scoped database query, so it also lists types from the registry's sources.
+  
+  `PluginProtocol.Env` gains an optional `REGISTRY` (`PluginProtocol.Registry`). EDGE uses it to resolve and list the types, skills and operation records its enabled plugins publish, and a plugin bundle's host makes it the source of each invocation's registry. A skill bound by registry URI, `querySkills` and `queryTypes` then reach whichever plugin contributes the entity, not only the bundle's own. `TYPE_REGISTRY` remains for hosts published before `REGISTRY`.
+- 56b78ea: `ServiceBroker` now lists what it reaches: `resolver.services` is a live list of `ServiceInfo` (key, host, lifecycle, contract methods, where each requirement is bound — local, host, remote or missing — whether it is built, and call counts), and `compose` concatenates the lists of the resolvers it joins. A `LayerStack`'s resolver lists its providers. Add `ServiceRuntime`, which runs a host's providers over a `LayerStack` and makes its `resolver` the gateway to everything the host can reach: its system services and own providers by reference, and the contracts of an upstream host over rpc (`ServiceRuntime.connect`, `ServiceLink`), whose services it lists alongside its own. `LayerStack` takes an `upstream` resolver for requirements no slice or ambient service supplies. plugin-devtools adds a Services companion to Composer's R0 rail that shows the app resolver's services, each tagged local or remote.
+  
+  **Breaking:** `@dxos/compute/ServiceResolver` is renamed `@dxos/compute/ServiceBroker`, with every name built on it: `ServiceBroker.ServiceBroker`, `Capabilities.ServiceBroker`, `LayerStack.getServiceBroker()`. No alias is kept; import the new module path.
+- 1f7cddc: The services EDGE provides to an operation are now built from one `Service.provide` provider per service in `EdgeServices`, over root tags each host fills (`EdgeServices.HostContext`); `FunctionContext.createLayer` builds that list. A host adds its own providers and per-call roots through the `services` option of `wrapFunctionHandler` (`EdgeServices.Extension`); a host provider replaces a shared one of the same tag, and a provider that requires `ServiceBroker` gets the stack's own broker, from which `EdgeServices.resolveContext` builds a fresh context. The new opt-in `signal` option interrupts the handler's fiber when that signal aborts; the EDGE plugin host does not pass it, so its cancellation stays cooperative. Breaking for EDGE plugin bundles: an operation or contract a handler calls in the same bundle runs in a fresh context of only the services it declares, plus `Operation.Service`, `Cancellation` and `Registry`; it no longer inherits the caller's undeclared services. `makeOperationServiceLayer` is no longer exported from the package root.
+- be7d2db: A feed trigger's catch-up now traces as one run, so a routine's run history, its pipeline view and the trace panel's process tree each show one run for it instead of one per batch. A routine's pipeline counts now start from its latest pass over the whole feed, so resetting it starts them over.
+- b382ee0: Plugins can contribute durable operations to EDGE with `AppCapability.durableOperation`. The plugin protocol moves to version 3: a bundle's catalog lists its `processes`, and the bundle exports a `PluginProcess` Durable Object class that EDGE runs as a facet, one per process.
+  
+  A process in a facet gets its space's database, queues, AI and credentials, runs its own plugin's operations in its isolate, runs any other plugin's through `COMPUTE`, and reaches the services only EDGE holds through `SERVICE_BROKER`, bound to its space; both are bindings in a bundle's env. `REGISTRY.listSkills` may also answer the enabled plugins' `hooks`.
+  
+  A plugin host now routes every call through its env bindings: other plugins' operations through `COMPUTE`, host services and other plugins' contracts through `SERVICE_BROKER`, and credentials through `CREDENTIALS_SERVICE`, whose request names its space. A nested call carries the caller's `InvocationContext` (`PluginProtocol.InvocationContext`); the access token service, working set and agent pass only to a call in the same space.
+  
+  `PluginProtocol.AgentService` replaces the flattened `AgentSession`: one method per verb. A plugin drives processes, including `spawn`, `enqueueMessage` and `setAlarm` on the session, through ProcessManager, whose targets are `{ spaceId, pid }`. `SessionControlRpcs` moves from `@dxos/agent-runtime` to `Agent` in `@dxos/compute`. `DiscordSource.DiscordHttp` is gone: a host serves Discord HTTP through `DiscordService.fetch`.
+  
+  Env bindings are renamed: `FUNCTIONS_AI_SERVICE` is `AI_SERVICE` for bundles and functions, a function's `ACCESS_TOKEN_SERVICE` is `CREDENTIALS_SERVICE`, and a bundle reads `REGISTRY` only, no longer `TYPE_REGISTRY`. EDGE still binds the old names for bundles built before this release, but a bundle built from this release needs an EDGE that serves the new ones, so deploy EDGE first.
+  
+  `Operation.makeDurable` no longer takes `resumable`: a durable operation is always resumable. The runtime keeps only the processes it builds around a script or a non-idempotent operation in memory.
+
+### Patch Changes
+
+- cc0397f: Pipelines: a routine marked by a new `pipeline` field on `Routine`, here backed by a script, that the assistant builds, tests against the data its feed already holds, and the user deploys. Under the routine's form, the routine article shows a pipeline's state and its last run as a horizontal chain of Hypercube cards, source to sink, whose rows are the items processed out of the feed's total, each stage's in and out counts and the artifacts it created, and the outputs, with Test, Deploy, Reset, Run now and Enable in the toolbar. Run now takes the feed's next batch and moves its cursor even while the pipeline is switched off, through the new `Trigger.Manager.runPending`. `@dxos/pipeline` stages and the sink report their counts through `Stage.Reporter`, which a script run writes to the trace as `pipeline.stage` events with each stage's position in the chain, `Stage.created` lets a stage say what it made and `Pipeline.run` takes a `name` for its sink, and a trigger enabled while the dispatcher runs takes effect at once. plugin-debug adds a Follow-ups space template: an inbox and an empty task list. `Hypercube.Root` takes `sideCardMode`, so cards outside the focus column can render in full.
+- 52a4d2f: Enabling a routine or pipeline no longer publishes its script as a function: its trigger keeps running the Script, so an edit takes effect from the next run, locally and on EDGE (`PublishRoutine` is deprecated). Reset now rewinds a pipeline whose trigger runs on EDGE, through the new `ResetRoutine` operation, and a switched-off feed trigger can run its pending batches locally. In the assistant chat, each code-mode `eval` call carries a title the model gives it, and a tool call that is still streaming joins its run instead of rendering below it.
+- c9e6cdc: Skills gain `resources`, named documents read on demand. Code mode's reference docs are now the resources of a Code mode skill that every Effect-dialect turn states; there, a program finds documentation with `yield* search(words)`, a full-text query over skills, their resources, operations and types that ranks what the query names first, and reads it with `yield* read(skill, resource?)`. `EFFECT_API` is replaced by `CodeModeSkill.API`. Ref traversal follows a map of refs, and a plugin's bundled spec is linked as the `spec` resource of its skills. Code mode has `Feed` in scope, and its docs cover feeds and foreign keys. An operation whose fields are all optional is handed `{}` when invoked with no input, and a routine whose runnable is a Script runs from "Run now".
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/operation@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/rpc@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/permission@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/blob@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

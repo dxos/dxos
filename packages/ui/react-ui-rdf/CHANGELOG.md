@@ -1,5 +1,32 @@
 # @dxos/react-ui-rdf
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [5d75f5a]
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/react-ui-graph@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,32 @@
 # @dxos/link
 
+## 0.18.0
+
+### Minor Changes
+
+- 52152cd: A connector sync now shows as running from the moment it is fired until its backfill completes, across every continuation run, and a meter no run takes over fails with a timeout error. A mail backfill's progress total is counted once, kept on the cursor (`Cursor.readBacklog` / `writeBacklog`) and counted down by later runs; it never falls short of the mail left, so the bar cannot finish early. A run-scope cancel in the progress trace sink hides the cancelled run by its `runId`, and the swarm remote trace monitor resubscribes with backoff after a transport failure. Breaking: `withPendingSyncMonitor` and its `PENDING_SYNC_*` constants moved from `@dxos/plugin-inbox/MailSync` to `@dxos/plugin-connector/Binding` as `withPendingSyncMonitors`.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [a7553d3]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+  - @dxos/echo@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/invariant@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

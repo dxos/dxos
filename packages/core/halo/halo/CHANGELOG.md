@@ -1,5 +1,20 @@
 # @dxos/halo
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [52152cd]
+- Updated dependencies [b382ee0]
+  - @dxos/protocols@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/keys@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

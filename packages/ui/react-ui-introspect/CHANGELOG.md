@@ -1,5 +1,27 @@
 # @dxos/react-ui-introspect
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [695e9c0]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/introspect-tools@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

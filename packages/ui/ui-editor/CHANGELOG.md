@@ -1,5 +1,47 @@
 # @dxos/ui-editor
 
+## 0.18.0
+
+### Patch Changes
+
+- cc0397f: An object link's chip in text leads with the linked object's icon: `objectLinks` takes a `resolve` option, and `createObjectLinkResolver(db)` answers it with the icon `Obj.getIcon` gives for the object. The chat prompt, the chat thread, Markdown documents and outlines pass it; a chip whose object is not loaded or has no icon shows the label alone. `AnchorWidget`'s label resolver now returns `{ label?, icon? }` instead of a string.
+- b930857: Deleting an object now also removes it from the list its parent declares with `ContainerAnnotation` (a presentation's slides), and undo puts it back in place; undo in an automerge-bound editor no longer reverts the document's initial load and blanks the text.
+- Updated dependencies [05d19a3]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b382ee0]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+  - @dxos/echo@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/nlp@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/display-name@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

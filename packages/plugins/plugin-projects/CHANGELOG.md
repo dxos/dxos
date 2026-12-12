@@ -1,5 +1,145 @@
 # @dxos/plugin-projects
 
+## 0.18.0
+
+### Patch Changes
+
+- 1ae3f18: Past `maxTurns` (still unset by default), code mode gives the model calls without tools to write its answer, instead of ending the request on a fixed notice. The Skill Manager's `queryTypes` lists the skills that manage a type (`skills`), and the projects skill tells the model to use it, so a model creates a project with `projects-create` instead of building it by hand. A hook can now run on `failed-request`, when a turn fails with an error; plugin-agent uses it to tell a channel conversation that its request failed before it replied, instead of leaving it silent.
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [b49ed40]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [6bea0e3]
+- Updated dependencies [df3244a]
+- Updated dependencies [fbb1685]
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [79f5961]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [7fdf7bc]
+- Updated dependencies [664db09]
+- Updated dependencies [39790f7]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [2c50285]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [d9141bc]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [b5aee82]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [dd603d7]
+- Updated dependencies [8d2c135]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-canvas-editor@0.18.0
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/react-ui-task@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/react-ui-trace@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/react-ui-mosaic@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/deus@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/plugin-attention@0.18.0
+  - @dxos/plugin-tasks@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/react-ui-markdown@0.18.0
+  - @dxos/react-ui-search@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-masonry@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

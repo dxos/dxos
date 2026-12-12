@@ -1,5 +1,37 @@
 # @dxos/ai
 
+## 0.18.0
+
+### Minor Changes
+
+- 0064379: Gemini 3.5 Flash and Gemini 3.1 Pro (Preview) are selectable as EDGE models, served through Vertex AI by the new `GeminiResolver`; the chat-completions adapter keeps a tool call's provider `extra_content` (Gemini's thought signature) and sends it back on the next turn, and `ContentBlock.ToolCall` stores it as `providerMetadata`.
+
+### Patch Changes
+
+- 38ced3f: A new Availability Poll space template, exported as `@dxos/plugin-debug/AvailabilityPollSpace`, seeds a project whose agent plans, builds and checks a Cloudflare Worker from its spec, milestone by milestone. Agents get 64,000 output tokens on Claude Opus 5 and Sonnet 5 and see each context object on one line; the project, task, feature-map, sandbox and code-mode instructions describe delegated task status, milestone planning, task sets, sandbox commands and object lookup correctly; and the Gantt chart draws a live delegated run's work on its task.
+- Updated dependencies [05d19a3]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [2a3c74c]
+  - @dxos/echo@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

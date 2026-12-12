@@ -1,5 +1,35 @@
 # @dxos/app-graph
 
+## 0.18.0
+
+### Minor Changes
+
+- b04f8c0: A slide names its template in its frontmatter's `layout:`, by the template's name as a slug, which follows the template when it is renamed, and the slide editor edits the slide as markdown, on the slide itself, or by its template in the page editor. A slide's `::name::` markers complete from its template, a row or column added in the page editor comes with its own cell, and a grid editor's track opens an insert, move and remove menu on right-click. A `UrlBinding` takes `represents`, a test of the node path that lets a binding claim nodes ahead of a broader binding on the same path.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [94efc6d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+  - @dxos/echo@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,49 @@
 # @dxos/compute-hyperformula
 
+## 0.18.0
+
+### Patch Changes
+
+- a092e50: A sheet keeps its formulas through a copy-paste or a cut-paste when the engine reloads. A copy-paste stores each pasted formula with its references shifted, not the number it computed, and leaves formulas that refer to the pasted cells alone. A cut-paste rewrites the stored formulas that refer to the cut cells, absolute references included, as the engine already did. A paste also stores what another sheet in the space copied or cut, and a cut from another sheet leaves that sheet. `ComputeGraph.mapFormulaFromNative` maps a formula from the engine back to the form it was written in.
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [ac5df84]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [c9e6cdc]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/vendor-hyperformula@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

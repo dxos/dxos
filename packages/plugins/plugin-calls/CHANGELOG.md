@@ -1,5 +1,110 @@
 # @dxos/plugin-calls
 
+## 0.18.0
+
+### Minor Changes
+
+- 6aff9ce: `CallsService` brands its ids as `CallsService.RoomId` and `CallsService.MeetingId`, and `MediaService.MediaService` is now a `Context.Service` class that also names the service's type. Breaking: callers that pass plain strings to `CallsService` or `MediaService.join` must build the ids with `CallsService.RoomId.make` and `CallsService.MeetingId.make`.
+- f82fd9c: Calls are now Effect services: `@dxos/plugin-calls/CallsService` is a `Service.make` contract for finding a room's meeting, reading its roster and streaming its transcript (speaker segments and gaps), and `@dxos/plugin-calls/MediaService` owns the device's capture and tracks over one shared `RealtimeKitSession`. Breaking: `@dxos/av` no longer exports `monitorAudioLevel` or `transcriptStarted`, `RealtimeKitTranscript.date` is now required (read `date.toISOString()`), and `@dxos/plugin-calls/CallManager` exports `LocalMediaState` in place of `MediaState`.
+- e62daa2: `MediaService`'s atoms are now the device's only media state: `CallManager` derives the call from them through the `MediaService.Service` interface, which is also the type of `CallsCapabilities.MediaService`, and `MediaServiceImpl` no longer has `stateUpdated`, `_getState` or `isSpeaking`. Breaking: `CallManager.callStateUpdated` is removed (subscribe to its atoms, such as `activityAtom`, instead), `@dxos/plugin-calls/CallManager` no longer exports `LocalMediaState`, `GlobalState` holds `media` as a `MediaService.MediaState` and the tracks in a new `tracks` field, and `CallsService.Participant` has no `host` flag.
+- d6ea4ea: Calls no longer use the swarm: the call grid, names, raised hands, speaking, shared activities and the lobby count come from RealtimeKit and calls-service, and the meeting's agent shows as Kai with the DXOS logo. `CallSwarmSynchronizer` is removed; `CallManager` takes `findRoomMeeting` and `countMeetingParticipants` instead of a network service, `MediaService` adds `remoteParticipants`, `presence`, `activities`, `activeSpeaker`, `setPresence` and `setActivity`, `CallsServiceClient` adds `countMeetingParticipants`, the call's `UserState`, `ActivityPayload`, `Presence` and plugin-meeting's activity payloads are Effect schemas, `activityAtom` returns the payload itself, `UserState` has a required `id` and no `joined`, `selfAtom` is undefined outside a call, `speakingAtom` and `tracksAtom` are removed, `isAgentParticipant` and `AGENT_ID_PREFIX` live in `CallsService`, and `@dxos/protocols` drops `dxos/edge/calls.proto`, which only the call swarm used.
+  
+  Breaking for mixed versions: a client without this change builds its call grid and the audio it plays from swarm presence, so it neither shows nor plays a client with it, even in the same meeting; update every Composer build that talks to one EDGE together.
+- 98f93bc: Plugins can add items to a call's menu through `CallsCapabilities.CallMenu`; the meeting plugin uses it for Start/Stop transcription, and `MeetingOperation.SetTranscription` takes the call's room to activate its meeting. Transcript mentions are linked through `@dxos/pipeline-transcription`'s entity lookup; the proper-noun extraction and `findReferences` are removed from `@dxos/assistant/Extraction` (breaking).
+- 66f2573: Adds `@dxos/plugin-meeting/MeetingParticipantProcess`, a durable process that listens to a call through `CallsService.transcript` and appends each speaker's final lines, and each transcription gap as a marker, to the meeting's transcript feed once, in arrival order. Start transcription in a call now runs this process on EDGE, or in the tab where EDGE cannot host it, and its agent joins the call; browsers no longer write a live call's transcript, and live-call lines are no longer passed through entity extraction. Adds `@dxos/plugin-calls/EdgeCallsService`, the `CallsService` implementation over RealtimeKit's agent WebSocket, for an EDGE host to build; it resumes its socket across a process's listening windows.
+
+### Patch Changes
+
+- 59046ad: Items other plugins contribute through `CallsCapabilities.CallMenu` (e.g. Start/Stop transcription) now appear as icon buttons in the call's floating toolbar instead of the call article's header toolbar. The meeting agent's tile shows the ink avatar from `@dxos/react-ui-experimental`, moving with the call's audio, instead of the DXOS logo, which stays while the avatar loads or if it cannot load; `@dxos/react-ui-experimental` is now a runtime dependency.
+- 5d75f5a: The call's floating toolbar draws contributed `CallsCapabilities.CallMenu` items with `@dxos/react-ui-menu`'s `MenuToolbarItem`, so every menu property (hidden, custom, text, spin, shortcut, toggle state) behaves as in other toolbars, at the size of the call's own controls.
+  
+  `ActionToolbar` now leaves hidden items out entirely: `MenuToolbarItem` no longer renders a hidden `custom` action, a hidden item no longer keeps a separator or opens an empty row, and items moved to the overflow menu come back when a hidden item frees room.
+- Updated dependencies [7f6439e]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [f82fd9c]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [ee536b6]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [2c50285]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/av@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/devtools@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/plugin-graph@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/brand@0.18.0
+  - @dxos/react-ui-audio@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/react-ui-experimental@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/display-name@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

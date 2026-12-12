@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-jmap",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "DXOS plugin that syncs mail, calendars and contacts from a JMAP server (Fastmail) into Composer.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
