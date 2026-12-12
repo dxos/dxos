@@ -97,7 +97,7 @@ export default Capability.makeModule(
 
     // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
     const agent = new AgentWatcher({
-      onReplies: (meeting, messages) => agentStatus.settle(meeting.id, messages),
+      onMissedReplies: (meeting, messages) => agentStatus.settle(meeting.id, messages),
       onWorking: (meeting, prompt) => {
         agentStatus.handOff(meeting.id, prompt);
         if (isCallMeeting(meeting)) {

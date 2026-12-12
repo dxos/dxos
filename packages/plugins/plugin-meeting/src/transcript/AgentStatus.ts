@@ -78,18 +78,20 @@ export const reply = (state: State, message: Message.Message): State => {
 };
 
 /**
- * Drops the turns that `replies`, the agent's lines in the meeting's transcript, answer by naming one of the turn's
- * lines. Used when a meeting is watched again, since a reply written while it was unwatched is never announced. A reply
- * that names no line is not matched: the history cannot say which turn it answered, and a turn it leaves expires.
+ * Settles the turns that `replies` answer, the agent's replies this device missed while the meeting was unwatched,
+ * oldest first: each applied once, as `reply` would, except that a reply naming no line answers the oldest turn it was
+ * written after, and a reply to no known turn is not remembered.
  */
 export const settle = (state: State, replies: readonly Message.Message[]): State => {
-  const answered = new Set(
-    replies.flatMap((message) => {
-      const replyTo: unknown = message.properties?.meeting?.replyTo;
-      return typeof replyTo === 'string' ? [replyTo] : [];
-    }),
-  );
-  const turns = state.turns.filter((turn) => !turn.lines.some((line) => answered.has(line)));
+  const turns = replies.reduce<readonly Turn[]>((pending, message) => {
+    const replyTo: unknown = message.properties?.meeting?.replyTo;
+    const written = Date.parse(message.created);
+    const index =
+      typeof replyTo === 'string'
+        ? pending.findIndex((turn) => turn.lines.includes(replyTo))
+        : pending.findIndex((turn) => turn.started <= written);
+    return index === -1 ? pending : pending.filter((_turn, position) => position !== index);
+  }, state.turns);
   return turns.length === state.turns.length ? state : { ...state, turns };
 };
 

@@ -312,8 +312,9 @@ describe('AgentStatus', () => {
     const both = AgentStatus.handOff(AgentStatus.handOff(AgentStatus.initial, first.prompt, NOW), second.prompt, NOW);
     const settled = AgentStatus.settle(both, [answer(second.line)]);
     expect(settled.turns.map(({ id }) => id)).toEqual([first.prompt.id]);
-    // A reply that names no line cannot be told apart from one already counted, so it settles no turn.
-    expect(AgentStatus.settle(both, [answer()])).toBe(both);
+    // A reply that names no line settles only the oldest turn it was written after.
+    expect(AgentStatus.settle(both, [answer()]).turns.map(({ id }) => id)).toEqual([second.prompt.id]);
+    expect(AgentStatus.settle(both, [answer(), answer()]).turns).toEqual([]);
   });
 
   test('keeps each meeting its own turns, and reports the selected one', ({ expect }) => {
@@ -381,6 +382,41 @@ describe('AgentStatus', () => {
       yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('working'));
       tracker.reset();
       expect(tracker.status).toBe('listening');
+      watcher.dispose();
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'settles a turn whose reply, naming no line, was written while the meeting was unwatched, and only once',
+    Effect.fnUntraced(function* (_) {
+      const { meeting } = yield* makeMeeting;
+      const session = yield* MeetingSession.ensureSession(meeting);
+      const tracker = new AgentStatusTracker({ onChange: () => {} });
+      const watcher = new AgentWatcher({
+        onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
+        onReply: (target, message) => tracker.reply(target.id, message),
+        onMissedReplies: (target, messages) => tracker.settle(target.id, messages),
+      });
+      tracker.select(meeting.id);
+      watcher.setMeetings([meeting]);
+      yield* handOff(session, 'Kai, what time is it?');
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('working'));
+
+      // Another meeting is selected; the reply lands unannounced.
+      watcher.setMeetings([]);
+      yield* reply.handler({ meeting: Ref.make(meeting), text: 'Ten o’clock.' });
+      expect(tracker.status).toBe('working');
+      watcher.setMeetings([meeting]);
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('listening'));
+
+      // Watched again, the settled reply does not answer a later turn.
+      yield* handOff(session, 'Kai, and the date?');
+      yield* Effect.promise(() => expect.poll(() => tracker.status, { timeout: 5_000 }).toBe('working'));
+      watcher.setMeetings([]);
+      watcher.setMeetings([meeting]);
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 200)));
+      expect(tracker.status).toBe('working');
+      tracker.reset();
       watcher.dispose();
     }, Effect.provide(TestLayer)),
   );
