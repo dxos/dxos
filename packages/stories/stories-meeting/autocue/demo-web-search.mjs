@@ -24,7 +24,7 @@ const LEGEND = '[data-testid="product-demo.legend"]';
 const MEETING = '[data-testid="product-demo.meeting"]';
 const CHAT = '[data-testid="product-demo.chat"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
-const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
+const TRANSCRIPT_VIEW = `${MEETING} [data-testid="meeting.tab.transcript"]`;
 const SEARCH_CALL = `${CHAT} >> text=AnthropicWebSearch`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
 // A row of the call simulator whose speaker has joined the call.

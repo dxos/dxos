@@ -24,7 +24,7 @@ const MEETING = '[data-testid="product-demo.meeting"]';
 const ARTIFACT_LABEL = '[data-testid="product-demo.artifact.label"]';
 const TRACE = '[data-testid="product-demo.trace"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
-const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
+const TRANSCRIPT_VIEW = `${MEETING} [data-testid="meeting.tab.transcript"]`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
 // A row of the call simulator whose speaker has joined the call.
 const SPEAKER_IN_CALL =

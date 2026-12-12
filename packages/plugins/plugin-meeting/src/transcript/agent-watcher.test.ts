@@ -269,7 +269,27 @@ describe('AgentStatus', () => {
   });
 
   test('a reply with no turn taken leaves the agent listening', ({ expect }) => {
-    expect(AgentStatus.reply(AgentStatus.initial, answer())).toEqual(AgentStatus.initial);
+    expect(AgentStatus.status(AgentStatus.reply(AgentStatus.initial, answer()))).toBe('listening');
+  });
+
+  test('a reply that names no line, arriving before its hand-off, answers it', ({ expect }) => {
+    const { prompt } = turn('Kai, what time is it?');
+    const replied = AgentStatus.reply(AgentStatus.initial, answer());
+    const late = AgentStatus.handOff(replied, prompt, NOW);
+    expect(AgentStatus.status(late)).toBe('listening');
+    expect(late).toEqual(AgentStatus.initial);
+    // The other order: the hand-off first, then the reply.
+    const working = AgentStatus.handOff(AgentStatus.initial, prompt, NOW);
+    expect(AgentStatus.reply(working, answer())).toEqual(AgentStatus.initial);
+  });
+
+  test('a reply that names no line does not answer a hand-off queued after it', ({ expect }) => {
+    const { prompt } = turn('Kai, what time is it?');
+    const replied = AgentStatus.reply(AgentStatus.initial, answer());
+    const later = { ...prompt, created: at(5_000) };
+    expect(AgentStatus.status(AgentStatus.handOff(replied, later, NOW + 5_000))).toBe('working');
+    // Once no hand-off can still arrive for it, the reply is forgotten.
+    expect(AgentStatus.expire(replied, NOW + 1_000 + AgentStatus.WORKING_TIMEOUT_MS)).toEqual(AgentStatus.initial);
   });
 
   test('a reply that arrives before its hand-off leaves the agent listening', ({ expect }) => {

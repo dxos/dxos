@@ -24,7 +24,7 @@ const FACTS = '[data-testid="product-demo.facts"]';
 // The viewer's rows are virtualised, so a fact is found by its words and the facts are counted by `data-count`.
 const FACT = `${FACTS} [data-scope="listbox"][data-part="item"]`;
 // The meeting opens on its notes; the transcript is the second of its three views.
-const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
+const TRANSCRIPT_VIEW = `${MEETING} [data-testid="meeting.tab.transcript"]`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
 // A row of the call simulator whose speaker has joined the call.
 const SPEAKER_IN_CALL =

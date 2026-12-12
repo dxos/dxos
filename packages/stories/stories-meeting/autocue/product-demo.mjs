@@ -18,7 +18,7 @@
  */
 
 const CONTROL = '[data-testid="product-demo.control"]';
-const TRANSCRIPT_VIEW = '[role="radio"] >> nth=1';
+const TRANSCRIPT_VIEW = '[data-testid="meeting.tab.transcript"]';
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';
 
 /** Waits for `text` to show anywhere on the page: a transcript line, a chat message, a sheet's title. */

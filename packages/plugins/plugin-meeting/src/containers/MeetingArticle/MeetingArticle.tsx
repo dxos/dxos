@@ -118,6 +118,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId, companion
                     label: [`${key}.label`, { ns: MeetingNamespace.key }],
                     icon: TAB_ICONS[key],
                     checked: tab === key,
+                    testId: `meeting.tab.${key}`,
                   },
                   () => setTab(key),
                 );

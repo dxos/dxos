@@ -193,14 +193,12 @@ const makeArticle = (testId: string): FC<ModuleContainer.ResolvedCellProps> => {
 const ChatArticle = makeArticle('product-demo.chat');
 const ArtifactArticle = makeArticle('product-demo.artifact');
 
-/** The view a story's meeting opens on, by its place among the views the meeting's toolbar offers. */
-const MEETING_VIEWS = { transcript: 1, call: 3 } as const;
-
-export type MeetingView = keyof typeof MEETING_VIEWS;
+/** The view a story's meeting opens on: a tab of the meeting's toolbar. */
+export type MeetingView = 'transcript' | 'call';
 
 /** Selects a view of the meeting, if its toolbar has rendered; says whether it did. */
 const openView = (root: HTMLElement, name: MeetingView): boolean => {
-  const view = root.querySelectorAll('[role="radio"]').item(MEETING_VIEWS[name]);
+  const view = root.querySelector(`[data-testid="meeting.tab.${name}"]`);
   if (!(view instanceof HTMLElement)) {
     return false;
   }

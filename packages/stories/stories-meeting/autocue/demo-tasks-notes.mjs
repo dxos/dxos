@@ -24,7 +24,7 @@ const MEETING = '[data-testid="product-demo.meeting"]';
 const CHAT = '[data-testid="product-demo.chat"]';
 const ARTIFACT = '[data-testid="product-demo.artifact"]';
 // The meeting opens on its notes; the transcript is the second of its three views.
-const TRANSCRIPT_VIEW = `${MEETING} [role="radio"] >> nth=1`;
+const TRANSCRIPT_VIEW = `${MEETING} [data-testid="meeting.tab.transcript"]`;
 // A ticked checklist item, as the notes editor renders `- [x]`.
 const TICKED = `${ARTIFACT} input[type="checkbox"]:checked`;
 const SOURCE = 'from plugin-meeting/PLUGIN.mdl';

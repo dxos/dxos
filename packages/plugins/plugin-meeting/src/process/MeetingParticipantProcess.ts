@@ -387,7 +387,13 @@ export const make = ({
             } else {
               // A guest addresses the agent under its label: its identity's DID would name whoever added it.
               const { identity, label } = CallsService.parseParticipantName(event.speaker);
-              yield* observe({ id: accepted.id, speaker: label ?? identity, text: event.text, started: event.started });
+              yield* observe({
+                id: accepted.id,
+                speaker: label ?? identity,
+                text: event.text,
+                started: event.started,
+                ...(label !== undefined ? { guest: true } : {}),
+              });
             }
           });
 
