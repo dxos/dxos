@@ -18,21 +18,34 @@ describe('Model catalog', () => {
   test('every edge model belongs to a developer a resolver claims', () => {
     // The edge provider fronts several upstreams and each resolver claims ids by developer, so an
     // entry under an unclaimed authority would resolve nowhere.
-    const claimed = ['com.anthropic', 'com.deepseek'];
+    const claimed = ['com.anthropic', 'com.deepseek', 'com.google'];
     const unclaimed = Model.forProvider(Provider.edge.id).filter(
       (model) => !claimed.includes(Model.developer(model.id)),
     );
     expect(unclaimed).toEqual([]);
   });
 
-  test('anthropic and deepseek edge models are disjoint and non-empty', () => {
+  test('anthropic, deepseek and google edge models are disjoint and non-empty', () => {
     const edgeModels = Model.forProvider(Provider.edge.id);
     const anthropic = edgeModels.filter((model) => Model.developer(model.id) === 'com.anthropic');
     const deepseek = edgeModels.filter((model) => Model.developer(model.id) === 'com.deepseek');
+    const google = edgeModels.filter((model) => Model.developer(model.id) === 'com.google');
 
     expect(anthropic.length).toBeGreaterThan(0);
     expect(deepseek.length).toBeGreaterThan(0);
-    expect(anthropic.length + deepseek.length).toBe(edgeModels.length);
+    expect(google.length).toBeGreaterThan(0);
+    expect(anthropic.length + deepseek.length + google.length).toBe(edgeModels.length);
+  });
+
+  test('google edge entries name the Vertex publisher', () => {
+    // EDGE's Vertex route rejects any `model` without the `google/` publisher prefix.
+    const backends = Model.forProvider(Provider.edge.id)
+      .filter((model) => Model.developer(model.id) === 'com.google')
+      .map((model) => model.backend);
+
+    for (const backend of backends) {
+      expect(backend).toMatch(/^google\/gemini-/);
+    }
   });
 
   test('deepseek entries use the V4 back-end names', () => {

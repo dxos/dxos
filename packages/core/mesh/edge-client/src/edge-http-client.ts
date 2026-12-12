@@ -285,6 +285,8 @@ export class EdgeHttpClientService extends EffectContext.Service<EdgeHttpClientS
 export type EdgeAiService =
   | 'anthropic'
   | 'deepseek'
+  /** Gemini on Vertex AI, over the OpenAI-compatible chat-completions wire. */
+  | 'vertex'
   | 'typesafe'
   /** TypeSafe's System One wire, answered by Workers AI's `typesafe/jev` on EDGE's Cloudflare account. */
   | 'workers-ai/typesafe'
