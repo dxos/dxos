@@ -30,7 +30,9 @@
     "src"
   ],
   "dependencies": {
-    "@dxos/ai": "workspace:*"
+    "@dxos/ai": "workspace:*",
+    "wink-eng-lite-web-model": "catalog:",
+    "wink-nlp": "catalog:"
   },
   "devDependencies": {
     "effect": "catalog:"

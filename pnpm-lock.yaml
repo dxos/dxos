@@ -1713,6 +1713,12 @@ catalogs:
     websocket-stream:
       specifier: ^5.5.2
       version: 5.5.2
+    wink-eng-lite-web-model:
+      specifier: ^1.8.1
+      version: 1.8.1
+    wink-nlp:
+      specifier: ^2.4.0
+      version: 2.4.0
     wnfs:
       specifier: 0.2.2
       version: 0.2.2
@@ -6260,6 +6266,12 @@ importers:
       '@dxos/ai':
         specifier: workspace:*
         version: link:../ai
+      wink-eng-lite-web-model:
+        specifier: 'catalog:'
+        version: 1.8.1
+      wink-nlp:
+        specifier: 'catalog:'
+        version: 2.4.0
     devDependencies:
       effect:
         specifier: 4.1.5
@@ -19240,6 +19252,9 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/nlp':
+        specifier: workspace:*
+        version: link:../../core/compute/nlp
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../../core/compute/pipeline
@@ -50636,6 +50651,13 @@ packages:
     resolution: {integrity: sha512-c9bZp7b5YtRj2wOe6dlj32MK+Bx/M/d+9VB2SHM1OtsUHR0aV0tdP6DWh/iMt0kWi1t5g1Iudu6hQRNd1A4PVA==}
     engines: {node: '>=18'}
 
+  wink-eng-lite-web-model@1.8.1:
+    resolution: {integrity: sha512-M2tSOU/rVNkDj8AS8IoKJaM7apJJjS0cN+hE8CPazfnB4A/ojyc9+7RMPk18UOiIdSyWk7MR6w8z9lWix2l5tA==}
+    engines: {node: '>=16.0.0'}
+
+  wink-nlp@2.4.0:
+    resolution: {integrity: sha512-d02inlNJL0LLNTLoYfkxZYGrqnYDSZV4HI4WpeuyIEfpu7UcUqUW1ZYWr+JTFm4ZR6dQdzOW/FtHEQRO+o/zzA==}
+
   winreg@0.0.12:
     resolution: {integrity: sha512-typ/+JRmi7RqP1NanzFULK36vczznSNN8kWVA9vIqXyv8GhghUlwhGp1Xj3Nms1FsPcNnsQrJOR10N58/nQ9hQ==}
 
@@ -75862,6 +75884,10 @@ snapshots:
   widest-line@5.0.0:
     dependencies:
       string-width: 7.2.0
+
+  wink-eng-lite-web-model@1.8.1: {}
+
+  wink-nlp@2.4.0: {}
 
   winreg@0.0.12: {}
 
