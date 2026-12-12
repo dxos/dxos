@@ -1282,6 +1282,18 @@ decision D-44: Approve [D-43].
   by: user:richburdon
 ```
 
+```mdl
+decision D-45: The tagger of [D-43] is imported from `@dxos/nlp/local`, an entry of its own, and that entry, not `@dxos/nlp`, is the module scripts may import.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1]
+  why: A plugin bundle for EDGE vendors a package entry whole, so through the package index the 3.8 MB English model reached every consumer of `@dxos/nlp`, and plugin-assistant's vendored modules grew to 33.0 MB, over the 32 MB budget; with the entry apart they are 29.0 MB.
+  rejected:
+    - Raising the vendor budget: it bounds what shares the isolate's 128 MB.
+    - Loading the model by a dynamic import inside the index: the vendor build still follows the import and carries the model.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

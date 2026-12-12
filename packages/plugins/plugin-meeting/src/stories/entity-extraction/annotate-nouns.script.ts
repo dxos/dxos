@@ -16,7 +16,7 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, DXN, EID, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { MemoryService } from '@dxos/echo-memory';
 import { Cursor } from '@dxos/link';
-import { parseTextLocal } from '@dxos/nlp';
+import { parseTextLocal } from '@dxos/nlp/local';
 import { Pipeline, Source, Stage } from '@dxos/pipeline';
 import {
   DEFAULT_INDEX_BATCH_SIZE,
