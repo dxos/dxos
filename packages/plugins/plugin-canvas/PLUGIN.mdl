@@ -756,7 +756,7 @@ decision D-53: The DSL companion's `Rebuild` is enabled whether or not the text 
 ```
 
 ```mdl
-decision D-54: The meeting's Whiteboard tab ([F-4]) is contributed here, as a Canvas drawing under the whiteboard profile; it replaces tldraw's tab ([org.dxos.plugin.tldraw#D-9]), and a whiteboard tldraw's tab drew still opens in tldraw. This plugin depends on plugin-meeting for the tab capability.
+decision D-54: The meeting's Whiteboard tab ([F-4]) is contributed here, as a Canvas drawing under the whiteboard profile; it replaces tldraw's tab ([org.dxos.plugin.tldraw#D-10]), and a whiteboard tldraw's tab drew still opens in tldraw. This plugin depends on plugin-meeting for the tab capability.
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon

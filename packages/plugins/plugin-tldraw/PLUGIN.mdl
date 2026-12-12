@@ -301,6 +301,12 @@ feat F-9: Read-only Host
   req F-9.1: When the host contributes `ReadOnly`, every drawing opens in tldraw's read-only mode: the toolbar offers only select, hand and laser, there is no style panel, quick-action menu or comment tool, and the reader can still pan, zoom and select.
 ```
 
+```mdl
+feat F-10: Meeting Whiteboard
+
+  req F-10.1: A meeting's Whiteboard tab is plugin-canvas's ([org.dxos.plugin.canvas#F-4]); this plugin contributes no tab, and a tldraw whiteboard a meeting already holds opens in this plugin's article there ([D-10]).
+```
+
 ## Acceptance
 
 ```mdl
@@ -580,7 +586,14 @@ decision D-8: plugin-tldraw depends on plugin-meeting and contributes the Whiteb
 ```
 
 ```mdl
-decision D-9: The meeting's Whiteboard tab is a Canvas drawing, contributed by plugin-canvas ([org.dxos.plugin.canvas#F-4]); this plugin contributes no meeting tab and no longer depends on plugin-meeting, and F-10 is removed. Supersedes [D-8].
+decision D-9: The meeting's tldraw Whiteboard tab becomes a canvas, under the canvas editor's new whiteboard profile.
+  date: 2026-12-11
+  by: user:richburdon
+  affects: [F-10]
+```
+
+```mdl
+decision D-10: The meeting's Whiteboard tab is a Canvas drawing, contributed by plugin-canvas ([org.dxos.plugin.canvas#F-4]); this plugin contributes no meeting tab and no longer depends on plugin-meeting, and F-10 only points to the canvas's tab. Fills in [D-9]; supersedes [D-8].
   date: 2026-12-11
   by: agent:claude-code
   for: user:richburdon
