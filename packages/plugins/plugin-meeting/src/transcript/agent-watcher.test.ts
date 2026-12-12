@@ -283,11 +283,13 @@ describe('AgentStatus', () => {
     expect(AgentStatus.reply(working, answer())).toEqual(AgentStatus.initial);
   });
 
-  test('a reply that names no line does not answer a hand-off queued after it', ({ expect }) => {
+  test('a reply that names no line does not answer a hand-off queued with it or after it', ({ expect }) => {
     const { prompt } = turn('Kai, what time is it?');
     const replied = AgentStatus.reply(AgentStatus.initial, answer());
     const later = { ...prompt, created: at(5_000) };
     expect(AgentStatus.status(AgentStatus.handOff(replied, later, NOW + 5_000))).toBe('working');
+    const same = { ...prompt, created: at(1_000) };
+    expect(AgentStatus.status(AgentStatus.handOff(replied, same, NOW + 1_000))).toBe('working');
     // Once no hand-off can still arrive for it, the reply is forgotten.
     expect(AgentStatus.expire(replied, NOW + 1_000 + AgentStatus.WORKING_TIMEOUT_MS)).toEqual(AgentStatus.initial);
   });

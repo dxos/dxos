@@ -61,7 +61,8 @@ export const handOff = (state: State, prompt: Trajectory.Event, now: number): St
   // The turn began when the prompt was queued, so one delivered late does not show as worked on for longer; a host
   // clock ahead of this device's cannot start it in the future.
   const queued = Date.parse(prompt.created);
-  const early = Number.isNaN(queued) ? -1 : state.unattributed.findIndex((replied) => replied >= queued);
+  // Strictly after: the agent writes a reply only once its prompt is queued.
+  const early = Number.isNaN(queued) ? -1 : state.unattributed.findIndex((replied) => replied > queued);
   if (early !== -1) {
     return { ...state, unattributed: state.unattributed.filter((_replied, position) => position !== early) };
   }
