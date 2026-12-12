@@ -18,6 +18,11 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./local": {
+      "source": "./src/parse-local.ts",
+      "types": "./dist/types/src/parse-local.d.ts",
+      "import": "./dist/lib/local.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -30,7 +35,9 @@
     "src"
   ],
   "dependencies": {
-    "@dxos/ai": "workspace:*"
+    "@dxos/ai": "workspace:*",
+    "wink-eng-lite-web-model": "catalog:",
+    "wink-nlp": "catalog:"
   },
   "devDependencies": {
     "effect": "catalog:"
