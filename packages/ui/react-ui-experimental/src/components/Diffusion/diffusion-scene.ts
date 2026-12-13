@@ -34,6 +34,8 @@ export type DiffusionOptions = {
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
+  /** Angular speed of the satellites along their orbits, in radians per second. */
+  satelliteSpeed: number;
 };
 
 /** Where the camera starts, in world units around a unit globe at the origin. */
@@ -401,6 +403,11 @@ export const createDiffusionScene = (
   // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
   // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
   const sun = new THREE.Vector3(0.7, 0.4, -1).normalize();
+  const sunLight = new THREE.DirectionalLight(0xffffff, 3);
+  sunLight.position.copy(sun).multiplyScalar(10);
+  const skyLight = new THREE.AmbientLight(0xffffff, 0.15);
+  scene.add(sunLight, skyLight);
+  const sunInTilt = sun.clone().applyQuaternion(tilt.quaternion.clone().invert());
 
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;
@@ -408,9 +415,24 @@ export const createDiffusionScene = (
   return {
     update: (
       delta,
-      { grow, feed, kill, steps, rotation, relief, base, pattern, ocean, glow, fog, satellites, satelliteColor },
+      {
+        grow,
+        feed,
+        kill,
+        steps,
+        rotation,
+        relief,
+        base,
+        pattern,
+        ocean,
+        glow,
+        fog,
+        satellites,
+        satelliteColor,
+        satelliteSpeed,
+      },
     ) => {
-      satelliteLayer.update(delta, { count: satellites, color: satelliteColor });
+      satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
       spin.rotation.y += delta * rotation;
       controls.update(delta);
       camera.updateMatrixWorld();
@@ -471,6 +493,8 @@ export const createDiffusionScene = (
     dispose: () => {
       controls.dispose();
       satelliteLayer.dispose();
+      scene.remove(sunLight, skyLight);
+      sunLight.dispose();
       scene.remove(tilt);
       unmasked.dispose();
       read.dispose();

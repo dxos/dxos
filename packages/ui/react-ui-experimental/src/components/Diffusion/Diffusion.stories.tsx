@@ -70,6 +70,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
     satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
     satelliteColor: { label: 'Satellite color', value: defaults.satelliteColor },
+    satelliteSpeed: { label: 'Satellite speed', value: defaults.satelliteSpeed, min: 0, max: 0.5, step: 0.005 },
     reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
   }));
 
@@ -94,6 +95,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
       fog: values.fog,
       satellites: values.satellites,
       satelliteColor: values.satelliteColor,
+      satelliteSpeed: values.satelliteSpeed,
     }),
     [values, defaults.grow],
   );
