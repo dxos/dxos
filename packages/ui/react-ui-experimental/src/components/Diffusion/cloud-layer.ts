@@ -7,10 +7,10 @@ import * as THREE from 'three';
 /** Height of the cloud deck above a unit globe: about 10 km on Earth, exaggerated so it reads from orbit. */
 const CLOUD_HEIGHT = 0.006;
 /** Drift of the cloud field against the ground, in radians per second. */
-const CLOUD_DRIFT = 0.004;
+const CLOUD_DRIFT = 0.001;
 /** How fast the cloud field reshapes itself, in noise units per second. */
-const CLOUD_EVOLUTION = 0.012;
-const CLOUD_OCTAVES = 7;
+const CLOUD_EVOLUTION = 0.003;
+const CLOUD_OCTAVES = 5;
 /** Darkening of the ground under full cloud. */
 const CLOUD_SHADOW = 0.55;
 
@@ -62,7 +62,7 @@ export const cloudGlsl = /* glsl */ `
       sum += amplitude * fade * (cloudNoise(point * frequency + float(octave) * 7.13) - 0.5);
       total += amplitude;
       frequency *= 2.02;
-      amplitude *= 0.5;
+      amplitude *= 0.42;
     }
     return 0.5 + sum / total;
   }
@@ -77,13 +77,14 @@ export const cloudGlsl = /* glsl */ `
       cloudFractal(stretched + vec3(0.0, cloudTime, 0.0), 1.6, footprint, 3),
       cloudFractal(stretched + vec3(5.2, 1.3 - cloudTime, 2.8), 1.6, footprint, 3),
       cloudFractal(stretched + vec3(1.7, 9.2, cloudTime), 1.6, footprint, 3)) - 0.5;
-    float field = cloudFractal(stretched + swirl * 1.4 + cloudTime * 0.4, 5.0, footprint, ${CLOUD_OCTAVES});
+    float field = cloudFractal(stretched + swirl * 0.9 + cloudTime * 0.4, 4.0, footprint, ${CLOUD_OCTAVES});
     // Wet equator and storm tracks, dry subtropics: the bands of the general circulation.
     float latitude = abs(asin(clamp(drifted.y, -1.0, 1.0)));
     float band = 0.07 * exp(-pow(latitude / 0.14, 2.0)) - 0.09 * exp(-pow((latitude - 0.45) / 0.14, 2.0))
       + 0.06 * exp(-pow((latitude - 0.95) / 0.22, 2.0));
-    float threshold = mix(0.72, 0.36, cloudCover);
-    return smoothstep(threshold, threshold + 0.16, field + band);
+    // A wide ramp, so cloud thins out gradually into haze rather than ending at a crisp edge.
+    float threshold = mix(0.6, 0.18, cloudCover);
+    return smoothstep(threshold, threshold + 0.42, field + band);
   }
 
   /** Light reaching the ground at \`up\` (globe frame) through the cloud deck. */
@@ -124,7 +125,7 @@ const cloudFragment = /* glsl */ `
     // Clouds scatter light past the terminator, so their day side ends more softly than the ground's.
     float sunlight = smoothstep(-0.12, 0.35, dot(normalize(vUp), normalize(lightDirection)));
     float thickness = mix(1.0, 0.8, density * density);
-    gl_FragColor = vec4(vec3(0.02 + 0.98 * sunlight) * thickness, density * 0.92);
+    gl_FragColor = vec4(vec3(0.02 + 0.98 * sunlight) * thickness, density * 0.78);
     #include <colorspace_fragment>
   }
 `;
