@@ -9,6 +9,7 @@ import { type Topology } from 'topojson-specification';
 
 import { type CountriesResolution, loadTopology } from '@dxos/react-ui-geo/data';
 
+import cloudsUrl from './assets/earth-clouds.jpg?url';
 import imageryUrl from './assets/earth-color.jpg?url';
 import elevationUrl from './assets/earth-elevation.jpg?url';
 import { type ElevationMap } from './diffusion-scene.ts';
@@ -132,5 +133,14 @@ export const loadImagery = async (): Promise<THREE.Texture> => {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.anisotropy = 8;
+  return texture;
+};
+
+/** NASA Blue Marble clouds (Terra MODIS, one day in 2001): equirectangular, brighter is cloudier. */
+export const loadCloudMap = async (): Promise<THREE.Texture> => {
+  const texture = await new THREE.TextureLoader().loadAsync(cloudsUrl);
+  // Read as data, not colour: the shader takes the grey level as cloud density.
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
   return texture;
 };

@@ -89,6 +89,8 @@ export type DiffusionScene = {
   setMask(mask: THREE.Texture | null): void;
   /** Colours land from an equirectangular true-colour image laid out like the mask; `null` keeps the palette. */
   setImagery(imagery: THREE.Texture | null): void;
+  /** Equirectangular cloud image drawn as the cloud deck in place of procedural clouds. */
+  setCloudMap(map: THREE.Texture | null): void;
   /** Lights land as relief over `elevation`; `null` leaves it flat. */
   setElevation(elevation: ElevationMap | null): void;
   dispose(): void;
@@ -746,6 +748,10 @@ export const createDiffusionScene = (
     setMask: (mask) => {
       simUniforms.mask.value = mask ?? unmasked;
       globeUniforms.mask.value = mask ?? unmasked;
+    },
+
+    setCloudMap: (map) => {
+      cloudLayer.setMap(map);
     },
 
     setImagery: (imagery) => {

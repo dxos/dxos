@@ -38,6 +38,9 @@ export type CloudUniforms = {
   cloudDrift: THREE.IUniform<number>;
   /** Unit direction toward the sun in the globe's own (spinning) frame. */
   cloudSun: THREE.IUniform<THREE.Vector3>;
+  /** Equirectangular cloud image (brighter is cloudier), used in place of the procedural field when `cloudMapped` is 1. */
+  cloudMap: THREE.IUniform<THREE.Texture>;
+  cloudMapped: THREE.IUniform<number>;
 };
 
 /**
@@ -50,6 +53,8 @@ export const cloudGlsl = /* glsl */ `
   uniform float cloudTime;
   uniform float cloudDrift;
   uniform vec3 cloudSun;
+  uniform sampler2D cloudMap;
+  uniform float cloudMapped;
   const vec3 cloudVortices[${VORTICES.length}] = vec3[](${vortexGlsl});
 
   float cloudHash(vec3 point) {
@@ -95,10 +100,33 @@ export const cloudGlsl = /* glsl */ `
     return point * cos(angle) + cross(axis, point) * sin(angle) + axis * dot(axis, point) * (1.0 - cos(angle));
   }
 
+  /** Cloud from the image: its weather is real, and cumulus noise below its resolution breaks up the blur up close. */
+  float cloudMapDensity(vec3 drifted, float footprint) {
+    vec3 point = drifted * vec3(1.0, 1.6, 1.0);
+    // A slow, slight warp keeps the snapshot alive without moving its weather systems away from where they formed.
+    vec3 warp = vec3(
+      cloudFractal(point + vec3(0.0, cloudTime, 0.0), 3.0, footprint, 2, 0.0),
+      cloudFractal(point + vec3(5.2, -cloudTime, 2.8), 3.0, footprint, 2, 0.0),
+      cloudFractal(point + vec3(1.7, 9.2, cloudTime), 3.0, footprint, 2, 0.0)) - 0.5;
+    vec3 warped = normalize(drifted + warp * 0.012);
+    vec2 uv = vec2(fract(atan(warped.z, -warped.x) / 6.283185307), asin(clamp(warped.y, -1.0, 1.0)) / 3.141592654 + 0.5);
+    // Mip level from the pixel's footprint, since derivatives are unreliable in the branches that call this.
+    float level = log2(max(footprint * float(textureSize(cloudMap, 0).x) / 6.283185307, 1.0));
+    float image = textureLod(cloudMap, uv, level).r;
+    float cells = cloudFractal(point + 3.1, 80.0, footprint, ${CLOUD_OCTAVES}, 0.65);
+    float field = image + (cells - 0.5) * 0.35 * smoothstep(0.05, 0.4, image);
+    // At half cover the image shows as photographed; less cover clears thin cloud first, more thickens it.
+    float threshold = mix(0.45, -0.25, cloudCover);
+    return smoothstep(threshold, threshold + 0.6, field);
+  }
+
   float cloudDensity(vec3 direction, float footprint) {
     float turn = cloudDrift;
     vec3 drifted = vec3(cos(turn) * direction.x + sin(turn) * direction.z, direction.y,
       -sin(turn) * direction.x + cos(turn) * direction.z);
+    if (cloudMapped > 0.5) {
+      return cloudMapDensity(drifted, footprint);
+    }
 
     // Mid-latitude cyclones wind the field into spirals: counter-clockwise in the north, clockwise in the south.
     vec3 wound = drifted;
@@ -183,20 +211,26 @@ export type CloudLayer = {
   uniforms: CloudUniforms;
   /** `cover` runs from 0 (clear sky; the deck is hidden) to 1 (overcast); `opacity` from 0 (invisible) to 1. */
   update(delta: number, cover: number, opacity: number, sunInGlobe: THREE.Vector3): void;
+  /** Real cloud imagery (equirectangular, brighter is cloudier); null returns to the procedural field. */
+  setMap(map: THREE.Texture | null): void;
   dispose(): void;
 };
 
 /**
- * A deck of procedural clouds just above the globe, drifting and reshaping slowly; the globe darkens under it.
+ * A deck of clouds, from imagery or procedural, just above the globe, drifting and reshaping slowly; the globe darkens under it.
  * Add it to the globe's spinning frame; `lightDirection` is the view-space sun the globe is lit by, shared by reference.
  */
 export const createCloudLayer = (parent: THREE.Object3D, lightDirection: THREE.Vector3): CloudLayer => {
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  blank.needsUpdate = true;
   const uniforms: CloudUniforms = {
     cloudCover: { value: 0 },
     cloudOpacity: { value: 1 },
     cloudTime: { value: 0 },
     cloudDrift: { value: 0 },
     cloudSun: { value: new THREE.Vector3(0, 1, 0) },
+    cloudMap: { value: blank },
+    cloudMapped: { value: 0 },
   };
   const geometry = new THREE.SphereGeometry(1 + CLOUD_HEIGHT, 160, 80);
   const material = new THREE.ShaderMaterial({
@@ -221,7 +255,12 @@ export const createCloudLayer = (parent: THREE.Object3D, lightDirection: THREE.V
       uniforms.cloudSun.value.copy(sunInGlobe);
       deck.visible = cover > 0 && opacity > 0;
     },
+    setMap: (map) => {
+      uniforms.cloudMap.value = map ?? blank;
+      uniforms.cloudMapped.value = map ? 1 : 0;
+    },
     dispose: () => {
+      blank.dispose();
       parent.remove(deck);
       geometry.dispose();
       material.dispose();

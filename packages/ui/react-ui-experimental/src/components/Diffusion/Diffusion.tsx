@@ -30,6 +30,8 @@ export type DiffusionProps = Util.ThemedClassName<{
   mask?: THREE.Texture | null;
   /** True-colour image of the land. */
   imagery?: THREE.Texture | null;
+  /** Cloud image (brighter is cloudier) drawn in place of procedural clouds. */
+  cloudMap?: THREE.Texture | null;
   /** Height map lit as relief on land. */
   elevation?: ElevationMap | null;
   /** Starting camera; read once when the scene is built. */
@@ -49,12 +51,13 @@ export const Diffusion = ({
   mask = null,
   elevation = null,
   imagery = null,
+  cloudMap = null,
   view,
 }: DiffusionProps) => {
   // The animation loop reads these outside React, so they are published only once React commits them.
-  const props = useRef({ options, mask, elevation, imagery });
+  const props = useRef({ options, mask, elevation, imagery, cloudMap });
   useLayoutEffect(() => {
-    props.current = { options, mask, elevation, imagery };
+    props.current = { options, mask, elevation, imagery, cloudMap };
   });
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
@@ -63,6 +66,7 @@ export const Diffusion = ({
       diffusion.setMask(props.current.mask);
       diffusion.setElevation(props.current.elevation);
       diffusion.setImagery(props.current.imagery);
+      diffusion.setCloudMap(props.current.cloudMap);
       sceneRef.current = diffusion;
       return {
         update: (delta) => diffusion.update(delta, props.current.options),
@@ -87,6 +91,10 @@ export const Diffusion = ({
   useEffect(() => {
     sceneRef.current?.setImagery(imagery);
   }, [imagery]);
+
+  useEffect(() => {
+    sceneRef.current?.setCloudMap(cloudMap);
+  }, [cloudMap]);
 
   useEffect(() => {
     if (generation > 0) {

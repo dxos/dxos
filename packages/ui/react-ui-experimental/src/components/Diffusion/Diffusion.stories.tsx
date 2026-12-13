@@ -12,7 +12,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
 import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-import { loadElevationMap, loadImagery, loadLandMask } from './land-mask.ts';
+import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask } from './land-mask.ts';
 import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
@@ -51,6 +51,27 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       texture = loaded;
       setMask(loaded);
       setGeneration((value) => value + 1);
+    });
+    return () => {
+      cancelled = true;
+      texture?.dispose();
+    };
+  }, [earth]);
+
+  const [cloudMap, setCloudMap] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!earth) {
+      return;
+    }
+    let texture: THREE.Texture | undefined;
+    let cancelled = false;
+    void loadCloudMap().then((loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      texture = loaded;
+      setCloudMap(loaded);
     });
     return () => {
       cancelled = true;
@@ -190,6 +211,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       mask={mask}
       elevation={elevation}
       imagery={imagery}
+      cloudMap={cloudMap}
     />
   );
 };
