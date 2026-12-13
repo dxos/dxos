@@ -3,21 +3,43 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { button, levaStore, useControls } from 'leva';
-import React, { useEffect, useMemo, useState } from 'react';
+import { LevaInputs, button, levaStore, useControls } from 'leva';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 
+import { log } from '@dxos/log';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
-import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
+import { type DiffusionOptions, type DiffusionScene, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-import { loadElevationMap, loadImagery, loadLandMask } from './land-mask.ts';
-import { MAX_SATELLITES } from './satellite-layer.ts';
+import { MAX_FLIGHTS } from './flight-layer.ts';
+import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask, loadLightsMap } from './land-mask.ts';
+import { formatZoned, zonedTime } from './solar.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
 
 const toPattern = (name: string): DiffusionPattern => patternNames.find((candidate) => candidate === name) ?? 'coral';
+
+/** Places the clock is read in and the camera can pan to: time zone and latitude, longitude (degrees). */
+const locations: Record<string, { zone: string; at: [number, number] }> = {
+  'UTC': { zone: 'UTC', at: [51.48, 0] },
+  'London': { zone: 'Europe/London', at: [51.51, -0.13] },
+  'Paris': { zone: 'Europe/Paris', at: [48.86, 2.35] },
+  'Moscow': { zone: 'Europe/Moscow', at: [55.76, 37.62] },
+  'Dubai': { zone: 'Asia/Dubai', at: [25.2, 55.27] },
+  'Delhi': { zone: 'Asia/Kolkata', at: [28.61, 77.21] },
+  'Shanghai': { zone: 'Asia/Shanghai', at: [31.23, 121.47] },
+  'Tokyo': { zone: 'Asia/Tokyo', at: [35.68, 139.69] },
+  'Sydney': { zone: 'Australia/Sydney', at: [-33.87, 151.21] },
+  'Honolulu': { zone: 'Pacific/Honolulu', at: [21.31, -157.86] },
+  'San Francisco': { zone: 'America/Los_Angeles', at: [37.77, -122.42] },
+  'New York': { zone: 'America/New_York', at: [40.71, -74.01] },
+  'São Paulo': { zone: 'America/Sao_Paulo', at: [-23.55, -46.63] },
+  'Johannesburg': { zone: 'Africa/Johannesburg', at: [-26.2, 28.05] },
+};
+
+const zoneOf = (location: string) => locations[location]?.zone ?? 'UTC';
 
 type StoryProps = DiffusionProps & {
   /** Starting Gray-Scott pattern. */
@@ -26,74 +48,118 @@ type StoryProps = DiffusionProps & {
   earth?: boolean;
   /** Starting colours and rates, over the defaults. */
   defaults?: Partial<DiffusionOptions>;
+  /** Place (a key of `locations`) whose local time `date` and `clock` are read in. */
+  location?: string;
+  /** Starting date, YYYY-MM-DD, in `location`; today when omitted. */
+  date?: string;
+  /** Starting time of day, HH:MM, in `location`; now when omitted. */
+  clock?: string;
+};
+
+/**
+ * Loads one of the Earth story's textures while `enabled`, and again each time `attempt` changes, keeping the current
+ * texture shown until its replacement arrives. `settled` turns true once a load has finished, failed or not.
+ */
+const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, onLoad?: () => void, attempt = 0) => {
+  const [state, setState] = useState<{ texture: THREE.Texture | null; settled: boolean }>({
+    texture: null,
+    settled: false,
+  });
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let cancelled = false;
+    load().then(
+      (result) => {
+        if (cancelled) {
+          result.dispose();
+          return;
+        }
+        setState({ texture: result, settled: true });
+        onLoad?.();
+      },
+      (error) => {
+        if (!cancelled) {
+          log.warn('earth texture failed to load', { error });
+          setState((previous) => ({ ...previous, settled: true }));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, attempt]);
+  // A replaced texture is disposed here rather than as its successor loads: child effects run first, so by now the
+  // scene has switched to the new one and will not bind (and re-upload) the old one again.
+  const shown = useRef<THREE.Texture | null>(null);
+  useEffect(() => {
+    const replaced = shown.current;
+    shown.current = state.texture;
+    if (replaced && replaced !== state.texture) {
+      replaced.dispose();
+    }
+  }, [state.texture]);
+  useEffect(
+    () => () => {
+      shown.current?.dispose();
+      shown.current = null;
+    },
+    [enabled],
+  );
+  return state;
 };
 
 /** Grid height at ridge detail 1; each step of detail narrows the ridges by that factor. */
 const RIDGE_GRID = 256;
 
-const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, size, ...props }: StoryProps) => {
+const DefaultStory = ({
+  pattern = 'coral',
+  earth = false,
+  defaults: overrides,
+  size,
+  location = 'UTC',
+  date,
+  clock,
+  ...props
+}: StoryProps) => {
   // Each variant keeps its own leva folder, so one story's colours do not carry into another.
   const folder = earth ? 'Earth' : 'Diffusion';
   const defaults = { ...defaultDiffusionOptions, ...overrides };
   const [generation, setGeneration] = useState(0);
-  const [mask, setMask] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    if (!earth) {
-      return;
-    }
-    let texture: THREE.Texture | undefined;
-    let cancelled = false;
-    void loadLandMask().then((loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      texture = loaded;
-      setMask(loaded);
-      setGeneration((value) => value + 1);
-    });
-    return () => {
-      cancelled = true;
-      texture?.dispose();
-    };
-  }, [earth]);
-
-  const [imagery, setImagery] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    if (!earth) {
-      return;
-    }
-    let texture: THREE.Texture | undefined;
-    let cancelled = false;
-    void loadImagery().then((loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      texture = loaded;
-      setImagery(loaded);
-    });
-    return () => {
-      cancelled = true;
-      texture?.dispose();
-    };
-  }, [earth]);
+  const [cloudAttempt, setCloudAttempt] = useState(0);
+  const scene = useRef<DiffusionScene | null>(null);
+  const mask = useEarthTexture(earth, loadLandMask, () => setGeneration((value) => value + 1));
+  const imagery = useEarthTexture(earth, loadImagery);
+  const cloudMap = useEarthTexture(earth, () => loadCloudMap(cloudAttempt > 0), undefined, cloudAttempt);
+  const lightsMap = useEarthTexture(earth, loadLightsMap);
 
   const [elevation, setElevation] = useState<ElevationMap | null>(null);
+  // Settled on failure too, so a missing height map shows the globe flat rather than hiding it.
+  const [elevationSettled, setElevationSettled] = useState(false);
   useEffect(() => {
     if (!earth) {
       return;
     }
     let map: ElevationMap | undefined;
     let cancelled = false;
-    void loadElevationMap().then((loaded) => {
-      if (cancelled) {
-        loaded.texture.dispose();
-        return;
-      }
-      map = loaded;
-      setElevation(loaded);
-    });
+    loadElevationMap().then(
+      (loaded) => {
+        if (cancelled) {
+          loaded.texture.dispose();
+          return;
+        }
+        map = loaded;
+        setElevation(loaded);
+        setElevationSettled(true);
+      },
+      (error) => {
+        if (!cancelled) {
+          log.warn('elevation failed to load', { error });
+          setElevationSettled(true);
+        }
+      },
+    );
     return () => {
       cancelled = true;
       map?.texture.dispose();
@@ -101,11 +167,21 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   }, [earth]);
 
   const grows = () => defaults.grow;
+  const started = formatZoned(Date.now(), zoneOf(location));
+  // Leva's buttons are built once, so they reach the current setter and location through this ref.
+  const setNow = useRef(() => {});
   const [values, set] = useControls(folder, () => ({
-    pattern: { label: 'Pattern', value: pattern, options: patternNames, render: grows },
-    feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
-    kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005, render: grows },
-    ridge: {
+    'pattern': { label: 'Pattern', value: pattern, options: patternNames, render: grows },
+    'feed': { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
+    'kill': {
+      label: 'Kill',
+      value: diffusionPatterns[pattern].kill,
+      min: 0.04,
+      max: 0.075,
+      step: 0.0005,
+      render: grows,
+    },
+    'ridge': {
       label: 'Ridge detail',
       value: (size ?? RIDGE_GRID) / RIDGE_GRID,
       min: 1,
@@ -113,23 +189,92 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       step: 0.5,
       render: grows,
     },
-    steps: { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
-    rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
-    relief: { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
-    base: { label: earth ? 'Land' : 'Base', value: defaults.base },
-    color: { label: 'Pattern color', value: defaults.pattern, render: grows },
-    ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
-    peak: { label: 'Peak', value: defaults.peak, render: () => earth },
-    imagery: { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
-    terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
-    detail: { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
-    glow: { label: 'Glow', value: defaults.glow },
-    fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
-    satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
-    satelliteColor: { label: 'Satellite color', value: defaults.satelliteColor },
-    satelliteSpeed: { label: 'Satellite speed', value: defaults.satelliteSpeed, min: 0, max: 0.2, step: 0.001 },
-    reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
+    'steps': { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
+    'location': { label: 'Location', value: location, options: Object.keys(locations) },
+    'pin': { label: 'Pin camera', value: false },
+    // Typed as strings, or leva reads "17:30" as the number 17 with a ":30" suffix.
+    'date': { label: 'Date', value: date ?? started.date, type: LevaInputs.STRING },
+    'clock': { label: 'Time', value: clock ?? started.clock, type: LevaInputs.STRING },
+    'now': button(() => setNow.current()),
+    'timeScale': { label: 'Time scale', value: defaults.timeScale, min: 0, max: 7200, step: 10 },
+    'relief': { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
+    'base': { label: earth ? 'Land' : 'Base', value: defaults.base },
+    'color': { label: 'Pattern color', value: defaults.pattern, render: grows },
+    'ocean': { label: 'Ocean', value: defaults.ocean, render: () => earth },
+    'peak': { label: 'Peak', value: defaults.peak, render: () => earth },
+    'imagery': { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
+    'terrain': { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
+    'detail': { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
+    'clouds': { label: 'Clouds', value: defaults.clouds, min: 0, max: 1, step: 0.01, render: () => earth },
+    'cloudOpacity': {
+      label: 'Cloud opacity',
+      value: defaults.cloudOpacity,
+      min: 0,
+      max: 1,
+      step: 0.01,
+      render: () => earth,
+    },
+    'reload clouds': button(() => setCloudAttempt((value) => value + 1), { disabled: !earth }),
+    'lights': { label: 'Night lights', value: defaults.lights, min: 0, max: 3, step: 0.05, render: () => earth },
+    'lightsColor': { label: 'Lights color', value: defaults.lightsColor, render: () => earth },
+    'glow': { label: 'Glow', value: defaults.glow },
+    'fog': { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
+    'flights': { label: 'Flights', value: defaults.flights, min: 0, max: MAX_FLIGHTS, step: 1 },
+    'flightColor': { label: 'Flight color', value: defaults.flightColor },
+    'flightSpeed': { label: 'Flight speed', value: defaults.flightSpeed, min: 0, max: 10, step: 0.1 },
+    'reset': button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
+    // Copies the camera as a `view` literal, to paste into a story as its starting placement.
+    'copy view': button(() => {
+      const view = scene.current?.getView();
+      if (view) {
+        log.info('view', { view });
+        void navigator.clipboard.writeText(JSON.stringify(view));
+      }
+    }),
   }));
+
+  const zone = zoneOf(values.location);
+  // An exact instant shown in the Date and Time fields, used as `time` while they still read it: pressing `now` twice
+  // in one minute still restarts the clock, and a change of location keeps the moment to the millisecond.
+  const [anchor, setAnchor] = useState<{ time: number; date: string; clock: string; zone: string }>();
+  const anchorAt = (time: number) => {
+    const fields = formatZoned(time, zone);
+    set({ date: fields.date, clock: fields.clock });
+    setAnchor({ time, zone, ...fields });
+  };
+  setNow.current = () => anchorAt(Date.now());
+
+  // A change of location re-reads the moment the scene has reached in the new zone, rather than reading the old wall
+  // time there, which would restart the clock hours away and snap the globe round under the camera.
+  const shownZone = useRef(zone);
+  useEffect(() => {
+    if (zone === shownZone.current) {
+      return;
+    }
+    shownZone.current = zone;
+    const current = scene.current?.getTime();
+    if (current !== undefined && Number.isFinite(current)) {
+      anchorAt(current);
+    }
+  }, [zone]);
+
+  // A date or time that does not parse while being typed keeps the last one that did.
+  const lastTime = useRef(defaults.time);
+  const time = useMemo(() => {
+    if (anchor && anchor.zone === zone && anchor.date === values.date && anchor.clock === values.clock) {
+      lastTime.current = anchor.time;
+      return anchor.time;
+    }
+    // Until the effect above re-anchors a new location, the moment is held.
+    if (zone !== shownZone.current) {
+      return lastTime.current;
+    }
+    const parsed = zonedTime(values.date, values.clock, zone);
+    if (Number.isFinite(parsed)) {
+      lastTime.current = parsed;
+    }
+    return lastTime.current;
+  }, [values.date, values.clock, zone, anchor]);
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
   useEffect(() => set(diffusionPatterns[toPattern(values.pattern)]), [values.pattern]);
@@ -137,6 +282,12 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   // Leva's store outlives a story, so each story writes its own starting pattern rather than inheriting the last one's.
   useEffect(() => levaStore.setValueAtPath(`${folder}.pattern`, pattern, false), [pattern]);
   useEffect(() => levaStore.setValueAtPath(`${folder}.ridge`, (size ?? RIDGE_GRID) / RIDGE_GRID, false), [size]);
+  useEffect(() => {
+    levaStore.setValueAtPath(`${folder}.location`, location, false);
+    const now = formatZoned(Date.now(), zoneOf(location));
+    levaStore.setValueAtPath(`${folder}.date`, date ?? now.date, false);
+    levaStore.setValueAtPath(`${folder}.clock`, clock ?? now.clock, false);
+  }, [location, date, clock]);
 
   // The grid is rebuilt on each change of size, so it follows the slider only once dragging pauses.
   const [grid, setGrid] = useState(size ?? RIDGE_GRID);
@@ -151,7 +302,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       feed: values.feed,
       kill: values.kill,
       steps: values.steps,
-      rotation: values.rotation,
+      time,
+      timeScale: values.timeScale,
       relief: values.relief,
       base: values.base,
       pattern: values.color,
@@ -160,13 +312,19 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       imagery: values.imagery,
       glow: values.glow,
       fog: values.fog,
-      satellites: values.satellites,
-      satelliteColor: values.satelliteColor,
-      satelliteSpeed: values.satelliteSpeed,
+      flights: values.flights,
+      flightColor: values.flightColor,
+      flightSpeed: values.flightSpeed,
       terrain: values.terrain,
       detail: values.detail,
+      clouds: values.clouds,
+      cloudOpacity: values.cloudOpacity,
+      lights: values.lights,
+      lightsColor: values.lightsColor,
+      location: locations[values.location]?.at ?? null,
+      pin: values.pin,
     }),
-    [values, defaults.grow],
+    [values, time, defaults.grow],
   );
 
   return (
@@ -176,9 +334,15 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       classNames='grow'
       options={options}
       generation={generation}
-      mask={mask}
+      mask={mask.texture}
       elevation={elevation}
-      imagery={imagery}
+      imagery={imagery.texture}
+      cloudMap={cloudMap.texture}
+      lightsMap={lightsMap.texture}
+      onScene={(value) => {
+        scene.current = value;
+      }}
+      loading={earth && !(mask.settled && imagery.settled && elevationSettled && cloudMap.settled && lightsMap.settled)}
     />
   );
 };
@@ -221,22 +385,27 @@ export const Earth: Story = {
     earth: true,
     defaults: {
       grow: false,
-      rotation: 0.03,
+      timeScale: 400,
       base: '#4a8c3e',
       ocean: '#131424',
       glow: '#000000',
       fog: 0,
-      satellites: 40,
-      satelliteColor: '#1d1a16',
+      flights: 60,
+      flightColor: '#16170d',
+      flightSpeed: 2,
       peak: '#e8c3a8',
       imagery: 1,
       terrain: 0.5,
       detail: 0.6,
+      clouds: 0.5,
+      lights: 1,
     },
-    // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
+    // Dusk in Shanghai: the camera sits over 30° N, 115° E, with East Asia's city lights coming on.
+    location: 'Shanghai',
+    date: '2026-12-13',
+    clock: '17:30',
     view: {
-      position: [-2.44, 1.33, 0],
-      target: [0.45, 0.84, 0],
+      position: [2.922, 2.084, 0.282],
     },
   },
 };

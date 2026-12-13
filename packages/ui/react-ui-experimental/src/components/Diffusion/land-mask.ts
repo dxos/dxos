@@ -9,8 +9,10 @@ import { type Topology } from 'topojson-specification';
 
 import { type CountriesResolution, loadTopology } from '@dxos/react-ui-geo/data';
 
+import cloudsUrl from './assets/earth-clouds.jpg?url';
 import imageryUrl from './assets/earth-color.jpg?url';
 import elevationUrl from './assets/earth-elevation.jpg?url';
+import lightsUrl from './assets/earth-lights.jpg?url';
 import { type ElevationMap } from './diffusion-scene.ts';
 
 /**
@@ -129,6 +131,27 @@ export const loadElevationMap = async (sigma = 0.6): Promise<ElevationMap> => {
 /** Loads Earth's true colour, cloud-free (NASA Blue Marble Next Generation, July 2004, public domain), at 4096×2048. */
 export const loadImagery = async (): Promise<THREE.Texture> => {
   const texture = await new THREE.TextureLoader().loadAsync(imageryUrl);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+};
+
+/** NASA Blue Marble clouds (Terra MODIS, one day in 2001): equirectangular, brighter is cloudier. */
+export const loadCloudMap = async (fresh = false): Promise<THREE.Texture> => {
+  // A query string skips the browser's cached copy, so a retry fetches the image again.
+  const url = fresh ? `${cloudsUrl}${cloudsUrl.includes('?') ? '&' : '?'}t=${Date.now()}` : cloudsUrl;
+  const texture = await new THREE.TextureLoader().loadAsync(url);
+  // Read as data, not colour: the shader takes the grey level as cloud density.
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  return texture;
+};
+
+/** NASA Black Marble 2016 (Suomi NPP VIIRS): city lights at night, equirectangular, on black. */
+export const loadLightsMap = async (): Promise<THREE.Texture> => {
+  const texture = await new THREE.TextureLoader().loadAsync(lightsUrl);
+  // Decoded as sRGB, so faint towns stay faint and city cores carry the brightness, as they do in radiance.
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.anisotropy = 8;

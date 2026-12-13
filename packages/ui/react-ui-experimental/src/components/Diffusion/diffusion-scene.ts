@@ -8,7 +8,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { log } from '@dxos/log';
 
 import { type SceneContext } from '../../three/index.ts';
-import { createSatelliteLayer } from './satellite-layer.ts';
+import { cloudGlsl, createCloudLayer } from './cloud-layer.ts';
+import { createFlightLayer, globeDirection } from './flight-layer.ts';
+import { OBLIQUITY, solarPosition } from './solar.ts';
 
 export type DiffusionOptions = {
   /** Runs the reaction-diffusion pattern; when false the globe shows only its base, ocean and mask. */
@@ -19,8 +21,13 @@ export type DiffusionOptions = {
   kill: number;
   /** Simulation steps run per frame. */
   steps: number;
-  /** Spin of the globe, in radians per second. */
-  rotation: number;
+  /**
+   * The moment shown, in ms since the Unix epoch: it sets Earth's place on its orbit (where the sun stands) and its turn
+   * about its axis (which side faces the sun). The clock restarts here whenever this changes.
+   */
+  time: number;
+  /** Simulated seconds that pass each real second (0 stops the clock; 3600 runs an hour a second). */
+  timeScale: number;
   /** Height of the relief the pattern raises on the surface. */
   relief: number;
   /** Colour where the catalyst is absent. */
@@ -41,11 +48,25 @@ export type DiffusionOptions = {
   terrain: number;
   /** Fractal detail added to the relief below the elevation map's resolution, on high and steep land (0 for none). */
   detail: number;
-  /** Satellites in low orbit, each trailing its path (0 for none). */
-  satellites: number;
-  satelliteColor: string;
-  /** Angular speed of the satellites along their orbits, in radians per second. */
-  satelliteSpeed: number;
+  /** Cloud cover, from 0 (clear sky) to 1 (overcast); the clouds drift and cast shadows on the ground. */
+  clouds: number;
+  /** Opacity of the clouds and depth of their shadows, from 0 to 1. */
+  cloudOpacity: number;
+  /** Brightness of the city lights on the night side (0 for none; needs a lights map). */
+  lights: number;
+  lightsColor: string;
+  /**
+   * A place on the globe, as latitude and longitude in degrees: the camera pans over it whenever it changes after the
+   * first frame (which keeps the starting view).
+   */
+  location: [number, number] | null;
+  /** Turns the camera with the globe, so `location` stays in view through the day; turning it on pans over `location`. */
+  pin: boolean;
+  /** Aircraft flying between major airports, each trailing its path (0 for none). */
+  flights: number;
+  flightColor: string;
+  /** Ground speed of the aircraft as a multiple of an airliner's 900 km/h, in simulated time, so they stop with the clock. */
+  flightSpeed: number;
 };
 
 /** An equirectangular height map (brighter is higher), laid out like the mask, with its size in texels. */
@@ -55,11 +76,12 @@ export type ElevationMap = {
   height: number;
 };
 
-/** Where the camera starts, in world units around a unit globe at the origin. */
+/** A camera placement around a unit globe at the origin; `DiffusionScene.getView` reads the current one. */
 export type DiffusionView = {
+  /** Camera position in world units; it always looks at the globe's center. */
   position: [number, number, number];
-  /** The point the camera looks at and orbits; off the origin it sets the globe off center. */
-  target?: [number, number, number];
+  /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
+  offset?: [number, number];
 };
 
 export type DiffusionScene = {
@@ -77,6 +99,11 @@ export type DiffusionScene = {
   setOrbit(enabled: boolean): void;
   /** Clears the surface and scatters fresh seeds. */
   reset(): void;
+  /** The current camera placement, to pass back as a starting `view`. */
+  getView(): DiffusionView;
+  /** The moment the scene's clock has reached, in ms since the Unix epoch (NaN before the first frame). */
+  getTime(): number;
+  setView(view: DiffusionView): void;
   /**
    * Confines growth to where the equirectangular `mask`'s red channel is set (e.g. land on an Earth map);
    * `null` lets the pattern cover the whole globe.
@@ -84,6 +111,10 @@ export type DiffusionScene = {
   setMask(mask: THREE.Texture | null): void;
   /** Colours land from an equirectangular true-colour image laid out like the mask; `null` keeps the palette. */
   setImagery(imagery: THREE.Texture | null): void;
+  /** Equirectangular cloud image drawn as the cloud deck in place of procedural clouds. */
+  setCloudMap(map: THREE.Texture | null): void;
+  /** Equirectangular night-lights image (brighter is brighter at night), shown on the night side. */
+  setLightsMap(map: THREE.Texture | null): void;
   /** Lights land as relief over `elevation`; `null` leaves it flat. */
   setElevation(elevation: ElevationMap | null): void;
   dispose(): void;
@@ -108,7 +139,21 @@ const SEED_GRID = 256;
 /** Seed radius as a fraction of a half-turn, at a grid `SEED_GRID` texels high. */
 const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
-const AXIAL_TILT = 0.41;
+
+/** An airliner's 900 km/h over a globe of Earth's 6371 km radius, in radians per second. */
+const AIRLINER_SPEED = 900 / 3600 / 6371;
+
+/** Duration of the camera's pan to a new `location`: a base in seconds plus seconds per radian of arc, so long pans are not rushed. */
+const PAN_SECONDS = 1.5;
+const PAN_SECONDS_PER_RADIAN = 0.8;
+
+/** How far the visible sun sits from the globe, inside the camera's far plane. */
+const SUN_DISTANCE = 60;
+/** Width of the sun's glow, as an angle across the sky in radians. */
+const SUN_GLOW = 0.12;
+
+/** Where the sun stands for a camera without a starting view: behind the globe, a little up and to the right. */
+const SUN_BEHIND = new THREE.Vector3(0.7, 0.4, -1).normalize();
 
 /** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
 const TERRAIN_SCALE = 32;
@@ -239,6 +284,9 @@ const globeFragment = /* glsl */ `
   uniform vec2 elevationTexel;
   uniform float terrain;
   uniform float detail;
+  uniform sampler2D lightsMap;
+  uniform float lights;
+  uniform vec3 lightsColor;
   varying vec3 vObjectUp;
   varying vec3 vObjectEast;
   varying vec3 vObjectNorth;
@@ -325,6 +373,8 @@ const globeFragment = /* glsl */ `
     return sum;
   }
 
+  ${cloudGlsl}
+
   void main() {
     uvDx = dFdx(vUv);
     uvDy = dFdy(vUv);
@@ -378,7 +428,7 @@ const globeFragment = /* glsl */ `
 
     vec3 light = normalize(lightDirection);
     vec3 viewDirection = normalize(-vViewPosition);
-    float diffuse = max(dot(normal, light), 0.0);
+    float diffuse = max(dot(normal, light), 0.0) * cloudShade(base, footprint);
 
     // Hypsometric tint: lowlands keep the base colour, high ground (and the ice sheets) shades toward the peak colour.
     vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
@@ -388,6 +438,18 @@ const globeFragment = /* glsl */ `
     vec3 sea = oceanColor * (1.0 + fractal(base * 1.0 + 21.7, footprint, 0.0, ${OCEAN_FREQUENCY.toFixed(1)}) * ${OCEAN_TEXTURE.toFixed(2)});
     vec3 albedo = mix(sea, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
+
+    // City lights glow only where the sun has set, dimmed where cloud lies over them.
+    if (lights > 0.0) {
+      float night = 1.0 - smoothstep(-0.12, 0.06, dot(normalize(vUp), light));
+      float city = textureGrad(lightsMap, vUv, uvDx, uvDy).r;
+      if (detail > 0.0) {
+        // Breaks the map's 10 km glow into clusters of lights as the camera closes in.
+        city *= clamp(1.0 + fractal(base + 31.0, footprint, 0.0, 1500.0) * 2.5 * detail, 0.0, 2.0);
+      }
+      float veil = cloudCover > 0.0 ? cloudDensity(base, footprint) * cloudOpacity : 0.0;
+      color += lightsColor * city * night * lights * (1.0 - 0.85 * veil) * 1.6;
+    }
 
     // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
     vec3 surfaceNormal = normalize(vUp);
@@ -564,12 +626,16 @@ export const createDiffusionScene = (
   simScene.add(new THREE.Mesh(quad, simMaterial));
   const simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+  // The world frame is the ecliptic's: +y is the pole of Earth's orbit and +x points to the March equinox. The tilt
+  // frame is the celestial equator's, its pole leaning away from +x toward -z so June's sun (at -z) lights the north.
   const tilt = new THREE.Group();
-  tilt.rotation.z = AXIAL_TILT;
+  tilt.rotation.x = -OBLIQUITY;
   scene.add(tilt);
   const spin = new THREE.Group();
   tilt.add(spin);
-  const satelliteLayer = createSatelliteLayer(tilt, renderer);
+  const flightLayer = createFlightLayer(spin, renderer);
+  const lightDirection = new THREE.Vector3();
+  const cloudLayer = createCloudLayer(spin, lightDirection);
 
   const globeUniforms = {
     state: { value: read.texture as THREE.Texture },
@@ -578,7 +644,7 @@ export const createDiffusionScene = (
     growth: { value: 1 },
     fog: { value: 0 },
     fogColor: { value: new THREE.Color() },
-    lightDirection: { value: new THREE.Vector3() },
+    lightDirection: { value: lightDirection },
     baseColor: { value: new THREE.Color() },
     patternColor: { value: new THREE.Color() },
     oceanColor: { value: new THREE.Color() },
@@ -590,6 +656,10 @@ export const createDiffusionScene = (
     elevationTexel: { value: new THREE.Vector2(1, 1) },
     terrain: { value: 0 },
     detail: { value: 0 },
+    lightsMap: { value: flat as THREE.Texture },
+    lights: { value: 0 },
+    lightsColor: { value: new THREE.Color() },
+    ...cloudLayer.uniforms,
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
   const globeMaterial = new THREE.ShaderMaterial({
@@ -617,28 +687,109 @@ export const createDiffusionScene = (
   const atmosphere = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
   scene.add(atmosphere);
 
+  // Orbiting about the globe's own axis keeps north up on screen, so a sideways drag turns the globe along its equator.
+  camera.up.set(0, 1, 0).applyQuaternion(tilt.quaternion);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  // Shift-drag (or a two-finger drag) pans, moving the globe off center.
-  controls.enablePan = true;
+  // The orbit always pivots on the globe's center; moving the globe on screen is a separate offset of the view.
+  controls.enablePan = false;
   controls.minDistance = 1.4;
   controls.maxDistance = 12;
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.8;
-  if (view) {
-    camera.position.set(...view.position);
-    controls.target.set(...(view.target ?? [0, 0, 0]));
-    controls.update();
-  }
 
-  // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
-  // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
-  const sun = new THREE.Vector3(0.7, 0.4, -1).normalize();
+  /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
+  const offset = new THREE.Vector2();
+  // Without a view (from the constructor or `setView`) before the first frame, that frame swings the camera so the sun
+  // stands as far behind the globe as `SUN_BEHIND` whatever the date, giving a lit crescent with its glow behind the limb.
+  let placed = false;
+  const globeAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(tilt.quaternion);
+  const spinRotation = new THREE.Quaternion();
+  // Last frame's location (joined; undefined before the first frame), pin, and globe turn.
+  let locationAt: string | undefined;
+  let pinned = false;
+  let pinnedSpin = 0;
+  /** A camera pan under way, between directions in the globe's own frame. */
+  let pan: { from: THREE.Vector3; to: THREE.Vector3; elapsed: number; duration: number } | undefined;
+  const setView = ({ position, offset: [x, y] = [0, 0] }: DiffusionView) => {
+    placed = true;
+    pan = undefined;
+    // An undamped update spends and clears any drag still coasting, so it cannot carry the camera off the new placement.
+    controls.enableDamping = false;
+    controls.update();
+    camera.position.set(...position);
+    offset.set(x, y);
+    controls.update();
+    controls.enableDamping = true;
+  };
+  if (view) {
+    setView(view);
+  }
+  controls.update();
+
+  const viewSize = new THREE.Vector2();
+  const applyOffset = () => {
+    renderer.getSize(viewSize);
+    const halfHeight = viewSize.y / 2;
+    camera.setViewOffset(viewSize.x, viewSize.y, -offset.x * halfHeight, offset.y * halfHeight, viewSize.x, viewSize.y);
+  };
+  applyOffset();
+
+  // Shift-drag or right-drag moves the globe across the screen.
+  let panFrom: THREE.Vector2 | undefined;
+  const handlePanStart = (event: PointerEvent) => {
+    if (event.altKey || !(event.shiftKey || event.button === 2)) {
+      return;
+    }
+    panFrom = new THREE.Vector2(event.clientX, event.clientY);
+    renderer.domElement.setPointerCapture(event.pointerId);
+  };
+  const handlePanMove = (event: PointerEvent) => {
+    if (!panFrom) {
+      return;
+    }
+    const halfHeight = Math.max(renderer.domElement.clientHeight, 1) / 2;
+    offset.x += (event.clientX - panFrom.x) / halfHeight;
+    offset.y -= (event.clientY - panFrom.y) / halfHeight;
+    panFrom.set(event.clientX, event.clientY);
+  };
+  const handlePanEnd = () => {
+    panFrom = undefined;
+  };
+  renderer.domElement.addEventListener('pointerdown', handlePanStart);
+  renderer.domElement.addEventListener('pointermove', handlePanMove);
+  renderer.domElement.addEventListener('pointerup', handlePanEnd);
+  renderer.domElement.addEventListener('pointercancel', handlePanEnd);
+
+  // Unit direction from the globe to the sun in the world (ecliptic) frame, moved by `time`; shaders take it in view space.
+  const sun = new THREE.Vector3(1, 0, 0);
   const sunLight = new THREE.DirectionalLight(0xffffff, 3);
-  sunLight.position.copy(sun).multiplyScalar(10);
   const skyLight = new THREE.AmbientLight(0xffffff, 0.15);
-  scene.add(sunLight, skyLight);
-  const sunInTilt = sun.clone().applyQuaternion(tilt.quaternion.clone().invert());
+  const sunTexture = createSunTexture();
+  const sunMaterial = new THREE.SpriteMaterial({
+    map: sunTexture,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const sunDisc = new THREE.Sprite(sunMaterial);
+  sunDisc.scale.setScalar(SUN_DISTANCE * SUN_GLOW);
+  scene.add(sunLight, skyLight, sunDisc);
+  const sunInGlobe = new THREE.Vector3();
+  const globeRotation = new THREE.Quaternion();
+
+  /** Earth's place on its orbit sets where the sun stands; its sidereal turn sets which meridian faces it. */
+  const placeSun = (time: number) => {
+    const { longitude, sidereal } = solarPosition(time);
+    sun.set(Math.cos(longitude), 0, -Math.sin(longitude));
+    spin.rotation.y = sidereal;
+    sunLight.position.copy(sun).multiplyScalar(10);
+    sunDisc.position.copy(sun).multiplyScalar(SUN_DISTANCE);
+  };
+
+  // Simulated time: restarts at the `time` option whenever that changes, and otherwise runs at `timeScale`.
+  let clock = Number.NaN;
+  let clockStart = Number.NaN;
 
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;
@@ -652,7 +803,8 @@ export const createDiffusionScene = (
         feed,
         kill,
         steps,
-        rotation,
+        time,
+        timeScale,
         relief,
         base,
         pattern,
@@ -661,18 +813,71 @@ export const createDiffusionScene = (
         imagery,
         glow,
         fog,
-        satellites,
-        satelliteColor,
-        satelliteSpeed,
+        flights,
+        flightColor,
+        flightSpeed,
         terrain,
         detail,
+        clouds,
+        cloudOpacity,
+        lights,
+        lightsColor,
+        location,
+        pin,
       },
     ) => {
-      satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
-      spin.rotation.y += delta * rotation;
+      if (time !== clockStart) {
+        clockStart = time;
+        clock = time;
+      } else {
+        clock += delta * timeScale * 1000;
+      }
+      if (Number.isFinite(clock)) {
+        placeSun(clock);
+      }
+      if (!placed) {
+        placed = true;
+        camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(SUN_BEHIND, sun));
+      }
+      spin.updateMatrixWorld();
+      spin.getWorldQuaternion(spinRotation);
+      const locationKey = location?.join() ?? '';
+      if (location && ((locationAt !== undefined && locationKey !== locationAt) || (pin && !pinned))) {
+        // The pan runs in the globe's own frame, so it lands on the place however far the globe turns meanwhile.
+        const from = camera.position.clone().normalize().applyQuaternion(spinRotation.clone().invert());
+        const to = globeDirection(...location);
+        pan = { from, to, elapsed: 0, duration: PAN_SECONDS + from.angleTo(to) * PAN_SECONDS_PER_RADIAN };
+      }
+      locationAt = locationKey;
+      pinned = pin;
+      if (pan) {
+        pan.elapsed += delta;
+        const progress = Math.min(pan.elapsed / pan.duration, 1);
+        // Smootherstep: zero speed and zero acceleration at both ends, so the pan eases in and settles gently.
+        const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
+        const turn = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(pan.from, pan.to), eased);
+        const direction = pan.from.clone().applyQuaternion(turn).applyQuaternion(spinRotation);
+        camera.position.copy(direction.multiplyScalar(camera.position.length()));
+        if (progress >= 1) {
+          pan = undefined;
+        }
+      } else if (pin) {
+        // Turning with the globe about its axis keeps the place where the user left it, including across a clock reset.
+        camera.position.applyAxisAngle(globeAxis, spin.rotation.y - pinnedSpin);
+      }
+      pinnedSpin = spin.rotation.y;
       controls.update(delta);
+      applyOffset();
       camera.updateMatrixWorld();
-      globeUniforms.lightDirection.value.copy(sun).transformDirection(camera.matrixWorldInverse);
+      lightDirection.copy(sun).transformDirection(camera.matrixWorldInverse);
+      globe.updateMatrixWorld();
+      sunInGlobe.copy(sun).applyQuaternion(globe.getWorldQuaternion(globeRotation).invert());
+      cloudLayer.update(delta, clouds, cloudOpacity, sunInGlobe);
+      flightLayer.update(
+        delta,
+        { count: flights, color: flightColor, speed: timeScale * flightSpeed * AIRLINER_SPEED },
+        sunInGlobe,
+      );
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
@@ -689,6 +894,8 @@ export const createDiffusionScene = (
       globeUniforms.relief.value = relief;
       globeUniforms.terrain.value = terrain;
       globeUniforms.detail.value = detail;
+      globeUniforms.lights.value = globeUniforms.lightsMap.value === flat ? 0 : lights;
+      globeUniforms.lightsColor.value.set(lightsColor);
       globeUniforms.growth.value = simulates ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
@@ -720,6 +927,14 @@ export const createDiffusionScene = (
       controls.enabled = enabled;
     },
 
+    getView: () => {
+      const round = (value: number) => Math.round(value * 1000) / 1000;
+      const [x, y, z] = camera.position.toArray().map(round);
+      return { position: [x, y, z], offset: [round(offset.x), round(offset.y)] };
+    },
+    setView,
+    getTime: () => clock,
+
     reset: () => {
       seed.dispose();
       seed = createSeed(width, height);
@@ -729,6 +944,14 @@ export const createDiffusionScene = (
     setMask: (mask) => {
       simUniforms.mask.value = mask ?? unmasked;
       globeUniforms.mask.value = mask ?? unmasked;
+    },
+
+    setLightsMap: (map) => {
+      globeUniforms.lightsMap.value = map ?? flat;
+    },
+
+    setCloudMap: (map) => {
+      cloudLayer.setMap(map);
     },
 
     setImagery: (imagery) => {
@@ -742,9 +965,17 @@ export const createDiffusionScene = (
 
     dispose: () => {
       controls.dispose();
-      satelliteLayer.dispose();
-      scene.remove(sunLight, skyLight);
+      renderer.domElement.removeEventListener('pointerdown', handlePanStart);
+      renderer.domElement.removeEventListener('pointermove', handlePanMove);
+      renderer.domElement.removeEventListener('pointerup', handlePanEnd);
+      renderer.domElement.removeEventListener('pointercancel', handlePanEnd);
+      camera.clearViewOffset();
+      flightLayer.dispose();
+      cloudLayer.dispose();
+      scene.remove(sunLight, skyLight, sunDisc);
       sunLight.dispose();
+      sunMaterial.dispose();
+      sunTexture.dispose();
       scene.remove(tilt, atmosphere);
       unmasked.dispose();
       flat.dispose();
@@ -759,4 +990,25 @@ export const createDiffusionScene = (
       atmosphereMaterial.dispose();
     },
   };
+};
+
+/** A soft white disc fading into a warm glow, drawn as the visible sun. */
+const createSunTexture = () => {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    gradient.addColorStop(0.08, 'rgba(255, 250, 235, 1)');
+    gradient.addColorStop(0.2, 'rgba(255, 220, 160, 0.35)');
+    gradient.addColorStop(1, 'rgba(255, 180, 100, 0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 };
