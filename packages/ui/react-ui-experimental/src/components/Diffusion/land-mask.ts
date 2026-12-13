@@ -44,16 +44,83 @@ export const createLandMask = (topology: Topology, width = 2048): THREE.CanvasTe
   return texture;
 };
 
+const createCanvas = (width: number, height: number) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) {
+    throw new Error('2D canvas unavailable.');
+  }
+  return { canvas, context };
+};
+
 /** Loads the world atlas at `resolution` and rasterizes its land. */
 export const loadLandMask = async (resolution: CountriesResolution = '50m'): Promise<THREE.CanvasTexture> =>
   createLandMask(await loadTopology(resolution));
 
 /**
- * Loads Earth's land elevation (NASA Blue Marble, GEBCO 2008 topography, public domain), downscaled to 2048×1024
- * and laid out like the land mask.
+ * Blurs `values` (row-major, `width` × `height`) in place with a Gaussian of `sigma` texels, wrapping east-west and
+ * clamping at the poles. Done in floating point so the 8-bit source's steps become slopes rather than terraces.
  */
-export const loadElevationMap = async (): Promise<ElevationMap> => {
-  const texture = await new THREE.TextureLoader().loadAsync(elevationUrl);
+const gaussianBlur = (values: Float32Array, width: number, height: number, sigma: number) => {
+  const radius = Math.ceil(sigma * 3);
+  const weights = Array.from({ length: radius * 2 + 1 }, (_, index) =>
+    Math.exp(-((index - radius) ** 2) / (2 * sigma * sigma)),
+  );
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const kernel = weights.map((weight) => weight / total);
+  const scratch = new Float32Array(values.length);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      let sum = 0;
+      for (let offset = -radius; offset <= radius; offset++) {
+        sum += kernel[offset + radius] * values[row * width + ((column + offset + width) % width)];
+      }
+      scratch[row * width + column] = sum;
+    }
+  }
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      let sum = 0;
+      for (let offset = -radius; offset <= radius; offset++) {
+        const source = Math.min(height - 1, Math.max(0, row + offset));
+        sum += kernel[offset + radius] * scratch[source * width + column];
+      }
+      values[row * width + column] = sum;
+    }
+  }
+};
+
+/**
+ * Loads Earth's land elevation (NASA Blue Marble, GEBCO 2008 topography, public domain), downscaled to 2048×1024
+ * and laid out like the land mask. It is lightly blurred (`sigma` texels) in floating point and kept at half-float
+ * precision, so the map's 8-bit heights and JPEG blocks do not shade as terraces and speckle once lit as relief.
+ */
+export const loadElevationMap = async (sigma = 1.2): Promise<ElevationMap> => {
+  const image = await new THREE.ImageLoader().loadAsync(elevationUrl);
+  const { width, height } = image;
+  const { context } = createCanvas(width, height);
+  context.drawImage(image, 0, 0);
+  const pixels = context.getImageData(0, 0, width, height).data;
+
+  // Image rows run north to south; texture rows run from v = 0 (south) up.
+  const values = new Float32Array(width * height);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      values[(height - 1 - row) * width + column] = pixels[(row * width + column) * 4] / 255;
+    }
+  }
+  gaussianBlur(values, width, height, sigma);
+
+  const data = new Uint16Array(values.length);
+  for (let index = 0; index < values.length; index++) {
+    data[index] = THREE.DataUtils.toHalfFloat(values[index]);
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RedFormat, THREE.HalfFloatType);
   texture.wrapS = THREE.RepeatWrapping;
-  return { texture, width: 2048, height: 1024 };
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return { texture, width, height };
 };

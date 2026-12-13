@@ -94,7 +94,7 @@ const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
 
 /** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
-const TERRAIN_SCALE = 8;
+const TERRAIN_SCALE = 16;
 
 /** Altitude over which air thins by a factor of e, in globe radii (Earth's is about 0.0013; thickened to read). */
 const ATMOSPHERE_SCALE_HEIGHT = 0.012;
@@ -205,9 +205,8 @@ const globeFragment = /* glsl */ `
     return growth * smoothstep(0.08, 0.32, texture2D(state, uv).y);
   }
 
-  // Sampled a mip level blurrier, so the 8-bit map's height steps do not shade as contour lines.
   float elevation(vec2 uv) {
-    return texture2D(elevationMap, uv, 1.0).r;
+    return texture2D(elevationMap, uv).r;
   }
 
   void main() {
@@ -218,7 +217,7 @@ const globeFragment = /* glsl */ `
     float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
     // East-west texels narrow toward the poles, so the same step in height there is a steeper slope.
     float parallel = max(cos((vUv.y - 0.5) * 3.141592653589793), 0.2);
-    vec2 span = elevationTexel * 2.0;
+    vec2 span = elevationTexel;
     float riseEast = (elevation(vUv + vec2(span.x, 0.0)) - elevation(vUv - vec2(span.x, 0.0))) / parallel;
     float riseNorth = elevation(vUv + vec2(0.0, span.y)) - elevation(vUv - vec2(0.0, span.y));
     float lift = terrain * ${TERRAIN_SCALE.toFixed(1)} * land;
