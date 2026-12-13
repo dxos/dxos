@@ -24,7 +24,7 @@ export const MAX_SATELLITES = 120;
 /** Orbit radius in globe radii: about 250 km up on Earth, so every satellite flies at the same height and speed. */
 const ORBIT_RADIUS = 1.04;
 
-const SATELLITE_SIZE = 0.004;
+const SATELLITE_SIZE = 0.002;
 
 /** Half the trail's width, in CSS pixels. */
 const TRAIL_HALF_WIDTH = 0.7;
