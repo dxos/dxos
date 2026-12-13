@@ -142,7 +142,7 @@ export const Earth: Story = {
       glow: '#000000',
       fog: 0,
       satellites: 40,
-      satelliteColor: '#f4e4c8',
+      satelliteColor: '#554f46',
     },
     // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
     view: {
