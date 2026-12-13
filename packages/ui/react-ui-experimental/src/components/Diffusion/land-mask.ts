@@ -9,6 +9,9 @@ import { type Topology } from 'topojson-specification';
 
 import { type CountriesResolution, loadTopology } from '@dxos/react-ui-geo/data';
 
+import elevationUrl from './assets/earth-elevation.jpg?url';
+import { type ElevationMap } from './diffusion-scene.ts';
+
 /**
  * Rasterizes Natural Earth land into an equirectangular mask (white land, black sea) with longitude -180° at the
  * left edge and north at the top, matching the UV layout of three's SphereGeometry.
@@ -44,3 +47,13 @@ export const createLandMask = (topology: Topology, width = 2048): THREE.CanvasTe
 /** Loads the world atlas at `resolution` and rasterizes its land. */
 export const loadLandMask = async (resolution: CountriesResolution = '50m'): Promise<THREE.CanvasTexture> =>
   createLandMask(await loadTopology(resolution));
+
+/**
+ * Loads Earth's land elevation (NASA Blue Marble, GEBCO 2008 topography, public domain), downscaled to 2048×1024
+ * and laid out like the land mask.
+ */
+export const loadElevationMap = async (): Promise<ElevationMap> => {
+  const texture = await new THREE.TextureLoader().loadAsync(elevationUrl);
+  texture.wrapS = THREE.RepeatWrapping;
+  return { texture, width: 2048, height: 1024 };
+};

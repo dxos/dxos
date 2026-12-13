@@ -10,9 +10,9 @@ import type * as THREE from 'three';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
-import { type DiffusionOptions } from './diffusion-scene.ts';
+import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-import { loadLandMask } from './land-mask.ts';
+import { loadElevationMap, loadLandMask } from './land-mask.ts';
 import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
@@ -55,6 +55,27 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     };
   }, [earth]);
 
+  const [elevation, setElevation] = useState<ElevationMap | null>(null);
+  useEffect(() => {
+    if (!earth) {
+      return;
+    }
+    let map: ElevationMap | undefined;
+    let cancelled = false;
+    void loadElevationMap().then((loaded) => {
+      if (cancelled) {
+        loaded.texture.dispose();
+        return;
+      }
+      map = loaded;
+      setElevation(loaded);
+    });
+    return () => {
+      cancelled = true;
+      map?.texture.dispose();
+    };
+  }, [earth]);
+
   const grows = () => defaults.grow;
   const [values, set] = useControls(folder, () => ({
     pattern: { label: 'Pattern', value: pattern, options: patternNames, render: grows },
@@ -66,6 +87,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     base: { label: earth ? 'Land' : 'Base', value: defaults.base },
     color: { label: 'Pattern color', value: defaults.pattern, render: grows },
     ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
+    terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
     satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
@@ -96,11 +118,21 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
       satellites: values.satellites,
       satelliteColor: values.satelliteColor,
       satelliteSpeed: values.satelliteSpeed,
+      terrain: values.terrain,
     }),
     [values, defaults.grow],
   );
 
-  return <Diffusion {...props} classNames='grow' options={options} generation={generation} mask={mask} />;
+  return (
+    <Diffusion
+      {...props}
+      classNames='grow'
+      options={options}
+      generation={generation}
+      mask={mask}
+      elevation={elevation}
+    />
+  );
 };
 
 const meta = {
@@ -143,6 +175,7 @@ export const Earth: Story = {
       fog: 0,
       satellites: 40,
       satelliteColor: '#1d1a16',
+      terrain: 2.5,
     },
     // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
     view: {

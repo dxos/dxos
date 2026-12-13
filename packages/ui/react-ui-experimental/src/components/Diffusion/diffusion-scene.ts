@@ -31,11 +31,20 @@ export type DiffusionOptions = {
   glow: string;
   /** Density of the atmospheric fog, thickest toward the limb (0 for none). */
   fog: number;
+  /** Height of the relief the elevation map raises on land (0 for flat). */
+  terrain: number;
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
   /** Angular speed of the satellites along their orbits, in radians per second. */
   satelliteSpeed: number;
+};
+
+/** An equirectangular height map (brighter is higher), laid out like the mask, with its size in texels. */
+export type ElevationMap = {
+  texture: THREE.Texture;
+  width: number;
+  height: number;
 };
 
 /** Where the camera starts, in world units around a unit globe at the origin. */
@@ -60,6 +69,8 @@ export type DiffusionScene = {
    * `null` lets the pattern cover the whole globe.
    */
   setMask(mask: THREE.Texture | null): void;
+  /** Lights land as relief over `elevation`; `null` leaves it flat. */
+  setElevation(elevation: ElevationMap | null): void;
   dispose(): void;
 };
 
@@ -81,6 +92,9 @@ const SEEDS = 64;
 const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
+
+/** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
+const TERRAIN_SCALE = 8;
 
 /** Altitude over which air thins by a factor of e, in globe radii (Earth's is about 0.0013; thickened to read). */
 const ATMOSPHERE_SCALE_HEIGHT = 0.012;
@@ -178,6 +192,9 @@ const globeFragment = /* glsl */ `
   uniform vec3 patternColor;
   uniform vec3 oceanColor;
   uniform sampler2D mask;
+  uniform sampler2D elevationMap;
+  uniform vec2 elevationTexel;
+  uniform float terrain;
   varying vec2 vUv;
   varying vec3 vUp;
   varying vec3 vEast;
@@ -188,16 +205,30 @@ const globeFragment = /* glsl */ `
     return growth * smoothstep(0.08, 0.32, texture2D(state, uv).y);
   }
 
+  // Sampled a mip level blurrier, so the 8-bit map's height steps do not shade as contour lines.
+  float elevation(vec2 uv) {
+    return texture2D(elevationMap, uv, 1.0).r;
+  }
+
   void main() {
     float h = height(vUv);
     float slopeEast = height(vUv + vec2(texel.x, 0.0)) - height(vUv - vec2(texel.x, 0.0));
     float slopeNorth = height(vUv + vec2(0.0, texel.y)) - height(vUv - vec2(0.0, texel.y));
 
-    vec3 normal = normalize(normalize(vUp) - relief * (slopeEast * normalize(vEast) + slopeNorth * normalize(vNorth)));
+    float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
+    // East-west texels narrow toward the poles, so the same step in height there is a steeper slope.
+    float parallel = max(cos((vUv.y - 0.5) * 3.141592653589793), 0.2);
+    vec2 span = elevationTexel * 2.0;
+    float riseEast = (elevation(vUv + vec2(span.x, 0.0)) - elevation(vUv - vec2(span.x, 0.0))) / parallel;
+    float riseNorth = elevation(vUv + vec2(0.0, span.y)) - elevation(vUv - vec2(0.0, span.y));
+    float lift = terrain * ${TERRAIN_SCALE.toFixed(1)} * land;
+    slopeEast = relief * slopeEast + lift * riseEast;
+    slopeNorth = relief * slopeNorth + lift * riseNorth;
+
+    vec3 normal = normalize(normalize(vUp) - (slopeEast * normalize(vEast) + slopeNorth * normalize(vNorth)));
 
     vec3 light = normalize(lightDirection);
     vec3 viewDirection = normalize(-vViewPosition);
-    float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
     float diffuse = max(dot(normal, light), 0.0);
 
     vec3 albedo = mix(oceanColor, mix(baseColor, patternColor, h), land);
@@ -321,6 +352,8 @@ export const createDiffusionScene = (
   let seed = createSeed(width, height);
   const unmasked = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   unmasked.needsUpdate = true;
+  const flat = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  flat.needsUpdate = true;
 
   const texel = new THREE.Vector2(1 / width, 1 / height);
   const simUniforms = {
@@ -360,6 +393,9 @@ export const createDiffusionScene = (
     patternColor: { value: new THREE.Color() },
     oceanColor: { value: new THREE.Color() },
     mask: { value: unmasked as THREE.Texture },
+    elevationMap: { value: flat as THREE.Texture },
+    elevationTexel: { value: new THREE.Vector2(1, 1) },
+    terrain: { value: 0 },
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
   const globeMaterial = new THREE.ShaderMaterial({
@@ -430,6 +466,7 @@ export const createDiffusionScene = (
         satellites,
         satelliteColor,
         satelliteSpeed,
+        terrain,
       },
     ) => {
       satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
@@ -450,6 +487,7 @@ export const createDiffusionScene = (
 
       globeUniforms.state.value = read.texture;
       globeUniforms.relief.value = relief;
+      globeUniforms.terrain.value = terrain;
       globeUniforms.growth.value = grow ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
@@ -490,6 +528,11 @@ export const createDiffusionScene = (
       globeUniforms.mask.value = mask ?? unmasked;
     },
 
+    setElevation: (elevation) => {
+      globeUniforms.elevationMap.value = elevation?.texture ?? flat;
+      globeUniforms.elevationTexel.value.set(1 / (elevation?.width ?? 1), 1 / (elevation?.height ?? 1));
+    },
+
     dispose: () => {
       controls.dispose();
       satelliteLayer.dispose();
@@ -497,6 +540,7 @@ export const createDiffusionScene = (
       sunLight.dispose();
       scene.remove(tilt);
       unmasked.dispose();
+      flat.dispose();
       read.dispose();
       write.dispose();
       seed.dispose();

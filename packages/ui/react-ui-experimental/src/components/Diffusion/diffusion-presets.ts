@@ -29,4 +29,5 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   satellites: 0,
   satelliteColor: '#ffffff',
   satelliteSpeed: 0.025,
+  terrain: 0,
 };
