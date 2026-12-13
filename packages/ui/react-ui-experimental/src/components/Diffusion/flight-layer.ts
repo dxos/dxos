@@ -287,7 +287,7 @@ const createLeg = (from: string, to: string): Leg => {
 
 type Flight = {
   leg: Leg;
-  /** Share of the leg flown, from 0 at take-off to 1 on landing. */
+  /** Share of the leg flown, from 0 at take-off to 1 on landing; past 1 the aircraft waits while its trail runs in. */
   progress: number;
   /** Blink period and offset in seconds, for flights whose beacon is drawn. */
   beacon?: { period: number; offset: number };
@@ -462,12 +462,18 @@ export const createFlightLayer = (parent: THREE.Object3D, renderer: THREE.WebGLR
       for (let index = 0; index < count; index++) {
         const flight = flights[index];
         flight.progress += (delta * speed) / Math.max(flight.leg.span, 1e-3);
-        if (flight.progress >= 1) {
+        // The trail's length as a share of the leg, so it covers the same ground on every route.
+        let reach = TRAIL_ARC / Math.max(flight.leg.span, 1e-3);
+        if (flight.progress >= 1 + reach) {
           flight.leg = nextLeg(flight.leg.to, random);
           flight.progress = 0;
+          reach = TRAIL_ARC / Math.max(flight.leg.span, 1e-3);
         }
         const { leg, progress } = flight;
-        place(point, leg, progress);
+        // After landing the aircraft holds at the gate until the end of its trail has reached it.
+        const head = Math.min(progress, 1);
+        const tail = Math.max(progress - reach, 0);
+        place(point, leg, head);
         bodies.setMatrixAt(index, matrix.makeTranslation(point));
         bodies.setColorAt(index, inShadow(point, sun) ? eclipsed : color);
         if (flight.beacon) {
@@ -478,13 +484,16 @@ export const createFlightLayer = (parent: THREE.Object3D, renderer: THREE.WebGLR
           beaconCount++;
         }
 
-        // The trail stops at the origin, so a flight just off the ground draws only the path it has flown.
-        const trail = Math.min(TRAIL_ARC / Math.max(leg.span, 1e-3), progress);
+        // The trail runs from the aircraft back to its tail, clipped to the airports at either end, and each point keeps
+        // the fade of its distance behind the aircraft's flown position, so it dims as it shortens into the gate.
+        const fadeAt = (at: number) => Math.pow(THREE.MathUtils.clamp(1 - (progress - at) / reach, 0, 1), 1.6);
         for (let step = 0; step < segments; step++) {
-          place(start, leg, progress - (step / segments) * trail);
-          place(end, leg, progress - ((step + 1) / segments) * trail);
-          const startFade = Math.pow(1 - step / segments, 1.6);
-          const endFade = Math.pow(1 - (step + 1) / segments, 1.6);
+          const from = head - (step / segments) * (head - tail);
+          const to = head - ((step + 1) / segments) * (head - tail);
+          place(start, leg, from);
+          place(end, leg, to);
+          const startFade = fadeAt(from);
+          const endFade = fadeAt(to);
           const corner = quad * 4;
           writeCorner(corner, start, end, startFade);
           writeCorner(corner + 1, start, end, startFade);

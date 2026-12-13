@@ -232,7 +232,7 @@ export const Earth: Story = {
       glow: '#000000',
       fog: 0,
       flights: 60,
-      flightColor: '#f4efe6',
+      flightColor: '#5c2121',
       peak: '#e8c3a8',
       imagery: 1,
       terrain: 0.5,
