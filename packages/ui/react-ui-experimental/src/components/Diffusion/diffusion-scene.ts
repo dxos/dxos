@@ -114,6 +114,10 @@ const DETAIL_GAIN = 0.1;
 const DETAIL_WARP = 3;
 /** Perturbation of the land mask around its 0.5 shoreline. */
 const DETAIL_COAST = 0.6;
+/** Lowest frequency of the ocean's texture, in cycles per radian: a fine grain about a map texel across. */
+const OCEAN_FREQUENCY = 400;
+/** Brightness variation of the ocean's texture. */
+const OCEAN_TEXTURE = 0.18;
 /** Brightness variation the fractal detail gives the land colour. */
 const DETAIL_SHADE = 0.3;
 
@@ -298,10 +302,9 @@ const globeFragment = /* glsl */ `
   // Fractal noise below the maps' resolution, measured on the sphere so it has no seam. Each octave fades in once its
   // wavelength spans a few pixels (footprint is radians per pixel), so zooming in adds finer detail and zooming out
   // drops it before it can alias. Ridged octaves crease like eroded ranges.
-  float fractal(vec3 direction, float footprint, float ridged) {
+  float fractal(vec3 direction, float footprint, float ridged, float frequency) {
     float sum = 0.0;
     float amplitude = 0.5;
-    float frequency = ${DETAIL_FREQUENCY.toFixed(1)};
     for (int octave = 0; octave < ${DETAIL_OCTAVES}; octave++) {
       float fade = smoothstep(1.5, 4.0, 1.0 / (frequency * footprint));
       float value = valueNoise(direction * frequency + float(octave) * 17.31);
@@ -330,9 +333,9 @@ const globeFragment = /* glsl */ `
     float coast = 0.0;
     if (detail > 0.0) {
       // Bends the map lookups by about a texel, so texel edges and coastline steps turn into organic shapes.
-      warp = vec2(fractal(base + 3.7, footprint, 0.0), fractal(base - 5.3, footprint, 0.0)) * detail
+      warp = vec2(fractal(base + 3.7, footprint, 0.0, ${DETAIL_FREQUENCY.toFixed(1)}), fractal(base - 5.3, footprint, 0.0, ${DETAIL_FREQUENCY.toFixed(1)})) * detail
         * ${DETAIL_WARP.toFixed(1)} / vec2(4096.0, 2048.0);
-      coast = fractal(base + 9.1, footprint, 1.0) * detail * ${DETAIL_COAST.toFixed(2)};
+      coast = fractal(base + 9.1, footprint, 1.0, ${DETAIL_FREQUENCY.toFixed(1)}) * detail * ${DETAIL_COAST.toFixed(2)};
     }
 
     float shore = textureBicubic(mask, vUv + warp).r + coast;
@@ -354,9 +357,9 @@ const globeFragment = /* glsl */ `
       float roughness = clamp(0.15 + elevation(vUv) * 1.5 + length(vec2(riseEast, riseNorth)) * 40.0, 0.0, 1.5);
       float strength = detail * terrain * land * roughness * ${DETAIL_GAIN.toFixed(2)};
       float step = footprint * 0.5;
-      grain = fractal(base, footprint, 0.6);
-      float east = fractal(normalize(base + normalize(vObjectEast) * step), footprint, 0.6);
-      float north = fractal(normalize(base + normalize(vObjectNorth) * step), footprint, 0.6);
+      grain = fractal(base, footprint, 0.6, ${DETAIL_FREQUENCY.toFixed(1)});
+      float east = fractal(normalize(base + normalize(vObjectEast) * step), footprint, 0.6, ${DETAIL_FREQUENCY.toFixed(1)});
+      float north = fractal(normalize(base + normalize(vObjectNorth) * step), footprint, 0.6, ${DETAIL_FREQUENCY.toFixed(1)});
       float scale = strength / (step * ${DETAIL_FREQUENCY.toFixed(1)});
       slopeEast += (east - grain) * scale;
       slopeNorth += (north - grain) * scale;
@@ -372,7 +375,9 @@ const globeFragment = /* glsl */ `
     vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
     landColor = mix(landColor, textureBicubic(imageryMap, vUv + warp).rgb, imagery);
     landColor *= 1.0 + grain * detail * ${DETAIL_SHADE.toFixed(2)};
-    vec3 albedo = mix(oceanColor, mix(landColor, patternColor, h), land);
+    // Faint swell on the open ocean, so its dark expanse has texture rather than one flat tone.
+    vec3 sea = oceanColor * (1.0 + fractal(base * 1.0 + 21.7, footprint, 0.0, ${OCEAN_FREQUENCY.toFixed(1)}) * ${OCEAN_TEXTURE.toFixed(2)});
+    vec3 albedo = mix(sea, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
 
     // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
@@ -383,6 +388,11 @@ const globeFragment = /* glsl */ `
     color = mix(color, hazeColor, haze);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
+    // Triangular dither of one 8-bit step: dark gradients across the sphere otherwise quantize into visible bands.
+    vec2 pixel = gl_FragCoord.xy;
+    float dither = fract(sin(dot(pixel, vec2(12.9898, 78.233))) * 43758.5453)
+      + fract(sin(dot(pixel, vec2(39.3468, 11.1353))) * 24634.6345) - 1.0;
+    gl_FragColor.rgb += dither / 255.0;
   }
 `;
 
