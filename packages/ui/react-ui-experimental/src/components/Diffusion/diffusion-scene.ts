@@ -675,10 +675,14 @@ export const createDiffusionScene = (
   /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
   const offset = new THREE.Vector2();
   const setView = ({ position, offset: [x, y] = [0, 0], spin: turn = 0 }: DiffusionView) => {
+    // An undamped update spends and clears any drag still coasting, so it cannot carry the camera off the new placement.
+    controls.enableDamping = false;
+    controls.update();
     camera.position.set(...position);
     offset.set(x, y);
     spin.rotation.y = turn;
     controls.update();
+    controls.enableDamping = true;
   };
   if (view) {
     setView(view);

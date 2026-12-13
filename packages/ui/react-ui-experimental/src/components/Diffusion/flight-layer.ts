@@ -459,7 +459,8 @@ export const createFlightLayer = (parent: THREE.Object3D, renderer: THREE.WebGLR
       let quad = 0;
       for (let index = 0; index < count; index++) {
         const flight = flights[index];
-        flight.progress += (delta * speed) / Math.max(flight.leg.span, 1e-3);
+        // Forward only: a globe turning the other way (negative rotation) must not fly aircraft back past take-off.
+        flight.progress += (delta * Math.abs(speed)) / Math.max(flight.leg.span, 1e-3);
         // The trail's length as a share of the leg, so it covers the same ground on every route.
         let reach = TRAIL_ARC / Math.max(flight.leg.span, 1e-3);
         if (flight.progress >= 1 + reach) {

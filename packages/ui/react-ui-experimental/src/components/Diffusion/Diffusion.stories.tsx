@@ -38,7 +38,6 @@ const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, o
     texture: null,
     settled: false,
   });
-  const current = useRef<THREE.Texture | null>(null);
   useEffect(() => {
     if (!enabled) {
       return;
@@ -50,8 +49,6 @@ const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, o
           result.dispose();
           return;
         }
-        current.current?.dispose();
-        current.current = result;
         setState({ texture: result, settled: true });
         onLoad?.();
       },
@@ -66,11 +63,20 @@ const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, o
       cancelled = true;
     };
   }, [enabled, attempt]);
-  // Disposed when the story changes or unmounts, not on a reload, whose result replaces it as it lands.
+  // A replaced texture is disposed here rather than as its successor loads: child effects run first, so by now the
+  // scene has switched to the new one and will not bind (and re-upload) the old one again.
+  const shown = useRef<THREE.Texture | null>(null);
+  useEffect(() => {
+    const replaced = shown.current;
+    shown.current = state.texture;
+    if (replaced && replaced !== state.texture) {
+      replaced.dispose();
+    }
+  }, [state.texture]);
   useEffect(
     () => () => {
-      current.current?.dispose();
-      current.current = null;
+      shown.current?.dispose();
+      shown.current = null;
     },
     [enabled],
   );
@@ -93,20 +99,31 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   const lightsMap = useEarthTexture(earth, loadLightsMap);
 
   const [elevation, setElevation] = useState<ElevationMap | null>(null);
+  // Settled on failure too, so a missing height map shows the globe flat rather than hiding it.
+  const [elevationSettled, setElevationSettled] = useState(false);
   useEffect(() => {
     if (!earth) {
       return;
     }
     let map: ElevationMap | undefined;
     let cancelled = false;
-    void loadElevationMap().then((loaded) => {
-      if (cancelled) {
-        loaded.texture.dispose();
-        return;
-      }
-      map = loaded;
-      setElevation(loaded);
-    });
+    loadElevationMap().then(
+      (loaded) => {
+        if (cancelled) {
+          loaded.texture.dispose();
+          return;
+        }
+        map = loaded;
+        setElevation(loaded);
+        setElevationSettled(true);
+      },
+      (error) => {
+        if (!cancelled) {
+          log.warn('elevation failed to load', { error });
+          setElevationSettled(true);
+        }
+      },
+    );
     return () => {
       cancelled = true;
       map?.texture.dispose();
@@ -228,7 +245,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       onScene={(value) => {
         scene.current = value;
       }}
-      loading={earth && !(mask.settled && imagery.settled && elevation && cloudMap.settled && lightsMap.settled)}
+      loading={earth && !(mask.settled && imagery.settled && elevationSettled && cloudMap.settled && lightsMap.settled)}
     />
   );
 };
