@@ -234,28 +234,47 @@ const DefaultStory = ({
   }));
 
   const zone = zoneOf(values.location);
-  // The exact instant `now` was pressed, so pressing it again within the same minute still restarts the clock.
-  const [pressed, setPressed] = useState<{ time: number; date: string; clock: string; zone: string }>();
-  setNow.current = () => {
-    const time = Date.now();
-    const now = formatZoned(time, zone);
-    set({ date: now.date, clock: now.clock });
-    setPressed({ time, zone, ...now });
+  // An exact instant shown in the Date and Time fields, used as `time` while they still read it: pressing `now` twice
+  // in one minute still restarts the clock, and a change of location keeps the moment to the millisecond.
+  const [anchor, setAnchor] = useState<{ time: number; date: string; clock: string; zone: string }>();
+  const anchorAt = (time: number) => {
+    const fields = formatZoned(time, zone);
+    set({ date: fields.date, clock: fields.clock });
+    setAnchor({ time, zone, ...fields });
   };
+  setNow.current = () => anchorAt(Date.now());
+
+  // A change of location re-reads the moment the scene has reached in the new zone, rather than reading the old wall
+  // time there, which would restart the clock hours away and snap the globe round under the camera.
+  const shownZone = useRef(zone);
+  useEffect(() => {
+    if (zone === shownZone.current) {
+      return;
+    }
+    shownZone.current = zone;
+    const current = scene.current?.getTime();
+    if (current !== undefined && Number.isFinite(current)) {
+      anchorAt(current);
+    }
+  }, [zone]);
 
   // A date or time that does not parse while being typed keeps the last one that did.
   const lastTime = useRef(defaults.time);
   const time = useMemo(() => {
-    if (pressed && pressed.zone === zone && pressed.date === values.date && pressed.clock === values.clock) {
-      lastTime.current = pressed.time;
-      return pressed.time;
+    if (anchor && anchor.zone === zone && anchor.date === values.date && anchor.clock === values.clock) {
+      lastTime.current = anchor.time;
+      return anchor.time;
+    }
+    // Until the effect above re-anchors a new location, the moment is held.
+    if (zone !== shownZone.current) {
+      return lastTime.current;
     }
     const parsed = zonedTime(values.date, values.clock, zone);
     if (Number.isFinite(parsed)) {
       lastTime.current = parsed;
     }
     return lastTime.current;
-  }, [values.date, values.clock, zone, pressed]);
+  }, [values.date, values.clock, zone, anchor]);
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
   useEffect(() => set(diffusionPatterns[toPattern(values.pattern)]), [values.pattern]);

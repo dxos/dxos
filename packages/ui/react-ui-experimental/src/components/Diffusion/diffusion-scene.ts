@@ -101,6 +101,8 @@ export type DiffusionScene = {
   reset(): void;
   /** The current camera placement, to pass back as a starting `view`. */
   getView(): DiffusionView;
+  /** The moment the scene's clock has reached, in ms since the Unix epoch (NaN before the first frame). */
+  getTime(): number;
   setView(view: DiffusionView): void;
   /**
    * Confines growth to where the equirectangular `mask`'s red channel is set (e.g. land on an Earth map);
@@ -928,6 +930,7 @@ export const createDiffusionScene = (
       return { position: [x, y, z], offset: [round(offset.x), round(offset.y)] };
     },
     setView,
+    getTime: () => clock,
 
     reset: () => {
       seed.dispose();
