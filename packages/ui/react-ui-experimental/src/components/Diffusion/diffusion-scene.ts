@@ -143,8 +143,9 @@ const BRUSH_RADIUS = 0.035;
 /** An airliner's 900 km/h over a globe of Earth's 6371 km radius, in radians per second. */
 const AIRLINER_SPEED = 900 / 3600 / 6371;
 
-/** Duration of the camera's pan to a new `location`, in seconds. */
+/** Duration of the camera's pan to a new `location`: a base in seconds plus seconds per radian of arc, so long pans are not rushed. */
 const PAN_SECONDS = 1.5;
+const PAN_SECONDS_PER_RADIAN = 0.8;
 
 /** How far the visible sun sits from the globe, inside the camera's far plane. */
 const SUN_DISTANCE = 60;
@@ -709,7 +710,7 @@ export const createDiffusionScene = (
   let pinned = false;
   let pinnedSpin = 0;
   /** A camera pan under way, between directions in the globe's own frame. */
-  let pan: { from: THREE.Vector3; to: THREE.Vector3; elapsed: number } | undefined;
+  let pan: { from: THREE.Vector3; to: THREE.Vector3; elapsed: number; duration: number } | undefined;
   const setView = ({ position, offset: [x, y] = [0, 0] }: DiffusionView) => {
     placed = true;
     pan = undefined;
@@ -844,14 +845,16 @@ export const createDiffusionScene = (
       if (location && ((locationAt !== undefined && locationKey !== locationAt) || (pin && !pinned))) {
         // The pan runs in the globe's own frame, so it lands on the place however far the globe turns meanwhile.
         const from = camera.position.clone().normalize().applyQuaternion(spinRotation.clone().invert());
-        pan = { from, to: globeDirection(...location), elapsed: 0 };
+        const to = globeDirection(...location);
+        pan = { from, to, elapsed: 0, duration: PAN_SECONDS + from.angleTo(to) * PAN_SECONDS_PER_RADIAN };
       }
       locationAt = locationKey;
       pinned = pin;
       if (pan) {
         pan.elapsed += delta;
-        const progress = Math.min(pan.elapsed / PAN_SECONDS, 1);
-        const eased = progress * progress * (3 - 2 * progress);
+        const progress = Math.min(pan.elapsed / pan.duration, 1);
+        // Smootherstep: zero speed and zero acceleration at both ends, so the pan eases in and settles gently.
+        const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
         const turn = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(pan.from, pan.to), eased);
         const direction = pan.from.clone().applyQuaternion(turn).applyQuaternion(spinRotation);
         camera.position.copy(direction.multiplyScalar(camera.position.length()));
