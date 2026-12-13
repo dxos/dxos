@@ -370,7 +370,8 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.enablePan = false;
+  // Shift-drag (or a two-finger drag) pans, moving the globe off center.
+  controls.enablePan = true;
   controls.minDistance = 1.4;
   controls.maxDistance = 12;
   controls.rotateSpeed = 0.6;

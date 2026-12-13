@@ -26,7 +26,7 @@ export type DiffusionProps = Util.ThemedClassName<{
 
 /**
  * A globe whose surface grows a Gray-Scott reaction-diffusion pattern. Drag to orbit, scroll or pinch to zoom,
- * and shift-drag across the surface to drop catalyst.
+ * shift-drag to move the globe, and alt-drag across the surface to drop catalyst.
  */
 export const Diffusion = ({
   classNames,
@@ -69,10 +69,10 @@ export const Diffusion = ({
   const pointer = useRef(new THREE.Vector2());
   // Runs in the capture phase, before the orbit controls' own listener on the canvas sees the press.
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    sceneRef.current?.setOrbit(!event.shiftKey);
+    sceneRef.current?.setOrbit(!event.altKey);
   }, []);
   const handlePaint = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.buttons === 0 || !event.shiftKey) {
+    if (event.buttons === 0 || !event.altKey) {
       return;
     }
     const bounds = event.currentTarget.getBoundingClientRect();
