@@ -27,12 +27,16 @@ export type DiffusionOptions = {
   pattern: string;
   /** Colour outside the mask, where nothing grows. */
   ocean: string;
+  /** Colour of the highest land, blended in from `base` with elevation (no effect without an elevation map). */
+  peak: string;
   /** Colour of the atmosphere's rim and of the fog. */
   glow: string;
   /** Density of the atmospheric fog, thickest toward the limb (0 for none). */
   fog: number;
   /** Height of the relief the elevation map raises on land (0 for flat). */
   terrain: number;
+  /** Fractal detail added to the relief below the elevation map's resolution, on high and steep land (0 for none). */
+  detail: number;
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
@@ -94,7 +98,13 @@ const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
 
 /** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
-const TERRAIN_SCALE = 16;
+const TERRAIN_SCALE = 32;
+
+/** Lowest frequency of the fractal detail, in cycles per globe radius: about the elevation map's own texel. */
+const DETAIL_FREQUENCY = 500;
+/** Step, in radians, over which the detail's slope is measured: below its finest octave's wavelength. */
+const DETAIL_STEP = 0.0002;
+const DETAIL_GAIN = 2;
 
 /** Altitude over which air thins by a factor of e, in globe radii (Earth's is about 0.0013; thickened to read). */
 const ATMOSPHERE_SCALE_HEIGHT = 0.012;
@@ -166,6 +176,9 @@ const globeVertex = /* glsl */ `
   varying vec3 vEast;
   varying vec3 vNorth;
   varying vec3 vViewPosition;
+  varying vec3 vObjectUp;
+  varying vec3 vObjectEast;
+  varying vec3 vObjectNorth;
   void main() {
     vUv = uv;
     // The sphere's local east/north frame, in view space, along which the pattern's slope tilts the normal.
@@ -174,6 +187,9 @@ const globeVertex = /* glsl */ `
     vUp = normalMatrix * up;
     vEast = normalMatrix * east;
     vNorth = normalMatrix * cross(up, east);
+    vObjectUp = up;
+    vObjectEast = east;
+    vObjectNorth = cross(up, east);
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
     vViewPosition = viewPosition.xyz;
     gl_Position = projectionMatrix * viewPosition;
@@ -191,10 +207,15 @@ const globeFragment = /* glsl */ `
   uniform vec3 baseColor;
   uniform vec3 patternColor;
   uniform vec3 oceanColor;
+  uniform vec3 peakColor;
   uniform sampler2D mask;
   uniform sampler2D elevationMap;
   uniform vec2 elevationTexel;
   uniform float terrain;
+  uniform float detail;
+  varying vec3 vObjectUp;
+  varying vec3 vObjectEast;
+  varying vec3 vObjectNorth;
   varying vec2 vUv;
   varying vec3 vUp;
   varying vec3 vEast;
@@ -207,6 +228,36 @@ const globeFragment = /* glsl */ `
 
   float elevation(vec2 uv) {
     return texture2D(elevationMap, uv).r;
+  }
+
+  float hash(vec3 point) {
+    point = fract(point * 0.3183099 + 0.1);
+    point *= 17.0;
+    return fract(point.x * point.y * point.z * (point.x + point.y + point.z));
+  }
+
+  float valueNoise(vec3 point) {
+    vec3 cell = floor(point);
+    vec3 offset = fract(point);
+    offset = offset * offset * (3.0 - 2.0 * offset);
+    return mix(
+      mix(mix(hash(cell), hash(cell + vec3(1, 0, 0)), offset.x),
+          mix(hash(cell + vec3(0, 1, 0)), hash(cell + vec3(1, 1, 0)), offset.x), offset.y),
+      mix(mix(hash(cell + vec3(0, 0, 1)), hash(cell + vec3(1, 0, 1)), offset.x),
+          mix(hash(cell + vec3(0, 1, 1)), hash(cell + vec3(1, 1, 1)), offset.x), offset.y),
+      offset.z);
+  }
+
+  // Ridged fractal noise: creased crests like eroded ranges, finer than the elevation map can hold.
+  float ridges(vec3 point) {
+    float sum = 0.0;
+    float amplitude = 0.5;
+    for (int octave = 0; octave < 5; octave++) {
+      sum += amplitude * (1.0 - abs(2.0 * valueNoise(point) - 1.0));
+      point = point * 2.07 + 13.1;
+      amplitude *= 0.5;
+    }
+    return sum;
   }
 
   void main() {
@@ -224,13 +275,29 @@ const globeFragment = /* glsl */ `
     slopeEast = relief * slopeEast + lift * riseEast;
     slopeNorth = relief * slopeNorth + lift * riseNorth;
 
+    // Detail below the map's resolution, measured on the sphere so it has no seam: strongest where the land is high
+    // and already steep, so ranges gain ridges while plains stay flat.
+    if (detail > 0.0 && land > 0.0) {
+      float roughness = elevation(vUv) * 1.5 + length(vec2(riseEast, riseNorth)) * 40.0;
+      float strength = detail * terrain * land * clamp(roughness, 0.0, 1.5);
+      vec3 base = normalize(vObjectUp);
+      float step = ${DETAIL_STEP.toFixed(5)};
+      float here = ridges(base * ${DETAIL_FREQUENCY.toFixed(1)});
+      float east = ridges(normalize(base + normalize(vObjectEast) * step) * ${DETAIL_FREQUENCY.toFixed(1)});
+      float north = ridges(normalize(base + normalize(vObjectNorth) * step) * ${DETAIL_FREQUENCY.toFixed(1)});
+      slopeEast += strength * (east - here) * ${DETAIL_GAIN.toFixed(1)};
+      slopeNorth += strength * (north - here) * ${DETAIL_GAIN.toFixed(1)};
+    }
+
     vec3 normal = normalize(normalize(vUp) - (slopeEast * normalize(vEast) + slopeNorth * normalize(vNorth)));
 
     vec3 light = normalize(lightDirection);
     vec3 viewDirection = normalize(-vViewPosition);
     float diffuse = max(dot(normal, light), 0.0);
 
-    vec3 albedo = mix(oceanColor, mix(baseColor, patternColor, h), land);
+    // Hypsometric tint: lowlands keep the base colour, high ground (and the ice sheets) shades toward the peak colour.
+    vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
+    vec3 albedo = mix(oceanColor, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
 
     // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
@@ -391,10 +458,12 @@ export const createDiffusionScene = (
     baseColor: { value: new THREE.Color() },
     patternColor: { value: new THREE.Color() },
     oceanColor: { value: new THREE.Color() },
+    peakColor: { value: new THREE.Color() },
     mask: { value: unmasked as THREE.Texture },
     elevationMap: { value: flat as THREE.Texture },
     elevationTexel: { value: new THREE.Vector2(1, 1) },
     terrain: { value: 0 },
+    detail: { value: 0 },
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
   const globeMaterial = new THREE.ShaderMaterial({
@@ -460,12 +529,14 @@ export const createDiffusionScene = (
         base,
         pattern,
         ocean,
+        peak,
         glow,
         fog,
         satellites,
         satelliteColor,
         satelliteSpeed,
         terrain,
+        detail,
       },
     ) => {
       satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
@@ -487,10 +558,12 @@ export const createDiffusionScene = (
       globeUniforms.state.value = read.texture;
       globeUniforms.relief.value = relief;
       globeUniforms.terrain.value = terrain;
+      globeUniforms.detail.value = detail;
       globeUniforms.growth.value = grow ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
       globeUniforms.oceanColor.value.set(ocean);
+      globeUniforms.peakColor.value.set(peak);
       atmosphereUniforms.glowColor.value.set(glow);
       atmosphereUniforms.density.value = 1 + fog * 8;
       globeUniforms.fog.value = fog;

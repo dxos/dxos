@@ -93,11 +93,11 @@ const gaussianBlur = (values: Float32Array, width: number, height: number, sigma
 };
 
 /**
- * Loads Earth's land elevation (NASA Blue Marble, GEBCO 2008 topography, public domain), downscaled to 2048×1024
+ * Loads Earth's land elevation (NASA Blue Marble, GEBCO 2008 topography, public domain), downscaled to 4096×2048
  * and laid out like the land mask. It is lightly blurred (`sigma` texels) in floating point and kept at half-float
  * precision, so the map's 8-bit heights and JPEG blocks do not shade as terraces and speckle once lit as relief.
  */
-export const loadElevationMap = async (sigma = 1.2): Promise<ElevationMap> => {
+export const loadElevationMap = async (sigma = 0.6): Promise<ElevationMap> => {
   const image = await new THREE.ImageLoader().loadAsync(elevationUrl);
   const { width, height } = image;
   const { context } = createCanvas(width, height);

@@ -24,10 +24,12 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   base: '#0a1630',
   pattern: '#f2c46d',
   ocean: '#0a1630',
+  peak: '#f2e6d8',
   glow: '#3b82f6',
   fog: 0.35,
   satellites: 0,
   satelliteColor: '#ffffff',
   satelliteSpeed: 0.025,
   terrain: 0,
+  detail: 0,
 };
