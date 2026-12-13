@@ -12,7 +12,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
 import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask } from './land-mask.ts';
+import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask, loadLightsMap } from './land-mask.ts';
 import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
@@ -28,6 +28,32 @@ type StoryProps = DiffusionProps & {
   defaults?: Partial<DiffusionOptions>;
 };
 
+/** Loads one of the Earth story's textures while `enabled`, and disposes of it when the story changes or unmounts. */
+const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, onLoad?: () => void) => {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let loaded: THREE.Texture | undefined;
+    let cancelled = false;
+    void load().then((result) => {
+      if (cancelled) {
+        result.dispose();
+        return;
+      }
+      loaded = result;
+      setTexture(result);
+      onLoad?.();
+    });
+    return () => {
+      cancelled = true;
+      loaded?.dispose();
+    };
+  }, [enabled]);
+  return texture;
+};
+
 /** Grid height at ridge detail 1; each step of detail narrows the ridges by that factor. */
 const RIDGE_GRID = 256;
 
@@ -36,69 +62,10 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   const folder = earth ? 'Earth' : 'Diffusion';
   const defaults = { ...defaultDiffusionOptions, ...overrides };
   const [generation, setGeneration] = useState(0);
-  const [mask, setMask] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    if (!earth) {
-      return;
-    }
-    let texture: THREE.Texture | undefined;
-    let cancelled = false;
-    void loadLandMask().then((loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      texture = loaded;
-      setMask(loaded);
-      setGeneration((value) => value + 1);
-    });
-    return () => {
-      cancelled = true;
-      texture?.dispose();
-    };
-  }, [earth]);
-
-  const [cloudMap, setCloudMap] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    if (!earth) {
-      return;
-    }
-    let texture: THREE.Texture | undefined;
-    let cancelled = false;
-    void loadCloudMap().then((loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      texture = loaded;
-      setCloudMap(loaded);
-    });
-    return () => {
-      cancelled = true;
-      texture?.dispose();
-    };
-  }, [earth]);
-
-  const [imagery, setImagery] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    if (!earth) {
-      return;
-    }
-    let texture: THREE.Texture | undefined;
-    let cancelled = false;
-    void loadImagery().then((loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      texture = loaded;
-      setImagery(loaded);
-    });
-    return () => {
-      cancelled = true;
-      texture?.dispose();
-    };
-  }, [earth]);
+  const mask = useEarthTexture(earth, loadLandMask, () => setGeneration((value) => value + 1));
+  const imagery = useEarthTexture(earth, loadImagery);
+  const cloudMap = useEarthTexture(earth, loadCloudMap);
+  const lightsMap = useEarthTexture(earth, loadLightsMap);
 
   const [elevation, setElevation] = useState<ElevationMap | null>(null);
   useEffect(() => {
@@ -153,6 +120,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       step: 0.01,
       render: () => earth,
     },
+    lights: { label: 'Night lights', value: defaults.lights, min: 0, max: 3, step: 0.05, render: () => earth },
+    lightsColor: { label: 'Lights color', value: defaults.lightsColor, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
     satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
@@ -197,6 +166,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       detail: values.detail,
       clouds: values.clouds,
       cloudOpacity: values.cloudOpacity,
+      lights: values.lights,
+      lightsColor: values.lightsColor,
     }),
     [values, defaults.grow],
   );
@@ -212,6 +183,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       elevation={elevation}
       imagery={imagery}
       cloudMap={cloudMap}
+      lightsMap={lightsMap}
     />
   );
 };
@@ -266,6 +238,7 @@ export const Earth: Story = {
       terrain: 0.5,
       detail: 0.6,
       clouds: 0.5,
+      lights: 1,
     },
     // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
     view: {

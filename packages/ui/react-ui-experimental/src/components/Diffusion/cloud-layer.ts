@@ -201,7 +201,7 @@ const cloudFragment = /* glsl */ `
     float above = cloudDensity(normalize(up + cloudSun * 0.006), footprint);
     float shade = clamp(1.0 - 0.55 * max(above - density * 0.6, 0.0), 0.45, 1.0);
     vec3 lit = mix(vec3(0.62, 0.68, 0.78), vec3(1.0, 0.99, 0.96), shade);
-    gl_FragColor = vec4(lit * (0.02 + 0.98 * sunlight), density * cloudOpacity);
+    gl_FragColor = vec4(lit * (0.003 + 0.997 * sunlight), density * cloudOpacity);
     #include <colorspace_fragment>
   }
 `;

@@ -12,6 +12,7 @@ import { type CountriesResolution, loadTopology } from '@dxos/react-ui-geo/data'
 import cloudsUrl from './assets/earth-clouds.jpg?url';
 import imageryUrl from './assets/earth-color.jpg?url';
 import elevationUrl from './assets/earth-elevation.jpg?url';
+import lightsUrl from './assets/earth-lights.jpg?url';
 import { type ElevationMap } from './diffusion-scene.ts';
 
 /**
@@ -142,5 +143,15 @@ export const loadCloudMap = async (): Promise<THREE.Texture> => {
   // Read as data, not colour: the shader takes the grey level as cloud density.
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
+  return texture;
+};
+
+/** NASA Black Marble 2016 (Suomi NPP VIIRS): city lights at night, equirectangular, on black. */
+export const loadLightsMap = async (): Promise<THREE.Texture> => {
+  const texture = await new THREE.TextureLoader().loadAsync(lightsUrl);
+  // Decoded as sRGB, so faint towns stay faint and city cores carry the brightness, as they do in radiance.
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
   return texture;
 };

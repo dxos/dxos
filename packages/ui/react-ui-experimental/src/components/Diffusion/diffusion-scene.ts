@@ -46,6 +46,9 @@ export type DiffusionOptions = {
   clouds: number;
   /** Opacity of the clouds and depth of their shadows, from 0 to 1. */
   cloudOpacity: number;
+  /** Brightness of the city lights on the night side (0 for none; needs a lights map). */
+  lights: number;
+  lightsColor: string;
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
@@ -91,6 +94,8 @@ export type DiffusionScene = {
   setImagery(imagery: THREE.Texture | null): void;
   /** Equirectangular cloud image drawn as the cloud deck in place of procedural clouds. */
   setCloudMap(map: THREE.Texture | null): void;
+  /** Equirectangular night-lights image (brighter is brighter at night), shown on the night side. */
+  setLightsMap(map: THREE.Texture | null): void;
   /** Lights land as relief over `elevation`; `null` leaves it flat. */
   setElevation(elevation: ElevationMap | null): void;
   dispose(): void;
@@ -246,6 +251,9 @@ const globeFragment = /* glsl */ `
   uniform vec2 elevationTexel;
   uniform float terrain;
   uniform float detail;
+  uniform sampler2D lightsMap;
+  uniform float lights;
+  uniform vec3 lightsColor;
   varying vec3 vObjectUp;
   varying vec3 vObjectEast;
   varying vec3 vObjectNorth;
@@ -397,6 +405,18 @@ const globeFragment = /* glsl */ `
     vec3 sea = oceanColor * (1.0 + fractal(base * 1.0 + 21.7, footprint, 0.0, ${OCEAN_FREQUENCY.toFixed(1)}) * ${OCEAN_TEXTURE.toFixed(2)});
     vec3 albedo = mix(sea, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
+
+    // City lights glow only where the sun has set, dimmed where cloud lies over them.
+    if (lights > 0.0) {
+      float night = 1.0 - smoothstep(-0.12, 0.06, dot(normalize(vUp), light));
+      float city = textureGrad(lightsMap, vUv, uvDx, uvDy).r;
+      if (detail > 0.0) {
+        // Breaks the map's 10 km glow into clusters of lights as the camera closes in.
+        city *= clamp(1.0 + fractal(base + 31.0, footprint, 0.0, 1500.0) * 2.5 * detail, 0.0, 2.0);
+      }
+      float veil = cloudCover > 0.0 ? cloudDensity(base, footprint) * cloudOpacity : 0.0;
+      color += lightsColor * city * night * lights * (1.0 - 0.85 * veil) * 1.6;
+    }
 
     // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
     vec3 surfaceNormal = normalize(vUp);
@@ -601,6 +621,9 @@ export const createDiffusionScene = (
     elevationTexel: { value: new THREE.Vector2(1, 1) },
     terrain: { value: 0 },
     detail: { value: 0 },
+    lightsMap: { value: flat as THREE.Texture },
+    lights: { value: 0 },
+    lightsColor: { value: new THREE.Color() },
     ...cloudLayer.uniforms,
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
@@ -682,6 +705,8 @@ export const createDiffusionScene = (
         detail,
         clouds,
         cloudOpacity,
+        lights,
+        lightsColor,
       },
     ) => {
       satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
@@ -708,6 +733,8 @@ export const createDiffusionScene = (
       globeUniforms.relief.value = relief;
       globeUniforms.terrain.value = terrain;
       globeUniforms.detail.value = detail;
+      globeUniforms.lights.value = globeUniforms.lightsMap.value === flat ? 0 : lights;
+      globeUniforms.lightsColor.value.set(lightsColor);
       globeUniforms.growth.value = simulates ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
@@ -748,6 +775,10 @@ export const createDiffusionScene = (
     setMask: (mask) => {
       simUniforms.mask.value = mask ?? unmasked;
       globeUniforms.mask.value = mask ?? unmasked;
+    },
+
+    setLightsMap: (map) => {
+      globeUniforms.lightsMap.value = map ?? flat;
     },
 
     setCloudMap: (map) => {
