@@ -20,22 +20,29 @@ export type DiffusionProps = Util.ThemedClassName<{
   size?: number;
   /** Clears and reseeds the surface whenever it changes. */
   generation?: number;
+  /** Equirectangular texture whose red channel marks where the pattern may grow (e.g. land). */
+  mask?: THREE.Texture | null;
 }>;
 
-/** A globe whose surface grows a Gray-Scott reaction-diffusion pattern; drag across it to drop catalyst. */
+/**
+ * A globe whose surface grows a Gray-Scott reaction-diffusion pattern. Drag to orbit, scroll or pinch to zoom,
+ * and shift-drag across the surface to drop catalyst.
+ */
 export const Diffusion = ({
   classNames,
   active = true,
   options = defaultDiffusionOptions,
   size = 256,
   generation = 0,
+  mask = null,
 }: DiffusionProps) => {
-  const props = useRef({ options });
-  props.current = { options };
+  const props = useRef({ options, mask });
+  props.current = { options, mask };
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
     (context) => {
       const diffusion = createDiffusionScene(context, size);
+      diffusion.setMask(props.current.mask);
       sceneRef.current = diffusion;
       return {
         update: (delta) => diffusion.update(delta, props.current.options),
@@ -50,14 +57,22 @@ export const Diffusion = ({
   );
 
   useEffect(() => {
+    sceneRef.current?.setMask(mask);
+  }, [mask]);
+
+  useEffect(() => {
     if (generation > 0) {
       sceneRef.current?.reset();
     }
   }, [generation]);
 
   const pointer = useRef(new THREE.Vector2());
+  // Runs in the capture phase, before the orbit controls' own listener on the canvas sees the press.
+  const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    sceneRef.current?.setOrbit(!event.shiftKey);
+  }, []);
   const handlePaint = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.buttons === 0) {
+    if (event.buttons === 0 || !event.shiftKey) {
       return;
     }
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -67,16 +82,20 @@ export const Diffusion = ({
     );
     sceneRef.current?.paint(pointer.current);
   }, []);
-  const handleRelease = useCallback(() => sceneRef.current?.release(), []);
+  const handleRelease = useCallback(() => {
+    sceneRef.current?.release();
+    sceneRef.current?.setOrbit(true);
+  }, []);
 
   return (
     <div
       ref={ref}
       className={mx(
-        'relative cursor-crosshair touch-none transition-opacity duration-1000 opacity-0',
+        'relative cursor-grab active:cursor-grabbing touch-none transition-opacity duration-1000 opacity-0',
         ready && 'opacity-100',
         classNames,
       )}
+      onPointerDownCapture={handlePointerDown}
       onPointerDown={handlePaint}
       onPointerMove={handlePaint}
       onPointerUp={handleRelease}

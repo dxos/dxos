@@ -5,13 +5,14 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { button, levaStore, useControls } from 'leva';
 import React, { useEffect, useMemo, useState } from 'react';
+import type * as THREE from 'three';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
+import { type DiffusionOptions } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-
-const FOLDER = 'Diffusion';
+import { loadLandMask } from './land-mask.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
 
@@ -20,31 +21,64 @@ const toPattern = (name: string): DiffusionPattern => patternNames.find((candida
 type StoryProps = DiffusionProps & {
   /** Starting Gray-Scott pattern. */
   pattern?: DiffusionPattern;
+  /** Masks the globe with an Earth map: land and ocean, with any pattern confined to land. */
+  earth?: boolean;
+  /** Starting colours and rates, over the defaults. */
+  defaults?: Partial<DiffusionOptions>;
 };
 
-const DefaultStory = ({ pattern = 'coral', ...props }: StoryProps) => {
+const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, ...props }: StoryProps) => {
+  // Each variant keeps its own leva folder, so one story's colours do not carry into another.
+  const folder = earth ? 'Earth' : 'Diffusion';
+  const defaults = { ...defaultDiffusionOptions, ...overrides };
   const [generation, setGeneration] = useState(0);
-  const [values, set] = useControls(FOLDER, () => ({
-    pattern: { label: 'Pattern', value: pattern, options: patternNames },
-    feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005 },
-    kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005 },
-    steps: { label: 'Steps / frame', value: defaultDiffusionOptions.steps, min: 1, max: 48, step: 1 },
-    rotation: { label: 'Rotation', value: defaultDiffusionOptions.rotation, min: 0, max: 1, step: 0.01 },
-    relief: { label: 'Relief', value: defaultDiffusionOptions.relief, min: 0, max: 20, step: 0.5 },
-    base: { label: 'Base', value: defaultDiffusionOptions.base },
-    color: { label: 'Pattern color', value: defaultDiffusionOptions.pattern },
-    glow: { label: 'Glow', value: defaultDiffusionOptions.glow },
-    reset: button(() => setGeneration((value) => value + 1)),
+  const [mask, setMask] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!earth) {
+      return;
+    }
+    let texture: THREE.Texture | undefined;
+    let cancelled = false;
+    void loadLandMask().then((loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      texture = loaded;
+      setMask(loaded);
+      setGeneration((value) => value + 1);
+    });
+    return () => {
+      cancelled = true;
+      texture?.dispose();
+    };
+  }, [earth]);
+
+  const grows = () => defaults.grow;
+  const [values, set] = useControls(folder, () => ({
+    pattern: { label: 'Pattern', value: pattern, options: patternNames, render: grows },
+    feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
+    kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005, render: grows },
+    steps: { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
+    rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 1, step: 0.01 },
+    relief: { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
+    base: { label: earth ? 'Land' : 'Base', value: defaults.base },
+    color: { label: 'Pattern color', value: defaults.pattern, render: grows },
+    ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
+    glow: { label: 'Glow', value: defaults.glow },
+    fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
+    reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
   }));
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
   useEffect(() => set(diffusionPatterns[toPattern(values.pattern)]), [values.pattern]);
 
   // Leva's store outlives a story, so each story writes its own starting pattern rather than inheriting the last one's.
-  useEffect(() => levaStore.setValueAtPath(`${FOLDER}.pattern`, pattern, false), [pattern]);
+  useEffect(() => levaStore.setValueAtPath(`${folder}.pattern`, pattern, false), [pattern]);
 
   const options = useMemo(
     () => ({
+      grow: defaults.grow,
       feed: values.feed,
       kill: values.kill,
       steps: values.steps,
@@ -52,12 +86,14 @@ const DefaultStory = ({ pattern = 'coral', ...props }: StoryProps) => {
       relief: values.relief,
       base: values.base,
       pattern: values.color,
+      ocean: values.ocean,
       glow: values.glow,
+      fog: values.fog,
     }),
-    [values],
+    [values, defaults.grow],
   );
 
-  return <Diffusion {...props} classNames='grow' options={options} generation={generation} />;
+  return <Diffusion {...props} classNames='grow' options={options} generation={generation} mask={mask} />;
 };
 
 const meta = {
@@ -85,5 +121,18 @@ export const Mitosis: Story = {
 export const Maze: Story = {
   args: {
     pattern: 'maze',
+  },
+};
+
+export const Earth: Story = {
+  args: {
+    earth: true,
+    defaults: {
+      grow: false,
+      rotation: 0.12,
+      base: '#5f7d45',
+      ocean: '#0b2545',
+      glow: '#60a5fa',
+    },
   },
 };

@@ -27554,6 +27554,9 @@ importers:
       '@dxos/react-ui-audio':
         specifier: workspace:*
         version: link:../react-ui-audio
+      '@dxos/react-ui-geo':
+        specifier: workspace:*
+        version: link:../react-ui-geo
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../ui-theme
@@ -27578,6 +27581,12 @@ importers:
       '@types/three':
         specifier: 'catalog:'
         version: 0.165.0
+      '@types/topojson-client':
+        specifier: 'catalog:'
+        version: 3.1.4
+      '@types/topojson-specification':
+        specifier: 'catalog:'
+        version: 1.0.5
       glslify:
         specifier: 'catalog:'
         version: 7.1.1
@@ -27596,6 +27605,9 @@ importers:
       react-resize-detector:
         specifier: 'catalog:'
         version: 11.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      topojson-client:
+        specifier: 'catalog:'
+        version: 3.1.0
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)

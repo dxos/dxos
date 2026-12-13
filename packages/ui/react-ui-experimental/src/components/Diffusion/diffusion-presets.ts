@@ -16,11 +16,14 @@ export const diffusionPatterns = {
 export type DiffusionPattern = keyof typeof diffusionPatterns;
 
 export const defaultDiffusionOptions: DiffusionOptions = {
+  grow: true,
   ...diffusionPatterns.coral,
   steps: 16,
   rotation: 0.08,
   relief: 6,
   base: '#0a1630',
   pattern: '#f2c46d',
+  ocean: '#0a1630',
   glow: '#3b82f6',
+  fog: 0.35,
 };

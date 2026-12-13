@@ -3,10 +3,13 @@
 //
 
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { type SceneContext } from '../../three/index.ts';
 
 export type DiffusionOptions = {
+  /** Runs the reaction-diffusion pattern; when false the globe shows only its base, ocean and mask. */
+  grow: boolean;
   /** Gray-Scott feed rate: how fast the substrate (u) is replenished. */
   feed: number;
   /** Gray-Scott kill rate: how fast the catalyst (v) decays. */
@@ -21,8 +24,12 @@ export type DiffusionOptions = {
   base: string;
   /** Colour where the catalyst has grown. */
   pattern: string;
-  /** Colour of the atmosphere's rim. */
+  /** Colour outside the mask, where nothing grows. */
+  ocean: string;
+  /** Colour of the atmosphere's rim and of the fog. */
   glow: string;
+  /** Density of the atmospheric fog, thickest toward the limb (0 for none). */
+  fog: number;
 };
 
 export type DiffusionScene = {
@@ -31,8 +38,15 @@ export type DiffusionScene = {
   paint(pointer: THREE.Vector2): void;
   /** Stops painting until the next `paint`. */
   release(): void;
+  /** Turns drag-to-orbit and wheel zoom on or off (off while painting). */
+  setOrbit(enabled: boolean): void;
   /** Clears the surface and scatters fresh seeds. */
   reset(): void;
+  /**
+   * Confines growth to where the equirectangular `mask`'s red channel is set (e.g. land on an Earth map);
+   * `null` lets the pattern cover the whole globe.
+   */
+  setMask(mask: THREE.Texture | null): void;
   dispose(): void;
 };
 
@@ -49,7 +63,8 @@ const TIME_STEP = 0.5;
  */
 const MAX_POLAR_WEIGHT = 3.5;
 
-const SEEDS = 32;
+/** Enough that a masked globe still gets several seeds on land. */
+const SEEDS = 64;
 const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
@@ -78,6 +93,7 @@ const simFragment = /* glsl */ `
   uniform float feed;
   uniform float kill;
   uniform vec4 brush;
+  uniform sampler2D mask;
   varying vec2 vUv;
   ${directionGlsl}
 
@@ -102,6 +118,12 @@ const simFragment = /* glsl */ `
     if (brush.w > 0.0 && dot(toDirection(vUv), brush.xyz) > cos(brush.w)) {
       u = 0.5;
       v = 0.25;
+    }
+
+    // Outside the mask the substrate is held full and the catalyst absent, so the pattern stops at the coast.
+    if (texture2D(mask, vUv).r < 0.5) {
+      u = 1.0;
+      v = 0.0;
     }
 
     gl_FragColor = vec4(clamp(u, 0.0, 1.0), clamp(v, 0.0, 1.0), 0.0, 1.0);
@@ -132,8 +154,14 @@ const globeFragment = /* glsl */ `
   uniform sampler2D state;
   uniform vec2 texel;
   uniform float relief;
+  uniform float growth;
+  uniform float fog;
+  uniform vec3 fogColor;
+  uniform vec3 lightDirection;
   uniform vec3 baseColor;
   uniform vec3 patternColor;
+  uniform vec3 oceanColor;
+  uniform sampler2D mask;
   varying vec2 vUv;
   varying vec3 vUp;
   varying vec3 vEast;
@@ -141,7 +169,7 @@ const globeFragment = /* glsl */ `
   varying vec3 vViewPosition;
 
   float height(vec2 uv) {
-    return smoothstep(0.08, 0.32, texture2D(state, uv).y);
+    return growth * smoothstep(0.08, 0.32, texture2D(state, uv).y);
   }
 
   void main() {
@@ -151,13 +179,22 @@ const globeFragment = /* glsl */ `
 
     vec3 normal = normalize(normalize(vUp) - relief * (slopeEast * normalize(vEast) + slopeNorth * normalize(vNorth)));
 
-    vec3 light = normalize(vec3(-0.6, 0.45, 0.75));
+    vec3 light = normalize(lightDirection);
     vec3 viewDirection = normalize(-vViewPosition);
+    float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
     float diffuse = max(dot(normal, light), 0.0);
-    float specular = pow(max(dot(reflect(-light, normal), viewDirection), 0.0), 40.0) * (1.0 - h) * 0.5;
+    float shine = mix(1.0, 0.0, land) + (1.0 - h) * land * 0.4;
+    float specular = pow(max(dot(reflect(-light, normal), viewDirection), 0.0), 60.0) * shine * 0.3;
 
-    vec3 albedo = mix(baseColor, patternColor, h);
+    vec3 albedo = mix(oceanColor, mix(baseColor, patternColor, h), land);
     vec3 color = albedo * (0.08 + 0.95 * diffuse) + specular;
+
+    // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
+    vec3 surfaceNormal = normalize(vUp);
+    float grazing = 1.0 - max(dot(surfaceNormal, viewDirection), 0.0);
+    float haze = clamp(fog * (0.15 + 0.85 * pow(grazing, 2.5)), 0.0, 1.0);
+    vec3 hazeColor = fogColor * (0.25 + 0.75 * max(dot(surfaceNormal, light), 0.0));
+    color = mix(color, hazeColor, haze);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
@@ -176,11 +213,16 @@ const atmosphereVertex = /* glsl */ `
 
 const atmosphereFragment = /* glsl */ `
   uniform vec3 glowColor;
+  uniform float strength;
+  uniform vec3 lightDirection;
   varying vec3 vNormal;
   varying vec3 vViewPosition;
   void main() {
     float facing = dot(normalize(vNormal), normalize(-vViewPosition));
     float rim = pow(clamp(1.0 + facing, 0.0, 1.0), 3.0);
+    // Air scatters light forward, so the limb facing the sun (behind the globe) glows brightest.
+    float sunward = max(dot(normalize(vNormal), normalize(lightDirection)), 0.0);
+    rim *= strength * (0.2 + 2.5 * sunward);
     gl_FragColor = vec4(glowColor * rim, rim);
     #include <colorspace_fragment>
   }
@@ -240,6 +282,8 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   let read = createTarget();
   let write = createTarget();
   let seed = createSeed(width, height);
+  const unmasked = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  unmasked.needsUpdate = true;
 
   const texel = new THREE.Vector2(1 / width, 1 / height);
   const simUniforms = {
@@ -248,6 +292,7 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
     feed: { value: 0 },
     kill: { value: 0 },
     brush: { value: new THREE.Vector4() },
+    mask: { value: unmasked as THREE.Texture },
   };
   const simMaterial = new THREE.ShaderMaterial({
     uniforms: simUniforms,
@@ -269,8 +314,14 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
     state: { value: read.texture as THREE.Texture },
     texel: { value: texel },
     relief: { value: 0 },
+    growth: { value: 1 },
+    fog: { value: 0 },
+    fogColor: { value: new THREE.Color() },
+    lightDirection: { value: new THREE.Vector3() },
     baseColor: { value: new THREE.Color() },
     patternColor: { value: new THREE.Color() },
+    oceanColor: { value: new THREE.Color() },
+    mask: { value: unmasked as THREE.Texture },
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
   const globeMaterial = new THREE.ShaderMaterial({
@@ -281,7 +332,11 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   const globe = new THREE.Mesh(globeGeometry, globeMaterial);
   spin.add(globe);
 
-  const atmosphereUniforms = { glowColor: { value: new THREE.Color() } };
+  const atmosphereUniforms = {
+    glowColor: { value: new THREE.Color() },
+    strength: { value: 1 },
+    lightDirection: { value: new THREE.Vector3() },
+  };
   const atmosphereGeometry = new THREE.SphereGeometry(1.12, 96, 48);
   const atmosphereMaterial = new THREE.ShaderMaterial({
     uniforms: atmosphereUniforms,
@@ -294,15 +349,31 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   });
   scene.add(new THREE.Mesh(atmosphereGeometry, atmosphereMaterial));
 
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.minDistance = 1.4;
+  controls.maxDistance = 12;
+  controls.rotateSpeed = 0.6;
+  controls.zoomSpeed = 0.8;
+
+  // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
+  // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
+  const sun = new THREE.Vector3(0.7, 0.4, -1).normalize();
+
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;
 
   return {
-    update: (delta, { feed, kill, steps, rotation, relief, base, pattern, glow }) => {
+    update: (delta, { grow, feed, kill, steps, rotation, relief, base, pattern, ocean, glow, fog }) => {
       spin.rotation.y += delta * rotation;
+      controls.update(delta);
+      camera.updateMatrixWorld();
+      globeUniforms.lightDirection.value.copy(sun).transformDirection(camera.matrixWorldInverse);
+      atmosphereUniforms.lightDirection.value.copy(globeUniforms.lightDirection.value);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
-      for (let step = 0; step < Math.round(steps); step++) {
+      for (let step = 0; step < (grow ? Math.round(steps) : 0); step++) {
         renderer.setRenderTarget(write);
         renderer.render(simScene, simCamera);
         [read, write] = [write, read];
@@ -312,9 +383,14 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
 
       globeUniforms.state.value = read.texture;
       globeUniforms.relief.value = relief;
+      globeUniforms.growth.value = grow ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
+      globeUniforms.oceanColor.value.set(ocean);
       atmosphereUniforms.glowColor.value.set(glow);
+      atmosphereUniforms.strength.value = 0.6 + fog;
+      globeUniforms.fog.value = fog;
+      globeUniforms.fogColor.value.set(glow);
     },
 
     paint: (pointer) => {
@@ -332,14 +408,25 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
       brush.w = 0;
     },
 
+    setOrbit: (enabled) => {
+      controls.enabled = enabled;
+    },
+
     reset: () => {
       seed.dispose();
       seed = createSeed(width, height);
       simUniforms.state.value = seed;
     },
 
+    setMask: (mask) => {
+      simUniforms.mask.value = mask ?? unmasked;
+      globeUniforms.mask.value = mask ?? unmasked;
+    },
+
     dispose: () => {
+      controls.dispose();
       scene.remove(tilt);
+      unmasked.dispose();
       read.dispose();
       write.dispose();
       seed.dispose();
