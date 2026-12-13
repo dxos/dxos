@@ -104,11 +104,18 @@ const AXIAL_TILT = 0.41;
 /** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
 const TERRAIN_SCALE = 32;
 
-/** Lowest frequency of the fractal detail, in cycles per globe radius: about the elevation map's own texel. */
+/** Lowest frequency of the fractal detail, in cycles per radian: about the maps' own texel. */
 const DETAIL_FREQUENCY = 500;
-/** Step, in radians, over which the detail's slope is measured: below its finest octave's wavelength. */
-const DETAIL_STEP = 0.0002;
-const DETAIL_GAIN = 2;
+/** Octaves of fractal detail; each fades in only once it spans a few pixels. */
+const DETAIL_OCTAVES = 6;
+/** Slope the fractal relief adds per unit of `detail` and `terrain`. */
+const DETAIL_GAIN = 0.1;
+/** Displacement of the map lookups, in texels of the 4096-wide imagery. */
+const DETAIL_WARP = 3;
+/** Perturbation of the land mask around its 0.5 shoreline. */
+const DETAIL_COAST = 0.6;
+/** Brightness variation the fractal detail gives the land colour. */
+const DETAIL_SHADE = 0.3;
 
 /** Altitude over which air thins by a factor of e, in globe radii (Earth's is about 0.0013; thickened to read). */
 const ATMOSPHERE_SCALE_HEIGHT = 0.012;
@@ -232,8 +239,42 @@ const globeFragment = /* glsl */ `
     return growth * smoothstep(0.08, 0.32, texture2D(state, uv).y);
   }
 
+  // Texture-space derivatives of vUv, taken once in uniform control flow so lookups inside branches can use them.
+  vec2 uvDx;
+  vec2 uvDy;
+
+  // Cubic B-spline weights along one axis.
+  vec4 cubicWeights(float fraction) {
+    vec4 distance = vec4(1.0, 2.0, 3.0, 4.0) - fraction;
+    vec4 cubed = distance * distance * distance;
+    float first = cubed.x;
+    float second = cubed.y - 4.0 * cubed.x;
+    float third = cubed.z - 4.0 * cubed.y + 6.0 * cubed.x;
+    return vec4(first, second, third, 6.0 - first - second - third) / 6.0;
+  }
+
+  // Bicubic B-spline lookup folded into four bilinear taps: smooth in value and slope across texels, where bilinear
+  // shades in visible square facets once magnified.
+  vec4 textureBicubic(sampler2D map, vec2 uv) {
+    vec2 size = vec2(textureSize(map, 0));
+    vec2 position = uv * size - 0.5;
+    vec2 fraction = fract(position);
+    position -= fraction;
+    vec4 weightsX = cubicWeights(fraction.x);
+    vec4 weightsY = cubicWeights(fraction.y);
+    vec4 sums = vec4(weightsX.xz + weightsX.yw, weightsY.xz + weightsY.yw);
+    vec4 offset = (position.xxyy + vec2(-0.5, 1.5).xyxy + vec4(weightsX.yw, weightsY.yw) / sums) / size.xxyy;
+    vec4 tap0 = textureGrad(map, offset.xz, uvDx, uvDy);
+    vec4 tap1 = textureGrad(map, offset.yz, uvDx, uvDy);
+    vec4 tap2 = textureGrad(map, offset.xw, uvDx, uvDy);
+    vec4 tap3 = textureGrad(map, offset.yw, uvDx, uvDy);
+    float blendX = sums.x / (sums.x + sums.y);
+    float blendY = sums.z / (sums.z + sums.w);
+    return mix(mix(tap3, tap2, blendX), mix(tap1, tap0, blendX), blendY);
+  }
+
   float elevation(vec2 uv) {
-    return texture2D(elevationMap, uv).r;
+    return textureBicubic(elevationMap, uv).r;
   }
 
   float hash(vec3 point) {
@@ -254,24 +295,49 @@ const globeFragment = /* glsl */ `
       offset.z);
   }
 
-  // Ridged fractal noise: creased crests like eroded ranges, finer than the elevation map can hold.
-  float ridges(vec3 point) {
+  // Fractal noise below the maps' resolution, measured on the sphere so it has no seam. Each octave fades in once its
+  // wavelength spans a few pixels (footprint is radians per pixel), so zooming in adds finer detail and zooming out
+  // drops it before it can alias. Ridged octaves crease like eroded ranges.
+  float fractal(vec3 direction, float footprint, float ridged) {
     float sum = 0.0;
     float amplitude = 0.5;
-    for (int octave = 0; octave < 5; octave++) {
-      sum += amplitude * (1.0 - abs(2.0 * valueNoise(point) - 1.0));
-      point = point * 2.07 + 13.1;
+    float frequency = ${DETAIL_FREQUENCY.toFixed(1)};
+    for (int octave = 0; octave < ${DETAIL_OCTAVES}; octave++) {
+      float fade = smoothstep(1.5, 4.0, 1.0 / (frequency * footprint));
+      float value = valueNoise(direction * frequency + float(octave) * 17.31);
+      value = mix(value, 1.0 - abs(2.0 * value - 1.0), ridged);
+      sum += amplitude * fade * (value - 0.5);
+      frequency *= 2.03;
       amplitude *= 0.5;
     }
     return sum;
   }
 
   void main() {
+    uvDx = dFdx(vUv);
+    uvDy = dFdy(vUv);
+    // vUv jumps from 1 to 0 at the antimeridian; without this the lookup there drops to the coarsest mip, a seam line.
+    uvDx.x -= floor(uvDx.x + 0.5);
+    uvDy.x -= floor(uvDy.x + 0.5);
+    float footprint = max(length(fwidth(vObjectUp)), 1e-7);
+
     float h = height(vUv);
     float slopeEast = height(vUv + vec2(texel.x, 0.0)) - height(vUv - vec2(texel.x, 0.0));
     float slopeNorth = height(vUv + vec2(0.0, texel.y)) - height(vUv - vec2(0.0, texel.y));
 
-    float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
+    vec3 base = normalize(vObjectUp);
+    vec2 warp = vec2(0.0);
+    float coast = 0.0;
+    if (detail > 0.0) {
+      // Bends the map lookups by about a texel, so texel edges and coastline steps turn into organic shapes.
+      warp = vec2(fractal(base + 3.7, footprint, 0.0), fractal(base - 5.3, footprint, 0.0)) * detail
+        * ${DETAIL_WARP.toFixed(1)} / vec2(4096.0, 2048.0);
+      coast = fractal(base + 9.1, footprint, 1.0) * detail * ${DETAIL_COAST.toFixed(2)};
+    }
+
+    float shore = textureBicubic(mask, vUv + warp).r + coast;
+    float shoreWidth = max(fwidth(shore), 0.02);
+    float land = smoothstep(0.5 - shoreWidth, 0.5 + shoreWidth, shore);
     // East-west texels narrow toward the poles, so the same step in height there is a steeper slope.
     float parallel = max(cos((vUv.y - 0.5) * 3.141592653589793), 0.2);
     vec2 span = elevationTexel;
@@ -281,18 +347,19 @@ const globeFragment = /* glsl */ `
     slopeEast = relief * slopeEast + lift * riseEast;
     slopeNorth = relief * slopeNorth + lift * riseNorth;
 
-    // Detail below the map's resolution, measured on the sphere so it has no seam: strongest where the land is high
-    // and already steep, so ranges gain ridges while plains stay flat.
+    // Relief below the elevation map's resolution: strongest where land is high and steep, so ranges gain ridges while
+    // plains keep only a faint grain. Measured over a fraction of a pixel, below the finest octave that is shown.
+    float grain = 0.0;
     if (detail > 0.0 && land > 0.0) {
-      float roughness = elevation(vUv) * 1.5 + length(vec2(riseEast, riseNorth)) * 40.0;
-      float strength = detail * terrain * land * clamp(roughness, 0.0, 1.5);
-      vec3 base = normalize(vObjectUp);
-      float step = ${DETAIL_STEP.toFixed(5)};
-      float here = ridges(base * ${DETAIL_FREQUENCY.toFixed(1)});
-      float east = ridges(normalize(base + normalize(vObjectEast) * step) * ${DETAIL_FREQUENCY.toFixed(1)});
-      float north = ridges(normalize(base + normalize(vObjectNorth) * step) * ${DETAIL_FREQUENCY.toFixed(1)});
-      slopeEast += strength * (east - here) * ${DETAIL_GAIN.toFixed(1)};
-      slopeNorth += strength * (north - here) * ${DETAIL_GAIN.toFixed(1)};
+      float roughness = clamp(0.15 + elevation(vUv) * 1.5 + length(vec2(riseEast, riseNorth)) * 40.0, 0.0, 1.5);
+      float strength = detail * terrain * land * roughness * ${DETAIL_GAIN.toFixed(2)};
+      float step = footprint * 0.5;
+      grain = fractal(base, footprint, 0.6);
+      float east = fractal(normalize(base + normalize(vObjectEast) * step), footprint, 0.6);
+      float north = fractal(normalize(base + normalize(vObjectNorth) * step), footprint, 0.6);
+      float scale = strength / (step * ${DETAIL_FREQUENCY.toFixed(1)});
+      slopeEast += (east - grain) * scale;
+      slopeNorth += (north - grain) * scale;
     }
 
     vec3 normal = normalize(normalize(vUp) - (slopeEast * normalize(vEast) + slopeNorth * normalize(vNorth)));
@@ -303,7 +370,8 @@ const globeFragment = /* glsl */ `
 
     // Hypsometric tint: lowlands keep the base colour, high ground (and the ice sheets) shades toward the peak colour.
     vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
-    landColor = mix(landColor, texture2D(imageryMap, vUv).rgb, imagery);
+    landColor = mix(landColor, textureBicubic(imageryMap, vUv + warp).rgb, imagery);
+    landColor *= 1.0 + grain * detail * ${DETAIL_SHADE.toFixed(2)};
     vec3 albedo = mix(oceanColor, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
 

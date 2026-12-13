@@ -72,11 +72,46 @@ const trailFragment = /* glsl */ `
   }
 `;
 const TRAIL_POINTS = 32;
+
+/** Share of satellites carrying a beacon. */
+const BEACON_SHARE = 0.3;
+const BEACON_COLOR = new THREE.Color('#c8261a');
+/** Diameter of a beacon's glow, in CSS pixels. */
+const BEACON_SIZE = 9;
+
+// A soft disc whose brightness pulses slowly: the glow of a navigation light seen from afar, not a hard point.
+const beaconVertex = /* glsl */ `
+  uniform float size;
+  uniform float lift;
+  attribute float intensity;
+  varying float vIntensity;
+  void main() {
+    vIntensity = intensity;
+    // Drawn just in front of the satellite, whose body would otherwise hide the glow's bright centre.
+    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+    viewPosition.xyz += normalize(-viewPosition.xyz) * lift;
+    gl_Position = projectionMatrix * viewPosition;
+    gl_PointSize = size;
+  }
+`;
+
+const beaconFragment = /* glsl */ `
+  uniform vec3 color;
+  varying float vIntensity;
+  void main() {
+    float radius = length(gl_PointCoord - 0.5) * 2.0;
+    float glow = exp(-radius * radius * 5.0) * (1.0 - smoothstep(0.6, 1.0, radius)) * 0.45;
+    gl_FragColor = vec4(color * glow * vIntensity, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
 /** Arc each trail covers behind its satellite, in radians. */
 const TRAIL_ARC = 0.55;
 
 type Orbit = {
   phase: number;
+  /** Blink period and offset in seconds, for satellites with a beacon. */
+  beacon?: { period: number; offset: number };
   /** Unit vectors spanning the orbit's plane, in the frame of the globe's (unspun) axis. */
   major: THREE.Vector3;
   minor: THREE.Vector3;
@@ -95,7 +130,9 @@ const createOrbits = (): Orbit[] => {
     const inclination = random() < 0.6 ? 0.93 + (random() - 0.5) * 0.2 : 1.7 + (random() - 0.5) * 0.1;
     const node = random() * Math.PI * 2;
     const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(inclination, node, 0, 'YXZ'));
+    const beacon = random() < BEACON_SHARE ? { period: 4 + random() * 3, offset: random() * 7 } : undefined;
     return {
+      beacon,
       phase: random() * Math.PI * 2,
       major: new THREE.Vector3(1, 0, 0).applyQuaternion(rotation),
       minor: new THREE.Vector3(0, 0, -1).applyQuaternion(rotation),
@@ -124,6 +161,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   const orbits = createOrbits();
   /** Angle travelled along every orbit so far. */
   let travelled = 0;
+  let clock = 0;
 
   const sphere = new THREE.SphereGeometry(SATELLITE_SIZE, 10, 8);
   const sphereMaterial = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.6 });
@@ -173,6 +211,34 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   lines.frustumCulled = false;
   parent.add(lines);
 
+  const beaconPositions = new Float32Array(MAX_SATELLITES * 3);
+  const beaconIntensities = new Float32Array(MAX_SATELLITES);
+  const beaconGeometry = new THREE.BufferGeometry();
+  beaconGeometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(beaconPositions, 3).setUsage(THREE.DynamicDrawUsage),
+  );
+  beaconGeometry.setAttribute(
+    'intensity',
+    new THREE.BufferAttribute(beaconIntensities, 1).setUsage(THREE.DynamicDrawUsage),
+  );
+  const beaconUniforms = {
+    color: { value: BEACON_COLOR },
+    size: { value: BEACON_SIZE },
+    lift: { value: SATELLITE_SIZE * 2 },
+  };
+  const beaconMaterial = new THREE.ShaderMaterial({
+    uniforms: beaconUniforms,
+    vertexShader: beaconVertex,
+    fragmentShader: beaconFragment,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  });
+  const beacons = new THREE.Points(beaconGeometry, beaconMaterial);
+  beacons.frustumCulled = false;
+  parent.add(beacons);
+
   const color = new THREE.Color();
   const eclipsed = new THREE.Color();
   const point = new THREE.Vector3();
@@ -187,6 +253,9 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   return {
     update: (delta, { count: requested, color: tint, speed }, sun) => {
       travelled += delta * speed;
+      clock += delta;
+      beaconUniforms.size.value = BEACON_SIZE * renderer.getPixelRatio();
+      let beaconCount = 0;
       const count = Math.max(0, Math.min(MAX_SATELLITES, Math.round(requested)));
       color.set(tint);
       trailUniforms.color.value.copy(color);
@@ -203,6 +272,13 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
         place(point, orbit, angle);
         bodies.setMatrixAt(index, matrix.makeTranslation(point));
         bodies.setColorAt(index, inShadow(point, sun) ? eclipsed : color);
+        if (orbit.beacon) {
+          // Brief soft flash once a period, so the light reads as a blink rather than a steady glow.
+          const cycle = ((clock + orbit.beacon.offset) / orbit.beacon.period) % 1;
+          point.toArray(beaconPositions, beaconCount * 3);
+          beaconIntensities[beaconCount] = Math.pow(Math.max(0, Math.sin(cycle * Math.PI * 2)), 3);
+          beaconCount++;
+        }
 
         for (let step = 0; step < segments; step++) {
           place(start, orbit, angle - (step / segments) * TRAIL_ARC);
@@ -223,13 +299,18 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
         bodies.instanceColor.needsUpdate = true;
       }
       trails.setDrawRange(0, quad * 6);
+      beaconGeometry.setDrawRange(0, beaconCount);
+      beaconGeometry.attributes.position.needsUpdate = true;
+      beaconGeometry.attributes.intensity.needsUpdate = true;
       trails.attributes.position.needsUpdate = true;
       trails.attributes.other.needsUpdate = true;
       trails.attributes.fade.needsUpdate = true;
     },
 
     dispose: () => {
-      parent.remove(bodies, lines);
+      parent.remove(bodies, lines, beacons);
+      beaconGeometry.dispose();
+      beaconMaterial.dispose();
       sphere.dispose();
       sphereMaterial.dispose();
       trails.dispose();

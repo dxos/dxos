@@ -197,8 +197,8 @@ export const Earth: Story = {
     defaults: {
       grow: false,
       rotation: 0.03,
-      base: '#8d3e3e',
-      ocean: '#171717',
+      base: '#4a8c3e',
+      ocean: '#131424',
       glow: '#000000',
       fog: 0,
       satellites: 40,
