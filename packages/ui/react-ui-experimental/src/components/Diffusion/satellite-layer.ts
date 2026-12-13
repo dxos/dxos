@@ -21,10 +21,40 @@ export type SatelliteLayer = {
 /** Satellites the buffers are sized for. */
 export const MAX_SATELLITES = 120;
 
-/** Orbit radius in globe radii: about 500 km up on Earth, so every satellite flies at the same height and speed. */
-const ORBIT_RADIUS = 1.08;
+/** Orbit radius in globe radii: about 250 km up on Earth, so every satellite flies at the same height and speed. */
+const ORBIT_RADIUS = 1.04;
 
 const SATELLITE_SIZE = 0.004;
+
+const trailVertex = /* glsl */ `
+  attribute float fade;
+  varying float vFade;
+  void main() {
+    vFade = fade;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+// Ordered (Bayer) dithering: each pixel keeps or drops the trail against a fixed 4×4 threshold, so the fade reads as
+// a thinning stipple rather than a smooth ramp.
+const trailFragment = /* glsl */ `
+  uniform vec3 color;
+  varying float vFade;
+  float bayer2(vec2 cell) {
+    cell = floor(cell);
+    return fract(dot(cell, vec2(0.5, cell.y * 0.75)));
+  }
+  float bayer4(vec2 cell) {
+    return bayer2(0.5 * cell) * 0.25 + bayer2(cell);
+  }
+  void main() {
+    if (vFade <= bayer4(gl_FragCoord.xy) + 0.03) {
+      discard;
+    }
+    gl_FragColor = vec4(color, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
 const TRAIL_POINTS = 32;
 /** Arc each trail covers behind its satellite, in radians. */
 const TRAIL_ARC = 0.55;
@@ -89,14 +119,15 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
 
   const segments = TRAIL_POINTS - 1;
   const positions = new Float32Array(MAX_SATELLITES * segments * 6);
-  const colors = new Float32Array(MAX_SATELLITES * segments * 6);
+  const fades = new Float32Array(MAX_SATELLITES * segments * 2);
   const trails = new THREE.BufferGeometry();
   trails.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  trails.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
-  const trailMaterial = new THREE.LineBasicMaterial({
-    vertexColors: true,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
+  trails.setAttribute('fade', new THREE.BufferAttribute(fades, 1).setUsage(THREE.DynamicDrawUsage));
+  const trailUniforms = { color: { value: new THREE.Color() } };
+  const trailMaterial = new THREE.ShaderMaterial({
+    uniforms: trailUniforms,
+    vertexShader: trailVertex,
+    fragmentShader: trailFragment,
     depthWrite: false,
   });
   const lines = new THREE.LineSegments(trails, trailMaterial);
@@ -112,6 +143,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
       travelled += delta * speed;
       const count = Math.max(0, Math.min(MAX_SATELLITES, Math.round(requested)));
       color.set(tint);
+      trailUniforms.color.value.copy(color);
       eclipsed.copy(color).multiplyScalar(0.08);
       bodies.count = count;
 
@@ -126,11 +158,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
         for (let step = 0; step < segments; step++) {
           for (const end of [step, step + 1]) {
             place(point, orbit, angle - (end / segments) * TRAIL_ARC).toArray(positions, vertex * 3);
-            // Fades from the satellite's colour to nothing (black adds nothing under additive blending).
-            const fade = Math.pow(1 - end / segments, 1.6) * 0.8;
-            colors[vertex * 3] = color.r * fade;
-            colors[vertex * 3 + 1] = color.g * fade;
-            colors[vertex * 3 + 2] = color.b * fade;
+            fades[vertex] = Math.pow(1 - end / segments, 1.4);
             vertex++;
           }
         }
@@ -142,7 +170,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
       }
       trails.setDrawRange(0, vertex);
       trails.attributes.position.needsUpdate = true;
-      trails.attributes.color.needsUpdate = true;
+      trails.attributes.fade.needsUpdate = true;
     },
 
     dispose: () => {
