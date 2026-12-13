@@ -69,6 +69,9 @@ const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
 
+/** Altitude over which air thins by a factor of e, in globe radii (Earth's is about 0.0013; thickened to read). */
+const ATMOSPHERE_SCALE_HEIGHT = 0.012;
+
 const directionGlsl = /* glsl */ `
   const float PI = 3.141592653589793;
   // Matches three's SphereGeometry: u runs east from -x, v runs south-to-north.
@@ -183,17 +186,15 @@ const globeFragment = /* glsl */ `
     vec3 viewDirection = normalize(-vViewPosition);
     float land = smoothstep(0.35, 0.65, texture2D(mask, vUv).r);
     float diffuse = max(dot(normal, light), 0.0);
-    float shine = mix(1.0, 0.0, land) + (1.0 - h) * land * 0.4;
-    float specular = pow(max(dot(reflect(-light, normal), viewDirection), 0.0), 60.0) * shine * 0.3;
 
     vec3 albedo = mix(oceanColor, mix(baseColor, patternColor, h), land);
-    vec3 color = albedo * (0.08 + 0.95 * diffuse) + specular;
+    vec3 color = albedo * (0.04 + 0.96 * diffuse);
 
     // Aerial perspective: the line of sight crosses more air toward the limb, so the haze thickens there.
     vec3 surfaceNormal = normalize(vUp);
     float grazing = 1.0 - max(dot(surfaceNormal, viewDirection), 0.0);
     float haze = clamp(fog * (0.15 + 0.85 * pow(grazing, 2.5)), 0.0, 1.0);
-    vec3 hazeColor = fogColor * (0.25 + 0.75 * max(dot(surfaceNormal, light), 0.0));
+    vec3 hazeColor = fogColor * (0.03 + 0.97 * smoothstep(-0.1, 0.3, dot(surfaceNormal, light)));
     color = mix(color, hazeColor, haze);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
@@ -201,29 +202,48 @@ const globeFragment = /* glsl */ `
 `;
 
 const atmosphereVertex = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
+  varying vec3 vWorldPosition;
   void main() {
-    vNormal = normalize(normalMatrix * normal);
-    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
-    vViewPosition = viewPosition.xyz;
-    gl_Position = projectionMatrix * viewPosition;
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPosition = worldPosition.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
   }
 `;
 
+/**
+ * Single-scattering limb of a thin atmosphere around a unit globe at the origin. Each view ray that misses the
+ * globe passes it at some altitude; air density falls off exponentially with altitude, so the halo is a thin band
+ * hugging the surface that fades into space. It is lit only where its closest point faces the sun, with Rayleigh
+ * scattering giving the blue and a forward-peaked Mie lobe the bright rim when the sun is behind the globe.
+ */
 const atmosphereFragment = /* glsl */ `
   uniform vec3 glowColor;
-  uniform float strength;
-  uniform vec3 lightDirection;
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
+  uniform vec3 sunDirection;
+  uniform float density;
+  varying vec3 vWorldPosition;
+
+  const float SCALE_HEIGHT = ${ATMOSPHERE_SCALE_HEIGHT.toFixed(4)};
+  const float MIE_G = 0.8;
+
   void main() {
-    float facing = dot(normalize(vNormal), normalize(-vViewPosition));
-    float rim = pow(clamp(1.0 + facing, 0.0, 1.0), 3.0);
-    // Air scatters light forward, so the limb facing the sun (behind the globe) glows brightest.
-    float sunward = max(dot(normalize(vNormal), normalize(lightDirection)), 0.0);
-    rim *= strength * (0.2 + 2.5 * sunward);
-    gl_FragColor = vec4(glowColor * rim, rim);
+    vec3 ray = normalize(vWorldPosition - cameraPosition);
+    vec3 closest = cameraPosition + ray * max(dot(-cameraPosition, ray), 0.0);
+    float altitude = length(closest) - 1.0;
+    // Rays that meet the globe are shaded by the surface's own haze.
+    if (altitude < 0.0) {
+      discard;
+    }
+
+    float opticalDepth = density * exp(-altitude / SCALE_HEIGHT);
+    float scattered = 1.0 - exp(-opticalDepth);
+    float daylight = smoothstep(-0.25, 0.2, dot(normalize(closest), sunDirection));
+
+    float mu = dot(ray, sunDirection);
+    float rayleigh = 0.75 * (1.0 + mu * mu);
+    float mie = (1.0 - MIE_G * MIE_G) / pow(1.0 + MIE_G * MIE_G - 2.0 * MIE_G * mu, 1.5) * 0.08;
+
+    vec3 color = scattered * daylight * (glowColor * rayleigh + vec3(1.0, 0.92, 0.8) * mie);
+    gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -334,15 +354,14 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
 
   const atmosphereUniforms = {
     glowColor: { value: new THREE.Color() },
-    strength: { value: 1 },
-    lightDirection: { value: new THREE.Vector3() },
+    sunDirection: { value: new THREE.Vector3() },
+    density: { value: 1 },
   };
-  const atmosphereGeometry = new THREE.SphereGeometry(1.12, 96, 48);
+  const atmosphereGeometry = new THREE.SphereGeometry(1 + ATMOSPHERE_SCALE_HEIGHT * 8, 128, 64);
   const atmosphereMaterial = new THREE.ShaderMaterial({
     uniforms: atmosphereUniforms,
     vertexShader: atmosphereVertex,
     fragmentShader: atmosphereFragment,
-    side: THREE.BackSide,
     blending: THREE.AdditiveBlending,
     transparent: true,
     depthWrite: false,
@@ -370,7 +389,7 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
       controls.update(delta);
       camera.updateMatrixWorld();
       globeUniforms.lightDirection.value.copy(sun).transformDirection(camera.matrixWorldInverse);
-      atmosphereUniforms.lightDirection.value.copy(globeUniforms.lightDirection.value);
+      atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
       for (let step = 0; step < (grow ? Math.round(steps) : 0); step++) {
@@ -388,7 +407,7 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
       globeUniforms.patternColor.value.set(pattern);
       globeUniforms.oceanColor.value.set(ocean);
       atmosphereUniforms.glowColor.value.set(glow);
-      atmosphereUniforms.strength.value = 0.6 + fog;
+      atmosphereUniforms.density.value = 1 + fog * 8;
       globeUniforms.fog.value = fog;
       globeUniforms.fogColor.value.set(glow);
     },
