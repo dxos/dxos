@@ -9,7 +9,7 @@ import { log } from '@dxos/log';
 
 import { type SceneContext } from '../../three/index.ts';
 import { cloudGlsl, createCloudLayer } from './cloud-layer.ts';
-import { createFlightLayer } from './flight-layer.ts';
+import { createFlightLayer, globeDirection } from './flight-layer.ts';
 import { OBLIQUITY, solarPosition } from './solar.ts';
 
 export type DiffusionOptions = {
@@ -55,6 +55,13 @@ export type DiffusionOptions = {
   /** Brightness of the city lights on the night side (0 for none; needs a lights map). */
   lights: number;
   lightsColor: string;
+  /**
+   * A place on the globe, as latitude and longitude in degrees: the camera pans over it whenever it changes after the
+   * first frame (which keeps the starting view).
+   */
+  location: [number, number] | null;
+  /** Turns the camera with the globe, so `location` stays in view through the day; turning it on pans over `location`. */
+  pin: boolean;
   /** Aircraft flying between major airports, each trailing its path (0 for none). */
   flights: number;
   flightColor: string;
@@ -133,6 +140,9 @@ const BRUSH_RADIUS = 0.035;
 
 /** An airliner's 900 km/h over a globe of Earth's 6371 km radius, in radians per second. */
 const AIRLINER_SPEED = 900 / 3600 / 6371;
+
+/** Duration of the camera's pan to a new `location`, in seconds. */
+const PAN_SECONDS = 1.5;
 
 /** How far the visible sun sits from the globe, inside the camera's far plane. */
 const SUN_DISTANCE = 60;
@@ -690,8 +700,17 @@ export const createDiffusionScene = (
   // Without a view (from the constructor or `setView`) before the first frame, that frame swings the camera so the sun
   // stands as far behind the globe as `SUN_BEHIND` whatever the date, giving a lit crescent with its glow behind the limb.
   let placed = false;
+  const globeAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(tilt.quaternion);
+  const spinRotation = new THREE.Quaternion();
+  // Last frame's location (joined; undefined before the first frame), pin, and globe turn.
+  let locationAt: string | undefined;
+  let pinned = false;
+  let pinnedSpin = 0;
+  /** A camera pan under way, between directions in the globe's own frame. */
+  let pan: { from: THREE.Vector3; to: THREE.Vector3; elapsed: number } | undefined;
   const setView = ({ position, offset: [x, y] = [0, 0] }: DiffusionView) => {
     placed = true;
+    pan = undefined;
     // An undamped update spends and clears any drag still coasting, so it cannot carry the camera off the new placement.
     controls.enableDamping = false;
     controls.update();
@@ -800,6 +819,8 @@ export const createDiffusionScene = (
         cloudOpacity,
         lights,
         lightsColor,
+        location,
+        pin,
       },
     ) => {
       if (time !== clockStart) {
@@ -815,6 +836,31 @@ export const createDiffusionScene = (
         placed = true;
         camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(SUN_BEHIND, sun));
       }
+      spin.updateMatrixWorld();
+      spin.getWorldQuaternion(spinRotation);
+      const locationKey = location?.join() ?? '';
+      if (location && ((locationAt !== undefined && locationKey !== locationAt) || (pin && !pinned))) {
+        // The pan runs in the globe's own frame, so it lands on the place however far the globe turns meanwhile.
+        const from = camera.position.clone().normalize().applyQuaternion(spinRotation.clone().invert());
+        pan = { from, to: globeDirection(...location), elapsed: 0 };
+      }
+      locationAt = locationKey;
+      pinned = pin;
+      if (pan) {
+        pan.elapsed += delta;
+        const progress = Math.min(pan.elapsed / PAN_SECONDS, 1);
+        const eased = progress * progress * (3 - 2 * progress);
+        const turn = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(pan.from, pan.to), eased);
+        const direction = pan.from.clone().applyQuaternion(turn).applyQuaternion(spinRotation);
+        camera.position.copy(direction.multiplyScalar(camera.position.length()));
+        if (progress >= 1) {
+          pan = undefined;
+        }
+      } else if (pin) {
+        // Turning with the globe about its axis keeps the place where the user left it, including across a clock reset.
+        camera.position.applyAxisAngle(globeAxis, spin.rotation.y - pinnedSpin);
+      }
+      pinnedSpin = spin.rotation.y;
       controls.update(delta);
       applyOffset();
       camera.updateMatrixWorld();

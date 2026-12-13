@@ -21,23 +21,25 @@ const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', '
 
 const toPattern = (name: string): DiffusionPattern => patternNames.find((candidate) => candidate === name) ?? 'coral';
 
-/** Places whose local time the clock is set in, by their time zone. */
-const locations: Record<string, string> = {
-  'UTC': 'UTC',
-  'London': 'Europe/London',
-  'Paris': 'Europe/Paris',
-  'Moscow': 'Europe/Moscow',
-  'Dubai': 'Asia/Dubai',
-  'Delhi': 'Asia/Kolkata',
-  'Shanghai': 'Asia/Shanghai',
-  'Tokyo': 'Asia/Tokyo',
-  'Sydney': 'Australia/Sydney',
-  'Honolulu': 'Pacific/Honolulu',
-  'San Francisco': 'America/Los_Angeles',
-  'New York': 'America/New_York',
-  'São Paulo': 'America/Sao_Paulo',
-  'Johannesburg': 'Africa/Johannesburg',
+/** Places the clock is read in and the camera can pan to: time zone and latitude, longitude (degrees). */
+const locations: Record<string, { zone: string; at: [number, number] }> = {
+  'UTC': { zone: 'UTC', at: [51.48, 0] },
+  'London': { zone: 'Europe/London', at: [51.51, -0.13] },
+  'Paris': { zone: 'Europe/Paris', at: [48.86, 2.35] },
+  'Moscow': { zone: 'Europe/Moscow', at: [55.76, 37.62] },
+  'Dubai': { zone: 'Asia/Dubai', at: [25.2, 55.27] },
+  'Delhi': { zone: 'Asia/Kolkata', at: [28.61, 77.21] },
+  'Shanghai': { zone: 'Asia/Shanghai', at: [31.23, 121.47] },
+  'Tokyo': { zone: 'Asia/Tokyo', at: [35.68, 139.69] },
+  'Sydney': { zone: 'Australia/Sydney', at: [-33.87, 151.21] },
+  'Honolulu': { zone: 'Pacific/Honolulu', at: [21.31, -157.86] },
+  'San Francisco': { zone: 'America/Los_Angeles', at: [37.77, -122.42] },
+  'New York': { zone: 'America/New_York', at: [40.71, -74.01] },
+  'São Paulo': { zone: 'America/Sao_Paulo', at: [-23.55, -46.63] },
+  'Johannesburg': { zone: 'Africa/Johannesburg', at: [-26.2, 28.05] },
 };
+
+const zoneOf = (location: string) => locations[location]?.zone ?? 'UTC';
 
 type StoryProps = DiffusionProps & {
   /** Starting Gray-Scott pattern. */
@@ -165,7 +167,7 @@ const DefaultStory = ({
   }, [earth]);
 
   const grows = () => defaults.grow;
-  const started = formatZoned(Date.now(), locations[location] ?? 'UTC');
+  const started = formatZoned(Date.now(), zoneOf(location));
   // Leva's buttons are built once, so they reach the current setter and location through this ref.
   const setNow = useRef(() => {});
   const [values, set] = useControls(folder, () => ({
@@ -189,6 +191,7 @@ const DefaultStory = ({
     },
     'steps': { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
     'location': { label: 'Location', value: location, options: Object.keys(locations) },
+    'pin': { label: 'Pin camera', value: false },
     // Typed as strings, or leva reads "17:30" as the number 17 with a ":30" suffix.
     'date': { label: 'Date', value: date ?? started.date, type: LevaInputs.STRING },
     'clock': { label: 'Time', value: clock ?? started.clock, type: LevaInputs.STRING },
@@ -230,7 +233,7 @@ const DefaultStory = ({
     }),
   }));
 
-  const zone = locations[values.location] ?? 'UTC';
+  const zone = zoneOf(values.location);
   // The exact instant `now` was pressed, so pressing it again within the same minute still restarts the clock.
   const [pressed, setPressed] = useState<{ time: number; date: string; clock: string; zone: string }>();
   setNow.current = () => {
@@ -262,7 +265,7 @@ const DefaultStory = ({
   useEffect(() => levaStore.setValueAtPath(`${folder}.ridge`, (size ?? RIDGE_GRID) / RIDGE_GRID, false), [size]);
   useEffect(() => {
     levaStore.setValueAtPath(`${folder}.location`, location, false);
-    const now = formatZoned(Date.now(), locations[location] ?? 'UTC');
+    const now = formatZoned(Date.now(), zoneOf(location));
     levaStore.setValueAtPath(`${folder}.date`, date ?? now.date, false);
     levaStore.setValueAtPath(`${folder}.clock`, clock ?? now.clock, false);
   }, [location, date, clock]);
@@ -299,6 +302,8 @@ const DefaultStory = ({
       cloudOpacity: values.cloudOpacity,
       lights: values.lights,
       lightsColor: values.lightsColor,
+      location: locations[values.location]?.at ?? null,
+      pin: values.pin,
     }),
     [values, time, defaults.grow],
   );

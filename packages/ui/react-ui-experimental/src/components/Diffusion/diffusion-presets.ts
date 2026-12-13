@@ -39,4 +39,6 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   cloudOpacity: 0.8,
   lights: 0,
   lightsColor: '#ffc46b',
+  location: null,
+  pin: false,
 };

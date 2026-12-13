@@ -259,14 +259,15 @@ const ROUTES: [string, string][] = [
 ];
 
 /** Unit direction of a latitude and longitude, in the frame of three's SphereGeometry (and the globe's textures). */
-const toDirection = (latitude: number, longitude: number) => {
+/** Unit direction of a point at `latitude`, `longitude` (degrees) in the globe's own frame, matching its textures. */
+export const globeDirection = (latitude: number, longitude: number) => {
   const lat = THREE.MathUtils.degToRad(latitude);
   // The textures put longitude -180° at u = 0, where the sphere's u runs east from -x.
   const lon = THREE.MathUtils.degToRad(longitude + 180);
   return new THREE.Vector3(-Math.cos(lon) * Math.cos(lat), Math.sin(lat), Math.sin(lon) * Math.cos(lat));
 };
 
-const airports = new Map(AIRPORTS.map(([code, latitude, longitude]) => [code, toDirection(latitude, longitude)]));
+const airports = new Map(AIRPORTS.map(([code, latitude, longitude]) => [code, globeDirection(latitude, longitude)]));
 
 type Leg = {
   from: string;
