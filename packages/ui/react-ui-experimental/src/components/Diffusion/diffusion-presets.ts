@@ -28,5 +28,5 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   fog: 0.35,
   satellites: 0,
   satelliteColor: '#ffffff',
-  satelliteSpeed: 0.05,
+  satelliteSpeed: 0.025,
 };

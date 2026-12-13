@@ -35,23 +35,14 @@ const trailVertex = /* glsl */ `
   }
 `;
 
-// Ordered (Bayer) dithering: each pixel keeps or drops the trail against a fixed 4×4 threshold, so the fade reads as
-// a thinning stipple rather than a smooth ramp.
+// A smooth fade, with noise below one colour step added per pixel so the dim tail does not band into steps.
 const trailFragment = /* glsl */ `
   uniform vec3 color;
   varying float vFade;
-  float bayer2(vec2 cell) {
-    cell = floor(cell);
-    return fract(dot(cell, vec2(0.5, cell.y * 0.75)));
-  }
-  float bayer4(vec2 cell) {
-    return bayer2(0.5 * cell) * 0.25 + bayer2(cell);
-  }
   void main() {
-    if (vFade <= bayer4(gl_FragCoord.xy) + 0.03) {
-      discard;
-    }
-    gl_FragColor = vec4(color, 1.0);
+    float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 shade = color * vFade * 0.85 + (noise - 0.5) / 255.0;
+    gl_FragColor = vec4(max(shade, 0.0), 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -128,6 +119,9 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
     uniforms: trailUniforms,
     vertexShader: trailVertex,
     fragmentShader: trailFragment,
+    // Black adds nothing, so the trail fades into whatever lies behind it.
+    blending: THREE.AdditiveBlending,
+    transparent: true,
     depthWrite: false,
   });
   const lines = new THREE.LineSegments(trails, trailMaterial);
@@ -158,7 +152,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
         for (let step = 0; step < segments; step++) {
           for (const end of [step, step + 1]) {
             place(point, orbit, angle - (end / segments) * TRAIL_ARC).toArray(positions, vertex * 3);
-            fades[vertex] = Math.pow(1 - end / segments, 1.4);
+            fades[vertex] = Math.pow(1 - end / segments, 1.6);
             vertex++;
           }
         }
