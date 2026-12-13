@@ -33,4 +33,5 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   satelliteSpeed: 0.025,
   terrain: 0,
   detail: 0,
+  clouds: 0,
 };

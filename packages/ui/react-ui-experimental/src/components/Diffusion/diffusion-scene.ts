@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { log } from '@dxos/log';
 
 import { type SceneContext } from '../../three/index.ts';
+import { cloudGlsl, createCloudLayer } from './cloud-layer.ts';
 import { createSatelliteLayer } from './satellite-layer.ts';
 
 export type DiffusionOptions = {
@@ -41,6 +42,8 @@ export type DiffusionOptions = {
   terrain: number;
   /** Fractal detail added to the relief below the elevation map's resolution, on high and steep land (0 for none). */
   detail: number;
+  /** Cloud cover, from 0 (clear sky) to 1 (overcast); the clouds drift and cast shadows on the ground. */
+  clouds: number;
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
@@ -325,6 +328,8 @@ const globeFragment = /* glsl */ `
     return sum;
   }
 
+  ${cloudGlsl}
+
   void main() {
     uvDx = dFdx(vUv);
     uvDy = dFdy(vUv);
@@ -378,7 +383,7 @@ const globeFragment = /* glsl */ `
 
     vec3 light = normalize(lightDirection);
     vec3 viewDirection = normalize(-vViewPosition);
-    float diffuse = max(dot(normal, light), 0.0);
+    float diffuse = max(dot(normal, light), 0.0) * cloudShade(base, footprint);
 
     // Hypsometric tint: lowlands keep the base colour, high ground (and the ice sheets) shades toward the peak colour.
     vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
@@ -570,6 +575,8 @@ export const createDiffusionScene = (
   const spin = new THREE.Group();
   tilt.add(spin);
   const satelliteLayer = createSatelliteLayer(tilt, renderer);
+  const lightDirection = new THREE.Vector3();
+  const cloudLayer = createCloudLayer(spin, lightDirection);
 
   const globeUniforms = {
     state: { value: read.texture as THREE.Texture },
@@ -578,7 +585,7 @@ export const createDiffusionScene = (
     growth: { value: 1 },
     fog: { value: 0 },
     fogColor: { value: new THREE.Color() },
-    lightDirection: { value: new THREE.Vector3() },
+    lightDirection: { value: lightDirection },
     baseColor: { value: new THREE.Color() },
     patternColor: { value: new THREE.Color() },
     oceanColor: { value: new THREE.Color() },
@@ -590,6 +597,7 @@ export const createDiffusionScene = (
     elevationTexel: { value: new THREE.Vector2(1, 1) },
     terrain: { value: 0 },
     detail: { value: 0 },
+    ...cloudLayer.uniforms,
   };
   const globeGeometry = new THREE.SphereGeometry(1, 192, 96);
   const globeMaterial = new THREE.ShaderMaterial({
@@ -639,6 +647,8 @@ export const createDiffusionScene = (
   const skyLight = new THREE.AmbientLight(0xffffff, 0.15);
   scene.add(sunLight, skyLight);
   const sunInTilt = sun.clone().applyQuaternion(tilt.quaternion.clone().invert());
+  const sunInGlobe = new THREE.Vector3();
+  const globeRotation = new THREE.Quaternion();
 
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;
@@ -666,13 +676,17 @@ export const createDiffusionScene = (
         satelliteSpeed,
         terrain,
         detail,
+        clouds,
       },
     ) => {
       satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
       spin.rotation.y += delta * rotation;
       controls.update(delta);
       camera.updateMatrixWorld();
-      globeUniforms.lightDirection.value.copy(sun).transformDirection(camera.matrixWorldInverse);
+      lightDirection.copy(sun).transformDirection(camera.matrixWorldInverse);
+      globe.updateMatrixWorld();
+      sunInGlobe.copy(sun).applyQuaternion(globe.getWorldQuaternion(globeRotation).invert());
+      cloudLayer.update(delta, clouds, sunInGlobe);
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
@@ -743,6 +757,7 @@ export const createDiffusionScene = (
     dispose: () => {
       controls.dispose();
       satelliteLayer.dispose();
+      cloudLayer.dispose();
       scene.remove(sunLight, skyLight);
       sunLight.dispose();
       scene.remove(tilt, atmosphere);

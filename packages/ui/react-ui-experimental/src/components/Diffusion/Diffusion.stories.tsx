@@ -123,6 +123,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
     imagery: { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
     terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
     detail: { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
+    clouds: { label: 'Clouds', value: defaults.clouds, min: 0, max: 1, step: 0.01, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
     satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
@@ -165,6 +166,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       satelliteSpeed: values.satelliteSpeed,
       terrain: values.terrain,
       detail: values.detail,
+      clouds: values.clouds,
     }),
     [values, defaults.grow],
   );
@@ -232,6 +234,7 @@ export const Earth: Story = {
       imagery: 1,
       terrain: 0.5,
       detail: 0.6,
+      clouds: 0.5,
     },
     // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
     view: {
