@@ -63,6 +63,11 @@ export type DiffusionView = {
 };
 
 export type DiffusionScene = {
+  /**
+   * False where the device cannot render to float or half-float textures: the pattern is then never simulated and
+   * the globe shows only its base, ocean and mask.
+   */
+  readonly supported: boolean;
   update(delta: number, options: DiffusionOptions): void;
   /** Drops catalyst where the ray through `pointer` (normalized device coordinates) meets the globe. */
   paint(pointer: THREE.Vector2): void;
@@ -513,8 +518,10 @@ export const createDiffusionScene = (
   // and half-float targets can always be filtered linearly while float ones need OES_texture_float_linear.
   const extensions = renderer.extensions;
   const fullFloat = extensions.has('EXT_color_buffer_float');
-  if (!fullFloat && !extensions.has('EXT_color_buffer_half_float')) {
-    log.warn('device cannot render to float textures; the diffusion pattern will not form');
+  // Rendering into an incomplete framebuffer would fail on every pass, so the simulation does not run at all.
+  const supported = fullFloat || extensions.has('EXT_color_buffer_half_float');
+  if (!supported) {
+    log.warn('device cannot render to float textures; the diffusion pattern is disabled');
   }
   const type = fullFloat ? THREE.FloatType : THREE.HalfFloatType;
   const filter = !fullFloat || extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
@@ -637,6 +644,7 @@ export const createDiffusionScene = (
   const brush = simUniforms.brush.value;
 
   return {
+    supported,
     update: (
       delta,
       {
@@ -668,7 +676,8 @@ export const createDiffusionScene = (
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
-      for (let step = 0; step < (grow ? Math.round(steps) : 0); step++) {
+      const simulates = grow && supported;
+      for (let step = 0; step < (simulates ? Math.round(steps) : 0); step++) {
         renderer.setRenderTarget(write);
         renderer.render(simScene, simCamera);
         [read, write] = [write, read];
@@ -680,7 +689,7 @@ export const createDiffusionScene = (
       globeUniforms.relief.value = relief;
       globeUniforms.terrain.value = terrain;
       globeUniforms.detail.value = detail;
-      globeUniforms.growth.value = grow ? 1 : 0;
+      globeUniforms.growth.value = simulates ? 1 : 0;
       globeUniforms.baseColor.value.set(base);
       globeUniforms.patternColor.value.set(pattern);
       globeUniforms.oceanColor.value.set(ocean);
