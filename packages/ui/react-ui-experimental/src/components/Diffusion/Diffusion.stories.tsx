@@ -184,6 +184,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       imagery={imagery}
       cloudMap={cloudMap}
       lightsMap={lightsMap}
+      loading={earth && !(mask && imagery && elevation && cloudMap && lightsMap)}
     />
   );
 };

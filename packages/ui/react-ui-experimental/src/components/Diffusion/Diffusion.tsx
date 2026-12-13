@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
 import type * as Util from '@dxos/react-ui/Util';
@@ -38,11 +38,13 @@ export type DiffusionProps = Util.ThemedClassName<{
   elevation?: ElevationMap | null;
   /** Starting camera; read once when the scene is built. */
   view?: DiffusionView;
+  /** Keeps the globe hidden while its maps load; it fades in once this is false, and stays shown after. */
+  loading?: boolean;
 }>;
 
 /**
  * A globe whose surface grows a Gray-Scott reaction-diffusion pattern. Drag to orbit, scroll or pinch to zoom,
- * shift-drag to move the globe, and alt-drag across the surface to drop catalyst.
+ * shift-drag (or right-drag) to move the globe on screen, and alt-drag across the surface to drop catalyst.
  */
 export const Diffusion = ({
   classNames,
@@ -56,7 +58,16 @@ export const Diffusion = ({
   cloudMap = null,
   lightsMap = null,
   view,
+  loading = false,
 }: DiffusionProps) => {
+  // Latched, so a map reloaded later (another story's options, a size change) does not blank the globe again.
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      setRevealed(true);
+    }
+  }, [loading]);
+
   // The animation loop reads these outside React, so they are published only once React commits them.
   const props = useRef({ options, mask, elevation, imagery, cloudMap, lightsMap });
   useLayoutEffect(() => {
@@ -140,7 +151,7 @@ export const Diffusion = ({
       ref={ref}
       className={mx(
         'relative cursor-grab active:cursor-grabbing touch-none transition-opacity duration-1000 opacity-0',
-        ready && 'opacity-100',
+        ready && revealed && 'opacity-100',
         classNames,
       )}
       onPointerDownCapture={handlePointerDown}

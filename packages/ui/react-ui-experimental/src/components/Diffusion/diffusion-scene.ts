@@ -69,7 +69,10 @@ export type ElevationMap = {
 /** Where the camera starts, in world units around a unit globe at the origin. */
 export type DiffusionView = {
   position: [number, number, number];
-  /** The point the camera looks at and orbits; off the origin it sets the globe off center. */
+  /**
+   * The point the camera first looks at; off the origin it sets the globe off center on screen. Dragging still turns
+   * the globe about its own center, wherever it sits on screen.
+   */
   target?: [number, number, number];
 };
 
@@ -655,19 +658,62 @@ export const createDiffusionScene = (
   const atmosphere = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
   scene.add(atmosphere);
 
+  // Orbiting about the globe's own axis keeps north up on screen, so a sideways drag turns the globe along its equator.
+  camera.up.set(0, 1, 0).applyQuaternion(tilt.quaternion);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  // Shift-drag (or a two-finger drag) pans, moving the globe off center.
-  controls.enablePan = true;
+  // The orbit always pivots on the globe's center; moving the globe on screen is a separate offset of the view.
+  controls.enablePan = false;
   controls.minDistance = 1.4;
   controls.maxDistance = 12;
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.8;
+
+  /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
+  const offset = new THREE.Vector2();
   if (view) {
     camera.position.set(...view.position);
-    controls.target.set(...(view.target ?? [0, 0, 0]));
-    controls.update();
+    camera.lookAt(new THREE.Vector3(...(view.target ?? [0, 0, 0])));
+    camera.updateMatrixWorld();
+    // Projected at the camera's aspect, then scaled by it, so the offset holds at any later aspect.
+    const centre = new THREE.Vector3().project(camera);
+    offset.set(centre.x * camera.aspect, centre.y);
   }
+  controls.update();
+
+  const viewSize = new THREE.Vector2();
+  const applyOffset = () => {
+    renderer.getSize(viewSize);
+    const halfHeight = viewSize.y / 2;
+    camera.setViewOffset(viewSize.x, viewSize.y, -offset.x * halfHeight, offset.y * halfHeight, viewSize.x, viewSize.y);
+  };
+  applyOffset();
+
+  // Shift-drag or right-drag moves the globe across the screen.
+  let panFrom: THREE.Vector2 | undefined;
+  const handlePanStart = (event: PointerEvent) => {
+    if (event.altKey || !(event.shiftKey || event.button === 2)) {
+      return;
+    }
+    panFrom = new THREE.Vector2(event.clientX, event.clientY);
+    renderer.domElement.setPointerCapture(event.pointerId);
+  };
+  const handlePanMove = (event: PointerEvent) => {
+    if (!panFrom) {
+      return;
+    }
+    const halfHeight = Math.max(renderer.domElement.clientHeight, 1) / 2;
+    offset.x += (event.clientX - panFrom.x) / halfHeight;
+    offset.y -= (event.clientY - panFrom.y) / halfHeight;
+    panFrom.set(event.clientX, event.clientY);
+  };
+  const handlePanEnd = () => {
+    panFrom = undefined;
+  };
+  renderer.domElement.addEventListener('pointerdown', handlePanStart);
+  renderer.domElement.addEventListener('pointermove', handlePanMove);
+  renderer.domElement.addEventListener('pointerup', handlePanEnd);
+  renderer.domElement.addEventListener('pointercancel', handlePanEnd);
 
   // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
   // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
@@ -713,6 +759,7 @@ export const createDiffusionScene = (
     ) => {
       spin.rotation.y += delta * rotation;
       controls.update(delta);
+      applyOffset();
       camera.updateMatrixWorld();
       lightDirection.copy(sun).transformDirection(camera.matrixWorldInverse);
       globe.updateMatrixWorld();
@@ -798,6 +845,11 @@ export const createDiffusionScene = (
 
     dispose: () => {
       controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', handlePanStart);
+      renderer.domElement.removeEventListener('pointermove', handlePanMove);
+      renderer.domElement.removeEventListener('pointerup', handlePanEnd);
+      renderer.domElement.removeEventListener('pointercancel', handlePanEnd);
+      camera.clearViewOffset();
       flightLayer.dispose();
       cloudLayer.dispose();
       scene.remove(sunLight, skyLight);
