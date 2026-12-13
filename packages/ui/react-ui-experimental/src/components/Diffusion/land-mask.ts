@@ -138,8 +138,10 @@ export const loadImagery = async (): Promise<THREE.Texture> => {
 };
 
 /** NASA Blue Marble clouds (Terra MODIS, one day in 2001): equirectangular, brighter is cloudier. */
-export const loadCloudMap = async (): Promise<THREE.Texture> => {
-  const texture = await new THREE.TextureLoader().loadAsync(cloudsUrl);
+export const loadCloudMap = async (fresh = false): Promise<THREE.Texture> => {
+  // A query string skips the browser's cached copy, so a retry fetches the image again.
+  const url = fresh ? `${cloudsUrl}${cloudsUrl.includes('?') ? '&' : '?'}t=${Date.now()}` : cloudsUrl;
+  const texture = await new THREE.TextureLoader().loadAsync(url);
   // Read as data, not colour: the shader takes the grey level as cloud density.
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;

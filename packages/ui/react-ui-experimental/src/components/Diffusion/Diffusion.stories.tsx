@@ -4,9 +4,10 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { button, levaStore, useControls } from 'leva';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 
+import { log } from '@dxos/log';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
@@ -28,30 +29,52 @@ type StoryProps = DiffusionProps & {
   defaults?: Partial<DiffusionOptions>;
 };
 
-/** Loads one of the Earth story's textures while `enabled`, and disposes of it when the story changes or unmounts. */
-const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, onLoad?: () => void) => {
-  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+/**
+ * Loads one of the Earth story's textures while `enabled`, and again each time `attempt` changes, keeping the current
+ * texture shown until its replacement arrives. `settled` turns true once a load has finished, failed or not.
+ */
+const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, onLoad?: () => void, attempt = 0) => {
+  const [state, setState] = useState<{ texture: THREE.Texture | null; settled: boolean }>({
+    texture: null,
+    settled: false,
+  });
+  const current = useRef<THREE.Texture | null>(null);
   useEffect(() => {
     if (!enabled) {
       return;
     }
-    let loaded: THREE.Texture | undefined;
     let cancelled = false;
-    void load().then((result) => {
-      if (cancelled) {
-        result.dispose();
-        return;
-      }
-      loaded = result;
-      setTexture(result);
-      onLoad?.();
-    });
+    load().then(
+      (result) => {
+        if (cancelled) {
+          result.dispose();
+          return;
+        }
+        current.current?.dispose();
+        current.current = result;
+        setState({ texture: result, settled: true });
+        onLoad?.();
+      },
+      (error) => {
+        if (!cancelled) {
+          log.warn('earth texture failed to load', { error });
+          setState((previous) => ({ ...previous, settled: true }));
+        }
+      },
+    );
     return () => {
       cancelled = true;
-      loaded?.dispose();
     };
-  }, [enabled]);
-  return texture;
+  }, [enabled, attempt]);
+  // Disposed when the story changes or unmounts, not on a reload, whose result replaces it as it lands.
+  useEffect(
+    () => () => {
+      current.current?.dispose();
+      current.current = null;
+    },
+    [enabled],
+  );
+  return state;
 };
 
 /** Grid height at ridge detail 1; each step of detail narrows the ridges by that factor. */
@@ -62,9 +85,10 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   const folder = earth ? 'Earth' : 'Diffusion';
   const defaults = { ...defaultDiffusionOptions, ...overrides };
   const [generation, setGeneration] = useState(0);
+  const [cloudAttempt, setCloudAttempt] = useState(0);
   const mask = useEarthTexture(earth, loadLandMask, () => setGeneration((value) => value + 1));
   const imagery = useEarthTexture(earth, loadImagery);
-  const cloudMap = useEarthTexture(earth, loadCloudMap);
+  const cloudMap = useEarthTexture(earth, () => loadCloudMap(cloudAttempt > 0), undefined, cloudAttempt);
   const lightsMap = useEarthTexture(earth, loadLightsMap);
 
   const [elevation, setElevation] = useState<ElevationMap | null>(null);
@@ -90,10 +114,17 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
 
   const grows = () => defaults.grow;
   const [values, set] = useControls(folder, () => ({
-    pattern: { label: 'Pattern', value: pattern, options: patternNames, render: grows },
-    feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
-    kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005, render: grows },
-    ridge: {
+    'pattern': { label: 'Pattern', value: pattern, options: patternNames, render: grows },
+    'feed': { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
+    'kill': {
+      label: 'Kill',
+      value: diffusionPatterns[pattern].kill,
+      min: 0.04,
+      max: 0.075,
+      step: 0.0005,
+      render: grows,
+    },
+    'ridge': {
       label: 'Ridge detail',
       value: (size ?? RIDGE_GRID) / RIDGE_GRID,
       min: 1,
@@ -101,18 +132,18 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       step: 0.5,
       render: grows,
     },
-    steps: { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
-    rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
-    relief: { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
-    base: { label: earth ? 'Land' : 'Base', value: defaults.base },
-    color: { label: 'Pattern color', value: defaults.pattern, render: grows },
-    ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
-    peak: { label: 'Peak', value: defaults.peak, render: () => earth },
-    imagery: { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
-    terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
-    detail: { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
-    clouds: { label: 'Clouds', value: defaults.clouds, min: 0, max: 1, step: 0.01, render: () => earth },
-    cloudOpacity: {
+    'steps': { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
+    'rotation': { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
+    'relief': { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
+    'base': { label: earth ? 'Land' : 'Base', value: defaults.base },
+    'color': { label: 'Pattern color', value: defaults.pattern, render: grows },
+    'ocean': { label: 'Ocean', value: defaults.ocean, render: () => earth },
+    'peak': { label: 'Peak', value: defaults.peak, render: () => earth },
+    'imagery': { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
+    'terrain': { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
+    'detail': { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
+    'clouds': { label: 'Clouds', value: defaults.clouds, min: 0, max: 1, step: 0.01, render: () => earth },
+    'cloudOpacity': {
       label: 'Cloud opacity',
       value: defaults.cloudOpacity,
       min: 0,
@@ -120,14 +151,15 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       step: 0.01,
       render: () => earth,
     },
-    lights: { label: 'Night lights', value: defaults.lights, min: 0, max: 3, step: 0.05, render: () => earth },
-    lightsColor: { label: 'Lights color', value: defaults.lightsColor, render: () => earth },
-    glow: { label: 'Glow', value: defaults.glow },
-    fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
-    flights: { label: 'Flights', value: defaults.flights, min: 0, max: MAX_FLIGHTS, step: 1 },
-    flightColor: { label: 'Flight color', value: defaults.flightColor },
-    flightSpeed: { label: 'Flight speed', value: defaults.flightSpeed, min: 0, max: 10, step: 0.1 },
-    reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
+    'reload clouds': button(() => setCloudAttempt((value) => value + 1), { disabled: !earth }),
+    'lights': { label: 'Night lights', value: defaults.lights, min: 0, max: 3, step: 0.05, render: () => earth },
+    'lightsColor': { label: 'Lights color', value: defaults.lightsColor, render: () => earth },
+    'glow': { label: 'Glow', value: defaults.glow },
+    'fog': { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
+    'flights': { label: 'Flights', value: defaults.flights, min: 0, max: MAX_FLIGHTS, step: 1 },
+    'flightColor': { label: 'Flight color', value: defaults.flightColor },
+    'flightSpeed': { label: 'Flight speed', value: defaults.flightSpeed, min: 0, max: 10, step: 0.1 },
+    'reset': button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
   }));
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
@@ -179,12 +211,12 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       classNames='grow'
       options={options}
       generation={generation}
-      mask={mask}
+      mask={mask.texture}
       elevation={elevation}
-      imagery={imagery}
-      cloudMap={cloudMap}
-      lightsMap={lightsMap}
-      loading={earth && !(mask && imagery && elevation && cloudMap && lightsMap)}
+      imagery={imagery.texture}
+      cloudMap={cloudMap.texture}
+      lightsMap={lightsMap.texture}
+      loading={earth && !(mask.settled && imagery.settled && elevation && cloudMap.settled && lightsMap.settled)}
     />
   );
 };
