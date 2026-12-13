@@ -26,6 +26,23 @@ const ORBIT_RADIUS = 1.04;
 
 const SATELLITE_SIZE = 0.002;
 
+/** Brightness left to a satellite on the far edge of the visible shell, relative to the nearest one. */
+const FAR_FADE = 0.2;
+
+/**
+ * Fades with distance from the camera across the part of the orbit shell that can be seen: 1 at the nearest point,
+ * `FAR_FADE` at the farthest point still clear of the globe. The parent frame's origin is the globe's centre.
+ */
+const distanceFade = /* glsl */ `
+  float distanceFade(vec3 viewPosition) {
+    float centre = length((modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+    float near = max(centre - ${ORBIT_RADIUS.toFixed(3)}, 0.0);
+    float far = sqrt(max(centre * centre - 1.0, 0.0)) + ${Math.sqrt(ORBIT_RADIUS * ORBIT_RADIUS - 1).toFixed(3)};
+    float depth = clamp((length(viewPosition) - near) / max(far - near, 1e-3), 0.0, 1.0);
+    return mix(1.0, ${FAR_FADE.toFixed(2)}, depth);
+  }
+`;
+
 /** Half the trail's width, in CSS pixels. */
 const TRAIL_HALF_WIDTH = 0.7;
 
@@ -42,8 +59,10 @@ const trailVertex = /* glsl */ `
   attribute float fade;
   varying float vFade;
   varying float vAcross;
+  ${distanceFade}
   void main() {
-    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+    vec4 clip = projectionMatrix * viewPosition;
     vec4 otherClip = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
     vec2 screen = clip.xy / clip.w * resolution;
     vec2 otherScreen = otherClip.xy / otherClip.w * resolution;
@@ -51,7 +70,7 @@ const trailVertex = /* glsl */ `
     vec2 normal = vec2(-direction.y, direction.x);
     clip.xy += normal * side * (halfWidth + 1.0) / resolution * clip.w;
     gl_Position = clip;
-    vFade = fade;
+    vFade = fade * distanceFade(viewPosition.xyz);
     vAcross = side;
   }
 `;
@@ -85,10 +104,11 @@ const beaconVertex = /* glsl */ `
   uniform float lift;
   attribute float intensity;
   varying float vIntensity;
+  ${distanceFade}
   void main() {
-    vIntensity = intensity;
-    // Drawn just in front of the satellite, whose body would otherwise hide the glow's bright centre.
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+    vIntensity = intensity * distanceFade(viewPosition.xyz);
+    // Drawn just in front of the satellite, whose body would otherwise hide the glow's bright centre.
     viewPosition.xyz += normalize(-viewPosition.xyz) * lift;
     gl_Position = projectionMatrix * viewPosition;
     gl_PointSize = size;
@@ -165,6 +185,15 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
 
   const sphere = new THREE.SphereGeometry(SATELLITE_SIZE, 10, 8);
   const sphereMaterial = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.6 });
+  // Darkened rather than made transparent, so the bodies keep drawing in the opaque pass.
+  sphereMaterial.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `varying float vDistanceFade;\n${distanceFade}\nvoid main() {`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvDistanceFade = distanceFade(mvPosition.xyz);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'varying float vDistanceFade;\nvoid main() {')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= vDistanceFade;');
+  };
   const bodies = new THREE.InstancedMesh(sphere, sphereMaterial, MAX_SATELLITES);
   bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   // The instances move every frame, so bounds computed once would cull them wrongly.
