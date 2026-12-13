@@ -28,7 +28,10 @@ type StoryProps = DiffusionProps & {
   defaults?: Partial<DiffusionOptions>;
 };
 
-const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, ...props }: StoryProps) => {
+/** Grid height at ridge detail 1; each step of detail narrows the ridges by that factor. */
+const RIDGE_GRID = 256;
+
+const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, size, ...props }: StoryProps) => {
   // Each variant keeps its own leva folder, so one story's colours do not carry into another.
   const folder = earth ? 'Earth' : 'Diffusion';
   const defaults = { ...defaultDiffusionOptions, ...overrides };
@@ -102,6 +105,14 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     pattern: { label: 'Pattern', value: pattern, options: patternNames, render: grows },
     feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
     kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005, render: grows },
+    ridge: {
+      label: 'Ridge detail',
+      value: (size ?? RIDGE_GRID) / RIDGE_GRID,
+      min: 1,
+      max: 9,
+      step: 0.5,
+      render: grows,
+    },
     steps: { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
     rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
     relief: { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
@@ -125,6 +136,14 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
 
   // Leva's store outlives a story, so each story writes its own starting pattern rather than inheriting the last one's.
   useEffect(() => levaStore.setValueAtPath(`${folder}.pattern`, pattern, false), [pattern]);
+  useEffect(() => levaStore.setValueAtPath(`${folder}.ridge`, (size ?? RIDGE_GRID) / RIDGE_GRID, false), [size]);
+
+  // The grid is rebuilt on each change of size, so it follows the slider only once dragging pauses.
+  const [grid, setGrid] = useState(size ?? RIDGE_GRID);
+  useEffect(() => {
+    const timeout = setTimeout(() => setGrid(Math.round((values.ridge * RIDGE_GRID) / 2) * 2), 400);
+    return () => clearTimeout(timeout);
+  }, [values.ridge]);
 
   const options = useMemo(
     () => ({
@@ -153,6 +172,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
   return (
     <Diffusion
       {...props}
+      size={grid}
       classNames='grow'
       options={options}
       generation={generation}
@@ -179,7 +199,7 @@ type Story = StoryObj<StoryProps>;
 
 export const Default: Story = {
   args: {
-    // A finer grid narrows the ridges, since the pattern's wavelength is fixed in texels.
+    // Ridge detail 9: a finer grid narrows the ridges, since the pattern's wavelength is fixed in texels.
     size: 2304,
   },
 };
