@@ -52,7 +52,10 @@ export type DiffusionOptions = {
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
-  /** Angular speed of the satellites along their orbits, in radians per second. */
+  /**
+   * Angular speed of the satellites along their orbits as a multiple of the globe's rotation, so they stop when it
+   * stops; about 16 for real low orbits (a 90-minute orbit against a 24-hour day).
+   */
   satelliteSpeed: number;
 };
 
@@ -709,7 +712,11 @@ export const createDiffusionScene = (
         lightsColor,
       },
     ) => {
-      satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
+      satelliteLayer.update(
+        delta,
+        { count: satellites, color: satelliteColor, speed: rotation * satelliteSpeed },
+        sunInTilt,
+      );
       spin.rotation.y += delta * rotation;
       controls.update(delta);
       camera.updateMatrixWorld();
