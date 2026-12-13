@@ -37,5 +37,14 @@ describe('solar', () => {
   test('bad input is NaN', () => {
     expect(zonedTime('soon', '12:00', 'UTC')).toBeNaN();
     expect(zonedTime('2026-01-01', '12:00', 'Not/AZone')).toBeNaN();
+    expect(zonedTime('2026-01-01', '17:', 'UTC')).toBeNaN();
+    expect(zonedTime('2026-01-01', '25:00', 'UTC')).toBeNaN();
+    expect(zonedTime('2026-02-30', '12:00', 'UTC')).toBeNaN();
+  });
+
+  test('a time skipped by daylight saving is NaN, and the hours either side are not', ({ expect }) => {
+    expect(zonedTime('2026-03-08', '02:30', 'America/New_York')).toBeNaN();
+    expect(zonedTime('2026-03-08', '01:30', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 6, 30));
+    expect(zonedTime('2026-03-08', '03:30', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 7, 30));
   });
 });

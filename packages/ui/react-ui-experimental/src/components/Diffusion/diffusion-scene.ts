@@ -687,7 +687,11 @@ export const createDiffusionScene = (
 
   /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
   const offset = new THREE.Vector2();
+  // Without a view (from the constructor or `setView`) before the first frame, that frame swings the camera so the sun
+  // stands as far behind the globe as `SUN_BEHIND` whatever the date, giving a lit crescent with its glow behind the limb.
+  let placed = false;
   const setView = ({ position, offset: [x, y] = [0, 0] }: DiffusionView) => {
+    placed = true;
     // An undamped update spends and clears any drag still coasting, so it cannot carry the camera off the new placement.
     controls.enableDamping = false;
     controls.update();
@@ -764,9 +768,6 @@ export const createDiffusionScene = (
   // Simulated time: restarts at the `time` option whenever that changes, and otherwise runs at `timeScale`.
   let clock = Number.NaN;
   let clockStart = Number.NaN;
-  // Without a starting view the first frame swings the camera so the sun stands as far behind the globe as `SUN_BEHIND`
-  // whatever the date, giving a lit crescent with the sun's glow behind the limb.
-  let placed = view !== undefined;
 
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;

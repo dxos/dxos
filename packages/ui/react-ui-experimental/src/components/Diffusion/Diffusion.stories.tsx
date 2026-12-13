@@ -231,20 +231,28 @@ const DefaultStory = ({
   }));
 
   const zone = locations[values.location] ?? 'UTC';
+  // The exact instant `now` was pressed, so pressing it again within the same minute still restarts the clock.
+  const [pressed, setPressed] = useState<{ time: number; date: string; clock: string }>();
   setNow.current = () => {
-    const now = formatZoned(Date.now(), zone);
+    const time = Date.now();
+    const now = formatZoned(time, zone);
     set({ date: now.date, clock: now.clock });
+    setPressed({ time, ...now });
   };
 
   // A date or time that does not parse while being typed keeps the last one that did.
   const lastTime = useRef(defaults.time);
   const time = useMemo(() => {
+    if (pressed && pressed.date === values.date && pressed.clock === values.clock) {
+      lastTime.current = pressed.time;
+      return pressed.time;
+    }
     const parsed = zonedTime(values.date, values.clock, zone);
     if (Number.isFinite(parsed)) {
       lastTime.current = parsed;
     }
     return lastTime.current;
-  }, [values.date, values.clock, zone]);
+  }, [values.date, values.clock, zone, pressed]);
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
   useEffect(() => set(diffusionPatterns[toPattern(values.pattern)]), [values.pattern]);

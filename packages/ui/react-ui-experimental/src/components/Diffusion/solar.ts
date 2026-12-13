@@ -70,19 +70,34 @@ const zoneOffset = (time: number, timeZone: string) => {
 
 /**
  * The instant (ms since the Unix epoch) at which `timeZone`'s wall clock reads `date` (YYYY-MM-DD) and `clock` (HH:MM);
- * NaN when either does not parse.
+ * NaN when either does not parse, names a day or time that does not exist (February 30, 25:00), or falls in the hour a
+ * daylight-saving change skips.
  */
 export const zonedTime = (date: string, clock: string, timeZone: string): number => {
-  const [year, month, day] = date.split('-').map(Number);
-  const [hour, minute] = clock.split(':').map(Number);
-  const wall = Date.UTC(year, month - 1, day, hour, minute);
-  if (!Number.isFinite(wall)) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const time = /^(\d{1,2}):(\d{2})$/.exec(clock);
+  if (!day || !time) {
     return Number.NaN;
   }
+  const [year, month, dayOfMonth, hour, minute] = [...day.slice(1), ...time.slice(1)].map(Number);
+  if (hour > 23 || minute > 59) {
+    return Number.NaN;
+  }
+  const wall = Date.UTC(year, month - 1, dayOfMonth, hour, minute);
   try {
     // The offset is read again at the first guess, since a daylight-saving change between the two moves it.
     const guess = wall - zoneOffset(wall, timeZone);
-    return wall - zoneOffset(guess, timeZone);
+    const result = wall - zoneOffset(guess, timeZone);
+    // Date.UTC rolls an impossible day over into the next month, and a skipped hour lands an hour off, so the answer
+    // counts only if the zone's clock reads back exactly what was asked for.
+    const read = zonedFields(result, timeZone);
+    const exact =
+      read.year === year &&
+      read.month === month &&
+      read.day === dayOfMonth &&
+      read.hour === hour &&
+      read.minute === minute;
+    return exact ? result : Number.NaN;
   } catch {
     return Number.NaN;
   }
