@@ -19,7 +19,7 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   grow: true,
   ...diffusionPatterns.coral,
   steps: 16,
-  rotation: 0.08,
+  rotation: 0.016,
   relief: 6,
   base: '#0a1630',
   pattern: '#f2c46d',

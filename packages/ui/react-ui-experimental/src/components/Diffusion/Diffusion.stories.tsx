@@ -60,7 +60,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     feed: { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
     kill: { label: 'Kill', value: diffusionPatterns[pattern].kill, min: 0.04, max: 0.075, step: 0.0005, render: grows },
     steps: { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
-    rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 1, step: 0.01 },
+    rotation: { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
     relief: { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
     base: { label: earth ? 'Land' : 'Base', value: defaults.base },
     color: { label: 'Pattern color', value: defaults.pattern, render: grows },
@@ -129,7 +129,7 @@ export const Earth: Story = {
     earth: true,
     defaults: {
       grow: false,
-      rotation: 0.12,
+      rotation: 0.024,
       base: '#5f7d45',
       ocean: '#0b2545',
       glow: '#60a5fa',
