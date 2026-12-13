@@ -10,7 +10,24 @@ const CLOUD_HEIGHT = 0.006;
 const CLOUD_DRIFT = 0.001;
 /** How fast the cloud field reshapes itself, in noise units per second. */
 const CLOUD_EVOLUTION = 0.003;
-const CLOUD_OCTAVES = 5;
+const CLOUD_OCTAVES = 6;
+
+/** Centres of the cyclones the field winds around, as [latitude, longitude] in radians. */
+const VORTICES: [number, number][] = [
+  [0.82, 0.4],
+  [0.95, 2.3],
+  [0.75, 4.1],
+  [-0.85, 1.2],
+  [-0.9, 3.4],
+  [-0.78, 5.3],
+];
+
+const vortexGlsl = VORTICES.map(([latitude, longitude]) => {
+  const x = -Math.cos(longitude) * Math.cos(latitude);
+  const y = Math.sin(latitude);
+  const z = Math.sin(longitude) * Math.cos(latitude);
+  return `vec3(${x.toFixed(4)}, ${y.toFixed(4)}, ${z.toFixed(4)})`;
+}).join(', ');
 /** Darkening of the ground under full cloud at full opacity. */
 const CLOUD_SHADOW = 0.7;
 
@@ -33,6 +50,7 @@ export const cloudGlsl = /* glsl */ `
   uniform float cloudTime;
   uniform float cloudDrift;
   uniform vec3 cloudSun;
+  const vec3 cloudVortices[${VORTICES.length}] = vec3[](${vortexGlsl});
 
   float cloudHash(vec3 point) {
     point = fract(point * 0.3183099 + 0.1);
@@ -52,7 +70,7 @@ export const cloudGlsl = /* glsl */ `
       offset.z);
   }
 
-  float cloudFractal(vec3 point, float frequency, float footprint, int octaves) {
+  float cloudFractal(vec3 point, float frequency, float footprint, int octaves, float billow) {
     float sum = 0.0;
     float amplitude = 0.5;
     float total = 0.0;
@@ -61,32 +79,56 @@ export const cloudGlsl = /* glsl */ `
         break;
       }
       float fade = smoothstep(1.5, 4.0, 1.0 / (frequency * footprint));
-      sum += amplitude * fade * (cloudNoise(point * frequency + float(octave) * 7.13) - 0.5);
+      float value = cloudNoise(point * frequency + float(octave) * 7.13);
+      // Folded noise rounds into puffs, the cauliflower texture of cumulus seen from above.
+      value = mix(value, 1.0 - abs(2.0 * value - 1.0), billow);
+      sum += amplitude * fade * (value - 0.5);
       total += amplitude;
-      frequency *= 2.02;
-      amplitude *= 0.42;
+      frequency *= 2.03;
+      amplitude *= 0.5;
     }
     return 0.5 + sum / total;
+  }
+
+  /** Turns \`point\` about \`axis\` by \`angle\` (Rodrigues). */
+  vec3 cloudTurn(vec3 point, vec3 axis, float angle) {
+    return point * cos(angle) + cross(axis, point) * sin(angle) + axis * dot(axis, point) * (1.0 - cos(angle));
   }
 
   float cloudDensity(vec3 direction, float footprint) {
     float turn = cloudDrift;
     vec3 drifted = vec3(cos(turn) * direction.x + sin(turn) * direction.z, direction.y,
       -sin(turn) * direction.x + cos(turn) * direction.z);
+
+    // Mid-latitude cyclones wind the field into spirals: counter-clockwise in the north, clockwise in the south.
+    vec3 wound = drifted;
+    for (int index = 0; index < ${VORTICES.length}; index++) {
+      vec3 centre = cloudVortices[index];
+      float distance = acos(clamp(dot(wound, centre), -1.0, 1.0));
+      wound = cloudTurn(wound, centre, sign(centre.y) * 2.6 * exp(-pow(distance / 0.2, 2.0)));
+    }
+
     // Squashed north-south, so weather stretches along the parallels as the prevailing winds draw it out.
-    vec3 stretched = drifted * vec3(1.0, 1.7, 1.0);
+    vec3 stretched = wound * vec3(1.0, 1.6, 1.0);
     vec3 swirl = vec3(
-      cloudFractal(stretched + vec3(0.0, cloudTime, 0.0), 1.6, footprint, 3),
-      cloudFractal(stretched + vec3(5.2, 1.3 - cloudTime, 2.8), 1.6, footprint, 3),
-      cloudFractal(stretched + vec3(1.7, 9.2, cloudTime), 1.6, footprint, 3)) - 0.5;
-    float field = cloudFractal(stretched + swirl * 0.9 + cloudTime * 0.4, 4.0, footprint, ${CLOUD_OCTAVES});
+      cloudFractal(stretched + vec3(0.0, cloudTime, 0.0), 1.4, footprint, 3, 0.0),
+      cloudFractal(stretched + vec3(5.2, 1.3 - cloudTime, 2.8), 1.4, footprint, 3, 0.0),
+      cloudFractal(stretched + vec3(1.7, 9.2, cloudTime), 1.4, footprint, 3, 0.0)) - 0.5;
+    vec3 point = stretched + swirl * 0.7 + cloudTime * 0.3;
+
+    // Weather systems set where cloud can form; cumulus detail fills them, so their edges break into cells and wisps.
+    float systems = cloudFractal(point, 2.5, footprint, 4, 0.0);
+    float cells = cloudFractal(point * vec3(1.0, 0.62, 1.0) + 3.1, 24.0, footprint, ${CLOUD_OCTAVES}, 0.65);
+
     // Wet equator and storm tracks, dry subtropics: the bands of the general circulation.
     float latitude = abs(asin(clamp(drifted.y, -1.0, 1.0)));
-    float band = 0.07 * exp(-pow(latitude / 0.14, 2.0)) - 0.09 * exp(-pow((latitude - 0.45) / 0.14, 2.0))
+    float band = 0.06 * exp(-pow(latitude / 0.12, 2.0)) - 0.08 * exp(-pow((latitude - 0.42) / 0.13, 2.0))
       + 0.06 * exp(-pow((latitude - 0.95) / 0.22, 2.0));
-    // A wide ramp, so cloud thins out gradually into haze rather than ending at a crisp edge.
-    float threshold = mix(0.6, 0.18, cloudCover);
-    return smoothstep(threshold, threshold + 0.42, field + band);
+    float field = systems + band + (cells - 0.5) * 0.6;
+    float threshold = mix(0.7, 0.4, cloudCover);
+    float density = smoothstep(threshold, threshold + 0.22, field);
+    // Thin cloud stays thin and the cores turn opaque, rather than one even veil.
+    return density * density * (3.0 - 2.0 * density);
   }
 
   /** Light reaching the ground at \`up\` (globe frame) through the cloud deck. */
@@ -126,8 +168,12 @@ const cloudFragment = /* glsl */ `
     }
     // Clouds scatter light past the terminator, so their day side ends more softly than the ground's.
     float sunlight = smoothstep(-0.12, 0.35, dot(normalize(vUp), normalize(lightDirection)));
-    float thickness = mix(1.0, 0.8, density * density);
-    gl_FragColor = vec4(vec3(0.02 + 0.98 * sunlight) * thickness, density * cloudOpacity);
+    // Cloud between this point and the sun shades it: tops facing the sun are bright, their lee sides grey-blue.
+    vec3 up = normalize(vObjectUp);
+    float above = cloudDensity(normalize(up + cloudSun * 0.006), footprint);
+    float shade = clamp(1.0 - 0.55 * max(above - density * 0.6, 0.0), 0.45, 1.0);
+    vec3 lit = mix(vec3(0.62, 0.68, 0.78), vec3(1.0, 0.99, 0.96), shade);
+    gl_FragColor = vec4(lit * (0.02 + 0.98 * sunlight), density * cloudOpacity);
     #include <colorspace_fragment>
   }
 `;
