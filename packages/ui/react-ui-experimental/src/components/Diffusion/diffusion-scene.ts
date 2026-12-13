@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { type SceneContext } from '../../three/index.ts';
+import { createSatelliteLayer } from './satellite-layer.ts';
 
 export type DiffusionOptions = {
   /** Runs the reaction-diffusion pattern; when false the globe shows only its base, ocean and mask. */
@@ -30,6 +31,16 @@ export type DiffusionOptions = {
   glow: string;
   /** Density of the atmospheric fog, thickest toward the limb (0 for none). */
   fog: number;
+  /** Satellites in low orbit, each trailing its path (0 for none). */
+  satellites: number;
+  satelliteColor: string;
+};
+
+/** Where the camera starts, in world units around a unit globe at the origin. */
+export type DiffusionView = {
+  position: [number, number, number];
+  /** The point the camera looks at and orbits; off the origin it sets the globe off center. */
+  target?: [number, number, number];
 };
 
 export type DiffusionScene = {
@@ -282,7 +293,11 @@ const createSeed = (width: number, height: number): THREE.DataTexture => {
  * over an equirectangular texture (ping-ponged on the GPU), and the catalyst's concentration is lit as a relief.
  * `size` is the texture's height in texels; its width is twice that, so texels are square at the equator.
  */
-export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, size: number): DiffusionScene => {
+export const createDiffusionScene = (
+  { scene, camera, renderer }: SceneContext,
+  size: number,
+  view?: DiffusionView,
+): DiffusionScene => {
   const width = size * 2;
   const height = size;
   // Float targets are always renderable in WebGL2, but filtering them linearly needs an extension.
@@ -329,6 +344,7 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   scene.add(tilt);
   const spin = new THREE.Group();
   tilt.add(spin);
+  const satelliteLayer = createSatelliteLayer(tilt);
 
   const globeUniforms = {
     state: { value: read.texture as THREE.Texture },
@@ -376,6 +392,11 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   controls.maxDistance = 12;
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.8;
+  if (view) {
+    camera.position.set(...view.position);
+    controls.target.set(...(view.target ?? [0, 0, 0]));
+    controls.update();
+  }
 
   // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
   // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
@@ -385,7 +406,11 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
   const brush = simUniforms.brush.value;
 
   return {
-    update: (delta, { grow, feed, kill, steps, rotation, relief, base, pattern, ocean, glow, fog }) => {
+    update: (
+      delta,
+      { grow, feed, kill, steps, rotation, relief, base, pattern, ocean, glow, fog, satellites, satelliteColor },
+    ) => {
+      satelliteLayer.update(delta, { count: satellites, color: satelliteColor });
       spin.rotation.y += delta * rotation;
       controls.update(delta);
       camera.updateMatrixWorld();
@@ -445,6 +470,7 @@ export const createDiffusionScene = ({ scene, camera, renderer }: SceneContext, 
 
     dispose: () => {
       controls.dispose();
+      satelliteLayer.dispose();
       scene.remove(tilt);
       unmasked.dispose();
       read.dispose();

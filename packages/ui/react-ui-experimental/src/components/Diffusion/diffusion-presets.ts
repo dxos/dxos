@@ -26,4 +26,6 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   ocean: '#0a1630',
   glow: '#3b82f6',
   fog: 0.35,
+  satellites: 0,
+  satelliteColor: '#ffffff',
 };

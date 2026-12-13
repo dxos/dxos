@@ -13,6 +13,7 @@ import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } fro
 import { type DiffusionOptions } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
 import { loadLandMask } from './land-mask.ts';
+import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
 
@@ -67,6 +68,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
+    satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
+    satelliteColor: { label: 'Satellite color', value: defaults.satelliteColor },
     reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
   }));
 
@@ -89,6 +92,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
       ocean: values.ocean,
       glow: values.glow,
       fog: values.fog,
+      satellites: values.satellites,
+      satelliteColor: values.satelliteColor,
     }),
     [values, defaults.grow],
   );
@@ -129,10 +134,18 @@ export const Earth: Story = {
     earth: true,
     defaults: {
       grow: false,
-      rotation: 0.024,
-      base: '#5f7d45',
-      ocean: '#0b2545',
-      glow: '#60a5fa',
+      rotation: 0.03,
+      base: '#8d3e3e',
+      ocean: '#171717',
+      glow: '#000000',
+      fog: 0,
+      satellites: 40,
+      satelliteColor: '#f4e4c8',
+    },
+    // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
+    view: {
+      position: [-2.44, 1.33, 0],
+      target: [0.45, 0.84, 0],
     },
   },
 };

@@ -10,7 +10,12 @@ import { mx } from '@dxos/ui-theme';
 
 import { useScene } from '../../three/index.ts';
 import { defaultDiffusionOptions } from './diffusion-presets.ts';
-import { type DiffusionOptions, type DiffusionScene, createDiffusionScene } from './diffusion-scene.ts';
+import {
+  type DiffusionOptions,
+  type DiffusionScene,
+  type DiffusionView,
+  createDiffusionScene,
+} from './diffusion-scene.ts';
 
 export type DiffusionProps = Util.ThemedClassName<{
   /** Frames are skipped while false, freezing the simulation. */
@@ -22,6 +27,8 @@ export type DiffusionProps = Util.ThemedClassName<{
   generation?: number;
   /** Equirectangular texture whose red channel marks where the pattern may grow (e.g. land). */
   mask?: THREE.Texture | null;
+  /** Starting camera; read once when the scene is built. */
+  view?: DiffusionView;
 }>;
 
 /**
@@ -35,13 +42,14 @@ export const Diffusion = ({
   size = 256,
   generation = 0,
   mask = null,
+  view,
 }: DiffusionProps) => {
   const props = useRef({ options, mask });
   props.current = { options, mask };
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
     (context) => {
-      const diffusion = createDiffusionScene(context, size);
+      const diffusion = createDiffusionScene(context, size, view);
       diffusion.setMask(props.current.mask);
       sceneRef.current = diffusion;
       return {
