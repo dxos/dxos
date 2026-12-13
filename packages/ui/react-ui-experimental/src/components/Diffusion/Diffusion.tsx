@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PointerEvent, useCallback, useEffect, useRef } from 'react';
+import React, { type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 
 import type * as Util from '@dxos/react-ui/Util';
@@ -51,8 +51,11 @@ export const Diffusion = ({
   imagery = null,
   view,
 }: DiffusionProps) => {
+  // The animation loop reads these outside React, so they are published only once React commits them.
   const props = useRef({ options, mask, elevation, imagery });
-  props.current = { options, mask, elevation, imagery };
+  useLayoutEffect(() => {
+    props.current = { options, mask, elevation, imagery };
+  });
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
     (context) => {
@@ -98,6 +101,10 @@ export const Diffusion = ({
   }, []);
   const handlePaint = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.buttons === 0 || !event.altKey) {
+      // Letting go of Alt mid-drag must stop the brush, or it keeps dropping catalyst where it last painted.
+      if (!event.altKey) {
+        sceneRef.current?.release();
+      }
       return;
     }
     const bounds = event.currentTarget.getBoundingClientRect();

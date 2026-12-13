@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { log } from '@dxos/log';
+
 import { type SceneContext } from '../../three/index.ts';
 import { createSatelliteLayer } from './satellite-layer.ts';
 
@@ -507,11 +509,18 @@ export const createDiffusionScene = (
 ): DiffusionScene => {
   const width = size * 2;
   const height = size;
-  // Float targets are always renderable in WebGL2, but filtering them linearly needs an extension.
-  const filter = renderer.extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
+  // WebGL2 renders to float targets only with EXT_color_buffer_float; half float is the fallback where it is missing,
+  // and half-float targets can always be filtered linearly while float ones need OES_texture_float_linear.
+  const extensions = renderer.extensions;
+  const fullFloat = extensions.has('EXT_color_buffer_float');
+  if (!fullFloat && !extensions.has('EXT_color_buffer_half_float')) {
+    log.warn('device cannot render to float textures; the diffusion pattern will not form');
+  }
+  const type = fullFloat ? THREE.FloatType : THREE.HalfFloatType;
+  const filter = !fullFloat || extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
   const createTarget = () => {
     const target = new THREE.WebGLRenderTarget(width, height, {
-      type: THREE.FloatType,
+      type,
       format: THREE.RGBAFormat,
       minFilter: filter,
       magFilter: filter,
@@ -598,7 +607,8 @@ export const createDiffusionScene = (
     transparent: true,
     depthWrite: false,
   });
-  scene.add(new THREE.Mesh(atmosphereGeometry, atmosphereMaterial));
+  const atmosphere = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
+  scene.add(atmosphere);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -726,7 +736,7 @@ export const createDiffusionScene = (
       satelliteLayer.dispose();
       scene.remove(sunLight, skyLight);
       sunLight.dispose();
-      scene.remove(tilt);
+      scene.remove(tilt, atmosphere);
       unmasked.dispose();
       flat.dispose();
       read.dispose();

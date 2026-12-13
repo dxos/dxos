@@ -309,6 +309,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
 
     dispose: () => {
       parent.remove(bodies, lines, beacons);
+      bodies.dispose();
       beaconGeometry.dispose();
       beaconMaterial.dispose();
       sphere.dispose();
