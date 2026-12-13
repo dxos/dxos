@@ -34,4 +34,5 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   terrain: 0,
   detail: 0,
   clouds: 0,
+  cloudOpacity: 0.8,
 };

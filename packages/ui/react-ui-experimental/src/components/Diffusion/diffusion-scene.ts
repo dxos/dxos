@@ -44,6 +44,8 @@ export type DiffusionOptions = {
   detail: number;
   /** Cloud cover, from 0 (clear sky) to 1 (overcast); the clouds drift and cast shadows on the ground. */
   clouds: number;
+  /** Opacity of the clouds and depth of their shadows, from 0 to 1. */
+  cloudOpacity: number;
   /** Satellites in low orbit, each trailing its path (0 for none). */
   satellites: number;
   satelliteColor: string;
@@ -677,6 +679,7 @@ export const createDiffusionScene = (
         terrain,
         detail,
         clouds,
+        cloudOpacity,
       },
     ) => {
       satelliteLayer.update(delta, { count: satellites, color: satelliteColor, speed: satelliteSpeed }, sunInTilt);
@@ -686,7 +689,7 @@ export const createDiffusionScene = (
       lightDirection.copy(sun).transformDirection(camera.matrixWorldInverse);
       globe.updateMatrixWorld();
       sunInGlobe.copy(sun).applyQuaternion(globe.getWorldQuaternion(globeRotation).invert());
-      cloudLayer.update(delta, clouds, sunInGlobe);
+      cloudLayer.update(delta, clouds, cloudOpacity, sunInGlobe);
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;

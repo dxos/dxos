@@ -11,11 +11,12 @@ const CLOUD_DRIFT = 0.001;
 /** How fast the cloud field reshapes itself, in noise units per second. */
 const CLOUD_EVOLUTION = 0.003;
 const CLOUD_OCTAVES = 5;
-/** Darkening of the ground under full cloud. */
-const CLOUD_SHADOW = 0.55;
+/** Darkening of the ground under full cloud at full opacity. */
+const CLOUD_SHADOW = 0.7;
 
 export type CloudUniforms = {
   cloudCover: THREE.IUniform<number>;
+  cloudOpacity: THREE.IUniform<number>;
   cloudTime: THREE.IUniform<number>;
   cloudDrift: THREE.IUniform<number>;
   /** Unit direction toward the sun in the globe's own (spinning) frame. */
@@ -28,6 +29,7 @@ export type CloudUniforms = {
  */
 export const cloudGlsl = /* glsl */ `
   uniform float cloudCover;
+  uniform float cloudOpacity;
   uniform float cloudTime;
   uniform float cloudDrift;
   uniform vec3 cloudSun;
@@ -89,7 +91,7 @@ export const cloudGlsl = /* glsl */ `
 
   /** Light reaching the ground at \`up\` (globe frame) through the cloud deck. */
   float cloudShade(vec3 up, float footprint) {
-    if (cloudCover <= 0.0) {
+    if (cloudCover <= 0.0 || cloudOpacity <= 0.0) {
       return 1.0;
     }
     float height = dot(up, cloudSun);
@@ -97,7 +99,7 @@ export const cloudGlsl = /* glsl */ `
       return 1.0;
     }
     vec3 toward = normalize(up + cloudSun * ${CLOUD_HEIGHT.toFixed(4)} / max(height, 0.15));
-    return 1.0 - ${CLOUD_SHADOW.toFixed(2)} * cloudDensity(toward, footprint);
+    return 1.0 - ${CLOUD_SHADOW.toFixed(2)} * cloudOpacity * cloudDensity(toward, footprint);
   }
 `;
 
@@ -125,7 +127,7 @@ const cloudFragment = /* glsl */ `
     // Clouds scatter light past the terminator, so their day side ends more softly than the ground's.
     float sunlight = smoothstep(-0.12, 0.35, dot(normalize(vUp), normalize(lightDirection)));
     float thickness = mix(1.0, 0.8, density * density);
-    gl_FragColor = vec4(vec3(0.02 + 0.98 * sunlight) * thickness, density * 0.78);
+    gl_FragColor = vec4(vec3(0.02 + 0.98 * sunlight) * thickness, density * cloudOpacity);
     #include <colorspace_fragment>
   }
 `;
@@ -133,8 +135,8 @@ const cloudFragment = /* glsl */ `
 export type CloudLayer = {
   /** Shared with any material that includes `cloudGlsl`. */
   uniforms: CloudUniforms;
-  /** `cover` runs from 0 (clear sky; the deck is hidden) to 1 (overcast). */
-  update(delta: number, cover: number, sunInGlobe: THREE.Vector3): void;
+  /** `cover` runs from 0 (clear sky; the deck is hidden) to 1 (overcast); `opacity` from 0 (invisible) to 1. */
+  update(delta: number, cover: number, opacity: number, sunInGlobe: THREE.Vector3): void;
   dispose(): void;
 };
 
@@ -145,6 +147,7 @@ export type CloudLayer = {
 export const createCloudLayer = (parent: THREE.Object3D, lightDirection: THREE.Vector3): CloudLayer => {
   const uniforms: CloudUniforms = {
     cloudCover: { value: 0 },
+    cloudOpacity: { value: 1 },
     cloudTime: { value: 0 },
     cloudDrift: { value: 0 },
     cloudSun: { value: new THREE.Vector3(0, 1, 0) },
@@ -164,12 +167,13 @@ export const createCloudLayer = (parent: THREE.Object3D, lightDirection: THREE.V
 
   return {
     uniforms,
-    update: (delta, cover, sunInGlobe) => {
+    update: (delta, cover, opacity, sunInGlobe) => {
       uniforms.cloudCover.value = cover;
+      uniforms.cloudOpacity.value = opacity;
       uniforms.cloudTime.value += delta * CLOUD_EVOLUTION;
       uniforms.cloudDrift.value += delta * CLOUD_DRIFT;
       uniforms.cloudSun.value.copy(sunInGlobe);
-      deck.visible = cover > 0;
+      deck.visible = cover > 0 && opacity > 0;
     },
     dispose: () => {
       parent.remove(deck);

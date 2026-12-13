@@ -124,6 +124,14 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
     terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
     detail: { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
     clouds: { label: 'Clouds', value: defaults.clouds, min: 0, max: 1, step: 0.01, render: () => earth },
+    cloudOpacity: {
+      label: 'Cloud opacity',
+      value: defaults.cloudOpacity,
+      min: 0,
+      max: 1,
+      step: 0.01,
+      render: () => earth,
+    },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
     satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
@@ -167,6 +175,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       terrain: values.terrain,
       detail: values.detail,
       clouds: values.clouds,
+      cloudOpacity: values.cloudOpacity,
     }),
     [values, defaults.grow],
   );
