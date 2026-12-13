@@ -95,8 +95,10 @@ const TIME_STEP = 0.5;
  */
 const MAX_POLAR_WEIGHT = 3.5;
 
-/** Enough that a masked globe still gets several seeds on land. */
+/** Enough that a masked globe still gets several seeds on land, at a grid `SEED_GRID` texels high. */
 const SEEDS = 64;
+const SEED_GRID = 256;
+/** Seed radius as a fraction of a half-turn, at a grid `SEED_GRID` texels high. */
 const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
 const AXIAL_TILT = 0.41;
@@ -443,27 +445,48 @@ const atmosphereFragment = /* glsl */ `
   }
 `;
 
-/** Initial state: substrate everywhere, with catalyst in round seeds scattered evenly over the sphere. */
+/**
+ * Initial state: substrate everywhere, with catalyst in round seeds scattered evenly over the sphere. Seed count and
+ * radius are fixed in texels rather than on the sphere, so a finer grid fills in about as quickly as a coarse one.
+ */
 const createSeed = (width: number, height: number): THREE.DataTexture => {
-  const centers = Array.from({ length: SEEDS }, () => {
+  const density = height / SEED_GRID;
+  const count = Math.round(SEEDS * density * density);
+  const angularRadius = (SEED_RADIUS * Math.PI) / density;
+  const threshold = Math.cos(angularRadius);
+  const data = new Float32Array(width * height * 4);
+  for (let index = 0; index < width * height; index++) {
+    data[index * 4] = 1;
+    data[index * 4 + 3] = 1;
+  }
+
+  const center = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  const rowSpan = Math.ceil((angularRadius / Math.PI) * height) + 1;
+  for (let seed = 0; seed < count; seed++) {
     const z = Math.random() * 2 - 1;
     const angle = Math.random() * Math.PI * 2;
-    const radius = Math.sqrt(1 - z * z);
-    return new THREE.Vector3(radius * Math.cos(angle), z, radius * Math.sin(angle));
-  });
-  const threshold = Math.cos(SEED_RADIUS * Math.PI);
-  const data = new Float32Array(width * height * 4);
-  const direction = new THREE.Vector3();
-  for (let row = 0; row < height; row++) {
-    const lat = ((row + 0.5) / height - 0.5) * Math.PI;
-    for (let column = 0; column < width; column++) {
-      const lon = ((column + 0.5) / width) * Math.PI * 2;
-      direction.set(-Math.cos(lon) * Math.cos(lat), Math.sin(lat), Math.sin(lon) * Math.cos(lat));
-      const seeded = centers.some((center) => center.dot(direction) > threshold);
-      const index = (row * width + column) * 4;
-      data[index] = seeded ? 0.5 : 1;
-      data[index + 1] = seeded ? 0.25 + Math.random() * 0.05 : 0;
-      data[index + 3] = 1;
+    const ring = Math.sqrt(1 - z * z);
+    center.set(ring * Math.cos(angle), z, ring * Math.sin(angle));
+    // Only the texels around each seed are visited, since testing every texel against every seed is quadratic.
+    const centerRow = Math.floor((Math.asin(z) / Math.PI + 0.5) * height);
+    const centerColumn = Math.floor(((Math.atan2(center.z, -center.x) / (Math.PI * 2) + 1) % 1) * width);
+    const columnSpan = Math.min(
+      width / 2,
+      Math.ceil(((angularRadius / (Math.PI * 2)) * width) / Math.max(Math.cos(Math.asin(z)), 0.02)) + 1,
+    );
+    for (let row = Math.max(0, centerRow - rowSpan); row <= Math.min(height - 1, centerRow + rowSpan); row++) {
+      const lat = ((row + 0.5) / height - 0.5) * Math.PI;
+      for (let offset = -columnSpan; offset <= columnSpan; offset++) {
+        const column = (((centerColumn + offset) % width) + width) % width;
+        const lon = ((column + 0.5) / width) * Math.PI * 2;
+        direction.set(-Math.cos(lon) * Math.cos(lat), Math.sin(lat), Math.sin(lon) * Math.cos(lat));
+        if (center.dot(direction) > threshold) {
+          const index = (row * width + column) * 4;
+          data[index] = 0.5;
+          data[index + 1] = 0.25 + Math.random() * 0.05;
+        }
+      }
     }
   }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);

@@ -177,7 +177,12 @@ export default meta;
 
 type Story = StoryObj<StoryProps>;
 
-export const Default: Story = {};
+export const Default: Story = {
+  args: {
+    // A finer grid narrows the ridges, since the pattern's wavelength is fixed in texels.
+    size: 2304,
+  },
+};
 
 export const Mitosis: Story = {
   args: {
