@@ -12,8 +12,8 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
 import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
+import { MAX_FLIGHTS } from './flight-layer.ts';
 import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask, loadLightsMap } from './land-mask.ts';
-import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
 
@@ -124,9 +124,9 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
     lightsColor: { label: 'Lights color', value: defaults.lightsColor, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
     fog: { label: 'Fog', value: defaults.fog, min: 0, max: 1, step: 0.01 },
-    satellites: { label: 'Satellites', value: defaults.satellites, min: 0, max: MAX_SATELLITES, step: 1 },
-    satelliteColor: { label: 'Satellite color', value: defaults.satelliteColor },
-    satelliteSpeed: { label: 'Satellite speed', value: defaults.satelliteSpeed, min: 0, max: 16, step: 0.1 },
+    flights: { label: 'Flights', value: defaults.flights, min: 0, max: MAX_FLIGHTS, step: 1 },
+    flightColor: { label: 'Flight color', value: defaults.flightColor },
+    flightSpeed: { label: 'Flight speed', value: defaults.flightSpeed, min: 0, max: 10, step: 0.1 },
     reset: button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
   }));
 
@@ -159,9 +159,9 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       imagery: values.imagery,
       glow: values.glow,
       fog: values.fog,
-      satellites: values.satellites,
-      satelliteColor: values.satelliteColor,
-      satelliteSpeed: values.satelliteSpeed,
+      flights: values.flights,
+      flightColor: values.flightColor,
+      flightSpeed: values.flightSpeed,
       terrain: values.terrain,
       detail: values.detail,
       clouds: values.clouds,
@@ -231,8 +231,8 @@ export const Earth: Story = {
       ocean: '#131424',
       glow: '#000000',
       fog: 0,
-      satellites: 40,
-      satelliteColor: '#1d1a16',
+      flights: 60,
+      flightColor: '#f4efe6',
       peak: '#e8c3a8',
       imagery: 1,
       terrain: 0.5,

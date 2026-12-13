@@ -241,7 +241,7 @@ export const createCloudLayer = (parent: THREE.Object3D, lightDirection: THREE.V
     depthWrite: false,
   });
   const deck = new THREE.Mesh(geometry, material);
-  // First among the transparent layers, so satellite trails and the atmosphere draw over the deck rather than under it.
+  // First among the transparent layers, so flight trails and the atmosphere draw over the deck rather than under it.
   deck.renderOrder = -1;
   parent.add(deck);
 

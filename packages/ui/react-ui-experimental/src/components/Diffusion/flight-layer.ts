@@ -4,40 +4,44 @@
 
 import * as THREE from 'three';
 
-export type SatelliteOptions = {
-  /** Satellites shown, up to `MAX_SATELLITES`. */
+export type FlightOptions = {
+  /** Flights shown, up to `MAX_FLIGHTS`. */
   count: number;
   color: string;
-  /** Angular speed along the orbit, in radians per second. */
+  /** Angular speed over the ground, in radians per second. */
   speed: number;
 };
 
-export type SatelliteLayer = {
+export type FlightLayer = {
   /** `sun` is the unit direction toward the sun in the parent's frame. */
-  update(delta: number, options: SatelliteOptions, sun: THREE.Vector3): void;
+  update(delta: number, options: FlightOptions, sun: THREE.Vector3): void;
   dispose(): void;
 };
 
-/** Satellites the buffers are sized for. */
-export const MAX_SATELLITES = 120;
+/** Flights the buffers are sized for. */
+export const MAX_FLIGHTS = 120;
 
-/** Orbit radius in globe radii: about 250 km up on Earth, so every satellite flies at the same height and speed. */
-const ORBIT_RADIUS = 1.04;
+/** Cruising height above a unit globe: exaggerated from Earth's 11 km so flights clear the cloud deck. */
+const CRUISE = 0.008;
+/** Extra height at mid-route per radian of route, so long-haul arcs rise visibly above short hops. */
+const ARC_RISE = 0.025;
+/** Radius of the shell the distance fade measures across, about the highest a long-haul arc reaches. */
+const FADE_RADIUS = 1.04;
 
-const SATELLITE_SIZE = 0.002;
+const AIRCRAFT_SIZE = 0.0018;
 
-/** Brightness left to a satellite on the far edge of the visible shell, relative to the nearest one. */
+/** Brightness left to a flight on the far edge of the visible shell, relative to the nearest one. */
 const FAR_FADE = 0.2;
 
 /**
- * Fades with distance from the camera across the part of the orbit shell that can be seen: 1 at the nearest point,
+ * Fades with distance from the camera across the part of the flight shell that can be seen: 1 at the nearest point,
  * `FAR_FADE` at the farthest point still clear of the globe. The parent frame's origin is the globe's centre.
  */
 const distanceFade = /* glsl */ `
   float distanceFade(vec3 viewPosition) {
     float centre = length((modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
-    float near = max(centre - ${ORBIT_RADIUS.toFixed(3)}, 0.0);
-    float far = sqrt(max(centre * centre - 1.0, 0.0)) + ${Math.sqrt(ORBIT_RADIUS * ORBIT_RADIUS - 1).toFixed(3)};
+    float near = max(centre - ${FADE_RADIUS.toFixed(3)}, 0.0);
+    float far = sqrt(max(centre * centre - 1.0, 0.0)) + ${Math.sqrt(FADE_RADIUS * FADE_RADIUS - 1).toFixed(3)};
     float depth = clamp((length(viewPosition) - near) / max(far - near, 1e-3), 0.0, 1.0);
     return mix(1.0, ${FAR_FADE.toFixed(2)}, depth);
   }
@@ -90,9 +94,9 @@ const trailFragment = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
-const TRAIL_POINTS = 32;
+const TRAIL_POINTS = 24;
 
-/** Share of satellites carrying a beacon. */
+/** Share of flights whose anti-collision beacon is drawn. */
 const BEACON_SHARE = 0.3;
 const BEACON_COLOR = new THREE.Color('#c8261a');
 /** Diameter of a beacon's glow, in CSS pixels. */
@@ -108,7 +112,7 @@ const beaconVertex = /* glsl */ `
   void main() {
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
     vIntensity = intensity * distanceFade(viewPosition.xyz);
-    // Drawn just in front of the satellite, whose body would otherwise hide the glow's bright centre.
+    // Drawn just in front of the aircraft, whose body would otherwise hide the glow's bright centre.
     viewPosition.xyz += normalize(-viewPosition.xyz) * lift;
     gl_Position = projectionMatrix * viewPosition;
     gl_PointSize = size;
@@ -125,46 +129,208 @@ const beaconFragment = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
-/** Arc each trail covers behind its satellite, in radians. */
-const TRAIL_ARC = 0.55;
+/** Ground each trail covers behind its aircraft, in radians: about 1500 km on Earth. */
+const TRAIL_ARC = 0.24;
 
-type Orbit = {
-  phase: number;
-  /** Blink period and offset in seconds, for satellites with a beacon. */
-  beacon?: { period: number; offset: number };
-  /** Unit vectors spanning the orbit's plane, in the frame of the globe's (unspun) axis. */
-  major: THREE.Vector3;
-  minor: THREE.Vector3;
+/** Major airports, as [code, latitude, longitude] in degrees. */
+const AIRPORTS: [string, number, number][] = [
+  ['LHR', 51.47, -0.45],
+  ['CDG', 49.01, 2.55],
+  ['FRA', 50.04, 8.56],
+  ['AMS', 52.31, 4.76],
+  ['MAD', 40.49, -3.57],
+  ['IST', 41.26, 28.74],
+  ['SVO', 55.97, 37.41],
+  ['CAI', 30.12, 31.41],
+  ['LOS', 6.58, 3.32],
+  ['NBO', -1.32, 36.93],
+  ['JNB', -26.14, 28.25],
+  ['DXB', 25.25, 55.36],
+  ['DOH', 25.27, 51.61],
+  ['DEL', 28.56, 77.1],
+  ['BOM', 19.09, 72.87],
+  ['BKK', 13.69, 100.75],
+  ['KUL', 2.74, 101.7],
+  ['SIN', 1.36, 103.99],
+  ['HKG', 22.31, 113.91],
+  ['PEK', 40.08, 116.58],
+  ['PVG', 31.14, 121.81],
+  ['ICN', 37.46, 126.44],
+  ['HND', 35.55, 139.78],
+  ['SYD', -33.94, 151.18],
+  ['MEL', -37.67, 144.84],
+  ['AKL', -37.01, 174.79],
+  ['HNL', 21.32, -157.92],
+  ['SEA', 47.45, -122.31],
+  ['SFO', 37.62, -122.38],
+  ['LAX', 33.94, -118.41],
+  ['ORD', 41.97, -87.91],
+  ['ATL', 33.64, -84.43],
+  ['YYZ', 43.68, -79.63],
+  ['JFK', 40.64, -73.78],
+  ['MIA', 25.79, -80.29],
+  ['MEX', 19.44, -99.07],
+  ['BOG', 4.7, -74.15],
+  ['LIM', -12.02, -77.11],
+  ['GRU', -23.43, -46.47],
+  ['EZE', -34.82, -58.54],
+];
+
+/** Busy routes between those airports; aircraft fly them in either direction. */
+const ROUTES: [string, string][] = [
+  ['LHR', 'JFK'],
+  ['LHR', 'DXB'],
+  ['LHR', 'SIN'],
+  ['LHR', 'HKG'],
+  ['LHR', 'LAX'],
+  ['LHR', 'ORD'],
+  ['LHR', 'JNB'],
+  ['LHR', 'DEL'],
+  ['LHR', 'YYZ'],
+  ['JFK', 'CDG'],
+  ['JFK', 'LAX'],
+  ['JFK', 'SFO'],
+  ['JFK', 'MIA'],
+  ['JFK', 'GRU'],
+  ['JFK', 'FRA'],
+  ['JFK', 'HND'],
+  ['JFK', 'DXB'],
+  ['JFK', 'AMS'],
+  ['JFK', 'IST'],
+  ['LAX', 'HND'],
+  ['LAX', 'SYD'],
+  ['LAX', 'HKG'],
+  ['LAX', 'MEX'],
+  ['LAX', 'HNL'],
+  ['LAX', 'AKL'],
+  ['SFO', 'ICN'],
+  ['SFO', 'PVG'],
+  ['SFO', 'HKG'],
+  ['SEA', 'HND'],
+  ['ORD', 'ATL'],
+  ['ORD', 'SFO'],
+  ['ATL', 'MIA'],
+  ['ATL', 'CDG'],
+  ['MIA', 'BOG'],
+  ['MIA', 'EZE'],
+  ['MEX', 'BOG'],
+  ['MEX', 'MAD'],
+  ['BOG', 'LIM'],
+  ['LIM', 'GRU'],
+  ['GRU', 'EZE'],
+  ['GRU', 'MAD'],
+  ['GRU', 'JNB'],
+  ['CDG', 'DXB'],
+  ['CDG', 'LOS'],
+  ['CDG', 'CAI'],
+  ['CDG', 'PEK'],
+  ['FRA', 'SIN'],
+  ['FRA', 'PVG'],
+  ['FRA', 'SVO'],
+  ['AMS', 'NBO'],
+  ['IST', 'DXB'],
+  ['IST', 'SVO'],
+  ['SVO', 'PEK'],
+  ['DXB', 'BOM'],
+  ['DXB', 'DEL'],
+  ['DXB', 'SIN'],
+  ['DXB', 'SYD'],
+  ['DXB', 'JNB'],
+  ['DOH', 'NBO'],
+  ['DOH', 'BKK'],
+  ['DOH', 'LOS'],
+  ['CAI', 'JNB'],
+  ['NBO', 'JNB'],
+  ['LOS', 'JNB'],
+  ['DEL', 'SIN'],
+  ['BOM', 'SIN'],
+  ['SIN', 'SYD'],
+  ['SIN', 'HKG'],
+  ['KUL', 'SYD'],
+  ['BKK', 'HKG'],
+  ['BKK', 'SYD'],
+  ['HKG', 'PEK'],
+  ['HKG', 'HND'],
+  ['PVG', 'HND'],
+  ['ICN', 'HND'],
+  ['PEK', 'ICN'],
+  ['SYD', 'AKL'],
+  ['MEL', 'AKL'],
+  ['SYD', 'HND'],
+  ['HNL', 'HND'],
+];
+
+/** Unit direction of a latitude and longitude, in the frame of three's SphereGeometry (and the globe's textures). */
+const toDirection = (latitude: number, longitude: number) => {
+  const lat = THREE.MathUtils.degToRad(latitude);
+  // The textures put longitude -180° at u = 0, where the sphere's u runs east from -x.
+  const lon = THREE.MathUtils.degToRad(longitude + 180);
+  return new THREE.Vector3(-Math.cos(lon) * Math.cos(lat), Math.sin(lat), Math.sin(lon) * Math.cos(lat));
 };
 
-/** A seeded generator, so a given page shows the same constellation each time. */
+const airports = new Map(AIRPORTS.map(([code, latitude, longitude]) => [code, toDirection(latitude, longitude)]));
+
+type Leg = {
+  from: string;
+  to: string;
+  origin: THREE.Vector3;
+  destination: THREE.Vector3;
+  /** Great-circle angle between the two, in radians. */
+  span: number;
+};
+
+const createLeg = (from: string, to: string): Leg => {
+  const origin = airports.get(from) ?? new THREE.Vector3(1, 0, 0);
+  const destination = airports.get(to) ?? new THREE.Vector3(1, 0, 0);
+  return { from, to, origin, destination, span: origin.angleTo(destination) };
+};
+
+type Flight = {
+  leg: Leg;
+  /** Share of the leg flown, from 0 at take-off to 1 on landing. */
+  progress: number;
+  /** Blink period and offset in seconds, for flights whose beacon is drawn. */
+  beacon?: { period: number; offset: number };
+};
+
+/** A seeded generator, so a given page shows the same traffic each time. */
 const createRandom = (seed: number) => () => {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
 };
 
-const createOrbits = (): Orbit[] => {
-  const random = createRandom(42);
-  return Array.from({ length: MAX_SATELLITES }, () => {
-    // Most constellations sit near 53° or near-polar (sun-synchronous) inclinations.
-    const inclination = random() < 0.6 ? 0.93 + (random() - 0.5) * 0.2 : 1.7 + (random() - 0.5) * 0.1;
-    const node = random() * Math.PI * 2;
-    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(inclination, node, 0, 'YXZ'));
-    const beacon = random() < BEACON_SHARE ? { period: 4 + random() * 3, offset: random() * 7 } : undefined;
-    return {
-      beacon,
-      phase: random() * Math.PI * 2,
-      major: new THREE.Vector3(1, 0, 0).applyQuaternion(rotation),
-      minor: new THREE.Vector3(0, 0, -1).applyQuaternion(rotation),
-    };
-  });
+/** A route out of `airport` chosen at random, flown away from it. */
+const nextLeg = (airport: string, random: () => number): Leg => {
+  const outbound = ROUTES.filter(([first, second]) => first === airport || second === airport);
+  const [first, second] = outbound[Math.floor(random() * outbound.length)] ?? ROUTES[0];
+  return first === airport ? createLeg(first, second) : createLeg(second, first);
 };
 
-const place = (target: THREE.Vector3, { major, minor }: Orbit, angle: number) =>
-  target
-    .copy(major)
-    .multiplyScalar(Math.cos(angle) * ORBIT_RADIUS)
-    .addScaledVector(minor, Math.sin(angle) * ORBIT_RADIUS);
+const createFlights = (random: () => number): Flight[] =>
+  Array.from({ length: MAX_FLIGHTS }, () => {
+    const [first, second] = ROUTES[Math.floor(random() * ROUTES.length)];
+    const leg = random() < 0.5 ? createLeg(first, second) : createLeg(second, first);
+    const beacon = random() < BEACON_SHARE ? { period: 1.2 + random() * 0.6, offset: random() * 2 } : undefined;
+    return { leg, progress: random(), beacon };
+  });
+
+/** Where a flight is at `progress` along `leg`: on the great circle, climbing to its cruise and arc, then descending. */
+const place = (target: THREE.Vector3, { origin, destination, span }: Leg, progress: number) => {
+  const along = THREE.MathUtils.clamp(progress, 0, 1);
+  const sine = Math.sin(span);
+  const weightOrigin = sine > 1e-6 ? Math.sin((1 - along) * span) / sine : 1 - along;
+  const weightDestination = sine > 1e-6 ? Math.sin(along * span) / sine : along;
+  const lift = Math.sin(Math.PI * along);
+  // Climb and descent take the first and last few percent; in between the aircraft holds its cruise plus the arc.
+  const climb = Math.min(1, along / 0.04, (1 - along) / 0.04);
+  const height = CRUISE * climb + ARC_RISE * span * lift;
+  return target
+    .copy(origin)
+    .multiplyScalar(weightOrigin)
+    .addScaledVector(destination, weightDestination)
+    .normalize()
+    .multiplyScalar(1 + height);
+};
 
 /** Whether `point` lies in the globe's cylindrical shadow, cast away from the sun. */
 const inShadow = (point: THREE.Vector3, sun: THREE.Vector3) => {
@@ -173,17 +339,16 @@ const inShadow = (point: THREE.Vector3, sun: THREE.Vector3) => {
 };
 
 /**
- * Satellites on circular low orbits around a unit globe, each a small sphere trailing a fading arc of its path.
- * The spheres take the scene's lights, and go dark while they cross the globe's shadow.
- * Add it to the globe's tilted (not spinning) frame, since orbits keep their planes while the globe turns beneath.
+ * Aircraft flying great-circle routes between major airports, each a small sphere trailing a fading line of its path;
+ * on landing each takes another route out of the airport it reached. The spheres take the scene's lights and go dark
+ * on the night side. Add it to the globe's spinning frame, since the airports turn with the ground.
  */
-export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.WebGLRenderer): SatelliteLayer => {
-  const orbits = createOrbits();
-  /** Angle travelled along every orbit so far. */
-  let travelled = 0;
+export const createFlightLayer = (parent: THREE.Object3D, renderer: THREE.WebGLRenderer): FlightLayer => {
+  const random = createRandom(42);
+  const flights = createFlights(random);
   let clock = 0;
 
-  const sphere = new THREE.SphereGeometry(SATELLITE_SIZE, 10, 8);
+  const sphere = new THREE.SphereGeometry(AIRCRAFT_SIZE, 8, 6);
   const sphereMaterial = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.6 });
   // Darkened rather than made transparent, so the bodies keep drawing in the opaque pass.
   sphereMaterial.onBeforeCompile = (shader) => {
@@ -194,14 +359,14 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
       .replace('void main() {', 'varying float vDistanceFade;\nvoid main() {')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= vDistanceFade;');
   };
-  const bodies = new THREE.InstancedMesh(sphere, sphereMaterial, MAX_SATELLITES);
+  const bodies = new THREE.InstancedMesh(sphere, sphereMaterial, MAX_FLIGHTS);
   bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   // The instances move every frame, so bounds computed once would cull them wrongly.
   bodies.frustumCulled = false;
   parent.add(bodies);
 
   const segments = TRAIL_POINTS - 1;
-  const quads = MAX_SATELLITES * segments;
+  const quads = MAX_FLIGHTS * segments;
   const positions = new Float32Array(quads * 4 * 3);
   const others = new Float32Array(quads * 4 * 3);
   const fades = new Float32Array(quads * 4);
@@ -240,8 +405,8 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   lines.frustumCulled = false;
   parent.add(lines);
 
-  const beaconPositions = new Float32Array(MAX_SATELLITES * 3);
-  const beaconIntensities = new Float32Array(MAX_SATELLITES);
+  const beaconPositions = new Float32Array(MAX_FLIGHTS * 3);
+  const beaconIntensities = new Float32Array(MAX_FLIGHTS);
   const beaconGeometry = new THREE.BufferGeometry();
   beaconGeometry.setAttribute(
     'position',
@@ -254,7 +419,7 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   const beaconUniforms = {
     color: { value: BEACON_COLOR },
     size: { value: BEACON_SIZE },
-    lift: { value: SATELLITE_SIZE * 2 },
+    lift: { value: AIRCRAFT_SIZE * 2 },
   };
   const beaconMaterial = new THREE.ShaderMaterial({
     uniforms: beaconUniforms,
@@ -281,11 +446,10 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
   };
   return {
     update: (delta, { count: requested, color: tint, speed }, sun) => {
-      travelled += delta * speed;
       clock += delta;
       beaconUniforms.size.value = BEACON_SIZE * renderer.getPixelRatio();
       let beaconCount = 0;
-      const count = Math.max(0, Math.min(MAX_SATELLITES, Math.round(requested)));
+      const count = Math.max(0, Math.min(MAX_FLIGHTS, Math.round(requested)));
       color.set(tint);
       trailUniforms.color.value.copy(color);
       // Half the drawing buffer, so clip-space offsets come out in device pixels.
@@ -296,22 +460,29 @@ export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.Web
 
       let quad = 0;
       for (let index = 0; index < count; index++) {
-        const orbit = orbits[index];
-        const angle = orbit.phase + travelled;
-        place(point, orbit, angle);
+        const flight = flights[index];
+        flight.progress += (delta * speed) / Math.max(flight.leg.span, 1e-3);
+        if (flight.progress >= 1) {
+          flight.leg = nextLeg(flight.leg.to, random);
+          flight.progress = 0;
+        }
+        const { leg, progress } = flight;
+        place(point, leg, progress);
         bodies.setMatrixAt(index, matrix.makeTranslation(point));
         bodies.setColorAt(index, inShadow(point, sun) ? eclipsed : color);
-        if (orbit.beacon) {
+        if (flight.beacon) {
           // Brief soft flash once a period, so the light reads as a blink rather than a steady glow.
-          const cycle = ((clock + orbit.beacon.offset) / orbit.beacon.period) % 1;
+          const cycle = ((clock + flight.beacon.offset) / flight.beacon.period) % 1;
           point.toArray(beaconPositions, beaconCount * 3);
           beaconIntensities[beaconCount] = Math.pow(Math.max(0, Math.sin(cycle * Math.PI * 2)), 3);
           beaconCount++;
         }
 
+        // The trail stops at the origin, so a flight just off the ground draws only the path it has flown.
+        const trail = Math.min(TRAIL_ARC / Math.max(leg.span, 1e-3), progress);
         for (let step = 0; step < segments; step++) {
-          place(start, orbit, angle - (step / segments) * TRAIL_ARC);
-          place(end, orbit, angle - ((step + 1) / segments) * TRAIL_ARC);
+          place(start, leg, progress - (step / segments) * trail);
+          place(end, leg, progress - ((step + 1) / segments) * trail);
           const startFade = Math.pow(1 - step / segments, 1.6);
           const endFade = Math.pow(1 - (step + 1) / segments, 1.6);
           const corner = quad * 4;

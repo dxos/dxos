@@ -9,7 +9,7 @@ import { log } from '@dxos/log';
 
 import { type SceneContext } from '../../three/index.ts';
 import { cloudGlsl, createCloudLayer } from './cloud-layer.ts';
-import { createSatelliteLayer } from './satellite-layer.ts';
+import { createFlightLayer } from './flight-layer.ts';
 
 export type DiffusionOptions = {
   /** Runs the reaction-diffusion pattern; when false the globe shows only its base, ocean and mask. */
@@ -49,14 +49,14 @@ export type DiffusionOptions = {
   /** Brightness of the city lights on the night side (0 for none; needs a lights map). */
   lights: number;
   lightsColor: string;
-  /** Satellites in low orbit, each trailing its path (0 for none). */
-  satellites: number;
-  satelliteColor: string;
+  /** Aircraft flying between major airports, each trailing its path (0 for none). */
+  flights: number;
+  flightColor: string;
   /**
-   * Angular speed of the satellites along their orbits as a multiple of the globe's rotation, so they stop when it
-   * stops; about 16 for real low orbits (a 90-minute orbit against a 24-hour day).
+   * Ground speed of the aircraft as a multiple of the globe's rotation, so they stop when it stops; about 0.5 for real
+   * airliners (900 km/h against the ground's 1670 km/h at the equator).
    */
-  satelliteSpeed: number;
+  flightSpeed: number;
 };
 
 /** An equirectangular height map (brighter is higher), laid out like the mask, with its size in texels. */
@@ -601,7 +601,7 @@ export const createDiffusionScene = (
   scene.add(tilt);
   const spin = new THREE.Group();
   tilt.add(spin);
-  const satelliteLayer = createSatelliteLayer(tilt, renderer);
+  const flightLayer = createFlightLayer(spin, renderer);
   const lightDirection = new THREE.Vector3();
   const cloudLayer = createCloudLayer(spin, lightDirection);
 
@@ -676,7 +676,6 @@ export const createDiffusionScene = (
   sunLight.position.copy(sun).multiplyScalar(10);
   const skyLight = new THREE.AmbientLight(0xffffff, 0.15);
   scene.add(sunLight, skyLight);
-  const sunInTilt = sun.clone().applyQuaternion(tilt.quaternion.clone().invert());
   const sunInGlobe = new THREE.Vector3();
   const globeRotation = new THREE.Quaternion();
 
@@ -701,9 +700,9 @@ export const createDiffusionScene = (
         imagery,
         glow,
         fog,
-        satellites,
-        satelliteColor,
-        satelliteSpeed,
+        flights,
+        flightColor,
+        flightSpeed,
         terrain,
         detail,
         clouds,
@@ -712,11 +711,6 @@ export const createDiffusionScene = (
         lightsColor,
       },
     ) => {
-      satelliteLayer.update(
-        delta,
-        { count: satellites, color: satelliteColor, speed: rotation * satelliteSpeed },
-        sunInTilt,
-      );
       spin.rotation.y += delta * rotation;
       controls.update(delta);
       camera.updateMatrixWorld();
@@ -724,6 +718,7 @@ export const createDiffusionScene = (
       globe.updateMatrixWorld();
       sunInGlobe.copy(sun).applyQuaternion(globe.getWorldQuaternion(globeRotation).invert());
       cloudLayer.update(delta, clouds, cloudOpacity, sunInGlobe);
+      flightLayer.update(delta, { count: flights, color: flightColor, speed: rotation * flightSpeed }, sunInGlobe);
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
@@ -803,7 +798,7 @@ export const createDiffusionScene = (
 
     dispose: () => {
       controls.dispose();
-      satelliteLayer.dispose();
+      flightLayer.dispose();
       cloudLayer.dispose();
       scene.remove(sunLight, skyLight);
       sunLight.dispose();
