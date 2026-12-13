@@ -346,7 +346,7 @@ export const createDiffusionScene = (
   scene.add(tilt);
   const spin = new THREE.Group();
   tilt.add(spin);
-  const satelliteLayer = createSatelliteLayer(tilt);
+  const satelliteLayer = createSatelliteLayer(tilt, renderer);
 
   const globeUniforms = {
     state: { value: read.texture as THREE.Texture },

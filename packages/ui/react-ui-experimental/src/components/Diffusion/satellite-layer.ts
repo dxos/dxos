@@ -26,22 +26,47 @@ const ORBIT_RADIUS = 1.04;
 
 const SATELLITE_SIZE = 0.004;
 
+/** Half the trail's width, in CSS pixels. */
+const TRAIL_HALF_WIDTH = 0.7;
+
+/**
+ * Each trail segment is a quad facing the camera, widened in screen space past the line's edge by a pixel so the
+ * fragment shader can ramp coverage across that pixel: an anti-aliased line, which GL lines cannot give.
+ */
 const trailVertex = /* glsl */ `
+  uniform vec2 resolution;
+  uniform float halfWidth;
+  attribute vec3 other;
+  attribute float side;
+  attribute float towards;
   attribute float fade;
   varying float vFade;
+  varying float vAcross;
   void main() {
+    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 otherClip = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
+    vec2 screen = clip.xy / clip.w * resolution;
+    vec2 otherScreen = otherClip.xy / otherClip.w * resolution;
+    vec2 direction = normalize((otherScreen - screen) * towards + vec2(1e-6, 0.0));
+    vec2 normal = vec2(-direction.y, direction.x);
+    clip.xy += normal * side * (halfWidth + 1.0) / resolution * clip.w;
+    gl_Position = clip;
     vFade = fade;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vAcross = side;
   }
 `;
 
-// A smooth fade, with noise below one colour step added per pixel so the dim tail does not band into steps.
+// Coverage falls off over the outer pixel; noise below one colour step keeps the dim tail from banding.
 const trailFragment = /* glsl */ `
   uniform vec3 color;
+  uniform float halfWidth;
   varying float vFade;
+  varying float vAcross;
   void main() {
+    float distance = abs(vAcross) * (halfWidth + 1.0);
+    float coverage = clamp(halfWidth + 0.5 - distance, 0.0, 1.0);
     float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    vec3 shade = color * vFade * 0.85 + (noise - 0.5) / 255.0;
+    vec3 shade = color * vFade * coverage * 0.85 + (noise - 0.5) / 255.0;
     gl_FragColor = vec4(max(shade, 0.0), 1.0);
     #include <colorspace_fragment>
   }
@@ -95,7 +120,7 @@ const inShadow = (point: THREE.Vector3, sun: THREE.Vector3) => {
  * The spheres take the scene's lights, and go dark while they cross the globe's shadow.
  * Add it to the globe's tilted (not spinning) frame, since orbits keep their planes while the globe turns beneath.
  */
-export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => {
+export const createSatelliteLayer = (parent: THREE.Object3D, renderer: THREE.WebGLRenderer): SatelliteLayer => {
   const orbits = createOrbits();
   /** Angle travelled along every orbit so far. */
   let travelled = 0;
@@ -109,39 +134,69 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
   parent.add(bodies);
 
   const segments = TRAIL_POINTS - 1;
-  const positions = new Float32Array(MAX_SATELLITES * segments * 6);
-  const fades = new Float32Array(MAX_SATELLITES * segments * 2);
+  const quads = MAX_SATELLITES * segments;
+  const positions = new Float32Array(quads * 4 * 3);
+  const others = new Float32Array(quads * 4 * 3);
+  const fades = new Float32Array(quads * 4);
+  // Corners of every quad, in order: start left, start right, end left, end right.
+  const sides = new Float32Array(quads * 4).map((_, corner) => (corner % 2 === 0 ? -1 : 1));
+  const towards = new Float32Array(quads * 4).map((_, corner) => (corner % 4 < 2 ? 1 : -1));
+  const indices = new Uint16Array(quads * 6);
+  for (let quad = 0; quad < quads; quad++) {
+    const base = quad * 4;
+    indices.set([base, base + 1, base + 2, base + 2, base + 1, base + 3], quad * 6);
+  }
   const trails = new THREE.BufferGeometry();
+  trails.setIndex(new THREE.BufferAttribute(indices, 1));
   trails.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  trails.setAttribute('other', new THREE.BufferAttribute(others, 3).setUsage(THREE.DynamicDrawUsage));
   trails.setAttribute('fade', new THREE.BufferAttribute(fades, 1).setUsage(THREE.DynamicDrawUsage));
-  const trailUniforms = { color: { value: new THREE.Color() } };
+  trails.setAttribute('side', new THREE.BufferAttribute(sides, 1));
+  trails.setAttribute('towards', new THREE.BufferAttribute(towards, 1));
+  const trailUniforms = {
+    color: { value: new THREE.Color() },
+    resolution: { value: new THREE.Vector2(1, 1) },
+    halfWidth: { value: TRAIL_HALF_WIDTH },
+  };
   const trailMaterial = new THREE.ShaderMaterial({
     uniforms: trailUniforms,
     vertexShader: trailVertex,
     fragmentShader: trailFragment,
+    // A quad's winding flips with the direction it is drawn on screen.
+    side: THREE.DoubleSide,
     // Black adds nothing, so the trail fades into whatever lies behind it.
     blending: THREE.AdditiveBlending,
     transparent: true,
     depthWrite: false,
   });
-  const lines = new THREE.LineSegments(trails, trailMaterial);
+  const lines = new THREE.Mesh(trails, trailMaterial);
   lines.frustumCulled = false;
   parent.add(lines);
 
   const color = new THREE.Color();
   const eclipsed = new THREE.Color();
   const point = new THREE.Vector3();
+  const start = new THREE.Vector3();
+  const end = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
+  const writeCorner = (corner: number, at: THREE.Vector3, from: THREE.Vector3, fade: number) => {
+    at.toArray(positions, corner * 3);
+    from.toArray(others, corner * 3);
+    fades[corner] = fade;
+  };
   return {
     update: (delta, { count: requested, color: tint, speed }, sun) => {
       travelled += delta * speed;
       const count = Math.max(0, Math.min(MAX_SATELLITES, Math.round(requested)));
       color.set(tint);
       trailUniforms.color.value.copy(color);
+      // Half the drawing buffer, so clip-space offsets come out in device pixels.
+      renderer.getDrawingBufferSize(trailUniforms.resolution.value).multiplyScalar(0.5);
+      trailUniforms.halfWidth.value = TRAIL_HALF_WIDTH * renderer.getPixelRatio();
       eclipsed.copy(color).multiplyScalar(0.08);
       bodies.count = count;
 
-      let vertex = 0;
+      let quad = 0;
       for (let index = 0; index < count; index++) {
         const orbit = orbits[index];
         const angle = orbit.phase + travelled;
@@ -150,11 +205,16 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
         bodies.setColorAt(index, inShadow(point, sun) ? eclipsed : color);
 
         for (let step = 0; step < segments; step++) {
-          for (const end of [step, step + 1]) {
-            place(point, orbit, angle - (end / segments) * TRAIL_ARC).toArray(positions, vertex * 3);
-            fades[vertex] = Math.pow(1 - end / segments, 1.6);
-            vertex++;
-          }
+          place(start, orbit, angle - (step / segments) * TRAIL_ARC);
+          place(end, orbit, angle - ((step + 1) / segments) * TRAIL_ARC);
+          const startFade = Math.pow(1 - step / segments, 1.6);
+          const endFade = Math.pow(1 - (step + 1) / segments, 1.6);
+          const corner = quad * 4;
+          writeCorner(corner, start, end, startFade);
+          writeCorner(corner + 1, start, end, startFade);
+          writeCorner(corner + 2, end, start, endFade);
+          writeCorner(corner + 3, end, start, endFade);
+          quad++;
         }
       }
 
@@ -162,8 +222,9 @@ export const createSatelliteLayer = (parent: THREE.Object3D): SatelliteLayer => 
       if (bodies.instanceColor) {
         bodies.instanceColor.needsUpdate = true;
       }
-      trails.setDrawRange(0, vertex);
+      trails.setDrawRange(0, quad * 6);
       trails.attributes.position.needsUpdate = true;
+      trails.attributes.other.needsUpdate = true;
       trails.attributes.fade.needsUpdate = true;
     },
 
