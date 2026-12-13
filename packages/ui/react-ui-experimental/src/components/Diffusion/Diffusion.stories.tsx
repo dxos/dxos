@@ -285,10 +285,9 @@ export const Earth: Story = {
       clouds: 0.5,
       lights: 1,
     },
-    // High over Siberia at dusk, Greenland across the pole and India's lights on the lower limb, the globe low in frame.
+    // Centered, 30° above the equator, with East Asia at dusk and its city lights coming on.
     view: {
-      position: [-2.3, 1.407, -0.541],
-      offset: [-0.04, -0.5],
+      position: [-3.417, 0.478, -1.028],
       spin: 0.52,
     },
   },
