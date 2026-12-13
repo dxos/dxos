@@ -11,7 +11,7 @@ import { log } from '@dxos/log';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
-import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
+import { type DiffusionOptions, type DiffusionScene, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
 import { MAX_FLIGHTS } from './flight-layer.ts';
 import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask, loadLightsMap } from './land-mask.ts';
@@ -86,6 +86,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   const defaults = { ...defaultDiffusionOptions, ...overrides };
   const [generation, setGeneration] = useState(0);
   const [cloudAttempt, setCloudAttempt] = useState(0);
+  const scene = useRef<DiffusionScene | null>(null);
   const mask = useEarthTexture(earth, loadLandMask, () => setGeneration((value) => value + 1));
   const imagery = useEarthTexture(earth, loadImagery);
   const cloudMap = useEarthTexture(earth, () => loadCloudMap(cloudAttempt > 0), undefined, cloudAttempt);
@@ -160,6 +161,14 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
     'flightColor': { label: 'Flight color', value: defaults.flightColor },
     'flightSpeed': { label: 'Flight speed', value: defaults.flightSpeed, min: 0, max: 10, step: 0.1 },
     'reset': button(() => setGeneration((value) => value + 1), { disabled: !defaults.grow }),
+    // Copies the camera as a `view` literal, to paste into a story as its starting placement.
+    'copy view': button(() => {
+      const view = scene.current?.getView();
+      if (view) {
+        log.info('view', { view });
+        void navigator.clipboard.writeText(JSON.stringify(view));
+      }
+    }),
   }));
 
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
@@ -216,6 +225,9 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       imagery={imagery.texture}
       cloudMap={cloudMap.texture}
       lightsMap={lightsMap.texture}
+      onScene={(value) => {
+        scene.current = value;
+      }}
       loading={earth && !(mask.settled && imagery.settled && elevation && cloudMap.settled && lightsMap.settled)}
     />
   );
@@ -273,10 +285,11 @@ export const Earth: Story = {
       clouds: 0.5,
       lights: 1,
     },
-    // High over the Arctic with the sun behind and to the left, the globe low in frame under a curved horizon.
+    // High over Siberia at dusk, Greenland across the pole and India's lights on the lower limb, the globe low in frame.
     view: {
-      position: [-2.44, 1.33, 0],
-      target: [0.45, 0.84, 0],
+      position: [-2.3, 1.407, -0.541],
+      offset: [-0.04, -0.5],
+      spin: 0.52,
     },
   },
 };

@@ -66,14 +66,14 @@ export type ElevationMap = {
   height: number;
 };
 
-/** Where the camera starts, in world units around a unit globe at the origin. */
+/** A camera placement around a unit globe at the origin; `DiffusionScene.getView` reads the current one. */
 export type DiffusionView = {
+  /** Camera position in world units; it always looks at the globe's center. */
   position: [number, number, number];
-  /**
-   * The point the camera first looks at; off the origin it sets the globe off center on screen. Dragging still turns
-   * the globe about its own center, wherever it sits on screen.
-   */
-  target?: [number, number, number];
+  /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
+  offset?: [number, number];
+  /** How far the globe has turned about its axis, in radians, which sets the longitude facing the sun. */
+  spin?: number;
 };
 
 export type DiffusionScene = {
@@ -91,6 +91,9 @@ export type DiffusionScene = {
   setOrbit(enabled: boolean): void;
   /** Clears the surface and scatters fresh seeds. */
   reset(): void;
+  /** The current camera placement, to pass back as a starting `view`. */
+  getView(): DiffusionView;
+  setView(view: DiffusionView): void;
   /**
    * Confines growth to where the equirectangular `mask`'s red channel is set (e.g. land on an Earth map);
    * `null` lets the pattern cover the whole globe.
@@ -671,13 +674,14 @@ export const createDiffusionScene = (
 
   /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
   const offset = new THREE.Vector2();
+  const setView = ({ position, offset: [x, y] = [0, 0], spin: turn = 0 }: DiffusionView) => {
+    camera.position.set(...position);
+    offset.set(x, y);
+    spin.rotation.y = turn;
+    controls.update();
+  };
   if (view) {
-    camera.position.set(...view.position);
-    camera.lookAt(new THREE.Vector3(...(view.target ?? [0, 0, 0])));
-    camera.updateMatrixWorld();
-    // Projected at the camera's aspect, then scaled by it, so the offset holds at any later aspect.
-    const centre = new THREE.Vector3().project(camera);
-    offset.set(centre.x * camera.aspect, centre.y);
+    setView(view);
   }
   controls.update();
 
@@ -814,6 +818,14 @@ export const createDiffusionScene = (
     setOrbit: (enabled) => {
       controls.enabled = enabled;
     },
+
+    getView: () => {
+      const round = (value: number) => Math.round(value * 1000) / 1000;
+      const [x, y, z] = camera.position.toArray().map(round);
+      const turn = THREE.MathUtils.euclideanModulo(spin.rotation.y, Math.PI * 2);
+      return { position: [x, y, z], offset: [round(offset.x), round(offset.y)], spin: round(turn) };
+    },
+    setView,
 
     reset: () => {
       seed.dispose();

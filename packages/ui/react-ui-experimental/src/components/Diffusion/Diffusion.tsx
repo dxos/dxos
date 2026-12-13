@@ -38,6 +38,8 @@ export type DiffusionProps = Util.ThemedClassName<{
   elevation?: ElevationMap | null;
   /** Starting camera; read once when the scene is built. */
   view?: DiffusionView;
+  /** Called with the scene once it is built, and with `null` when it is torn down. */
+  onScene?: (scene: DiffusionScene | null) => void;
   /** Keeps the globe hidden while its maps load; it fades in once this is false, and stays shown after. */
   loading?: boolean;
 }>;
@@ -59,6 +61,7 @@ export const Diffusion = ({
   lightsMap = null,
   view,
   loading = false,
+  onScene,
 }: DiffusionProps) => {
   // Latched, so a map reloaded later (another story's options, a size change) does not blank the globe again.
   const [revealed, setRevealed] = useState(false);
@@ -69,9 +72,9 @@ export const Diffusion = ({
   }, [loading]);
 
   // The animation loop reads these outside React, so they are published only once React commits them.
-  const props = useRef({ options, mask, elevation, imagery, cloudMap, lightsMap });
+  const props = useRef({ options, mask, elevation, imagery, cloudMap, lightsMap, onScene });
   useLayoutEffect(() => {
-    props.current = { options, mask, elevation, imagery, cloudMap, lightsMap };
+    props.current = { options, mask, elevation, imagery, cloudMap, lightsMap, onScene };
   });
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
@@ -83,10 +86,12 @@ export const Diffusion = ({
       diffusion.setCloudMap(props.current.cloudMap);
       diffusion.setLightsMap(props.current.lightsMap);
       sceneRef.current = diffusion;
+      props.current.onScene?.(diffusion);
       return {
         update: (delta) => diffusion.update(delta, props.current.options),
         dispose: () => {
           sceneRef.current = null;
+          props.current.onScene?.(null);
           diffusion.dispose();
         },
       };

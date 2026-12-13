@@ -96,8 +96,6 @@ const trailFragment = /* glsl */ `
 `;
 const TRAIL_POINTS = 24;
 
-/** Share of flights whose anti-collision beacon is drawn. */
-const BEACON_SHARE = 0.3;
 const BEACON_COLOR = new THREE.Color('#c8261a');
 /** Diameter of a beacon's glow, in CSS pixels. */
 const BEACON_SIZE = 9;
@@ -289,8 +287,8 @@ type Flight = {
   leg: Leg;
   /** Share of the leg flown, from 0 at take-off to 1 on landing; past 1 the aircraft waits while its trail runs in. */
   progress: number;
-  /** Blink period and offset in seconds, for flights whose beacon is drawn. */
-  beacon?: { period: number; offset: number };
+  /** Anti-collision beacon's blink period and offset, in seconds. */
+  beacon: { period: number; offset: number };
 };
 
 /** A seeded generator, so a given page shows the same traffic each time. */
@@ -310,7 +308,7 @@ const createFlights = (random: () => number): Flight[] =>
   Array.from({ length: MAX_FLIGHTS }, () => {
     const [first, second] = ROUTES[Math.floor(random() * ROUTES.length)];
     const leg = random() < 0.5 ? createLeg(first, second) : createLeg(second, first);
-    const beacon = random() < BEACON_SHARE ? { period: 1.2 + random() * 0.6, offset: random() * 2 } : undefined;
+    const beacon = { period: 1.2 + random() * 0.6, offset: random() * 2 };
     return { leg, progress: random(), beacon };
   });
 
@@ -476,13 +474,11 @@ export const createFlightLayer = (parent: THREE.Object3D, renderer: THREE.WebGLR
         place(point, leg, head);
         bodies.setMatrixAt(index, matrix.makeTranslation(point));
         bodies.setColorAt(index, inShadow(point, sun) ? eclipsed : color);
-        if (flight.beacon) {
-          // Brief soft flash once a period, so the light reads as a blink rather than a steady glow.
-          const cycle = ((clock + flight.beacon.offset) / flight.beacon.period) % 1;
-          point.toArray(beaconPositions, beaconCount * 3);
-          beaconIntensities[beaconCount] = Math.pow(Math.max(0, Math.sin(cycle * Math.PI * 2)), 3);
-          beaconCount++;
-        }
+        // Brief soft flash once a period, so the light reads as a blink rather than a steady glow.
+        const cycle = ((clock + flight.beacon.offset) / flight.beacon.period) % 1;
+        point.toArray(beaconPositions, beaconCount * 3);
+        beaconIntensities[beaconCount] = Math.pow(Math.max(0, Math.sin(cycle * Math.PI * 2)), 3);
+        beaconCount++;
 
         // The trail runs from the aircraft back to its tail, clipped to the airports at either end, and each point keeps
         // the fade of its distance behind the aircraft's flown position, so it dims as it shortens into the gate.
