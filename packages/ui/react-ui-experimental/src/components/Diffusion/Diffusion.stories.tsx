@@ -232,18 +232,18 @@ const DefaultStory = ({
 
   const zone = locations[values.location] ?? 'UTC';
   // The exact instant `now` was pressed, so pressing it again within the same minute still restarts the clock.
-  const [pressed, setPressed] = useState<{ time: number; date: string; clock: string }>();
+  const [pressed, setPressed] = useState<{ time: number; date: string; clock: string; zone: string }>();
   setNow.current = () => {
     const time = Date.now();
     const now = formatZoned(time, zone);
     set({ date: now.date, clock: now.clock });
-    setPressed({ time, ...now });
+    setPressed({ time, zone, ...now });
   };
 
   // A date or time that does not parse while being typed keeps the last one that did.
   const lastTime = useRef(defaults.time);
   const time = useMemo(() => {
-    if (pressed && pressed.date === values.date && pressed.clock === values.clock) {
+    if (pressed && pressed.zone === zone && pressed.date === values.date && pressed.clock === values.clock) {
       lastTime.current = pressed.time;
       return pressed.time;
     }
