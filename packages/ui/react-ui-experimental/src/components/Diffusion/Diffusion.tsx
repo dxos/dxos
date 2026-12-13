@@ -28,6 +28,8 @@ export type DiffusionProps = Util.ThemedClassName<{
   generation?: number;
   /** Equirectangular texture whose red channel marks where the pattern may grow (e.g. land). */
   mask?: THREE.Texture | null;
+  /** True-colour image of the land. */
+  imagery?: THREE.Texture | null;
   /** Height map lit as relief on land. */
   elevation?: ElevationMap | null;
   /** Starting camera; read once when the scene is built. */
@@ -46,16 +48,18 @@ export const Diffusion = ({
   generation = 0,
   mask = null,
   elevation = null,
+  imagery = null,
   view,
 }: DiffusionProps) => {
-  const props = useRef({ options, mask, elevation });
-  props.current = { options, mask, elevation };
+  const props = useRef({ options, mask, elevation, imagery });
+  props.current = { options, mask, elevation, imagery };
   const sceneRef = useRef<DiffusionScene | null>(null);
   const { ref, ready } = useScene<HTMLDivElement>(
     (context) => {
       const diffusion = createDiffusionScene(context, size, view);
       diffusion.setMask(props.current.mask);
       diffusion.setElevation(props.current.elevation);
+      diffusion.setImagery(props.current.imagery);
       sceneRef.current = diffusion;
       return {
         update: (delta) => diffusion.update(delta, props.current.options),
@@ -76,6 +80,10 @@ export const Diffusion = ({
   useEffect(() => {
     sceneRef.current?.setElevation(elevation);
   }, [elevation]);
+
+  useEffect(() => {
+    sceneRef.current?.setImagery(imagery);
+  }, [imagery]);
 
   useEffect(() => {
     if (generation > 0) {

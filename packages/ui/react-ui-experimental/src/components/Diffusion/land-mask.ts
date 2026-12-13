@@ -9,6 +9,7 @@ import { type Topology } from 'topojson-specification';
 
 import { type CountriesResolution, loadTopology } from '@dxos/react-ui-geo/data';
 
+import imageryUrl from './assets/earth-color.jpg?url';
 import elevationUrl from './assets/earth-elevation.jpg?url';
 import { type ElevationMap } from './diffusion-scene.ts';
 
@@ -123,4 +124,13 @@ export const loadElevationMap = async (sigma = 0.6): Promise<ElevationMap> => {
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return { texture, width, height };
+};
+
+/** Loads Earth's true colour, cloud-free (NASA Blue Marble Next Generation, July 2004, public domain), at 4096×2048. */
+export const loadImagery = async (): Promise<THREE.Texture> => {
+  const texture = await new THREE.TextureLoader().loadAsync(imageryUrl);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
 };

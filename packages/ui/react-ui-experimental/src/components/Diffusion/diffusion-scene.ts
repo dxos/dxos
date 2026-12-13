@@ -27,6 +27,8 @@ export type DiffusionOptions = {
   pattern: string;
   /** Colour outside the mask, where nothing grows. */
   ocean: string;
+  /** Blend of the land toward the true-colour imagery, 0 to 1 (no effect without imagery). */
+  imagery: number;
   /** Colour of the highest land, blended in from `base` with elevation (no effect without an elevation map). */
   peak: string;
   /** Colour of the atmosphere's rim and of the fog. */
@@ -73,6 +75,8 @@ export type DiffusionScene = {
    * `null` lets the pattern cover the whole globe.
    */
   setMask(mask: THREE.Texture | null): void;
+  /** Colours land from an equirectangular true-colour image laid out like the mask; `null` keeps the palette. */
+  setImagery(imagery: THREE.Texture | null): void;
   /** Lights land as relief over `elevation`; `null` leaves it flat. */
   setElevation(elevation: ElevationMap | null): void;
   dispose(): void;
@@ -208,6 +212,8 @@ const globeFragment = /* glsl */ `
   uniform vec3 patternColor;
   uniform vec3 oceanColor;
   uniform vec3 peakColor;
+  uniform sampler2D imageryMap;
+  uniform float imagery;
   uniform sampler2D mask;
   uniform sampler2D elevationMap;
   uniform vec2 elevationTexel;
@@ -297,6 +303,7 @@ const globeFragment = /* glsl */ `
 
     // Hypsometric tint: lowlands keep the base colour, high ground (and the ice sheets) shades toward the peak colour.
     vec3 landColor = mix(baseColor, peakColor, smoothstep(0.04, 0.55, elevation(vUv)));
+    landColor = mix(landColor, texture2D(imageryMap, vUv).rgb, imagery);
     vec3 albedo = mix(oceanColor, mix(landColor, patternColor, h), land);
     vec3 color = albedo * (0.04 + 0.96 * diffuse);
 
@@ -459,6 +466,8 @@ export const createDiffusionScene = (
     patternColor: { value: new THREE.Color() },
     oceanColor: { value: new THREE.Color() },
     peakColor: { value: new THREE.Color() },
+    imageryMap: { value: flat as THREE.Texture },
+    imagery: { value: 0 },
     mask: { value: unmasked as THREE.Texture },
     elevationMap: { value: flat as THREE.Texture },
     elevationTexel: { value: new THREE.Vector2(1, 1) },
@@ -530,6 +539,7 @@ export const createDiffusionScene = (
         pattern,
         ocean,
         peak,
+        imagery,
         glow,
         fog,
         satellites,
@@ -564,6 +574,7 @@ export const createDiffusionScene = (
       globeUniforms.patternColor.value.set(pattern);
       globeUniforms.oceanColor.value.set(ocean);
       globeUniforms.peakColor.value.set(peak);
+      globeUniforms.imagery.value = globeUniforms.imageryMap.value === flat ? 0 : imagery;
       atmosphereUniforms.glowColor.value.set(glow);
       atmosphereUniforms.density.value = 1 + fog * 8;
       globeUniforms.fog.value = fog;
@@ -598,6 +609,10 @@ export const createDiffusionScene = (
     setMask: (mask) => {
       simUniforms.mask.value = mask ?? unmasked;
       globeUniforms.mask.value = mask ?? unmasked;
+    },
+
+    setImagery: (imagery) => {
+      globeUniforms.imageryMap.value = imagery ?? flat;
     },
 
     setElevation: (elevation) => {

@@ -25,6 +25,7 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   pattern: '#f2c46d',
   ocean: '#0a1630',
   peak: '#f2e6d8',
+  imagery: 0,
   glow: '#3b82f6',
   fog: 0.35,
   satellites: 0,

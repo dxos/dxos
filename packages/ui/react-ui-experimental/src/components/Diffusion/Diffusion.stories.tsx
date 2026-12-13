@@ -12,7 +12,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { type DiffusionPattern, defaultDiffusionOptions, diffusionPatterns } from './diffusion-presets.ts';
 import { type DiffusionOptions, type ElevationMap } from './diffusion-scene.ts';
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
-import { loadElevationMap, loadLandMask } from './land-mask.ts';
+import { loadElevationMap, loadImagery, loadLandMask } from './land-mask.ts';
 import { MAX_SATELLITES } from './satellite-layer.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
@@ -55,6 +55,27 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     };
   }, [earth]);
 
+  const [imagery, setImagery] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!earth) {
+      return;
+    }
+    let texture: THREE.Texture | undefined;
+    let cancelled = false;
+    void loadImagery().then((loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      texture = loaded;
+      setImagery(loaded);
+    });
+    return () => {
+      cancelled = true;
+      texture?.dispose();
+    };
+  }, [earth]);
+
   const [elevation, setElevation] = useState<ElevationMap | null>(null);
   useEffect(() => {
     if (!earth) {
@@ -88,6 +109,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
     color: { label: 'Pattern color', value: defaults.pattern, render: grows },
     ocean: { label: 'Ocean', value: defaults.ocean, render: () => earth },
     peak: { label: 'Peak', value: defaults.peak, render: () => earth },
+    imagery: { label: 'True colour', value: defaults.imagery, min: 0, max: 1, step: 0.01, render: () => earth },
     terrain: { label: 'Terrain', value: defaults.terrain, min: 0, max: 20, step: 0.1, render: () => earth },
     detail: { label: 'Detail', value: defaults.detail, min: 0, max: 2, step: 0.05, render: () => earth },
     glow: { label: 'Glow', value: defaults.glow },
@@ -116,6 +138,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
       pattern: values.color,
       ocean: values.ocean,
       peak: values.peak,
+      imagery: values.imagery,
       glow: values.glow,
       fog: values.fog,
       satellites: values.satellites,
@@ -135,6 +158,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, .
       generation={generation}
       mask={mask}
       elevation={elevation}
+      imagery={imagery}
     />
   );
 };
@@ -180,6 +204,7 @@ export const Earth: Story = {
       satellites: 40,
       satelliteColor: '#1d1a16',
       peak: '#e8c3a8',
+      imagery: 1,
       terrain: 2.5,
       detail: 0.6,
     },
