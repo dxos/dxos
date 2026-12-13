@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { button, levaStore, useControls } from 'leva';
+import { LevaInputs, button, levaStore, useControls } from 'leva';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 
@@ -15,10 +15,29 @@ import { type DiffusionOptions, type DiffusionScene, type ElevationMap } from '.
 import { Diffusion, type DiffusionProps } from './Diffusion.tsx';
 import { MAX_FLIGHTS } from './flight-layer.ts';
 import { loadCloudMap, loadElevationMap, loadImagery, loadLandMask, loadLightsMap } from './land-mask.ts';
+import { formatZoned, zonedTime } from './solar.ts';
 
 const patternNames: DiffusionPattern[] = ['coral', 'mitosis', 'maze', 'worms', 'holes'];
 
 const toPattern = (name: string): DiffusionPattern => patternNames.find((candidate) => candidate === name) ?? 'coral';
+
+/** Places whose local time the clock is set in, by their time zone. */
+const locations: Record<string, string> = {
+  'UTC': 'UTC',
+  'London': 'Europe/London',
+  'Paris': 'Europe/Paris',
+  'Moscow': 'Europe/Moscow',
+  'Dubai': 'Asia/Dubai',
+  'Delhi': 'Asia/Kolkata',
+  'Shanghai': 'Asia/Shanghai',
+  'Tokyo': 'Asia/Tokyo',
+  'Sydney': 'Australia/Sydney',
+  'Honolulu': 'Pacific/Honolulu',
+  'San Francisco': 'America/Los_Angeles',
+  'New York': 'America/New_York',
+  'São Paulo': 'America/Sao_Paulo',
+  'Johannesburg': 'Africa/Johannesburg',
+};
 
 type StoryProps = DiffusionProps & {
   /** Starting Gray-Scott pattern. */
@@ -27,6 +46,12 @@ type StoryProps = DiffusionProps & {
   earth?: boolean;
   /** Starting colours and rates, over the defaults. */
   defaults?: Partial<DiffusionOptions>;
+  /** Place (a key of `locations`) whose local time `date` and `clock` are read in. */
+  location?: string;
+  /** Starting date, YYYY-MM-DD, in `location`; today when omitted. */
+  date?: string;
+  /** Starting time of day, HH:MM, in `location`; now when omitted. */
+  clock?: string;
 };
 
 /**
@@ -86,7 +111,16 @@ const useEarthTexture = (enabled: boolean, load: () => Promise<THREE.Texture>, o
 /** Grid height at ridge detail 1; each step of detail narrows the ridges by that factor. */
 const RIDGE_GRID = 256;
 
-const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, size, ...props }: StoryProps) => {
+const DefaultStory = ({
+  pattern = 'coral',
+  earth = false,
+  defaults: overrides,
+  size,
+  location = 'UTC',
+  date,
+  clock,
+  ...props
+}: StoryProps) => {
   // Each variant keeps its own leva folder, so one story's colours do not carry into another.
   const folder = earth ? 'Earth' : 'Diffusion';
   const defaults = { ...defaultDiffusionOptions, ...overrides };
@@ -131,6 +165,9 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
   }, [earth]);
 
   const grows = () => defaults.grow;
+  const started = formatZoned(Date.now(), locations[location] ?? 'UTC');
+  // Leva's buttons are built once, so they reach the current setter and location through this ref.
+  const setNow = useRef(() => {});
   const [values, set] = useControls(folder, () => ({
     'pattern': { label: 'Pattern', value: pattern, options: patternNames, render: grows },
     'feed': { label: 'Feed', value: diffusionPatterns[pattern].feed, min: 0.01, max: 0.1, step: 0.0005, render: grows },
@@ -151,7 +188,12 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       render: grows,
     },
     'steps': { label: 'Steps / frame', value: defaults.steps, min: 1, max: 48, step: 1, render: grows },
-    'rotation': { label: 'Rotation', value: defaults.rotation, min: 0, max: 0.2, step: 0.001 },
+    'location': { label: 'Location', value: location, options: Object.keys(locations) },
+    // Typed as strings, or leva reads "17:30" as the number 17 with a ":30" suffix.
+    'date': { label: 'Date', value: date ?? started.date, type: LevaInputs.STRING },
+    'clock': { label: 'Time', value: clock ?? started.clock, type: LevaInputs.STRING },
+    'now': button(() => setNow.current()),
+    'timeScale': { label: 'Time scale', value: defaults.timeScale, min: 0, max: 7200, step: 10 },
     'relief': { label: 'Relief', value: defaults.relief, min: 0, max: 20, step: 0.5, render: grows },
     'base': { label: earth ? 'Land' : 'Base', value: defaults.base },
     'color': { label: 'Pattern color', value: defaults.pattern, render: grows },
@@ -188,12 +230,34 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
     }),
   }));
 
+  const zone = locations[values.location] ?? 'UTC';
+  setNow.current = () => {
+    const now = formatZoned(Date.now(), zone);
+    set({ date: now.date, clock: now.clock });
+  };
+
+  // A date or time that does not parse while being typed keeps the last one that did.
+  const lastTime = useRef(defaults.time);
+  const time = useMemo(() => {
+    const parsed = zonedTime(values.date, values.clock, zone);
+    if (Number.isFinite(parsed)) {
+      lastTime.current = parsed;
+    }
+    return lastTime.current;
+  }, [values.date, values.clock, zone]);
+
   // Choosing a pattern moves the feed/kill sliders to its pair; they stay free to tune afterwards.
   useEffect(() => set(diffusionPatterns[toPattern(values.pattern)]), [values.pattern]);
 
   // Leva's store outlives a story, so each story writes its own starting pattern rather than inheriting the last one's.
   useEffect(() => levaStore.setValueAtPath(`${folder}.pattern`, pattern, false), [pattern]);
   useEffect(() => levaStore.setValueAtPath(`${folder}.ridge`, (size ?? RIDGE_GRID) / RIDGE_GRID, false), [size]);
+  useEffect(() => {
+    levaStore.setValueAtPath(`${folder}.location`, location, false);
+    const now = formatZoned(Date.now(), locations[location] ?? 'UTC');
+    levaStore.setValueAtPath(`${folder}.date`, date ?? now.date, false);
+    levaStore.setValueAtPath(`${folder}.clock`, clock ?? now.clock, false);
+  }, [location, date, clock]);
 
   // The grid is rebuilt on each change of size, so it follows the slider only once dragging pauses.
   const [grid, setGrid] = useState(size ?? RIDGE_GRID);
@@ -208,7 +272,8 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       feed: values.feed,
       kill: values.kill,
       steps: values.steps,
-      rotation: values.rotation,
+      time,
+      timeScale: values.timeScale,
       relief: values.relief,
       base: values.base,
       pattern: values.color,
@@ -227,7 +292,7 @@ const DefaultStory = ({ pattern = 'coral', earth = false, defaults: overrides, s
       lights: values.lights,
       lightsColor: values.lightsColor,
     }),
-    [values, defaults.grow],
+    [values, time, defaults.grow],
   );
 
   return (
@@ -288,13 +353,14 @@ export const Earth: Story = {
     earth: true,
     defaults: {
       grow: false,
-      rotation: 0.03,
+      timeScale: 400,
       base: '#4a8c3e',
       ocean: '#131424',
       glow: '#000000',
       fog: 0,
       flights: 60,
       flightColor: '#16170d',
+      flightSpeed: 2,
       peak: '#e8c3a8',
       imagery: 1,
       terrain: 0.5,
@@ -302,10 +368,12 @@ export const Earth: Story = {
       clouds: 0.5,
       lights: 1,
     },
-    // Centered, 30° above the equator, with East Asia at dusk and its city lights coming on.
+    // Dusk in Shanghai: the camera sits over 30° N, 115° E, with East Asia's city lights coming on.
+    location: 'Shanghai',
+    date: '2026-12-13',
+    clock: '17:30',
     view: {
-      position: [-3.417, 0.478, -1.028],
-      spin: 0.52,
+      position: [2.922, 2.084, 0.282],
     },
   },
 };

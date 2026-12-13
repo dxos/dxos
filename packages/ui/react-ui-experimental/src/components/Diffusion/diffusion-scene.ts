@@ -10,6 +10,7 @@ import { log } from '@dxos/log';
 import { type SceneContext } from '../../three/index.ts';
 import { cloudGlsl, createCloudLayer } from './cloud-layer.ts';
 import { createFlightLayer } from './flight-layer.ts';
+import { OBLIQUITY, solarPosition } from './solar.ts';
 
 export type DiffusionOptions = {
   /** Runs the reaction-diffusion pattern; when false the globe shows only its base, ocean and mask. */
@@ -20,8 +21,13 @@ export type DiffusionOptions = {
   kill: number;
   /** Simulation steps run per frame. */
   steps: number;
-  /** Spin of the globe, in radians per second. */
-  rotation: number;
+  /**
+   * The moment shown, in ms since the Unix epoch: it sets Earth's place on its orbit (where the sun stands) and its turn
+   * about its axis (which side faces the sun). The clock restarts here whenever this changes.
+   */
+  time: number;
+  /** Simulated seconds that pass each real second (0 stops the clock; 3600 runs an hour a second). */
+  timeScale: number;
   /** Height of the relief the pattern raises on the surface. */
   relief: number;
   /** Colour where the catalyst is absent. */
@@ -52,10 +58,7 @@ export type DiffusionOptions = {
   /** Aircraft flying between major airports, each trailing its path (0 for none). */
   flights: number;
   flightColor: string;
-  /**
-   * Ground speed of the aircraft as a multiple of the globe's rotation, so they stop when it stops; about 0.5 for real
-   * airliners (900 km/h against the ground's 1670 km/h at the equator).
-   */
+  /** Ground speed of the aircraft as a multiple of an airliner's 900 km/h, in simulated time, so they stop with the clock. */
   flightSpeed: number;
 };
 
@@ -72,8 +75,6 @@ export type DiffusionView = {
   position: [number, number, number];
   /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
   offset?: [number, number];
-  /** How far the globe has turned about its axis, in radians, which sets the longitude facing the sun. */
-  spin?: number;
 };
 
 export type DiffusionScene = {
@@ -129,7 +130,17 @@ const SEED_GRID = 256;
 /** Seed radius as a fraction of a half-turn, at a grid `SEED_GRID` texels high. */
 const SEED_RADIUS = 0.04;
 const BRUSH_RADIUS = 0.035;
-const AXIAL_TILT = 0.41;
+
+/** An airliner's 900 km/h over a globe of Earth's 6371 km radius, in radians per second. */
+const AIRLINER_SPEED = 900 / 3600 / 6371;
+
+/** How far the visible sun sits from the globe, inside the camera's far plane. */
+const SUN_DISTANCE = 60;
+/** Width of the sun's glow, as an angle across the sky in radians. */
+const SUN_GLOW = 0.12;
+
+/** Where the sun stands for a camera without a starting view: behind the globe, a little up and to the right. */
+const SUN_BEHIND = new THREE.Vector3(0.7, 0.4, -1).normalize();
 
 /** Converts the elevation map's per-texel rise into a slope the `terrain` option reads on a 0–20 scale. */
 const TERRAIN_SCALE = 32;
@@ -602,8 +613,10 @@ export const createDiffusionScene = (
   simScene.add(new THREE.Mesh(quad, simMaterial));
   const simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+  // The world frame is the ecliptic's: +y is the pole of Earth's orbit and +x points to the March equinox. The tilt
+  // frame is the celestial equator's, its pole leaning away from +x toward -z so June's sun (at -z) lights the north.
   const tilt = new THREE.Group();
-  tilt.rotation.z = AXIAL_TILT;
+  tilt.rotation.x = -OBLIQUITY;
   scene.add(tilt);
   const spin = new THREE.Group();
   tilt.add(spin);
@@ -674,13 +687,12 @@ export const createDiffusionScene = (
 
   /** Where the globe's center sits on screen, in half-heights of the view from its middle (x right, y up). */
   const offset = new THREE.Vector2();
-  const setView = ({ position, offset: [x, y] = [0, 0], spin: turn = 0 }: DiffusionView) => {
+  const setView = ({ position, offset: [x, y] = [0, 0] }: DiffusionView) => {
     // An undamped update spends and clears any drag still coasting, so it cannot carry the camera off the new placement.
     controls.enableDamping = false;
     controls.update();
     camera.position.set(...position);
     offset.set(x, y);
-    spin.rotation.y = turn;
     controls.update();
     controls.enableDamping = true;
   };
@@ -723,15 +735,38 @@ export const createDiffusionScene = (
   renderer.domElement.addEventListener('pointerup', handlePanEnd);
   renderer.domElement.addEventListener('pointercancel', handlePanEnd);
 
-  // The sun sits behind the globe, a little up and to the right, so the camera sees a lit crescent and a backlit
-  // halo; it stays fixed in the world, so orbiting brings the day side around. Shaders take it in view space.
-  const sun = new THREE.Vector3(0.7, 0.4, -1).normalize();
+  // Unit direction from the globe to the sun in the world (ecliptic) frame, moved by `time`; shaders take it in view space.
+  const sun = new THREE.Vector3(1, 0, 0);
   const sunLight = new THREE.DirectionalLight(0xffffff, 3);
-  sunLight.position.copy(sun).multiplyScalar(10);
   const skyLight = new THREE.AmbientLight(0xffffff, 0.15);
-  scene.add(sunLight, skyLight);
+  const sunTexture = createSunTexture();
+  const sunMaterial = new THREE.SpriteMaterial({
+    map: sunTexture,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const sunDisc = new THREE.Sprite(sunMaterial);
+  sunDisc.scale.setScalar(SUN_DISTANCE * SUN_GLOW);
+  scene.add(sunLight, skyLight, sunDisc);
   const sunInGlobe = new THREE.Vector3();
   const globeRotation = new THREE.Quaternion();
+
+  /** Earth's place on its orbit sets where the sun stands; its sidereal turn sets which meridian faces it. */
+  const placeSun = (time: number) => {
+    const { longitude, sidereal } = solarPosition(time);
+    sun.set(Math.cos(longitude), 0, -Math.sin(longitude));
+    spin.rotation.y = sidereal;
+    sunLight.position.copy(sun).multiplyScalar(10);
+    sunDisc.position.copy(sun).multiplyScalar(SUN_DISTANCE);
+  };
+
+  // Simulated time: restarts at the `time` option whenever that changes, and otherwise runs at `timeScale`.
+  let clock = Number.NaN;
+  let clockStart = Number.NaN;
+  // Without a starting view the first frame swings the camera so the sun stands as far behind the globe as `SUN_BEHIND`
+  // whatever the date, giving a lit crescent with the sun's glow behind the limb.
+  let placed = view !== undefined;
 
   const raycaster = new THREE.Raycaster();
   const brush = simUniforms.brush.value;
@@ -745,7 +780,8 @@ export const createDiffusionScene = (
         feed,
         kill,
         steps,
-        rotation,
+        time,
+        timeScale,
         relief,
         base,
         pattern,
@@ -765,7 +801,19 @@ export const createDiffusionScene = (
         lightsColor,
       },
     ) => {
-      spin.rotation.y += delta * rotation;
+      if (time !== clockStart) {
+        clockStart = time;
+        clock = time;
+      } else {
+        clock += delta * timeScale * 1000;
+      }
+      if (Number.isFinite(clock)) {
+        placeSun(clock);
+      }
+      if (!placed) {
+        placed = true;
+        camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(SUN_BEHIND, sun));
+      }
       controls.update(delta);
       applyOffset();
       camera.updateMatrixWorld();
@@ -773,7 +821,11 @@ export const createDiffusionScene = (
       globe.updateMatrixWorld();
       sunInGlobe.copy(sun).applyQuaternion(globe.getWorldQuaternion(globeRotation).invert());
       cloudLayer.update(delta, clouds, cloudOpacity, sunInGlobe);
-      flightLayer.update(delta, { count: flights, color: flightColor, speed: rotation * flightSpeed }, sunInGlobe);
+      flightLayer.update(
+        delta,
+        { count: flights, color: flightColor, speed: timeScale * flightSpeed * AIRLINER_SPEED },
+        sunInGlobe,
+      );
       atmosphereUniforms.sunDirection.value.copy(sun);
       simUniforms.feed.value = feed;
       simUniforms.kill.value = kill;
@@ -826,8 +878,7 @@ export const createDiffusionScene = (
     getView: () => {
       const round = (value: number) => Math.round(value * 1000) / 1000;
       const [x, y, z] = camera.position.toArray().map(round);
-      const turn = THREE.MathUtils.euclideanModulo(spin.rotation.y, Math.PI * 2);
-      return { position: [x, y, z], offset: [round(offset.x), round(offset.y)], spin: round(turn) };
+      return { position: [x, y, z], offset: [round(offset.x), round(offset.y)] };
     },
     setView,
 
@@ -868,8 +919,10 @@ export const createDiffusionScene = (
       camera.clearViewOffset();
       flightLayer.dispose();
       cloudLayer.dispose();
-      scene.remove(sunLight, skyLight);
+      scene.remove(sunLight, skyLight, sunDisc);
       sunLight.dispose();
+      sunMaterial.dispose();
+      sunTexture.dispose();
       scene.remove(tilt, atmosphere);
       unmasked.dispose();
       flat.dispose();
@@ -884,4 +937,25 @@ export const createDiffusionScene = (
       atmosphereMaterial.dispose();
     },
   };
+};
+
+/** A soft white disc fading into a warm glow, drawn as the visible sun. */
+const createSunTexture = () => {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    gradient.addColorStop(0.08, 'rgba(255, 250, 235, 1)');
+    gradient.addColorStop(0.2, 'rgba(255, 220, 160, 0.35)');
+    gradient.addColorStop(1, 'rgba(255, 180, 100, 0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 };

@@ -19,7 +19,9 @@ export const defaultDiffusionOptions: DiffusionOptions = {
   grow: true,
   ...diffusionPatterns.coral,
   steps: 16,
-  rotation: 0.016,
+  // The moment the module loads; a fixed value would leave every globe lit for the same date.
+  time: Date.now(),
+  timeScale: 240,
   relief: 6,
   base: '#0a1630',
   pattern: '#f2c46d',
