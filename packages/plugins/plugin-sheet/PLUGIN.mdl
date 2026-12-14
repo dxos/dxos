@@ -248,6 +248,9 @@ feat F-2: Formula Evaluation
     when: a cell value changes
     then: all dependent formula cells are recomputed reactively
   req F-2.4: Cell references in stored formulas are translated to internal indices; A1-notation is converted on read/write.
+  req F-2.5:
+    when: a formula calls the binding of a Script in the space, at any depth (`=ROUND(B2*FX("USD","EUR"),2)`)
+    then: the Script runs in the app, undeployed, with the call's arguments bound to its input fields in order, and the cell shows its answer
 ```
 
 ```mdl
@@ -595,6 +598,36 @@ test QA-6: An agent turns what its memory says into sheets with charts, a deck a
   note: Nothing is given to the agent but the request; what the findings are, their titles and their chart types are the model's, so they differ from take to take.
 ```
 
+```mdl
+test QA-7: Call a script from a sheet by its name
+  desc: The custom-function demo — name a script from the Forex template FX, with no deploy, convert a column of dollar costs with it, taking both currencies from the header row, then change the target currency and watch the column reconvert.
+  actors: human
+  covers: [F-2.5]
+  status: passing            # 2026-12-14, recorded by autocue/custom-function.mjs
+  given:
+    - an identity exists, on a fresh profile
+    - space: the default space is open on its Home
+  steps:
+    - name: Start a script from the Forex template
+      do: Click "Add to space", choose Script, name it "Exchange rate", pick the Forex template and click Create.
+      expect: the script opens with the Forex template's source
+    - name: Name it FX
+      do: Open the script's properties, type "FX" in Function binding and leave the field.
+      expect: the field keeps FX, and nothing is deployed
+    - name: Enter costs in a sheet
+      do: |
+        Click "Add to space" and choose Sheet. From A1 type "Lot", "USD", "EUR" with Tab between cells and Enter at
+        the end, then three rows: Ethiopia Guji 1840, Colombia Huila 2260, Sumatra Mandheling 1525.
+      expect: the values fill A1:B4, with EUR in C1
+    - name: Convert them with FX
+      do: In C2, C3 and C4 type `=ROUND(B2*FX($B$1,$C$1),2)`, with the row's own cost cell.
+      expect: each shows the cost in euros, a number, once the script has answered
+    - name: Switch the column to yen
+      do: Change C1 from EUR to JPY.
+      expect: C2:C4 reconvert to yen, each far larger than its dollar cost, with no formula edited
+  note: The script fetches the day's rate from Frankfurter, so the amounts change from take to take.
+```
+
 ## Changelog
 
 ```mdl
@@ -733,8 +766,53 @@ decision D-14: When the host contributes `ReadOnly`, every cell is read-only, th
   supersedes: D-12
   affects: [F-9.1]
   why: The sheet and chart containers read the capability when they render, so the behaviour [D-12] chose stays the same with no plugin option.
+```
 
-decision D-19: The budget demo (QA-2) charts its costs from the Charts companion before it changes one, so the change shows the total and the chart following it. Its formulas form a chain three hops deep (a cost, its row's half year, the half-year total, what remains of the budget), so one edit shows the sheet recomputing everything downstream. Its typing opens each cell's editor with Enter first.
+```mdl
+decision D-15: A formula calls a Script object by a name given in the Script's properties, with no deploy step: the call runs the Script in the app, as a routine runs one.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-2.5]
+```
+
+```mdl
+decision D-16: The compute graph lists Scripts with a binding beside deployed functions' records with one, and a Script wins a name both use. A built-in function's name is never a binding. A call is rewritten by its name and opening paren, outside string literals and quoted sheet names, so a call nested in another resolves. Fills in [D-15].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5]
+  why: The old rewrite matched `NAME(…)` up to the last paren of the formula, so `=ROUND(B2*FX("USD","EUR"),2)` never resolved FX and showed `#NAME?`. A Script runs in the app, so it is the one a user just named.
+  rejected: [matching parens to find each call's arguments — the rewrite only needs the name and its opening paren, and a paren inside a string would still have to be skipped]
+```
+
+```mdl
+decision D-17: A sheet's function calls run on the app's process-manager runtime with its own operation invoker, and the sheet's space reaches the run as an invocation option.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5]
+  why: The sheet asked the service broker for the invoker in the space's scope, which the broker does not serve, so every call failed with `ServiceNotAvailable` and the cell showed `#ERROR!`.
+```
+
+```mdl
+decision D-18: The custom-function demo (QA-7, `autocue/custom-function.mjs`) lands with this change, recorded for the website.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-2.5]
+```
+
+```mdl
+decision D-19: A cell whose formula waits on a function call's first result shows a muted `…`, not a value; a call that fails replaces it with an error.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5]
+  why: A call with no cached result answered as empty, so a formula built on it computed with zero, and changing a call's arguments (QA-7's switch to yen) flashed 0 in every dependent cell. The pending state is an error the engine carries through every formula built on the call. A failed call never recalculated the sheet, which the old zero hid and a pending mark would have left showing for good.
+  rejected: [keeping the cell's previous value while the new call runs — it shows euro amounts under a yen header]
+```
+
+```mdl
+decision D-20: The budget demo (QA-2) charts its costs from the Charts companion before it changes one, so the change shows the total and the chart following it. Its formulas form a chain three hops deep (a cost, its row's half year, the half-year total, what remains of the budget), so one edit shows the sheet recomputing everything downstream. Its typing opens each cell's editor with Enter first.
   date: 2026-12-14
   by: user:wittjosiah
   affects: [QA-2]

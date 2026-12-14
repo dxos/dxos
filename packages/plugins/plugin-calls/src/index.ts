@@ -9,4 +9,5 @@ export * from '#types';
 export * as Call from './Call.ts';
 export * as CallGuest from './CallGuest.ts';
 export * as CallManager from './CallManager.ts';
+export * as CallsWire from './CallsWire.ts';
 export * as EdgeCallsService from './EdgeCallsService.ts';

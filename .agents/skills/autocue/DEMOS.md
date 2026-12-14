@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-158 flows, 80 bundles (listed from the `agent-artifacts` bucket).
+159 flows, 82 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -122,7 +122,8 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-script/sender-tally](../../../packages/plugins/plugin-script/autocue/sender-tally.mjs) | Pipelines over Northwind's sales inbox: the mailbox's chat is asked for a routine that counts each sender's email into a sheet; the agent builds a pipeline and tests it, the routine's Pipeline section, its Pipeline tab's stages and its Script tab show the run and the script, the Enable switch turns it on, and new mail updates the sheet. | plugin-script QA-4 | [2026-12-14 · 1:23](https://dx.pub/demo/2026-12-14-sender-tally-pipeline/) +1 |
 | [plugin-script/showcase](../../../packages/plugins/plugin-script/autocue/showcase.mjs) | Showcase clip (10s): Open a new script. | plugin-script QA-2 | — |
 | [plugin-sequencer/showcase](../../../packages/plugins/plugin-sequencer/autocue/showcase.mjs) | Showcase clip (10s): Fill a step grid in a new score. | plugin-sequencer QA-2 | — |
-| [plugin-sheet/budget](../../../packages/plugins/plugin-sheet/autocue/budget.mjs) | Enter a budget, total it with SUM, and change a value to watch the totals recompute. | plugin-sheet QA-2 | [2026-12-14 · 0:35](https://dx.pub/demo/2026-12-14-sheets-budget/) |
+| [plugin-sheet/budget](../../../packages/plugins/plugin-sheet/autocue/budget.mjs) | Enter a budget, total it with SUM, and change a value to watch the totals recompute. | plugin-sheet QA-2 | [2026-12-14 · 0:55](https://dx.pub/demo/2026-12-14-sheets-budget-chain/) +1 |
+| [plugin-sheet/custom-function](../../../packages/plugins/plugin-sheet/autocue/custom-function.mjs) | Give a script a name and call it from a sheet: the Forex template becomes `FX`, with no deploy step, and a sheet of green-coffee costs in dollars converts them with `=ROUND(B2*FX($B$1,$C$1),2)`, the currencies read from the header row. | plugin-sheet QA-7 | [2026-12-14 · 0:53](https://dx.pub/demo/2026-12-14-sheet-custom-functions/) |
 | [plugin-sheet/sales-charts](../../../packages/plugins/plugin-sheet/autocue/sales-charts.mjs) | Create the Bramble Coffee Roasters space from its template and chart its sales report. | plugin-sheet QA-3 | [2026-10-29 · 0:20](https://dx.pub/demo/2026-10-29-autocue-verify/#plugin-sheet-sales-charts) +1 |
 | [plugin-sheet/showcase](../../../packages/plugins/plugin-sheet/autocue/showcase.mjs) | Showcase clip (10s): Fill a sheet with values and formulas. | plugin-sheet QA-4 | — |
 | [plugin-space/follow-article-scroll](../../../packages/plugins/plugin-space/autocue/follow-article-scroll.mjs) | Bob follows Alice on the space's Home, an article whose plugin has no follow code. | plugin-space QA-8 | — |
@@ -193,7 +194,9 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 | --- | --- | --- |
 | [Tables: a reading list](https://dx.pub/demo/2026-12-14-tables-reading-list/) `2026-12-14-tables-reading-list` | Reading list ([flow](../../../packages/plugins/plugin-table/autocue/reading-list.mjs)) | 0:30 |
 | [Grow a support pipeline](https://dx.pub/demo/2026-12-14-support-pipeline-composer/) `2026-12-14-support-pipeline-composer` | Grow a support pipeline in Composer ([flow](../../../packages/apps/composer-app/autocue/support-pipeline.mjs)) | 1:00 |
+| [Work out a budget](https://dx.pub/demo/2026-12-14-sheets-budget-chain/) `2026-12-14-sheets-budget-chain` | Budget ([flow](../../../packages/plugins/plugin-sheet/autocue/budget.mjs)) | 0:55 |
 | [Sheets: a budget](https://dx.pub/demo/2026-12-14-sheets-budget/) `2026-12-14-sheets-budget` | Budget ([flow](../../../packages/plugins/plugin-sheet/autocue/budget.mjs)) | 0:35 |
+| [Custom functions in a sheet](https://dx.pub/demo/2026-12-14-sheet-custom-functions/) `2026-12-14-sheet-custom-functions` | Custom functions in a sheet ([flow](../../../packages/plugins/plugin-sheet/autocue/custom-function.mjs)) | 0:53 |
 | [Count the inbox into a sheet](https://dx.pub/demo/2026-12-14-sender-tally-pipeline/) `2026-12-14-sender-tally-pipeline` | Pipelines: count the inbox into a sheet ([flow](../../../packages/plugins/plugin-script/autocue/sender-tally.mjs)) | 1:23 |
 | [Routines, from a chat](https://dx.pub/demo/2026-12-14-routine-pipeline-stages/) `2026-12-14-routine-pipeline-stages` | Routines in Composer: ask, inspect, enable, add stages ([flow](../../../packages/plugins/plugin-script/autocue/pipeline.mjs)) | 4:43 |
 | [Projects: plan a project](https://dx.pub/demo/2026-12-14-projects-plan-a-project/) `2026-12-14-projects-plan-a-project` | Plan a project ([flow](../../../packages/plugins/plugin-projects/autocue/plan-a-project.mjs)) | 1:06 |
