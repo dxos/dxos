@@ -96,27 +96,30 @@ const variantLabel = (variant: string) =>
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/ ([A-Z])/g, (_, letter: string) => ` ${letter.toLowerCase()}`);
 
-const posterUrl = (video: Video) => `${DEMOS}${video.slug}/${video.poster}`;
+export const posterUrl = (video: Video) => `${DEMOS}${video.slug}/${video.poster}`;
 
 const openVideo = (video: Video) => window.open(`${DEMOS}${video.slug}/`, '_blank', 'noreferrer');
 
 /**
- * Opens a story in the manager. The preview frame is `iframe.html` beside the manager's page, so `./?path=` reaches the
- * manager wherever the Storybook is served, locally or published.
+ * A story's address in the manager. The preview frame is `iframe.html` beside the manager's page, so `./?path=` reaches
+ * the manager wherever the Storybook is served, locally or published; open it in `_top`.
  */
+export const storyHref = (title: string, variant: string) => `./?path=/story/${storyId(title, variant)}`;
+
+/** Opens a story in the manager. */
 export const StoryLink = ({
   title,
   variant,
   classNames,
   children,
 }: PropsWithChildren<{ title: string; variant: string; classNames?: string }>) => (
-  <Typography.Link href={`./?path=/story/${storyId(title, variant)}`} target='_top' classNames={classNames}>
+  <Typography.Link href={storyHref(title, variant)} target='_top' classNames={classNames}>
     {children}
   </Typography.Link>
 );
 
 /** The small uppercase label over a heading, as on the DXOS Studio site. */
-const Eyebrow = ({ children }: PropsWithChildren) => (
+export const Eyebrow = ({ children }: PropsWithChildren) => (
   <Typography.Text mono classNames='text-sm uppercase tracking-[0.14em] text-accent-text'>
     {children}
   </Typography.Text>

@@ -93,7 +93,13 @@ export const preview: Preview = {
         if (a.title === b.title) {
           return a.type === 'docs' && b.type !== 'docs' ? -1 : b.type === 'docs' && a.type !== 'docs' ? 1 : 0;
         }
-        const guides = ['guides/Emails', 'guides/Discord', 'guides/Meetings', 'guides/Running locally'];
+        const guides = [
+          'guides/Start here',
+          'guides/Emails',
+          'guides/Discord',
+          'guides/Meetings',
+          'guides/Running locally',
+        ];
         const guideRank = (title) => (title.startsWith('guides/') ? guides.indexOf(title) + 1 || guides.length + 1 : 0);
         const leftGuide = guideRank(a.title);
         const rightGuide = guideRank(b.title);
