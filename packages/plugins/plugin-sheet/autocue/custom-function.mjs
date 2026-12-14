@@ -42,6 +42,8 @@ const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex=
 /** Types a row of values from its first cell, moving right with Tab and ending with Enter. */
 const enterRow = async (demo, page, row, values) => {
   await demo.click({ selector: `${CELL(0, row)} >> nth=0`, hud: false });
+  // A key straight after the click can open the editor without landing in it.
+  await page.waitForTimeout(400);
   for (const [col, value] of values.entries()) {
     await page.keyboard.type(value, { delay: 45 });
     // The grid ignores a commit that follows the typing too closely.
