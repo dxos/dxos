@@ -23,7 +23,7 @@
  * invitation, his presence and his drawing travel through the dev EDGE. `README.md` beside this file covers making the
  * tracks, recording this take (light, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under
  * it.
- * @driver `--captions on`, so the follow's captions show; `run` with `"countdown": false`, so the take opens straight on the space
+ * @driver `--captions on --theme dark`, so the spoken lines and the follow are captioned; `run` with `"countdown": false`, so the take opens straight on the space
  */
 
 import { readFileSync } from 'node:fs';
@@ -86,7 +86,11 @@ const BEAT = 1_500;
 /** How long the finished task list stays on screen. */
 const LINGER = 8_000;
 
-const caption = (demo, value, subtitle = 'plugin-meeting/PLUGIN.mdl · QA-2') => demo.caption({ value, subtitle });
+/**
+ * A beat where a step's banner used to be. The site shows each step's name in its chapter strip, so only the spoken
+ * lines and the follow are captioned.
+ */
+const caption = (demo, _value, _subtitle) => demo.sleep({ ms: 600 });
 
 /** Waits for `predicate` to hold in the page, polling. */
 const waitForPage = (page, predicate, arg, timeout = 60_000) =>
@@ -223,13 +227,30 @@ const SKETCH = {
 
 /** Selects the freehand tool by its key; the canvas keeps focus after a stroke, so each stroke re-arms it this way. */
 const armFreehand = async (page) => {
+  const armed = (timeout) =>
+    waitForPage(
+      page,
+      (selector) => document.querySelector(selector)?.getAttribute('aria-pressed') === 'true',
+      FREEHAND,
+      timeout,
+    ).then(
+      () => true,
+      () => false,
+    );
+  // The key reaches the tool only while the whiteboard has focus; a click in its corner gives it focus if `focus()`
+  // does not.
+  await page.locator(WHITEBOARD).first().focus();
   await page.keyboard.press('s');
-  await waitForPage(
-    page,
-    (selector) => document.querySelector(selector)?.getAttribute('aria-pressed') === 'true',
-    FREEHAND,
-    10_000,
-  );
+  if (!(await armed(3_000))) {
+    await page
+      .locator(WHITEBOARD)
+      .first()
+      .click({ position: { x: 8, y: 8 } });
+    await page.keyboard.press('s');
+    if (!(await armed(10_000))) {
+      throw new Error('The freehand tool did not arm');
+    }
+  }
 };
 
 /** Ben draws `strokes` with the freehand tool, a beat apart, on the whiteboard beside his call, off camera. */
@@ -597,9 +618,11 @@ export const steps = [
       await page.evaluate(() => globalThis.__fakeMedia.start());
       state.joinedAt = Date.now();
       for (const id of [LOCAL, ...COLLEAGUES]) {
+        // The local user's own tile adds "(You)" to the name.
+        const name = CONVERSATION.participants[id].name;
         await page
           .locator(PLANK)
-          .getByText(CONVERSATION.participants[id].name, { exact: true })
+          .getByText(id === LOCAL ? new RegExp(`^${name}( \\(You\\))?$`) : name, { exact: true })
           .first()
           .waitFor({ timeout: 15_000 });
       }
@@ -692,7 +715,7 @@ export const steps = [
         10_000,
       );
       // A held caption keeps the trimmer from cutting the pause on the finished list.
-      await demo.caption({ value: 'Action items', subtitle: 'QA-2 step 5', hold: LINGER });
+      await demo.caption({ value: 'Action items', quiet: true, hold: LINGER });
     },
   },
   {
