@@ -6,19 +6,11 @@ import * as Mandelbrot from '@dxos/plugin-compute-samples/Mandelbrot';
 
 import { type ProcessContextValue, makeProcessContext } from './process-context.tsx';
 
-export type ComputeContextValue = ProcessContextValue<
-  Mandelbrot.MandelbrotParams,
-  Mandelbrot.MandelbrotInput,
-  Mandelbrot.MandelbrotOutput
->;
+export type ComputeContextValue = ProcessContextValue<Mandelbrot.Params, Mandelbrot.Input, Mandelbrot.Output>;
 
-const { Provider, useProcesses } = makeProcessContext<
-  Mandelbrot.MandelbrotParams,
-  Mandelbrot.MandelbrotInput,
-  Mandelbrot.MandelbrotOutput
->({
+const { Provider, useProcesses } = makeProcessContext<Mandelbrot.Params, Mandelbrot.Input, Mandelbrot.Output>({
   name: 'Mandelbrot',
-  definition: Mandelbrot.MandelbrotProcess,
+  definition: Mandelbrot.Process,
 });
 
 /** Shares the Mandelbrot processes between the story's modules. */

@@ -12,7 +12,7 @@ import { Annotation } from '@dxos/echo';
 import { StepAnnotation } from '@dxos/react-ui-form/annotations';
 import { trim } from '@dxos/util';
 
-export const MANDELBROT_PROCESS_KEY = 'org.dxos.stories.compute.mandelbrot';
+export const PROCESS_KEY = 'org.dxos.stories.compute.mandelbrot';
 
 export const DEFAULT_SIZE = 160;
 export const SIZES = [80, 160, 320] as const;
@@ -74,13 +74,13 @@ export const randomStartingPoint = (): StartingPoint =>
   STARTING_POINTS[Math.floor(Math.random() * STARTING_POINTS.length)];
 
 /** The params a {@link StartingPoint} sets: its center and view width. */
-export const startingPointParams = ({ real, imaginary, viewWidth }: StartingPoint): MandelbrotParams => ({
+export const startingPointParams = ({ real, imaginary, viewWidth }: StartingPoint): Params => ({
   center: { x: real, y: imaginary },
   width: viewWidth,
 });
 
 /** Form values seeded from a random {@link STARTING_POINTS} entry. */
-export const randomFormValues = (): MandelbrotFormValues => {
+export const randomFormValues = (): FormValues => {
   const start = randomStartingPoint();
   return {
     preset: start.name,
@@ -110,7 +110,7 @@ const PARAMS_LAYOUT = trim`
 `;
 
 /** What a client can choose about a render; the command panel's form edits exactly this. */
-export const MandelbrotParams = Schema.Struct({
+export const Params = Schema.Struct({
   size: Size.pipe(Schema.annotate({ title: 'Resolution' }), Schema.optional),
   center: Point.pipe(
     Schema.annotate({ title: 'Start', description: 'Zoom target; leave empty for a random one.' }),
@@ -140,31 +140,31 @@ export const MandelbrotParams = Schema.Struct({
   ),
 });
 
-export type MandelbrotParams = Schema.Schema.Type<typeof MandelbrotParams>;
+export type Params = Schema.Schema.Type<typeof Params>;
 
 /**
- * The command panel's form: {@link MandelbrotParams} plus the {@link STARTING_POINTS} preset whose
+ * The command panel's form: {@link Params} plus the {@link STARTING_POINTS} preset whose
  * center and view width it fills in. The preset never reaches the process.
  */
-export const MandelbrotFormValues = Schema.Struct({
+export const FormValues = Schema.Struct({
   preset: Schema.String.pipe(Schema.annotate({ title: 'Preset' }), Schema.optional),
-  ...MandelbrotParams.fields,
+  ...Params.fields,
 }).pipe(Annotation.FormLayoutAnnotation.set({ default: PARAMS_LAYOUT }));
 
-export type MandelbrotFormValues = Schema.Schema.Type<typeof MandelbrotFormValues>;
+export type FormValues = Schema.Schema.Type<typeof FormValues>;
 
 /**
- * Grants the process `frames` more frames to push, optionally with new {@link MandelbrotParams}; a
+ * Grants the process `frames` more frames to push, optionally with new {@link Params}; a
  * `center`, `width` or `zoom` restarts the zoom at frame 0.
  */
-export const MandelbrotInput = Schema.Struct({
+export const Input = Schema.Struct({
   frames: Schema.Number,
-  ...MandelbrotParams.fields,
+  ...Params.fields,
 });
 
-export type MandelbrotInput = Schema.Schema.Type<typeof MandelbrotInput>;
+export type Input = Schema.Schema.Type<typeof Input>;
 
-export const MandelbrotOutput = Schema.Struct({
+export const Output = Schema.Struct({
   /** Zoom depth of the frame. */
   frame: Schema.Number,
   /** Width and height in pixels. */
@@ -176,7 +176,7 @@ export const MandelbrotOutput = Schema.Struct({
   data: Schema.String,
 });
 
-export type MandelbrotOutput = Schema.Schema.Type<typeof MandelbrotOutput>;
+export type Output = Schema.Schema.Type<typeof Output>;
 
 const escapeIterations = (cx: number, cy: number, maxIterations: number): number => {
   let x = 0;
@@ -199,14 +199,14 @@ const toBase64 = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
-/** Decodes {@link MandelbrotOutput.data} to one intensity byte per pixel. */
+/** Decodes {@link Output.data} to one intensity byte per pixel. */
 export const decodeFrame = (data: string): Uint8Array => Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
 
 /** Smallest pixel pitch, relative to the center's magnitude, before doubles stop resolving the view. */
 const PRECISION_LIMIT = 1e-12;
 
 type RenderedFrame = {
-  output: MandelbrotOutput;
+  output: Output;
   /** Where the next frame zooms: the slowest-escaping pixel near the middle, so the zoom stays on the boundary. */
   next: Point;
   /** The view is now finer than doubles resolve; a deeper frame would only repeat pixels. */
@@ -309,10 +309,10 @@ const initialState = (): MandelbrotState => {
  * creating it afresh (an EDGE Durable Object after eviction or a deploy), and a closure would restart it
  * at frame 0 with no credit, leaving the client waiting for frames that never come.
  */
-export const MandelbrotProcess = Operation.makeDurable({
-  key: MANDELBROT_PROCESS_KEY,
-  input: MandelbrotInput,
-  output: MandelbrotOutput,
+export const Process = Operation.makeDurable({
+  key: PROCESS_KEY,
+  input: Input,
+  output: Output,
   services: [],
 }).pipe(
   Operation.withDurableHandler((ctx) =>
@@ -333,7 +333,7 @@ export const MandelbrotProcess = Operation.makeDurable({
       });
 
       return {
-        onInput: Effect.fnUntraced(function* (input: MandelbrotInput) {
+        onInput: Effect.fnUntraced(function* (input: Input) {
           const restart = input.center !== undefined || input.width !== undefined || input.zoom !== undefined;
           const next: MandelbrotState = {
             ...state,

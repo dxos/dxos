@@ -6,19 +6,11 @@ import * as AgentDemo from '@dxos/plugin-compute-samples/AgentDemo';
 
 import { type ProcessContextValue, makeProcessContext } from './process-context.tsx';
 
-export type AgentContextValue = ProcessContextValue<
-  AgentDemo.AgentDemoInput,
-  AgentDemo.AgentDemoInput,
-  AgentDemo.TranscriptEntry
->;
+export type AgentContextValue = ProcessContextValue<AgentDemo.Input, AgentDemo.Input, AgentDemo.TranscriptEntry>;
 
-const { Provider, useProcesses } = makeProcessContext<
-  AgentDemo.AgentDemoInput,
-  AgentDemo.AgentDemoInput,
-  AgentDemo.TranscriptEntry
->({
+const { Provider, useProcesses } = makeProcessContext<AgentDemo.Input, AgentDemo.Input, AgentDemo.TranscriptEntry>({
   name: 'Agent',
-  definition: AgentDemo.AgentDemoProcess,
+  definition: AgentDemo.Process,
 });
 
 /** Shares the agent processes between the story's modules. */

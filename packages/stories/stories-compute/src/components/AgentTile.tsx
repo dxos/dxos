@@ -16,7 +16,7 @@ import * as Tag from '@dxos/react-ui/Tag';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
-export type AgentItem = SpawnedProcess<AgentDemo.AgentDemoInput, AgentDemo.AgentDemoInput, AgentDemo.TranscriptEntry>;
+export type AgentItem = SpawnedProcess<AgentDemo.Input, AgentDemo.Input, AgentDemo.TranscriptEntry>;
 
 /**
  * Sends the prompt once and collects the transcript the process pushes. The subscription also drives a

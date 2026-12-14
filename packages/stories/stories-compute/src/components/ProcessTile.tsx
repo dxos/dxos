@@ -14,11 +14,7 @@ import * as Mandelbrot from '@dxos/plugin-compute-samples/Mandelbrot';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
-export type ProcessItem = SpawnedProcess<
-  Mandelbrot.MandelbrotParams,
-  Mandelbrot.MandelbrotInput,
-  Mandelbrot.MandelbrotOutput
->;
+export type ProcessItem = SpawnedProcess<Mandelbrot.Params, Mandelbrot.Input, Mandelbrot.Output>;
 
 /** Frames granted per request; topped up before they run out so the push never stalls. */
 const BATCH = 5;
@@ -33,7 +29,7 @@ const colorFor = (value: number): [number, number, number] => {
   return [Math.round(255 * Math.min(1, 3 * t)), Math.round(255 * t * t), Math.round(255 * (1 - t) * 0.8 + 50 * t)];
 };
 
-const paintFrame = (context: CanvasRenderingContext2D, output: Mandelbrot.MandelbrotOutput) => {
+const paintFrame = (context: CanvasRenderingContext2D, output: Mandelbrot.Output) => {
   const image = context.createImageData(output.size, output.size);
   Mandelbrot.decodeFrame(output.data).forEach((value, index) => {
     image.data.set([...colorFor(value), 255], index * 4);
@@ -58,7 +54,7 @@ const useMandelbrot = (item: ProcessItem, canvas: HTMLCanvasElement | null): num
       return;
     }
     // Never asks past the render's frame count; the process would finish there regardless.
-    const grant = (input: Mandelbrot.MandelbrotInput) => {
+    const grant = (input: Mandelbrot.Input) => {
       const remaining = (params.frameCount ?? Mandelbrot.DEFAULT_FRAME_COUNT) - granted.current;
       const frames = Math.min(input.frames, remaining);
       if (frames <= 0) {

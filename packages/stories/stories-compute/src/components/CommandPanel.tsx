@@ -21,15 +21,15 @@ export type CommandPanelProps = {
   /** False until the runtime and space exist. */
   ready?: boolean;
   error?: string;
-  onCreate: (location: LocationKind, params: Mandelbrot.MandelbrotParams) => void;
+  onCreate: (location: LocationKind, params: Mandelbrot.Params) => void;
 };
 
 export const CommandPanel = ({ edge = false, ready = true, error, onCreate }: CommandPanelProps) => {
   const [location, setLocation] = useState<LocationKind>('local');
-  const [values, setValues] = useState<Mandelbrot.MandelbrotFormValues>(Mandelbrot.randomFormValues);
+  const [values, setValues] = useState<Mandelbrot.FormValues>(Mandelbrot.randomFormValues);
 
   // Picking a preset moves the start to it; editing the start by hand keeps the last preset's name.
-  const handleValuesChanged = (next: Partial<Mandelbrot.MandelbrotFormValues>) =>
+  const handleValuesChanged = (next: Partial<Mandelbrot.FormValues>) =>
     setValues((previous) => {
       const start =
         next.preset !== undefined && next.preset !== previous.preset
@@ -56,7 +56,7 @@ export const CommandPanel = ({ edge = false, ready = true, error, onCreate }: Co
       </Panel.Header>
       <Panel.Body>
         <Form.Root
-          schema={Mandelbrot.MandelbrotFormValues}
+          schema={Mandelbrot.FormValues}
           values={values}
           fieldMap={fieldMap}
           testId='mandelbrot-params'
