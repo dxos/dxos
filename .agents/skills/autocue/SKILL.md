@@ -104,8 +104,9 @@ run, edit the script when the user steers, and read the result.
 
 Check for a committed flow first: one that has already run end to end lives in an `autocue/` folder at the
 root of the package it exercises (`packages/apps/composer-app/autocue/`, or a plugin's own), and running it
-in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow and its published video; add a
-row when you commit one.
+in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow, its latest video and every
+bundle on dx.pub. It is generated: after you commit a flow, run `node .agents/skills/autocue/scripts/index.mjs` and
+commit DEMOS.md with it. Never add a row by hand; to change a row's Shows text, edit it and run the script again.
 
 **Otherwise the `.mdl` test comes first, and the script second.** A flow binds a spec; it is not one. The
 test carries the intent a reviewer checks — `given`, each step's `do:`/`expect:`, and every product fact the
@@ -741,6 +742,10 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
 
 - **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
+  with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
+  [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.
+  After a flow commit in a session without R2 keys, `--offline` skips the bucket and keeps the links DEMOS.md has.
 - **Only committed flows are packed.** Record the take with `run` on the flow's own path
   (`packages/<package>/autocue/<name>.mjs`), committed and unchanged; a take of `/tmp/demo/flow.mjs` is a rehearsal
   and `pack.mjs` refuses it, since no one else can check it out. Push the branch before you share the link: the
@@ -760,6 +765,21 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
   a bundle.
 
 The trimmer's `<name>.html` viewer is for reviewing a take locally before you pack it, not for sharing.
+
+### Takes the website shows
+
+dxos.org plays a take in a dialog next to its title and summary, with every chapter in a strip under the video
+(`docs/src/videos/catalog.ts` picks them). The page already says what the take is, so an intro or outro only takes
+up seconds and chapters. A take the site links meets all of these:
+
+- **Recorded in Composer**, never in Storybook (§1). The site sells the app.
+- **Dark.** Keep the driver's default `--theme dark` and the default caption colours.
+- **No countdown.** Run the flow with `"countdown": false`.
+- **No intro.** The flow issues no `title` op, so the take opens on the app with the first step's caption.
+- **No outro.** Trim with no `--ident`, `--open` or `--close`. The last chapter is the flow's closing step: the
+  finished result on screen.
+
+A take that misses one of these stays on dx.pub, but the site does not link it until it is recorded again.
 
 ## 5b. Attaching a demo to a PR
 
