@@ -35,6 +35,7 @@ import {
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
+import { useRemoteProcessRefresh } from '#hooks';
 import { AssistantCapabilities } from '#types';
 
 export type TracePanelProps = AppSurface.SpaceArticleProps<Pick<NaturalTracePanelProps, 'onProcessTerminate'>>;
@@ -64,6 +65,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     const { multi: setSelected } = useSelectionActions(attendableId);
 
     const monitor = Hooks.useCapability(Capabilities.ProcessManager);
+    useRemoteProcessRefresh(monitor, space.id);
     const processesAtom = useMemo(
       () => monitor?.processTreeAtom.pipe(Atom.debounce(Duration.millis(500))) ?? atomEmpty,
       [monitor],

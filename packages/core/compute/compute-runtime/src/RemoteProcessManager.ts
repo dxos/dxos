@@ -284,7 +284,15 @@ export const makeControlVerbs = (
           ),
         ),
       ),
-      Effect.tap((tree) => Effect.sync(() => registry.update(processTreeAtom, () => tree))),
+      // Replaces only this space's entries: the tree holds every space's processes.
+      Effect.tap((tree) =>
+        Effect.sync(() =>
+          registry.update(processTreeAtom, (current) => [
+            ...current.filter((process) => edgeSpace(process) !== spaceId),
+            ...tree,
+          ]),
+        ),
+      ),
     );
 
   const handleOptions = <_Input, _Output, _Rpcs extends Rpc.Any>(
@@ -407,6 +415,13 @@ const onEdge = (info: Snapshot, space: SpaceId): Snapshot => ({
     }),
   },
 });
+
+/** The space {@link onEdge} stamped on a tree entry. */
+const edgeSpace = (process: Process.Process): string | undefined =>
+  Annotation.getDictionary(process.params.annotations, Process.LocationAnnotation).pipe(
+    Option.flatMap((location) => (location.kind === 'edge' ? Option.some(location.space) : Option.none())),
+    Option.getOrUndefined,
+  );
 
 /**
  * Fails when an annotation is not already a JSON value: the wire protocol carries them as JSON, and a
