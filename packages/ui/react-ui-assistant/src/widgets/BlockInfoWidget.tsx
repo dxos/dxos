@@ -49,11 +49,21 @@ export const InfoParts = ({ parts }: { parts: readonly { key: string; node: Reac
 export type BlockInfoLineProps = Util.ThemedClassName<{
   tokens?: number;
   duration?: number;
+  /** A tool call's time in two: the model writing it, and the call running. */
+  modelDuration?: number;
+  executionDuration?: number;
   created?: string;
 }>;
 
 /** A block's estimated tokens, how long it took and when it was produced, on one line. */
-export const BlockInfoLine = ({ classNames, tokens, duration, created }: BlockInfoLineProps) => {
+export const BlockInfoLine = ({
+  classNames,
+  tokens,
+  duration,
+  modelDuration,
+  executionDuration,
+  created,
+}: BlockInfoLineProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   return (
     <span
@@ -67,6 +77,17 @@ export const BlockInfoLine = ({ classNames, tokens, duration, created }: BlockIn
         parts={[
           ...(tokens ? [{ key: 'tokens', node: t('tokens.label', { tokens: formatTokens(tokens) }) }] : []),
           ...(duration !== undefined ? [{ key: 'duration', node: formatDuration(duration) }] : []),
+          ...(modelDuration !== undefined
+            ? [{ key: 'model', node: t('model-duration.label', { duration: formatDuration(modelDuration) }) }]
+            : []),
+          ...(executionDuration !== undefined
+            ? [
+                {
+                  key: 'execution',
+                  node: t('execution-duration.label', { duration: formatDuration(executionDuration) }),
+                },
+              ]
+            : []),
           ...(created !== undefined ? [{ key: 'created', node: <ClockTime date={created} /> }] : []),
         ]}
       />

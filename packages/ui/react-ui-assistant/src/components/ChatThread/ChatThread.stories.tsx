@@ -497,6 +497,8 @@ export const Verbose: Story = {
       await expect(separators('end')[0].textContent).toContain('2 requests');
       // Where a turn ran is said on its separators alone.
       await expect(canvasElement.querySelectorAll('[data-origin]')).toHaveLength(4);
+      // The call says what the model took apart from what its execution did.
+      await expect(canvasElement.textContent).toMatch(/model 1\S*s.*exec 4\S*s/);
       // The payload of a call is in the page without a click.
       await expect(canvasElement.textContent).toContain('Launch plan');
       await expect(canvasElement.textContent).toContain('I should look for the latest edits first.');

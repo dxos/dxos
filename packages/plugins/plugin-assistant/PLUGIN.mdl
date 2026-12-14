@@ -1280,6 +1280,22 @@ decision D-58: Turns are those the trajectory records, so a turn that took up se
   why: Splitting at prompts counted the wait in the queue as work and cut one turn in several.
 ```
 
+```mdl
+decision D-59: In the Verbose view a tool call shows the time the model took to write it apart from the time the call ran.
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-60: The model's time counts from the block written before the call, so it includes the request, and the execution's from the call to its result. Where several calls are answered together only the model's time is shown. Fills in [D-59].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: The feed records when each block was written and nothing finer, and the results of a batch carry one time.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

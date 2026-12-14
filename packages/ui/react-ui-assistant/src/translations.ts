@@ -28,6 +28,8 @@ export const translations = [
         'origin-edge.label': 'EDGE',
         'origin-local.label': 'Local',
         'rewind.label': 'Rewind to this prompt',
+        'execution-duration.label': 'exec {{duration}}',
+        'model-duration.label': 'model {{duration}}',
         'fork.label': 'Fork the conversation here',
         'summary.label': 'Summary',
         'request.answered.label': 'Answered: {{option}}',

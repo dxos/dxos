@@ -104,8 +104,12 @@ export type ToolEntryInfo = {
   tokens: number;
   /** When the row's first block was written. */
   created: string;
-  /** How long the latest block took: the model writing the call, then the tool answering it. */
+  /** Milliseconds a row that is no call took. */
   duration?: number;
+  /** Milliseconds the model took to write the call. */
+  modelDuration?: number;
+  /** Milliseconds the call ran before it answered; absent while it runs, and where its result cannot be timed. */
+  executionDuration?: number;
 };
 
 /** `info` with `block` added to it; unchanged for a block that carries none. */
@@ -114,11 +118,14 @@ const addInfo = (info: ToolEntryInfo | undefined, block: ToolkitBlock): Pick<Too
     return info ? { info } : {};
   }
   const { created, duration } = block.info;
+  const timing =
+    block._tag === 'toolCall' ? 'modelDuration' : block._tag === 'toolResult' ? 'executionDuration' : 'duration';
   return {
     info: {
+      ...info,
       tokens: (info?.tokens ?? 0) + estimateBlockTokens(block),
       created: info?.created ?? created,
-      ...(duration !== undefined ? { duration } : {}),
+      ...(duration !== undefined ? { [timing]: duration } : {}),
     },
   };
 };
@@ -377,7 +384,14 @@ const ToolPanel = ({ entries, expanded, renderCallAspect, renderRunAspect, onCha
 
 const EntryInfo = ({ entry: { info } }: { entry: ToolEntry }) =>
   info ? (
-    <BlockInfoLine classNames='shrink-0' tokens={info.tokens} duration={info.duration} created={info.created} />
+    <BlockInfoLine
+      classNames='shrink-0'
+      tokens={info.tokens}
+      duration={info.duration}
+      modelDuration={info.modelDuration}
+      executionDuration={info.executionDuration}
+      created={info.created}
+    />
   ) : null;
 
 type ToolCallListProps = {

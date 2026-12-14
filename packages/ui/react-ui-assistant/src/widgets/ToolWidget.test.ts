@@ -40,26 +40,29 @@ describe('entry info', () => {
     info: { created: new Date(second * 1_000).toISOString(), origin, ...(duration !== undefined ? { duration } : {}) },
   });
 
-  test('a row sums its call and result, and takes the time of the result', ({ expect }) => {
+  test('a row sums the tokens of its call and result, and times the model and the execution apart', ({ expect }) => {
     const [entry] = toEntries([
       { ...call('a'), ...info(1, 'local', 500) },
       { ...result('a', 'Scraper'), ...info(3, 'edge', 2_000) },
     ]);
     const [unanswered] = toEntries([{ ...call('a'), ...info(1, 'local', 500) }]);
-    expect(unanswered.info).toMatchObject({ duration: 500 });
+    expect(unanswered.info).toMatchObject({ modelDuration: 500 });
+    expect(unanswered.info).not.toHaveProperty('executionDuration');
     expect(entry.info).toMatchObject({
       created: new Date(1_000).toISOString(),
-      duration: 2_000,
+      modelDuration: 500,
+      executionDuration: 2_000,
     });
     expect(entry.info?.tokens).toBeGreaterThan(unanswered.info?.tokens ?? 0);
   });
 
-  test('a result that cannot be timed leaves the row without a duration', ({ expect }) => {
+  test('a result that cannot be timed leaves the row with the time of the model alone', ({ expect }) => {
     const [entry] = toEntries([
       { ...call('a'), ...info(1, 'local', 500) },
       { ...result('a', 'Scraper'), ...info(3, 'local') },
     ]);
-    expect(entry.info).not.toHaveProperty('duration');
+    expect(entry.info).toMatchObject({ modelDuration: 500 });
+    expect(entry.info).not.toHaveProperty('executionDuration');
   });
 
   test('a run without info has none', ({ expect }) => {
