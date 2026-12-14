@@ -11,6 +11,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Script from '@dxos/compute/Script';
 import { Obj, Ref } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import { DetailedCellError } from '@dxos/vendor-hyperformula';
 
@@ -240,7 +241,7 @@ const openScriptGraph = async (invoke: (op: Operation.Definition.Any, input: unk
   const computeRuntime: FunctionsRuntimeProvider = {
     getRuntime: () => ({
       runPromise: (effect) =>
-        Effect.runPromise(
+        EffectEx.runPromise(
           effect.pipe(Effect.provideService(Operation.Service, { invoke } as unknown as Operation.OperationService)),
         ),
     }),
