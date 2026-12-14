@@ -8,6 +8,8 @@ import React, { useState } from 'react';
 
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
+import { Annotation } from '@dxos/echo';
+import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
@@ -114,11 +116,27 @@ const edgeTrace = (now: number): Trace.Message[] => [
   }),
 ];
 
-/** The live tree joined with what ran on EDGE: a cloud marks the remote rows, which offer no terminate. */
+/** A process EDGE hosts that the client's EDGE process manager lists, so it is live here. */
+const listedFromEdge = makeProcess({
+  pid: Process.ID.make('6b1f3f0e-2d1c-4b8e-9a51-0f3c2a7d9e14'),
+  name: 'Meeting participant',
+  state: Process.State.RUNNING,
+  params: {
+    name: 'Meeting participant',
+    annotations: Annotation.buildDictionary((dictionary) =>
+      Annotation.setDictionary(dictionary, Process.LocationAnnotation, { kind: 'edge', space: SpaceId.random() }),
+    ),
+  },
+});
+
+/**
+ * The live tree joined with what ran on EDGE: a cloud marks the remote rows, traced or listed live by the EDGE
+ * manager; only the live ones offer terminate.
+ */
 export const WithRemoteProcesses: Story = {
   args: {
     ...Default.args,
-    processes: mergeTracedProcesses(processes, processesFromTrace(edgeTrace(Date.now()))),
+    processes: mergeTracedProcesses([...processes, listedFromEdge], processesFromTrace(edgeTrace(Date.now()))),
   },
 };
 

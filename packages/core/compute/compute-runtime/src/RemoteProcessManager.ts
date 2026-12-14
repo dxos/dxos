@@ -279,7 +279,7 @@ export const makeControlVerbs = (
       // A tree entry builds its remote handle only once a live member is used.
       Effect.map((processes) =>
         processes.map((info) =>
-          makeProcessSnapshot(info, () =>
+          makeProcessSnapshot(onEdge(info, spaceId), () =>
             RemoteProcessHandle.RemoteProcessHandle.makeSync(handleOptions(spaceId, info)),
           ),
         ),
@@ -392,6 +392,21 @@ export const makeControlVerbs = (
       control.status({ spaceId, pid }).pipe(Effect.flatMap((info) => makeHandle(spaceId, info))),
   };
 };
+
+/**
+ * The process stamped with where it runs: the aggregate tree joins this half to the local one, and a reader (the trace
+ * panel's cloud marker) cannot otherwise tell them apart.
+ */
+const onEdge = (info: Snapshot, space: SpaceId): Snapshot => ({
+  ...info,
+  params: {
+    ...info.params,
+    annotations: Annotation.buildDictionary((dictionary) => {
+      Object.assign(dictionary, info.params.annotations);
+      Annotation.setDictionary(dictionary, Process.LocationAnnotation, { kind: 'edge', space });
+    }),
+  },
+});
 
 /**
  * Fails when an annotation is not already a JSON value: the wire protocol carries them as JSON, and a
