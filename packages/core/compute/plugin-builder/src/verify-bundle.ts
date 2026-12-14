@@ -13,11 +13,15 @@ const MB = 1024 * 1024;
 export type Budget = {
   /** Bytes of modules handed to Worker Loader; they and all they allocate share the isolate's 128 MB. */
   readonly moduleBytes: number;
-  /** A cold load, import and activation (`describe()`), which EDGE abandons after 20 s; the margin absorbs a slower or busier host. */
+  /**
+   * A cold isolate's load and activation (`describe()`), which EDGE abandons after 20 s; the margin absorbs a slower
+   * or busier host. Starting workerd and the separate import check are not counted: EDGE does neither.
+   */
   readonly activationMs: number;
 };
 
-export const DEFAULT_BUDGET: Budget = { moduleBytes: 32 * MB, activationMs: 15_000 };
+// Well above any first-party plugin's modules: a bundle past it has pulled in code that never runs on EDGE.
+export const DEFAULT_BUDGET: Budget = { moduleBytes: 20 * MB, activationMs: 15_000 };
 
 const formatBytes = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
 
@@ -49,7 +53,6 @@ export const verifyBundle = async (
     return { problems, summary: `${Object.keys(files).length} files` };
   }
 
-  const start = performance.now();
   await using bundle = await loadBundle(files);
   if (bundle.moduleBytes > budget.moduleBytes) {
     return {
@@ -62,7 +65,9 @@ export const verifyBundle = async (
       summary: '',
     };
   }
+  const importStart = performance.now();
   const failures = await bundle.importModules(roots);
+  const importMs = Math.round(performance.now() - importStart);
   if (failures.length > 0) {
     return {
       problems: failures.map(({ path, message }) => ({ path, message: `does not import: ${message}` })),
@@ -88,12 +93,13 @@ export const verifyBundle = async (
       };
     }
     return {
-      problems: overTime('loads and imports', Math.round(performance.now() - start)),
+      problems: overTime('loads and imports', importMs),
       summary: `${roots.length} workerd modules imported (${formatBytes(bundle.moduleBytes)}); no vendored host, so describe() was not run`,
     };
   }
+  const activationStart = performance.now();
   const catalog = await bundle.describe();
-  const activationMs = Math.round(performance.now() - start);
+  const activationMs = Math.round(performance.now() - activationStart);
   const contributions = catalog.operations.length + catalog.skills.length + catalog.types.length;
   return {
     problems: [
