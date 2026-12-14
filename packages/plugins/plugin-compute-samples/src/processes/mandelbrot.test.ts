@@ -15,7 +15,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 
-import { MANDELBROT_PROCESS_KEY, MandelbrotProcess } from './mandelbrot.ts';
+import * as Mandelbrot from '../Mandelbrot.ts';
 
 const TestLayer = ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })
   .pipe(Layer.provide(Verifier.layer()))
@@ -27,13 +27,13 @@ const TestLayer = ProcessManager.layer({ idGenerator: ProcessManager.SequentialI
     Layer.provideMerge(Registry.layer),
   );
 
-describe('MandelbrotProcess', () => {
+describe('Mandelbrot.Process', () => {
   // Live clock: the process reads `Date.now` for its idle watchdog, so a `TestClock` would not move it.
   it.live(
     'a revived process resumes the render where it stopped',
     Effect.fn(function* ({ expect }) {
       const manager = yield* ProcessManager.Service;
-      const handle = yield* manager.spawn(MandelbrotProcess);
+      const handle = yield* manager.spawn(Mandelbrot.Process);
       const before = yield* handle.subscribeOutputs().pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
       yield* handle.submitInput({ frames: 4, size: 80, interval: 100 });
       expect((yield* Fiber.join(before)).map(({ frame }) => frame)).toEqual([0, 1]);
@@ -41,8 +41,8 @@ describe('MandelbrotProcess', () => {
       // What a host does when its isolate is replaced: the process is created afresh from storage.
       yield* manager.shutdown();
       yield* manager.startup();
-      const [dormant] = yield* manager.list({ key: MANDELBROT_PROCESS_KEY });
-      const revived = yield* dormant.hydrate(MandelbrotProcess);
+      const [dormant] = yield* manager.list({ key: Mandelbrot.PROCESS_KEY });
+      const revived = yield* dormant.hydrate(Mandelbrot.Process);
       const after = yield* revived.subscribeOutputs().pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
 
       // The remaining credit is still owed, and the zoom continues rather than restarting at frame 0.
