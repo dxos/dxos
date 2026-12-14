@@ -70,7 +70,8 @@ The protocol is one service contract, `org.dxos.service.ai`, whose `generate` me
 `GenerateRequest` into `StreamEvent`s and whose `models` method lists `ModelInfo`. EDGE implements it on
 ai-service, as a platform service (`org.dxos.compute.service-http#PlatformServiceTable`). Until that
 plumbing exists, route:generate and route:models below are the contract's HTTP binding; once it does,
-the same calls are `POST /service/org.dxos.service.ai/generate` and `/models`, with the same bodies [D-8].
+the same calls are `POST /service/org.dxos.service.ai/generate` and `/models`, with the same request and answer
+bodies [D-8] and failures wrapped as [D-14] says.
 
 Every part carries an optional `options` (request) or `metadata` (response) record keyed by provider
 slug (`anthropic`, `openai`, …). It is the protocol's one escape hatch: it carries what only one
@@ -384,7 +385,8 @@ service AiProtocolClient
 ```mdl
 service EdgeResolver
   desc: |
-    An `AiModelResolver` that serves every catalog model whose provider is EDGE through `AiProtocolClient`.
+    An `AiModelResolver` that serves every model EDGE serves over the protocol through `AiProtocolClient`:
+    the catalog's EDGE models and `Model.protocolOnly` (`Model.servedOverProtocol`) [D-15].
     Replaces the per-provider resolvers that ran a provider SDK against EDGE's pass-through proxy.
   ops:
     make() → Layer<AiModelResolver, never, HttpClient>                                 # [F-3.3]
@@ -393,8 +395,8 @@ service EdgeResolver
 ```mdl
 service ProviderMapping
   desc: |
-    EDGE's half of the protocol: one per upstream wire format, selected by the developer authority of the
-    model's catalog id. Turns a `GenerateRequest` into the provider's request, and the provider's answer and
+    EDGE's half of the protocol: one per upstream, selected by its `serves` predicate on the model's catalog
+    entry [D-16]. Turns a `GenerateRequest` into the provider's request, and the provider's answer and
     errors back into the protocol. `Context` is what the request mapping decided that the response mapping
     needs (tool names, a JSON tool). In ai-service's `src/protocol/` [D-13].
   ops:
@@ -629,4 +631,22 @@ decision D-14: Once the contract is served at `/service/org.dxos.service.ai/*` [
   for: user:dmaretskyi
   affects: [ErrorBody, route:generate]
   why: The two specs each listed the errors that cross the same boundary; one list (service-http's) with the contract's code inside keeps them from drifting, and [D-8] understated the move as a change of URL and event names only.
+```
+
+```mdl
+decision D-15: Models EDGE serves only through the protocol — the open-weight models on Workers AI — are listed in `Model.protocolOnly`, outside `Model.all`, until the callers switch (step 3 of [D-10]); `Model.servedOverProtocol` is what route:models and `EdgeResolver` serve.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EdgeResolver, route:models]
+  why: Composer's model pickers list `Model.all`, and its provider-SDK resolvers cannot serve these models until it moves to `EdgeResolver`.
+```
+
+```mdl
+decision D-16: A `ProviderMapping` declares which catalog models it serves with a predicate, not a developer: Anthropic and DeepSeek by developer, Gemini on Vertex and Workers AI by the publisher prefix of the back end (`google/`, `@cf/`).
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ProviderMapping]
+  why: Who made a model does not say who runs it: gpt-oss and Llama are served by Workers AI, not by their developers.
 ```
