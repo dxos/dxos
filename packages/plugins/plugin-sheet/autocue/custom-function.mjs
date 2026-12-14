@@ -39,18 +39,27 @@ const CONVERT = (row) => `=ROUND(B${row + 1}*${NAME}("USD","EUR"),2)`;
 /** A sheet cell, by zero-based column and row. */
 const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex="${col}"][aria-rowindex="${row}"]`;
 
+const EDITOR = '[data-testid="grid.cell-editor"]';
+
+/**
+ * Types into the focused cell. Enter opens an empty editor first: typing straight into the grid opens it with the
+ * first key as its content, and that key is sometimes lost while the editor mounts.
+ */
+const editCell = async (page, value, commit) => {
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((editor) => document.activeElement?.closest(editor), EDITOR, { timeout: 5_000 });
+  await page.keyboard.type(value, { delay: 45 });
+  await page.waitForTimeout(400);
+  await page.keyboard.press(commit);
+  await page.locator(EDITOR).waitFor({ state: 'detached', timeout: 5_000 });
+  await page.waitForTimeout(200);
+};
+
 /** Types a row of values from its first cell, moving right with Tab and ending with Enter. */
 const enterRow = async (demo, page, row, values) => {
   await demo.click({ selector: `${CELL(0, row)} >> nth=0`, hud: false });
-  // A key straight after the click can open the editor without landing in it.
-  await page.waitForTimeout(400);
   for (const [col, value] of values.entries()) {
-    await page.keyboard.type(value, { delay: 45 });
-    // The grid ignores a commit that follows the typing too closely.
-    await page.waitForTimeout(500);
-    await page.keyboard.press(col < values.length - 1 ? 'Tab' : 'Enter');
-    // The next cell drops a key typed before its editor is ready.
-    await page.waitForTimeout(700);
+    await editCell(page, value, col < values.length - 1 ? 'Tab' : 'Enter');
   }
 };
 
@@ -108,12 +117,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       for (let row = 1; row < ROWS.length; row++) {
         await demo.click({ selector: `${CELL(2, row)} >> nth=0`, hud: false });
-        // A key straight after the click can open the editor without landing in it.
-        await page.waitForTimeout(400);
-        await page.keyboard.type(CONVERT(row), { delay: 45 });
-        await page.waitForTimeout(500);
-        await page.keyboard.press('Enter');
-        await page.waitForTimeout(300);
+        await editCell(page, CONVERT(row), 'Enter');
       }
       // Each converted cost is a number once the call returns.
       await page.waitForFunction(
