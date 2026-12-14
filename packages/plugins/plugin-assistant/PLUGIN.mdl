@@ -31,7 +31,7 @@ type ModelProvider
 
 ```mdl
 type ChatView
-  literals: normal | summary | thinking | debug
+  literals: normal | summary | thinking | verbose | debug
 ```
 
 ```mdl
@@ -1246,6 +1246,22 @@ decision D-54: Each running row holds its own one-second timer, counted from the
   for: user:dmaretskyi
   affects: [F-7.5, TracePanel]
   why: A timer in the row re-renders only that row rather than rebuilding the memoized tree each second. Only RUNNING ticks, since an idle or hibernating agent's age since spawn is not how long it has been working.
+```
+
+```mdl
+decision D-55: The chat has a Verbose view. It renders like Normal, but every block starts open, and each block shows its token count, its timing and where it was produced, local or EDGE. Full turns are set apart from one another and carry the same facts.
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-56: Where a block was produced is read from the actor of the feed block that holds it: the EDGE worker's actor is EDGE, any other is local, and a block with no feed block yet shows no origin. A duration is shown only for a block alone in its message, since the results of a batch of tool calls are written together. Verbose also shows reasoning. Fills in [D-55].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: The actor is recorded with every block, so the origin is a fact of the conversation rather than of where the chat is set to run now; a guessed origin or time would mislead a reader who is debugging one.
 ```
 
 ## Appendix: Extension Definitions

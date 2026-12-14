@@ -10,6 +10,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { Annotation, Obj } from '@dxos/echo';
+import { type Message } from '@dxos/types';
 
 /**
  * Which projection of the thread the reader sees. A view is a filter over blocks, applied by the
@@ -18,15 +19,33 @@ import { Annotation, Obj } from '@dxos/echo';
  * - `summary`: only conversational text (prompts and replies).
  * - `normal`: everything except reasoning.
  * - `thinking`: everything, reasoning included.
+ * - `verbose`: everything, opened, with what each block and each turn took and where it was produced.
  * - `debug`: every block, raw fallbacks visible.
  */
 export const ChatView = Schema.Union([
   Schema.Literal('normal').annotate({ title: 'Normal' }),
   Schema.Literal('summary').annotate({ title: 'Summary' }),
   Schema.Literal('thinking').annotate({ title: 'Thinking' }),
+  Schema.Literal('verbose').annotate({ title: 'Verbose' }),
   Schema.Literal('debug').annotate({ title: 'Debug' }),
 ]);
 export type ChatView = Schema.Schema.Type<typeof ChatView>;
+
+/** Where a block was produced: on a device, or by the agent running on EDGE. */
+export type BlockOrigin = 'local' | 'edge';
+
+/** When, for how long and where a block was produced. */
+export type BlockInfo = {
+  /** ISO time the block was written. */
+  readonly created: string;
+  /** Milliseconds it took; absent when it cannot be told apart from that of other blocks. */
+  readonly duration?: number;
+  /** Absent when it is not known. */
+  readonly origin?: BlockOrigin;
+};
+
+/** The info of each block of a row, in the order of `message.blocks`. */
+export type GetBlockInfo = (message: Message.Message) => readonly BlockInfo[];
 
 /** A fork shown at the answer it forks at. */
 export type ForkMarker = {
@@ -119,6 +138,10 @@ export type LaneCardData = { readonly lane: ThreadLane; readonly lines: readonly
 /** The text of a row standing for lanes working in the background, which renders as their cards, side by side. */
 export const laneTag = (cards: readonly LaneCardData[]): string =>
   `<lane>${JSON.stringify(cards).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</lane>`;
+
+/** A row standing for lanes working in the background (their cards) rather than a message of the conversation. */
+export const isLaneRow = (message: Message.Message): boolean =>
+  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<lane>');
 
 const LaneCards = Schema.Array(
   Schema.Struct({

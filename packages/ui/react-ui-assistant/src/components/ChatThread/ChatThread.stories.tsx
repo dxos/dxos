@@ -7,6 +7,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { expect, waitFor } from 'storybook/test';
 
 import { Annotation, Obj } from '@dxos/echo';
+import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { FeedModel, MessageList, Outline, type OutlineMarker, useMessageList } from '@dxos/react-ui-feed';
 import { Debug, DebugProvider, useDebugProbes, useFrameMeter } from '@dxos/react-ui-feed/debug';
 import { createScenario, streamTurn } from '@dxos/react-ui-feed/testing';
@@ -16,11 +17,19 @@ import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { type Actor, Message } from '@dxos/types';
+import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
 import { createHierarchicalFeed } from '../../testing/index.ts';
 import { translations } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, DeliveryAnnotation, type DeliveryStatus } from '../../types.ts';
+import {
+  type BlockInfo,
+  type BlockOrigin,
+  type ChatThreadEvent,
+  ChatView,
+  DeliveryAnnotation,
+  type DeliveryStatus,
+  type GetBlockInfo,
+} from '../../types.ts';
 import { type MessageAuthor } from '../MessageChrome/index.ts';
 import { ChatThread, type ChatThreadController } from './ChatThread.tsx';
 
@@ -317,7 +326,7 @@ const meta: Meta<StoryArgs> = {
   decorators: [withLayout({ layout: 'column', classNames: 'w-[50rem]' }), withTheme()],
   parameters: { layout: 'fullscreen', translations },
   argTypes: {
-    viewType: { control: 'select', options: ['normal', 'summary', 'thinking', 'debug'] },
+    viewType: { control: 'select', options: SchemaEx.getLiteralValues(ChatView) },
     debug: { control: 'boolean' },
     showTokens: { control: 'boolean' },
   },
@@ -369,6 +378,126 @@ export const ToolRun: Story = {
 /** Each block's estimated token count, in the gutter beside it (the `showTokens` setting). */
 export const Tokens: Story = {
   args: { viewType: 'normal', showTokens: true, debug: false, calls: 3, count: 8 },
+};
+
+const VERBOSE_START = Date.parse('2026-12-14T10:00:00Z');
+
+/** Rows of two turns, the first answered partly on EDGE, with the info a host would read from their feed blocks. */
+const createVerboseThread = () => {
+  const infos = new Map<string, readonly BlockInfo[]>();
+  const row = (
+    role: 'user' | 'assistant',
+    ...entries: { second: number; block: ContentBlock.Any; origin?: BlockOrigin; duration?: number }[]
+  ) => {
+    const blocks = entries.map(({ second, origin, duration }) => ({
+      created: new Date(VERBOSE_START + second * 1_000).toISOString(),
+      ...(origin ? { origin } : {}),
+      ...(duration !== undefined ? { duration } : {}),
+    }));
+    const message = Message.make({
+      created: blocks[0].created,
+      sender: { role },
+      blocks: entries.map(({ block }) => block),
+    });
+    infos.set(message.id, blocks);
+    return message;
+  };
+  const stats = (inputTokens: number, outputTokens: number): ContentBlock.Stats => ({
+    _tag: 'stats',
+    model: 'claude-sonnet-5',
+    usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+  });
+
+  const messages = [
+    row(
+      'user',
+      { second: 0, block: { _tag: 'text', disposition: 'synthetic', text: 'Document: Roadmap' }, origin: 'local' },
+      { second: 0, block: { _tag: 'text', text: 'What changed in the roadmap this week?' }, origin: 'local' },
+    ),
+    row(
+      'assistant',
+      {
+        second: 2,
+        block: { _tag: 'reasoning', reasoningText: 'I should look for the latest edits first.' },
+        origin: 'local',
+        duration: 2_000,
+      },
+      {
+        second: 3,
+        block: {
+          _tag: 'toolCall',
+          toolCallId: 'search',
+          name: 'search',
+          input: '{"query":"roadmap"}',
+          providerExecuted: false,
+        },
+        origin: 'local',
+        duration: 1_000,
+      },
+      { second: 3, block: stats(4_200, 80), origin: 'local' },
+      {
+        second: 7,
+        block: {
+          _tag: 'toolResult',
+          toolCallId: 'search',
+          name: 'search',
+          result: JSON.stringify({ matches: ['Q1 goals', 'Launch plan'] }),
+          providerExecuted: false,
+        },
+        origin: 'edge',
+        duration: 4_000,
+      },
+    ),
+    row(
+      'assistant',
+      {
+        second: 12,
+        block: { _tag: 'text', text: 'Two sections changed: **Q1 goals** and **Launch plan**.' },
+        origin: 'edge',
+        duration: 5_000,
+      },
+      { second: 12, block: stats(4_600, 140), origin: 'edge' },
+    ),
+    row('user', { second: 60, block: { _tag: 'text', text: 'Thanks. Is anything blocked?' }, origin: 'local' }),
+    // No feed block yet, so nothing says where it was produced.
+    row('assistant', { second: 63, block: { _tag: 'text', text: 'Nothing is blocked.' }, duration: 3_000 }),
+  ];
+  const getBlockInfo: GetBlockInfo = (message) => infos.get(message.id) ?? [];
+  return { messages, getBlockInfo };
+};
+
+const VerboseStory = ({ viewType = 'verbose' }: StoryArgs) => {
+  const { messages, getBlockInfo } = useMemo(createVerboseThread, []);
+  const model = useMemo(() => new FeedModel({ messages, stops: 'prompt' }), [messages]);
+  return (
+    <ChatThread.Root model={model} viewType={viewType} getBlockInfo={getBlockInfo}>
+      <Panel.Root>
+        <Panel.Body classNames='flex flex-col'>
+          <ChatThread.Viewport />
+        </Panel.Body>
+      </Panel.Root>
+    </ChatThread.Root>
+  );
+};
+
+/** Every block open with what it took and where it was produced, each turn headed by its totals. */
+export const Verbose: Story = {
+  render: VerboseStory,
+  args: { viewType: 'verbose', debug: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => {
+      const turns = [...canvasElement.querySelectorAll('[data-testid="assistant.turn"]')];
+      const originsOf = (element: Element) =>
+        [...element.querySelectorAll('[data-origin]')].map((tag) => tag.getAttribute('data-origin'));
+      await expect(turns.map(originsOf)).toEqual([['local', 'edge'], []]);
+      // The payload of a call is in the page without a click.
+      await expect(canvasElement.textContent).toContain('Launch plan');
+      await expect(canvasElement.textContent).toContain('I should look for the latest edits first.');
+      await expect(
+        canvasElement.querySelector('[data-testid="assistant.tool-call"] [data-origin="edge"]'),
+      ).toBeTruthy();
+    });
+  },
 };
 
 /**

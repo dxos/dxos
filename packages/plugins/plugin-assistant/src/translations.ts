@@ -217,6 +217,7 @@ export const translations: Theme.Resource[] = [
         'chat-view.normal.label': 'Normal',
         'chat-view.summary.label': 'Summary',
         'chat-view.thinking.label': 'Thinking',
+        'chat-view.verbose.label': 'Verbose',
         'chat-view.debug.label': 'Debug',
         'chat-environment.local.label': 'This device',
         'chat-environment.edge.label': 'EDGE',
