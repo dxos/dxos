@@ -506,6 +506,104 @@ export const Verbose: Story = {
   },
 };
 
+/** A long thread of turns whose calls carry code and results of very different lengths, as a code mode chat has. */
+const createLongVerboseThread = (turns = 16): Message.Message[] => {
+  const line = (index: number) => `const value${index} = await search({ query: "topic ${index}", limit: ${index} });`;
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => line(index)).join('\n');
+  return Array.from({ length: turns }, (_, turn) => {
+    const toolCallId = `call-${turn}`;
+    const size = [2, 60, 12, 30][turn % 4];
+    return [
+      Message.make({
+        sender: { role: 'user' },
+        blocks: [{ _tag: 'text', text: `Question ${turn}: what changed, and why does it matter to the launch?` }],
+      }),
+      Message.make({
+        sender: { role: 'assistant' },
+        blocks: [
+          { _tag: 'reasoning', reasoningText: 'I should look at the latest edits. '.repeat(1 + (turn % 5) * 6) },
+          {
+            _tag: 'toolCall',
+            toolCallId,
+            name: 'execute',
+            input: JSON.stringify({ code: lines(size) }),
+            providerExecuted: false,
+          },
+        ],
+      }),
+      Message.make({
+        sender: { role: 'tool' },
+        blocks: [
+          {
+            _tag: 'toolResult',
+            toolCallId,
+            name: 'execute',
+            result: JSON.stringify({ output: lines(size) }),
+            providerExecuted: false,
+          },
+        ],
+      }),
+      Message.make({
+        sender: { role: 'assistant' },
+        blocks: [{ _tag: 'text', text: 'The plan moved. '.repeat(4 + (turn % 3) * 20) }],
+      }),
+    ];
+  }).flat();
+};
+
+const VerboseScrollStory = ({ viewType = 'verbose' }: StoryArgs) => {
+  const model = useMemo(() => new FeedModel({ messages: createLongVerboseThread(), stops: 'prompt' }), []);
+  return (
+    <ChatThread.Root model={model} viewType={viewType}>
+      <Panel.Root>
+        <Panel.Body classNames='flex flex-col'>
+          <ChatThread.Viewport />
+        </Panel.Body>
+      </Panel.Root>
+    </ChatThread.Root>
+  );
+};
+
+/** Scrolling from the tail all the way up arrives at the first prompt, and no row moves by more than the scroll. */
+export const VerboseScroll: Story = {
+  render: VerboseScrollStory,
+  args: { viewType: 'verbose', debug: false },
+  play: async ({ canvasElement }) => {
+    await settle(40);
+    const scroller = canvasElement.querySelector<HTMLElement>('[data-testid="feed.viewport"]')!;
+    const tops = () =>
+      new Map(
+        [...scroller.querySelectorAll<HTMLElement>('[data-index]')].map((row) => [
+          row.dataset.index,
+          row.getBoundingClientRect().top,
+        ]),
+      );
+
+    const opened = scroller.scrollTop;
+    let worst = 0;
+    for (let frame = 0; frame < 400 && scroller.scrollTop > 0; frame++) {
+      const before = tops();
+      const from = scroller.scrollTop;
+      scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -150 }));
+      scroller.scrollTop = from - 150;
+      const travelled = from - scroller.scrollTop;
+      await nextFrame();
+      await nextFrame();
+      for (const [index, top] of tops()) {
+        const previous = before.get(index);
+        if (previous !== undefined) {
+          worst = Math.max(worst, Math.abs(top - previous - travelled));
+        }
+      }
+    }
+
+    const first = scroller.querySelector('[data-index="0"]')?.getBoundingClientRect().top;
+    await expect(opened).toBeGreaterThan(5_000);
+    await expect(first).toBeCloseTo(scroller.getBoundingClientRect().top, 0);
+    await expect(worst).toBeLessThanOrEqual(2);
+  },
+};
+
 /**
  * The whole conversation loop, driven as a reader would drive it.
  *

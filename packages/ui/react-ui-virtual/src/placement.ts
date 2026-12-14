@@ -354,6 +354,14 @@ export class Placement {
   }
 
   /**
+   * Whether a reader at `offset` is about to run out of scroll below row 0, which sits at a negative position because the
+   * rows above measured taller than estimated. The scroll is checked first: it is cheap, and row 0's position is a sum.
+   */
+  startOutOfReach(offset: number): boolean {
+    return this.#count > 0 && offset < this.#viewport && this.positionOf(0) < 0;
+  }
+
+  /**
    * What an edge revealed, if the window has reached one.
    *
    * The edges are where estimate meets ground truth: the first row starts at zero and the last one

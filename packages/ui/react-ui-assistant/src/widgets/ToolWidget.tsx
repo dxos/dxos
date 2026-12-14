@@ -14,6 +14,7 @@ import { type WidgetProps, getXmlTextChild } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { parsePartialJson, safeParseJson } from '@dxos/util';
 
+import { PAYLOAD_REPLACER, multilineFields } from '../payload.ts';
 import { BACKGROUND_TOOL, type ToolkitBlock } from '../renderer.ts';
 import { estimateBlockTokens } from '../tokens.ts';
 import { translationKey } from '../translations.ts';
@@ -474,9 +475,6 @@ const ToolCallDetail = ({ entry, classNames }: { entry: ToolEntry; classNames?: 
   );
 };
 
-/** Longer than this, JSON rendering truncates a string, so a text field is shown as text instead. */
-const MAX_JSON_STRING_LENGTH = 128;
-
 const ToolSection = ({ label, data }: { label: string; data: unknown }) => (
   <div className='flex flex-col'>
     {/* No horizontal padding of its own: the containing body already insets by `trim-sm`, and a
@@ -511,31 +509,8 @@ const ToolSection = ({ label, data }: { label: string; data: unknown }) => (
         // while the block axis stays put so the disclosure's height ramp draws no vertical scrollbar.
         scroll='horizontal'
         classNames='text-xs bg-transparent'
-        replacer={{ maxDepth: 3, maxArrayLen: 10, maxStringLen: MAX_JSON_STRING_LENGTH }}
+        replacer={PAYLOAD_REPLACER}
       />
     )}
   </div>
 );
-
-/**
- * A string, or the entries of a record whose fields are all strings, when one spans lines or runs
- * long — a code-mode `eval`'s `code` and its printed output. JSON would escape every newline onto
- * one line and cut the string short, so these render as the text they are.
- */
-const multilineFields = (data: unknown): [string, string][] | undefined => {
-  if (typeof data === 'string') {
-    return isMultiline(data) ? [['', data]] : undefined;
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    return undefined;
-  }
-  const entries = Object.entries(data);
-  const strings = entries.flatMap(([key, value]): [string, string][] =>
-    typeof value === 'string' ? [[key, value]] : [],
-  );
-  return strings.length > 0 && strings.length === entries.length && strings.some(([, value]) => isMultiline(value))
-    ? strings
-    : undefined;
-};
-
-const isMultiline = (value: string): boolean => value.includes('\n') || value.length > MAX_JSON_STRING_LENGTH;

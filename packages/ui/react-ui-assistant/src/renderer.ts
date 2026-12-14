@@ -7,6 +7,7 @@ import { type MessageRenderer, isPrompt } from '@dxos/react-ui-feed';
 import { type ContentBlock, type Message } from '@dxos/types';
 import { safeParseJson } from '@dxos/util';
 
+import { countPayloadLines } from './payload.ts';
 import { estimateBlockTokens, estimateTokens } from './tokens.ts';
 import { type BlockInfo, type ChatView, type GetBlockInfo, isLaneRow } from './types.ts';
 
@@ -415,20 +416,17 @@ export const estimateRow = (message: Message.Message): number => {
 /** The line above a block in the verbose view, and the separator where a turn begins. */
 const INFO_HEIGHT = 24;
 const TURN_HEIGHT = 32;
-/** A row of an open tool run, the caption of a payload in it, a line of the payload, and the lines it is taken to have at most. */
+/** A row of an open tool run, the caption of a payload in it, and a line of the payload. */
 const TOOL_ROW_HEIGHT = 34;
 const TOOL_CAPTION_HEIGHT = 28;
 const TOOL_LINE_HEIGHT = 16;
-const TOOL_MAX_LINES = 40;
 
 const textHeight = (text: string): number =>
   text.split('\n').reduce((height, line) => height + Math.max(1, Math.ceil(line.length / LINE_CHARS)) * LINE_HEIGHT, 0);
 
-const payloadHeight = (payload: unknown): number => {
-  const value = typeof payload === 'string' ? (safeParseJson(payload) ?? payload) : payload;
-  const text = typeof value === 'string' ? value : (JSON.stringify(value, undefined, 2) ?? '');
-  return TOOL_CAPTION_HEIGHT + Math.min(TOOL_MAX_LINES, text.split('\n').length) * TOOL_LINE_HEIGHT;
-};
+const payloadHeight = (payload: unknown): number =>
+  TOOL_CAPTION_HEIGHT +
+  countPayloadLines(typeof payload === 'string' ? (safeParseJson(payload) ?? payload) : payload) * TOOL_LINE_HEIGHT;
 
 /** What {@link estimateRow} leaves out: in the verbose view every panel is open and blocks and turns carry a line. */
 export const estimateVerboseRow = (message: Message.Message): number => {

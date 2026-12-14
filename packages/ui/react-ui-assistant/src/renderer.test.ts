@@ -336,7 +336,16 @@ describe('verbose', () => {
 
   test('an open tool run is estimated taller than a collapsed one', ({ expect }) => {
     const run = message([call, { ...result, result: JSON.stringify(Array.from({ length: 20 }, (_, index) => index)) }]);
-    expect(estimateVerboseRow(run)).toBeGreaterThan(estimateRow(run) + 300);
+    expect(estimateVerboseRow(run)).toBeGreaterThan(estimateRow(run) + 100);
+  });
+
+  test('a payload is estimated by the lines it is shown on', ({ expect }) => {
+    const withInput = (input: unknown) => estimateVerboseRow(message([{ ...call, input: JSON.stringify(input) }]));
+    const code = (lines: number) => ({ code: Array.from({ length: lines }, () => 'await search();').join('\n') });
+    // The code of a call is shown as text, not as the one line its JSON escapes it onto.
+    expect(withInput(code(100)) - withInput(code(50))).toBe(50 * 16);
+    // A long array is shown as its length.
+    expect(withInput({ matches: Array.from({ length: 500 }, (_, id) => ({ id })) })).toBe(withInput({ matches: 1 }));
   });
 });
 
