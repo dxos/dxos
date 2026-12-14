@@ -20,6 +20,15 @@ export type Source = 'module' | 'plugin' | 'remote-plugin';
  */
 export class ModuleImportError extends BaseError.extend('ModuleImportError', 'Failed to import module') {}
 
+/**
+ * An import named a specifier the page cannot resolve (see {@link isUnresolvedSpecifier}); a reload does not fix it,
+ * so it is not a {@link ModuleImportError}. `context.id` names the module or plugin; the `cause` is the browser's error.
+ */
+export class UnresolvedSpecifierError extends BaseError.extend(
+  'UnresolvedSpecifierError',
+  'Failed to resolve module specifier',
+) {}
+
 /** One reported import failure, as delivered to {@link subscribe} listeners. */
 export type Failure = {
   readonly id: string;
@@ -141,19 +150,22 @@ export const wrap =
   };
 
 /**
- * Runs a dynamic-import loader as an Effect, failing with a reported {@link ModuleImportError}, or with the raw
- * `TypeError` of an unresolved specifier (see {@link isUnresolvedSpecifier}).
+ * Runs a dynamic-import loader as an Effect, failing with a reported {@link ModuleImportError}, or with an unreported
+ * {@link UnresolvedSpecifierError}.
  */
 export const load = <T>(
   loader: () => Promise<T>,
   options: ImportOptions,
-): Effect.Effect<T, ModuleImportError | TypeError> => {
+): Effect.Effect<T, ModuleImportError | UnresolvedSpecifierError> => {
   const guarded = wrap(loader, options);
+  const context = { id: options.id, source: options.source };
   return Effect.tryPromise({
     try: guarded,
     catch: (error) =>
-      error instanceof ModuleImportError || isUnresolvedSpecifier(error)
+      error instanceof ModuleImportError
         ? error
-        : new ModuleImportError({ context: { id: options.id, source: options.source }, cause: error }),
+        : isUnresolvedSpecifier(error)
+          ? new UnresolvedSpecifierError({ context, cause: error })
+          : new ModuleImportError({ context, cause: error }),
   });
 };

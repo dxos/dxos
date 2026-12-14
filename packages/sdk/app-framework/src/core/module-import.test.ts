@@ -96,7 +96,7 @@ describe('ModuleImport', () => {
     expect(ModuleImport.getFailures()).toHaveLength(0);
   });
 
-  it.effect('load fails with the raw error of an unresolved specifier', () =>
+  it.effect('load fails with an UnresolvedSpecifierError for an unresolved specifier', () =>
     Effect.gen(function* () {
       const unresolved = new TypeError(
         'The specifier “@dxos/x” was a bare specifier, but was not remapped to anything.',
@@ -104,7 +104,9 @@ describe('ModuleImport', () => {
       const error = yield* Effect.flip(
         ModuleImport.load(() => Promise.reject(unresolved), { id: 'lazy', source: 'plugin' }),
       );
-      expect(error).toBe(unresolved);
+      expect(error).toBeInstanceOf(ModuleImport.UnresolvedSpecifierError);
+      expect(error.cause).toBe(unresolved);
+      expect(ModuleImport.isImportFailure(error)).toBe(false);
       expect(ModuleImport.getFailures()).toHaveLength(0);
     }),
   );
