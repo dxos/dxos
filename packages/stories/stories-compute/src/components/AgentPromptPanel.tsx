@@ -4,11 +4,11 @@
 
 import React, { type KeyboardEvent, useState } from 'react';
 
+import { MAX_PROMPT_LENGTH, SAMPLE_PROMPTS, randomPrompt } from '@dxos/plugin-compute-samples';
 import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Tag from '@dxos/react-ui/Tag';
 
-import { MAX_PROMPT_LENGTH, SAMPLE_PROMPTS, randomPrompt } from '../testing/index.ts';
 import { CommandToolbar } from './CommandToolbar.tsx';
 import { type LocationKind } from './types.ts';
 

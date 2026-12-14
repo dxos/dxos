@@ -89,6 +89,19 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
+    // EDGE hosts the meeting participant in this bundle, and serves it calls-service through the adapter.
+    AppCapability.durableOperation(
+      () => import('./src/capabilities/durable-operation.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'MeetingCallsWire',
+      {
+        provides: [Capabilities.HostServiceAdapter],
+        activatesOn: ActivationEvents.Startup,
+        environments: ['workerd'],
+      },
+      () => import('./src/capabilities/calls-wire.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {

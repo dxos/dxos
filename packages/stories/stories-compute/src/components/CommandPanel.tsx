@@ -4,16 +4,16 @@
 
 import React, { useState } from 'react';
 
-import { Form, createSelectField } from '@dxos/react-ui-form';
-import * as Panel from '@dxos/react-ui/Panel';
-
 import {
   MandelbrotFormValues,
   type MandelbrotParams,
   STARTING_POINTS,
   randomFormValues,
   startingPointParams,
-} from '../testing/index.ts';
+} from '@dxos/plugin-compute-samples';
+import { Form, createSelectField } from '@dxos/react-ui-form';
+import * as Panel from '@dxos/react-ui/Panel';
+
 import { CommandToolbar } from './CommandToolbar.tsx';
 import { type LocationKind } from './types.ts';
 

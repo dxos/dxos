@@ -1,0 +1,62 @@
+{
+  "name": "@dxos/plugin-compute-samples",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Sample durable processes for the compute runtime, hosted on EDGE.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": false,
+  "type": "module",
+  "imports": {
+    "#meta": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/ComputeSamplesPlugin.workerd.mjs",
+      "node": "./dist/lib/ComputeSamplesPlugin.node.mjs",
+      "default": "./dist/lib/ComputeSamplesPlugin.mjs"
+    }
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./ComputeSamplesPlugin": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/ComputeSamplesPlugin.workerd.mjs",
+      "node": "./dist/lib/ComputeSamplesPlugin.node.mjs",
+      "import": "./dist/lib/ComputeSamplesPlugin.mjs"
+    }
+  },
+  "types": "dist/types/src/index.d.ts",
+  "files": [
+    "dist",
+    "dx.config.ts",
+    "src",
+    "PLUGIN.mdl"
+  ],
+  "dependencies": {
+    "@dxos/app-framework": "workspace:*",
+    "@dxos/app-toolkit": "workspace:*",
+    "@dxos/compute": "workspace:*",
+    "@dxos/echo": "workspace:*",
+    "@dxos/react-ui-form": "workspace:*",
+    "@dxos/util": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
+    "@effect/vitest": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

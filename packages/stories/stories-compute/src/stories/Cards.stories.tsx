@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 
 import * as Process from '@dxos/compute/Process';
+import { type TranscriptEntry } from '@dxos/plugin-compute-samples';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
@@ -17,7 +18,6 @@ import {
   ProcessCardView,
   toolCallProgress,
 } from '../components/index.ts';
-import { type TranscriptEntry } from '../testing/index.ts';
 
 const AGENT_TRANSCRIPT: TranscriptEntry[] = [
   { seq: 0, kind: 'prompt', text: 'Summarize the open pull requests.' },

@@ -9,10 +9,10 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import { type AgentDemoInput, type TranscriptEntry } from '@dxos/plugin-compute-samples';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Tag from '@dxos/react-ui/Tag';
 
-import { type AgentDemoInput, type TranscriptEntry } from '../testing/index.ts';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 

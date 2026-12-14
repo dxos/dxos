@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
 import * as StorageService from '@dxos/compute/StorageService';
 import { Annotation } from '@dxos/echo';
-import { StepAnnotation } from '@dxos/react-ui-form';
+import { StepAnnotation } from '@dxos/react-ui-form/annotations';
 import { trim } from '@dxos/util';
 
 export const MANDELBROT_PROCESS_KEY = 'org.dxos.stories.compute.mandelbrot';

@@ -7,7 +7,8 @@ import {
   type MandelbrotOutput,
   type MandelbrotParams,
   MandelbrotProcess,
-} from '../testing/index.ts';
+} from '@dxos/plugin-compute-samples';
+
 import { type ProcessContextValue, makeProcessContext } from './process-context.tsx';
 
 export type ComputeContextValue = ProcessContextValue<MandelbrotParams, MandelbrotInput, MandelbrotOutput>;

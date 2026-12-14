@@ -24,6 +24,7 @@
     "@dxos/effect": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/permission": "workspace:*",
+    "@dxos/plugin-compute-samples": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",

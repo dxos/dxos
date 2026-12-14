@@ -9,7 +9,6 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
-
 import {
   DEFAULT_FRAME_COUNT,
   DEFAULT_SIZE,
@@ -17,7 +16,8 @@ import {
   type MandelbrotOutput,
   type MandelbrotParams,
   decodeFrame,
-} from '../testing/index.ts';
+} from '@dxos/plugin-compute-samples';
+
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
