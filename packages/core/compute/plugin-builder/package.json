@@ -36,8 +36,6 @@
     "@dxos/app-framework": "workspace:*",
     "@dxos/echo-protocol": "workspace:*",
     "@dxos/edge-compute": "workspace:*",
-    "@dxos/effect": "workspace:*",
-    "@dxos/errors": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/plugin-host-cloudflare": "workspace:*",
@@ -50,6 +48,8 @@
   "devDependencies": {
     "@dxos/context": "workspace:*",
     "@dxos/edge-client": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/errors": "workspace:*",
     "vitest": "catalog:"
   }
 }

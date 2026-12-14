@@ -191,7 +191,6 @@
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@lezer/common": "catalog:",
     "@lezer/highlight": "catalog:",
     "codemirror-lang-spreadsheet": "catalog:"
   },
@@ -202,7 +201,6 @@
     "@dxos/effect": "workspace:*",
     "@dxos/halo": "workspace:*",
     "@dxos/halo-adapter-client": "workspace:*",
-    "@dxos/lit-grid": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
@@ -211,6 +209,7 @@
     "@dxos/test-utils": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@effect/atom-react": "catalog:",
+    "@lezer/common": "catalog:",
     "@lezer/generator": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",

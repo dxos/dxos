@@ -688,6 +688,9 @@ const config: KnipConfig = {
     // `dxos:` is a virtual scheme the function runtime resolves for user scripts; the script
     // templates that import it are shipped as text, not compiled.
     'dxos',
+    // `dxn:` specifiers in script examples name an operation or type the script runtime binds via
+    // `with { type: 'dx-operation' | 'dx-type' }`; they are not packages.
+    'dxn',
     // Stand-in packages the introspection fixtures resolve among themselves.
     /^@fixture\//,
     // Required as a peer by a transitive `@effect/cluster`, so pnpm demands the workspace declare
