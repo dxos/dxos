@@ -90,8 +90,11 @@ export const startProfiling = (outputDir: string): ProfileSession => {
 
   let label = 'unstarted';
   const started: Attached[] = [];
+  // A worker can enroll while the stage ends; its profiler must be recorded before the stop pass or it is lost.
+  const enrolling = new Set<Promise<void>>();
+  let accepting = false;
 
-  const add = async (target: Attached) => {
+  const enroll = async (target: Attached) => {
     const enabled = await target.cdp.trySend('Profiler.enable');
     if (enabled === undefined) {
       return;
@@ -102,14 +105,30 @@ export const startProfiling = (outputDir: string): ProfileSession => {
     }
   };
 
+  const add = async (target: Attached) => {
+    if (!accepting) {
+      return;
+    }
+    const enrollment = enroll(target);
+    enrolling.add(enrollment);
+    try {
+      await enrollment;
+    } finally {
+      enrolling.delete(enrollment);
+    }
+  };
+
   const begin = async (current: Attached[]) => {
     started.length = 0;
+    accepting = true;
     for (const target of current) {
       await add(target);
     }
   };
 
   const end = async (): Promise<{ files: string[]; cpu: RealmCpu[] }> => {
+    accepting = false;
+    await Promise.all(enrolling);
     const files: string[] = [];
     const cpu: RealmCpu[] = [];
     for (const target of started) {

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -89,7 +89,8 @@ const usePrivacyMode = (): [boolean, (next: boolean) => void] => {
 
 /**
  * Whether a live query holds all it will on first load: as many results as running the same query once returns.
- * A live query fills as the index answers, so figures computed from it pass through partial values first.
+ * A live query fills as the index answers, so figures computed from it pass through partial values first. While it
+ * holds fewer, each change runs the query again, so an object removed meanwhile lowers the count it waits for.
  */
 const useQueryLoaded = (
   db: Database.Database | undefined,
@@ -98,6 +99,8 @@ const useQueryLoaded = (
 ): boolean => {
   const key = JSON.stringify((Filter.is(query) ? Query.select(query) : query).ast);
   const [expected, setExpected] = useState<{ key: string; count: number }>();
+  const short = expected?.key === key && current.length < expected.count;
+  const recheck = short ? current.length : -1;
   useEffect(() => {
     if (!db) {
       return;
@@ -114,17 +117,20 @@ const useQueryLoaded = (
     return () => {
       live = false;
     };
-  }, [db, key]);
-  return expected?.key === key && current.length >= expected.count;
+  }, [db, key, recheck]);
+  return expected?.key === key && !short;
 };
 
 /** True from the first render on which every flag is true; later loads update the figures in place. */
 const useLatch = (...flags: boolean[]): boolean => {
-  const latched = useRef(false);
-  if (flags.every(Boolean)) {
-    latched.current = true;
-  }
-  return latched.current;
+  const ready = flags.every(Boolean);
+  const [latched, setLatched] = useState(false);
+  useEffect(() => {
+    if (ready) {
+      setLatched(true);
+    }
+  }, [ready]);
+  return latched || ready;
 };
 
 /** Spaces whose price cache this app session has refreshed, so reopening a dashboard does not fetch again. */

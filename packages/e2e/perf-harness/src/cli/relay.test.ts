@@ -11,7 +11,7 @@ import { type Relay, startRelay } from './relay.ts';
 type Sent = { id: number; method: string; params?: Record<string, unknown>; sessionId?: string };
 
 /** A browser socket that answers every request and lets the test push events. */
-const fakeBrowser = async () => {
+const fakeBrowser = async ({ replyAfter = 0 }: { replyAfter?: number } = {}) => {
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const received: Sent[] = [];
@@ -24,7 +24,12 @@ const fakeBrowser = async () => {
       received.push(message);
       const result =
         message.method === 'Target.attachToTarget' ? { sessionId: `S${++sessions}` } : { echo: message.method };
-      connection.send(JSON.stringify({ id: message.id, result, sessionId: message.sessionId }));
+      const reply = () => connection.send(JSON.stringify({ id: message.id, result, sessionId: message.sessionId }));
+      if (replyAfter > 0) {
+        setTimeout(reply, replyAfter);
+      } else {
+        reply();
+      }
     });
   });
   const address = server.address();
@@ -97,5 +102,46 @@ describe('relay', () => {
     expect(browser.received.find(({ method }) => method === 'Target.detachFromTarget')?.params).toEqual({
       sessionId: 'S1',
     });
+  });
+
+  test('detaches a session whose attach was answered after its client left, and sends the reply to no one', async () => {
+    const browser = await fakeBrowser({ replyAfter: 100 });
+    cleanup.push(browser.close);
+    const relay = await startRelay({ upstream: browser.url, port: 0 });
+    cleanup.push(relay.close);
+
+    const leaving = new WebSocket(relayEndpoint(relay));
+    await new Promise((resolve) => leaving.once('open', resolve));
+    const staying = new WebSocket(relayEndpoint(relay));
+    await new Promise((resolve) => staying.once('open', resolve));
+    cleanup.push(() => staying.close());
+    const replies: unknown[] = [];
+    staying.on('message', (data) => replies.push(JSON.parse(data.toString())));
+
+    leaving.send(
+      JSON.stringify({ id: 1, method: 'Target.attachToTarget', params: { targetId: 'page-1', flatten: true } }),
+    );
+    await waitFor(() => browser.received.length === 1);
+    leaving.close();
+
+    await waitFor(() => browser.received.some(({ method }) => method === 'Target.detachFromTarget'));
+    expect(browser.received.find(({ method }) => method === 'Target.detachFromTarget')?.params).toEqual({
+      sessionId: 'S1',
+    });
+    expect(replies).toEqual([]);
+  });
+
+  test('refuses a connection from a browser page, which sends an Origin', async () => {
+    const browser = await fakeBrowser();
+    cleanup.push(browser.close);
+    const relay = await startRelay({ upstream: browser.url, port: 0 });
+    cleanup.push(relay.close);
+
+    const page = new WebSocket(relayEndpoint(relay), { origin: 'http://localhost:5173' });
+    const outcome = await new Promise<string>((resolve) => {
+      page.once('open', () => resolve('open'));
+      page.once('error', () => resolve('refused'));
+    });
+    expect(outcome).toBe('refused');
   });
 });

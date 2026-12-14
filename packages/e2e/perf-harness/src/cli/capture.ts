@@ -99,13 +99,19 @@ export const capture = async ({
       `no page or worker on port ${attach}${url === undefined ? '' : ` whose URL contains "${url}"`}`,
     );
   }
+  // A debugger session held on a shared worker across a reload keeps it alive, and the reloaded page connects to it
+  // and renders nothing, so a reload profiles the pages and the workers they start.
+  for (const worker of reload ? targets.filter(({ kind }) => kind !== 'page') : []) {
+    worker.cdp.close();
+  }
+  const profiled = reload ? targets.filter(({ kind }) => kind === 'page') : targets;
   try {
     const profiler = startProfiling(artifacts);
-    await profiler.beginStage(CAPTURE_STAGE, targets);
-    process.stderr.write(`profiling ${targets.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
+    await profiler.beginStage(CAPTURE_STAGE, profiled);
+    process.stderr.write(`profiling ${profiled.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
     const spawned: Attached[] = [];
     if (reload) {
-      for (const page of targets.filter(({ kind }) => kind === 'page')) {
+      for (const page of profiled) {
         await profileSpawnedWorkers(page, profiler, spawned);
         await page.cdp.send('Page.reload', {});
       }
@@ -120,7 +126,7 @@ export const capture = async ({
     }
     process.stderr.write(`wrote ${files.length} profiles under ${path.relative(root, artifacts)}\n`);
   } finally {
-    detachAll(targets);
+    detachAll(profiled);
     await closeBrowserSocket(attach);
   }
 

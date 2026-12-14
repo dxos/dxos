@@ -55,7 +55,8 @@ export const startRelay = async ({ upstream, port }: { upstream: string; port: n
   });
 
   let nextId = 0;
-  const pending = new Map<number, { client: WebSocket; id: number; method?: string }>();
+  // A request whose client left stays here until its reply, so a session it attached can still be detached.
+  const pending = new Map<number, { client: WebSocket | undefined; id: number; method?: string }>();
   const owners = new Map<string, WebSocket>();
   const clients = new Set<WebSocket>();
 
@@ -65,17 +66,29 @@ export const startRelay = async ({ upstream, port }: { upstream: string; port: n
     }
   };
 
+  const detach = (sessionId: string) => {
+    if (browser.readyState === WebSocket.OPEN) {
+      browser.send(JSON.stringify({ id: ++nextId, method: 'Target.detachFromTarget', params: { sessionId } }));
+    }
+  };
+
   browser.on('message', (data) => {
     const message = parse(data);
     if (!message) {
       return;
     }
-    const request = message.id === undefined ? undefined : pending.get(message.id);
-    if (request) {
-      pending.delete(message.id ?? -1);
+    if (message.id !== undefined) {
+      // A reply goes only to the client that asked; ids are rewritten per client, so another could take it as its own.
+      const request = pending.get(message.id);
+      pending.delete(message.id);
+      if (!request) {
+        return;
+      }
       const attached = request.method === 'Target.attachToTarget' ? message.result?.sessionId : undefined;
-      if (attached) {
+      if (attached && request.client) {
         owners.set(attached, request.client);
+      } else if (attached) {
+        detach(attached);
       }
       deliver(request.client, { ...message, id: request.id });
       return;
@@ -116,7 +129,12 @@ export const startRelay = async ({ upstream, port }: { upstream: string; port: n
     response.writeHead(404).end();
   });
 
-  const sockets = new WebSocketServer({ server, path: RELAY_PATH });
+  const sockets = new WebSocketServer({
+    server,
+    path: RELAY_PATH,
+    // Only a browser page sends an Origin; Chrome refuses such pages on its own debugging socket, and so does the relay.
+    verifyClient: ({ origin }: { origin?: string }) => !origin,
+  });
   sockets.on('connection', (client) => {
     clients.add(client);
     client.on('message', (data) => {
@@ -130,18 +148,16 @@ export const startRelay = async ({ upstream, port }: { upstream: string; port: n
     });
     client.on('close', () => {
       clients.delete(client);
-      for (const [id, request] of pending) {
+      for (const request of pending.values()) {
         if (request.client === client) {
-          pending.delete(id);
+          request.client = undefined;
         }
       }
       // A client that exits without detaching would leave its targets attached, and paused ones held.
       for (const [sessionId, owner] of owners) {
         if (owner === client) {
           owners.delete(sessionId);
-          if (browser.readyState === WebSocket.OPEN) {
-            browser.send(JSON.stringify({ id: ++nextId, method: 'Target.detachFromTarget', params: { sessionId } }));
-          }
+          detach(sessionId);
         }
       }
     });
