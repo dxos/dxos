@@ -27,7 +27,7 @@ import {
   parseDxnImportSpecifier,
 } from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
-import { Stage } from '@dxos/pipeline';
+import { Source, Stage } from '@dxos/pipeline';
 
 import { formatValue } from './format.ts';
 
@@ -148,11 +148,17 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
       ? (event: Stage.ItemEvent) =>
           Trace.write(Trace.PipelineItem, event).pipe(Effect.provideService(Trace.TraceService, trace.value))
       : undefined;
+    // And how far the run moved its routine's Cursor, which a pipeline's page counts from.
+    const reportRange = Option.isSome(trace)
+      ? (range: Source.Range) =>
+          Trace.write(Trace.PipelineSource, range).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
       Effect.provideService(Stage.Reporter, reportStage),
       Effect.provideService(Stage.ItemReporter, reportItem),
+      Effect.provideService(Source.Reporter, reportRange),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -257,7 +263,10 @@ const runModule = Effect.fnUntraced(function* (
       const supplied = yield* Effect.context<never>();
       const declared = (exported.services ?? []).filter((tag) => Option.isNone(Context.getOption(supplied, tag)));
       const services = yield* ServiceBroker.resolveAll(declared, {});
-      return yield* Effect.suspend(() => exported.handler(decoded)).pipe(Effect.provide(services));
+      return yield* Source.withRange(
+        decoded,
+        Effect.suspend(() => exported.handler(decoded)),
+      ).pipe(Effect.provide(services));
     }),
   );
   const output = yield* program;

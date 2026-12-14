@@ -3,15 +3,16 @@
 //
 
 import { describe, it } from '@effect/vitest';
-import type * as Cause from 'effect/Cause';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 
 import {
   ProcessManager,
@@ -28,7 +29,7 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
-import { IdentityDid } from '@dxos/keys';
+import { EntityId, IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
 import { Message, Transcript } from '@dxos/types';
@@ -238,7 +239,22 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
-  it('dedupes on speaker, start and text', () => {
+  test('attributes a line to the identity calls-service verified, and a guest to its label', () => {
+    expect(MeetingParticipantProcess.toSender(ALICE)).toEqual({ identityDid: ALICE });
+    expect(MeetingParticipantProcess.toSender(`${ALICE}/Astrid Holm`)).toEqual({ name: 'Astrid Holm' });
+    expect(MeetingParticipantProcess.toSender('Astrid Holm')).toEqual({ name: 'Astrid Holm' });
+
+    const started = '2026-12-09T12:00:00Z';
+    const guest = MeetingParticipantProcess.toMessage(
+      EntityId.random(),
+      segment(`${ALICE}/Astrid Holm`, 'hi', started),
+    );
+    expect(guest.sender).toEqual({ name: 'Astrid Holm' });
+    const member = MeetingParticipantProcess.toMessage(EntityId.random(), segment(ALICE, 'hi', started));
+    expect(member.sender).toEqual({ identityDid: ALICE });
+  });
+
+  test('dedupes on speaker, start and text', () => {
     const line = segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z');
     expect(MeetingParticipantProcess.dedupeKey(line)).toBe(MeetingParticipantProcess.dedupeKey({ ...line }));
     expect(MeetingParticipantProcess.dedupeKey(line)).not.toBe(
@@ -256,41 +272,56 @@ describe('ParticipantControl', () => {
       manager.list({ key: MeetingParticipantProcess.KEY, target: Obj.getURI(meeting) }),
     );
 
-  it.live(
-    'start falls back to this host without EDGE, reuses a running process, stop ends it, and a restart spawns anew',
-    () =>
-      Effect.gen(function* () {
-        const events = yield* makeEvents();
-        const calls = fakeCalls(events);
-        yield* Effect.gen(function* () {
-          const { meeting } = yield* createMeeting;
-          const manager = yield* Process.ManagerService;
+  it.live('a start on EDGE without EDGE process control dies and starts nothing in this host', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        // The test host has no EDGE process control, as a client without EDGE has none.
+        const exit = yield* Effect.exit(
+          ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING }),
+        );
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+        expect(yield* processesOf(meeting)).toHaveLength(0);
+        expect(calls.record.meetingIds).toEqual([]);
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
 
-          // The test host has no EDGE process control, as a client without EDGE has none.
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
-          for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
-            yield* Effect.sleep('10 millis');
-          }
-          const started = yield* processesOf(meeting);
-          expect(started).toHaveLength(1);
-          expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
+  it.live('a local start reuses a running process, stop ends it, and a restart spawns anew', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
 
-          yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
-          const handle = yield* manager.attach(started[0].pid);
-          expect((yield* untilEnded(handle))._tag).toBe('Success');
-          expect(calls.record.closed).toBe(1);
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, location: 'local' });
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, location: 'local' });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        const started = yield* processesOf(meeting);
+        expect(started).toHaveLength(1);
+        expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
 
-          // Starting again after a stop spawns a fresh process rather than reusing the stopped one.
-          yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
-          for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
-            yield* Effect.sleep('10 millis');
-          }
-          expect(calls.record.meetingIds).toEqual(['rtk-meeting', 'rtk-meeting']);
-          expect((yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state))).toHaveLength(1);
-          yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
-        }).pipe(Effect.provide(makeLayer(calls.client)));
-      }),
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+        const handle = yield* manager.attach(started[0].pid);
+        expect((yield* untilEnded(handle))._tag).toBe('Success');
+        expect(calls.record.closed).toBe(1);
+
+        // Starting again after a stop spawns a fresh process rather than reusing the stopped one.
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, location: 'local' });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        expect(calls.record.meetingIds).toEqual(['rtk-meeting', 'rtk-meeting']);
+        expect((yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state))).toHaveLength(1);
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
   );
 
   it.live('a start right after a stop spawns anew rather than reusing the stopping process', () =>
@@ -300,7 +331,7 @@ describe('ParticipantControl', () => {
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const manager = yield* Process.ManagerService;
-        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING });
+        yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, location: 'local' });
         for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
           yield* Effect.sleep('10 millis');
         }
@@ -308,7 +339,14 @@ describe('ParticipantControl', () => {
 
         // The first process is still ending when the second start arrives.
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
-        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING })).toBe(true);
+        expect(
+          yield* ParticipantControl.start(manager, {
+            roomId: ROOM,
+            meeting,
+            meetingId: RTK_MEETING,
+            location: 'local',
+          }),
+        ).toBe(true);
         for (let turn = 0; turn < 200 && calls.record.meetingIds.length < 2; turn++) {
           yield* Effect.sleep('10 millis');
         }
@@ -333,6 +371,7 @@ describe('ParticipantControl', () => {
           roomId: ROOM,
           meeting,
           meetingId: RTK_MEETING,
+          location: 'local',
         }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });

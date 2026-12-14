@@ -79,6 +79,8 @@ export type PropertyFormProps = {
   element: Scene.Element2D | Scene.Element3D;
   readonly: boolean;
   onIntents: (intents: LayoutIntent[]) => void;
+  /** One group's fields alone (`overrides`, the look), without its heading, for a narrower editor; all when unset. */
+  group?: string;
 };
 
 /** A dimension's own inspector section, stacked with the shared ones. */

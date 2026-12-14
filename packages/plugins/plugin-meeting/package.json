@@ -1,7 +1,6 @@
 {
   "name": "@dxos/plugin-meeting",
   "version": "0.17.0",
-  "private": true,
   "description": "Meeting hub plugin for DXOS Composer",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -97,6 +96,21 @@
       "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
     },
+    "./MeetingSession": {
+      "source": "./src/process/MeetingSession.ts",
+      "types": "./dist/types/src/process/MeetingSession.d.ts",
+      "import": "./dist/lib/MeetingSession.mjs"
+    },
+    "./MeetingView": {
+      "source": "./src/types/MeetingView.ts",
+      "types": "./dist/types/src/types/MeetingView.d.ts",
+      "import": "./dist/lib/MeetingView.mjs"
+    },
+    "./ParticipantControl": {
+      "source": "./src/process/ParticipantControl.ts",
+      "types": "./dist/types/src/process/ParticipantControl.d.ts",
+      "import": "./dist/lib/ParticipantControl.mjs"
+    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
@@ -121,6 +135,15 @@
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
       ],
+      "MeetingSession": [
+        "dist/types/src/process/MeetingSession.d.ts"
+      ],
+      "MeetingView": [
+        "dist/types/src/types/MeetingView.d.ts"
+      ],
+      "ParticipantControl": [
+        "dist/types/src/process/ParticipantControl.d.ts"
+      ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
       ]
@@ -136,6 +159,7 @@
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
@@ -151,6 +175,7 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
+    "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/schema": "workspace:*",
@@ -164,6 +189,7 @@
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/errors": "workspace:*",
+    "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",

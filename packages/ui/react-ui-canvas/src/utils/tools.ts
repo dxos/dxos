@@ -172,13 +172,14 @@ export const sameTool = (left: Tool, right: Tool): boolean =>
       ? right.kind === 'link' && left.path === right.path
       : left.kind === right.kind;
 
-/** The tool a key picks, among those the scene allows. */
+/** The tool a key picks, among those the scene allows and the host offers (`allow`; every tool when unset). */
 export const toolForKey = (
   nodes: NodeRegistry,
   links: LinkRegistry,
   capabilities: Capabilities,
   key: string,
+  allow?: (tool: Tool) => boolean,
 ): Tool | undefined =>
   toolEntries(nodes, links, capabilities)
     .flat()
-    .find((entry) => entry.key !== undefined && entry.key === key.toUpperCase())?.tool;
+    .find((entry) => entry.key !== undefined && entry.key === key.toUpperCase() && (allow?.(entry.tool) ?? true))?.tool;

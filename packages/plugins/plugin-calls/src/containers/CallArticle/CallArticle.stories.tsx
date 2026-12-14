@@ -14,7 +14,7 @@ import { withLayout } from '@dxos/react-ui/testing';
 
 import { CallsCapabilities } from '#types';
 
-import { makeCallState, makeUser, useSeedCallManager, withCallManager } from '../../testing/index.ts';
+import { STORY_ROOM_ID, makeCallState, makeUser, useSeedCallManager, withCallManager } from '../../testing/index.ts';
 import { CallArticle } from './CallArticle.tsx';
 
 const self = makeUser('self', 'Alice');
@@ -58,7 +58,7 @@ const CallMenuStoryPlugin = Plugin.define({
 
 const DefaultStory = () => {
   useSeedCallManager(state);
-  return <CallArticle roomId='story-room' />;
+  return <CallArticle roomId={STORY_ROOM_ID} />;
 };
 
 const meta = {

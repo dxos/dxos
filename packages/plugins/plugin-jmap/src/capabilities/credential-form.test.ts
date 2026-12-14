@@ -6,9 +6,16 @@ import { describe, it, test } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
 import { Jmap } from '#apis';
+import { decodeSecret } from '#services';
 
 import { JMAP_DEFAULT_HOST } from '../constants.ts';
-import { buildJmapCredential, jmapCredentialForm } from './credential-form.ts';
+import { JmapAppPasswordRequiredError, JmapCapabilityMissingError } from '../errors.ts';
+import {
+  buildJmapCredential,
+  checkRequirement,
+  jmapCalendarCredentialForm,
+  jmapCredentialForm,
+} from './credential-form.ts';
 
 const session = (username?: string): Jmap.Session => ({
   apiUrl: 'https://api.fastmail.com/jmap/api/',
@@ -65,6 +72,52 @@ describe('jmapCredentialForm', () => {
         }),
       );
       expect(error).toBeInstanceOf(Error);
+    }),
+  );
+
+  test('stores an app password beside the token, and a token alone unchanged', ({ expect }) => {
+    const withPassword = buildJmapCredential({
+      host: 'api.fastmail.com',
+      email: 'me@fastmail.com',
+      token: 'secret',
+      appPassword: 'app-pass',
+      session: session(),
+      connector,
+    });
+    expect(decodeSecret(withPassword.accessToken.token)).toEqual({ token: 'secret', appPassword: 'app-pass' });
+
+    const tokenOnly = buildJmapCredential({ host: 'h', email: 'e', token: 'secret', session: session(), connector });
+    expect(tokenOnly.accessToken.token).toBe('secret');
+    expect(decodeSecret(tokenOnly.accessToken.token)).toEqual({ token: 'secret' });
+  });
+
+  test('only the calendar form offers an app password', ({ expect }) => {
+    expect(jmapCalendarCredentialForm.defaultValues).toHaveProperty('appPassword');
+    expect(jmapCredentialForm.defaultValues).not.toHaveProperty('appPassword');
+  });
+
+  it.effect(
+    'checkRequirement: contacts need the contacts capability; calendars need JMAP calendars or an app password',
+    Effect.fnUntraced(function* ({ expect }) {
+      const mailOnly = session('me@fastmail.com');
+      const withContacts: Jmap.Session = {
+        ...mailOnly,
+        primaryAccounts: { ...mailOnly.primaryAccounts, [Jmap.CONTACTS_CAPABILITY]: 'u1' },
+        capabilities: { [Jmap.CONTACTS_CAPABILITY]: {} },
+      };
+      const withCalendars: Jmap.Session = {
+        ...mailOnly,
+        primaryAccounts: { ...mailOnly.primaryAccounts, [Jmap.CALENDARS_CAPABILITY]: 'u1' },
+      };
+
+      expect(yield* Effect.flip(checkRequirement(mailOnly, 'contacts', ''))).toBeInstanceOf(JmapCapabilityMissingError);
+      yield* checkRequirement(withContacts, 'contacts', '');
+
+      expect(yield* Effect.flip(checkRequirement(mailOnly, 'calendars', ''))).toBeInstanceOf(
+        JmapAppPasswordRequiredError,
+      );
+      yield* checkRequirement(mailOnly, 'calendars', 'app-pass');
+      yield* checkRequirement(withCalendars, 'calendars', '');
     }),
   );
 });

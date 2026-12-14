@@ -29,6 +29,7 @@ export default defineConfig({
     'common/activation-events': 'src/common/activation-events.ts',
     'common/capabilities': 'src/common/capabilities.ts',
     'core/capability': 'src/core/capability.ts',
+    'core/module-import': 'src/core/module-import.ts',
     'core/plugin': 'src/core/plugin.ts',
     'core/environment/browser': 'src/core/environment/browser.ts',
     'core/environment/node': 'src/core/environment/node.ts',

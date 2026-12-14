@@ -18,6 +18,7 @@ import {
   AnthropicResolver,
   ChatCompletionsAdapter,
   DeepSeekResolver,
+  GeminiResolver,
   LMStudioResolver,
   OllamaResolver,
 } from '../resolvers/index.ts';
@@ -126,7 +127,49 @@ export const DeepSeekAiServiceLayer: AiServiceLayer = AiModelResolver.buildAiSer
   Layer.provide(FetchHttpClient.layer),
 );
 
-export type AiServicePreset = 'direct' | 'deepseek' | 'edge-local' | 'edge-remote' | 'ollama';
+/**
+ * Talks to Gemini on Vertex AI directly over its OpenAI-compatible chat-completions API, bypassing
+ * EDGE. Vertex authenticates with an OAuth access token rather than an API key: set
+ * `VERTEX_ACCESS_TOKEN` (`gcloud auth print-access-token`) and `VERTEX_PROJECT`. Replaying a recorded
+ * fixture never reaches the client, so both are only needed to regenerate one.
+ */
+export const GeminiAiServiceLayer: AiServiceLayer = AiModelResolver.buildAiService.pipe(
+  Layer.provide(GeminiResolver.make()),
+  Layer.provide(
+    Layer.unwrap(
+      Effect.map(
+        Config.all({
+          accessToken: Config.Redacted('VERTEX_ACCESS_TOKEN').pipe(
+            Config.withDefault(Redacted.make('not-a-real-token')),
+          ),
+          project: Config.String('VERTEX_PROJECT').pipe(Config.withDefault('not-a-real-project')),
+        }),
+        ({ accessToken, project }) =>
+          ChatCompletionsAdapter.clientLayer({
+            // Gemini is served only from Vertex's `global` location for this deployment.
+            baseUrl: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/endpoints/openapi`,
+            apiFormat: 'openai',
+            provider: 'vertex',
+            streamUsage: true,
+            transformClient: (client) =>
+              tapHttpErrors(
+                HttpClient.mapRequest(client, (request) =>
+                  request.pipe(
+                    // Vertex serves chat completions under the endpoint itself, without the `/v1`
+                    // segment the adapter appends for OpenAI-format servers.
+                    HttpClientRequest.updateUrl((url) => url.replace(/\/v1\/chat\/completions$/, '/chat/completions')),
+                    HttpClientRequest.setHeader('Authorization', `Bearer ${Redacted.value(accessToken)}`),
+                  ),
+                ),
+              ),
+          }),
+      ),
+    ),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+export type AiServicePreset = 'direct' | 'deepseek' | 'gemini' | 'edge-local' | 'edge-remote' | 'ollama';
 
 /**
  * Create an appropriate testing layer based on the preset.
@@ -141,6 +184,8 @@ export const AiServiceTestingPreset = (preset: AiServicePreset): AiServiceLayer 
       return OllamaAiServiceLayer;
     case 'deepseek':
       return DeepSeekAiServiceLayer;
+    case 'gemini':
+      return GeminiAiServiceLayer;
     case 'direct':
     default:
       return DirectAiServiceLayer;

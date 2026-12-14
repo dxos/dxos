@@ -10,7 +10,14 @@ import * as Trace from '@dxos/compute/Trace';
 import { SpaceId } from '@dxos/keys';
 
 import { makeOperationMessage, makeProcess } from '../../testing/index.ts';
-import { getTracedProcessInfo, isRemoteRuntime, mergeTracedProcesses, processesFromTrace } from './traced-processes.ts';
+import {
+  getTracedProcessInfo,
+  isRemoteRuntime,
+  mergeTracedProcesses,
+  processesFromTrace,
+  runsFromTrace,
+  summarizeRun,
+} from './traced-processes.ts';
 
 const SPACE = SpaceId.random();
 const NOW = 10_000_000;
@@ -162,5 +169,86 @@ describe('mergeTracedProcesses', () => {
   test('returns the live tree itself when the trace adds nothing', ({ expect }) => {
     const live = [makeProcess({ pid: Process.ID.make('p1'), name: 'Local', state: Process.State.RUNNING })];
     expect(mergeTracedProcesses(live, [])).toBe(live);
+  });
+});
+
+/** A feed catch-up's batches: each its own pid, the later ones naming the first as their run. */
+const catchUp = (ends: readonly boolean[]) =>
+  ends.flatMap((continues, index) => {
+    const meta = {
+      pid: `batch-${index}`,
+      ...(index > 0 ? { runId: 'batch-0' } : {}),
+      ...(continues ? { continues } : {}),
+    };
+    return [
+      makeOperationMessage({ meta, timestamp: index * 100 }),
+      makeOperationMessage({ meta, timestamp: index * 100 + 50, end: { outcome: 'success' } }),
+    ];
+  });
+
+describe('runsFromTrace', () => {
+  test("a catch-up's batches belong to the run of its first", ({ expect }) => {
+    const runs = runsFromTrace([
+      ...catchUp([true, true, false]),
+      makeOperationMessage({ meta: { pid: 'alone' }, timestamp: 0 }),
+    ]);
+    expect([...runs.entries()]).toEqual([
+      ['batch-0', { runId: 'batch-0', continues: true }],
+      ['batch-1', { runId: 'batch-0', continues: true }],
+      ['batch-2', { runId: 'batch-0', continues: false }],
+    ]);
+  });
+
+  test('a first invocation whose end says the run continues is a run before the next one starts', ({ expect }) => {
+    expect(runsFromTrace(catchUp([true])).get('batch-0')).toEqual({ runId: 'batch-0', continues: true });
+  });
+});
+
+describe('summarizeRun', () => {
+  const invocation = (pid: string, state: Process.State, startedAt: number, completedAt?: number) =>
+    makeProcess({
+      pid: Process.ID.make(pid),
+      name: pid,
+      state,
+      startedAt,
+      completedAt: Option.fromUndefinedOr(completedAt),
+    });
+
+  test('runs while an invocation runs, or while the latest to end says another follows', ({ expect }) => {
+    const runs = runsFromTrace(catchUp([true, true]));
+    expect(
+      summarizeRun(
+        [invocation('batch-0', Process.State.SUCCEEDED, 0, 50), invocation('batch-1', Process.State.RUNNING, 100)],
+        runs,
+      ).state,
+    ).toBe(Process.State.RUNNING);
+    expect(
+      summarizeRun(
+        [
+          invocation('batch-0', Process.State.SUCCEEDED, 0, 50),
+          invocation('batch-1', Process.State.SUCCEEDED, 100, 150),
+        ],
+        runs,
+      ).state,
+    ).toBe(Process.State.RUNNING);
+  });
+
+  test('once over, spans its invocations and fails if any failed', ({ expect }) => {
+    const runs = runsFromTrace(catchUp([true, false]));
+    expect(
+      summarizeRun(
+        [
+          invocation('batch-0', Process.State.SUCCEEDED, 0, 50),
+          invocation('batch-1', Process.State.SUCCEEDED, 100, 150),
+        ],
+        runs,
+      ),
+    ).toEqual({ state: Process.State.SUCCEEDED, startedAt: 0, completedAt: 150 });
+    expect(
+      summarizeRun(
+        [invocation('batch-0', Process.State.FAILED, 0, 50), invocation('batch-1', Process.State.SUCCEEDED, 100, 150)],
+        runs,
+      ).state,
+    ).toBe(Process.State.FAILED);
   });
 });

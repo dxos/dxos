@@ -29,6 +29,27 @@ export const MAIL_CAPABILITIES = ['urn:ietf:params:jmap:core', 'urn:ietf:params:
 /** Capability set including submission, required to send mail. */
 export const SUBMISSION_CAPABILITIES = [...MAIL_CAPABILITIES, 'urn:ietf:params:jmap:submission'] as const;
 
+/** JMAP Contacts capability (RFC 9610). */
+export const CONTACTS_CAPABILITY = 'urn:ietf:params:jmap:contacts';
+/** JMAP Calendars capability (draft-ietf-jmap-calendars). */
+export const CALENDARS_CAPABILITY = 'urn:ietf:params:jmap:calendars';
+/** Capability set for contacts requests; requested only by calls that read contacts. */
+export const CONTACTS_CAPABILITIES = ['urn:ietf:params:jmap:core', CONTACTS_CAPABILITY] as const;
+/** Capability set for calendar requests; requested only by calls that read calendars. */
+export const CALENDARS_CAPABILITIES = ['urn:ietf:params:jmap:core', CALENDARS_CAPABILITY] as const;
+
+/**
+ * The account a session grants for `capability`, or undefined when the token does not grant it. A
+ * server lists a capability in `capabilities` and its primary account in `primaryAccounts`; a scoped
+ * token omits both, so either missing means "not permitted".
+ */
+export const accountFor = (session: Session, capability: string): string | undefined => {
+  if (session.capabilities && !(capability in session.capabilities)) {
+    return undefined;
+  }
+  return session.primaryAccounts[capability];
+};
+
 /** A single `[methodName, args, callId]` invocation in a batched request. */
 export type MethodCall = readonly [string, unknown, string];
 

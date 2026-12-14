@@ -20,16 +20,11 @@ import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
-import * as Tldraw from '@dxos/plugin-tldraw/Tldraw';
-import * as TldrawModel from '@dxos/plugin-tldraw/TldrawModel';
-import * as TldrawPlugin from '@dxos/plugin-tldraw/TldrawPlugin';
 import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
@@ -46,11 +41,6 @@ import { Markdown, MarkdownCapabilities } from '#types';
 random.seed(1);
 
 const generator: ValueGenerator = random as any;
-
-// A minimal sketch (tldraw `tldraw.com/2`) snapshot, used as a test sketch.
-const SKETCH_CONTENT = new TldrawModel.RecordBuilder()
-  .rectangle({ id: 'rect', x: 0, y: 0, text: 'DXOS', color: 'blue', fill: 'solid', size: 'l' })
-  .build();
 
 /** Minimal plugin that contributes an empty Extensions capability for stories. */
 const MarkdownExtensionsPlugin = Plugin.define(
@@ -74,7 +64,7 @@ type StoryArgs = {
   title: string;
   content: string;
   objects?: boolean;
-  /** Delete the sketch after the document embeds it, so its embed points at nothing. */
+  /** Delete the embedded notes after the document embeds them, so their embed points at nothing. */
   deleted?: boolean;
   /** Leave the document without a content binding: its Text deleted, or never present. */
   contentState?: 'deleted' | 'missing';
@@ -113,17 +103,8 @@ const meta = {
           ...CorePlugins.make(),
           StorybookPlugin.make({}),
           MarkdownExtensionsPlugin(),
-          IllustratorPlugin.make(),
-          TldrawPlugin.make(),
           ClientPlugin.make({
-            types: [
-              Markdown.Document,
-              Text.Text,
-              Person.Person,
-              Organization.Organization,
-              Drawing.Drawing,
-              Drawing.Canvas,
-            ],
+            types: [Markdown.Document, Text.Text, Person.Person, Organization.Organization],
             onClientInitialized: ({ client }) =>
               Effect.gen(function* () {
                 const { defaultSpace } = yield* initializeIdentity(client);
@@ -145,10 +126,6 @@ const meta = {
                   );
 
                   objects.push(
-                    Drawing.make({
-                      name: 'Test Sketch',
-                      canvas: Drawing.makeCanvas({ schema: Tldraw.TLDRAW_SCHEMA, content: SKETCH_CONTENT }),
-                    }),
                     // A document embeds as a section preview, whose content outgrows the resize box.
                     Markdown.make({
                       name: EMBEDDED_NOTES,
@@ -197,9 +174,11 @@ const meta = {
 
                 // Removed only once the document references it, the way a user deletes an embedded object.
                 if (deleted) {
-                  const sketch = objects.find((object) => Obj.instanceOf(Drawing.Drawing, object));
-                  if (sketch) {
-                    defaultSpace.db.remove(sketch);
+                  const notes = objects.find(
+                    (object) => Obj.instanceOf(Markdown.Document, object) && object.name === EMBEDDED_NOTES,
+                  );
+                  if (notes) {
+                    defaultSpace.db.remove(notes);
                     yield* Effect.promise(() => defaultSpace.db.flush());
                   }
                 }
@@ -233,15 +212,11 @@ export const Default: Story = {
 };
 
 /**
- * Test:
- * 1. Scroll the document with the wheel over the sketch and over the embedded notes: the document
- *    scrolls; neither embed pans or scrolls.
- * 2. Click the sketch: its border takes the focus colour and the tldraw UI appears; the wheel now
- *    pans the sketch.
- * 3. Press Escape: the border reverts and the wheel scrolls the document again.
- * 4. Click the embedded notes and wheel past their end: the document does not scroll.
- * 5. With the notes attended, press Mod-B: the outer document's toolbar/formatting does not react.
- * 6. Click back into the document text: the notes lose the focus border.
+ * Test (plugin-tldraw's MarkdownEmbed story covers an embedded sketch):
+ * 1. Scroll the document with the wheel over the embedded notes: the document scrolls; the notes do not.
+ * 2. Click the embedded notes and wheel past their end: the document does not scroll.
+ * 3. With the notes attended, press Mod-B: the outer document's toolbar/formatting does not react.
+ * 4. Click back into the document text: the notes lose the focus border.
  */
 export const WithObjects: Story = {
   args: {
@@ -253,13 +228,13 @@ export const WithObjects: Story = {
 
 /**
  * Test:
- * 1. The sketch embed shows an error chip on a single line: no reserved height, no bare box.
- * 2. Click into the error line: the raw `![Car|390](echo://…)` source is editable.
+ * 1. The notes embed shows an error chip on a single line: no reserved height, no bare box.
+ * 2. Click into the error line: the raw `![Embedded notes|300](echo://…)` source is editable.
  */
 export const DeletedEmbed: Story = {
   args: {
     title: 'Testing with a deleted object',
-    content: 'The sketch below was deleted after being embedded:',
+    content: 'The notes below were deleted after being embedded:',
     objects: true,
     deleted: true,
   },
@@ -270,7 +245,7 @@ export const DeletedEmbed: Story = {
     // Inline after the source, not a block standing in for it: the link text is back and editable.
     const line = chip.closest('.cm-line');
     await expect(line).not.toBeNull();
-    await expect(line?.textContent).toMatch(/!\[Test Sketch\|300\]\(echo:/);
+    await expect(line?.textContent).toMatch(/!\[Embedded notes\|300\]\(echo:/);
     // No placeholder pinned at the label's height around it.
     await expect(chip.closest('[style*="height"]')).toBeNull();
     // The other embeds are untouched.
@@ -342,45 +317,6 @@ export const EmbedKeyboard: Story = {
     await waitFor(() => expect(document.activeElement).toBe(embed));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement?.classList.contains('cm-content')).toBe(true));
-  },
-};
-
-export const EmbedKeyboardSketch: Story = {
-  args: WithObjects.args,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const embed = await waitFor(
-      () => {
-        const sketch = canvas.getAllByTestId('markdown.embed').find((embed) => embed.querySelector('.tl-container'));
-        invariant(sketch, 'Missing sketch embed.');
-        return sketch;
-      },
-      { timeout: 15_000 },
-    );
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    const editor = canvasElement.querySelector<HTMLElement>('.cm-editor');
-    const view = editor && EditorView.findFromDOM(editor);
-    invariant(view, 'Missing editor.');
-    view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('This is object #3') } });
-    view.focus();
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-    const sketch = embed.querySelector<HTMLElement>('.tl-container');
-    invariant(sketch, 'Missing sketch.');
-    // tldraw marks itself focused (so the wheel pans the sketch) only after it would have moved DOM focus.
-    await waitFor(() => expect(sketch).toHaveClass('tl-container__focused'));
-    await expect(document.activeElement).toBe(embed);
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(sketch.contains(document.activeElement)).toBe(true));
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(document.activeElement).toBe(embed));
-    const tlCanvas = sketch.querySelector<HTMLElement>('.tl-canvas');
-    invariant(tlCanvas, 'Missing sketch canvas.');
-    await userEvent.click(tlCanvas);
-    await waitFor(() => expect(sketch.contains(document.activeElement)).toBe(true));
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(document.activeElement).toBe(embed));
-    await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(document.activeElement).not.toBe(embed));
   },
 };
 

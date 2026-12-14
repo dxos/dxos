@@ -28,6 +28,8 @@ export type SimulatedParticipantProps = {
   avatar?: boolean | SimulatedAvatar;
   /** Joins as the meeting's agent: its tile shows the agent's logo, and `src` supplies only its voice. */
   agent?: boolean;
+  /** Hex identity key of a real peer the participant stands in for, so its tile can go to or follow them. */
+  identityKey?: string;
 };
 
 /** An agent visualization (by id, from react-ui-experimental's `Avatar`) and overrides of its defaults. */
@@ -52,6 +54,18 @@ export type SimulatedCall = {
   /** Their cameras and screen shares, keyed as a transport keys pulled tracks. */
   pulledVideoStreams: Readonly<Record<RemoteTrackKey, MediaStream>>;
   pulledAudioTracks: Readonly<Record<RemoteTrackKey, MediaStreamTrack>>;
+};
+
+/** A participant added to a running simulation (see {@link CallSimulation.add}), for whoever plays it. */
+export type SimulatedParticipantHandle = {
+  /** The participant's tile and track key. */
+  id: string;
+  /** Plays the file from the top; nothing when it already plays, as after the simulation's own join. */
+  play(): Promise<void>;
+  /** Stops the file where it is: the participant stays in the call, silent and on that frame. */
+  pause(): void;
+  /** Takes the participant out of the call and releases its file. */
+  remove(): Promise<void>;
 };
 
 /** One spoken line of a scripted conversation, timed in seconds from the top of the participants' files. */
@@ -84,6 +98,13 @@ type SimulatedParticipant = {
 
 const CLOCK_INTERVAL = 100;
 
+/** Marks a simulated participant's id, which is numbered from zero in every simulation. */
+const SIMULATED_ID_TAG = 'simulated-';
+
+/** Whether `id` is a simulated participant's, an agent's included. */
+export const isSimulatedId = (id: string): boolean =>
+  id.startsWith(SIMULATED_ID_TAG) || id.startsWith(`${CallsService.AGENT_ID_PREFIX}${SIMULATED_ID_TAG}`);
+
 /**
  * Participants with no network peer, whose camera and microphone are played from video files.
  * Stands in for RealtimeKit in stories, tests and demo recordings, where no EDGE is reachable:
@@ -102,6 +123,8 @@ export class CallSimulation extends Resource {
   readonly #audioContext = new AudioContext();
   /** Kept here rather than in the manager, whose joined state would open a RealtimeKit session. */
   #joined = false;
+  /** Numbers participants over the simulation's life, so one added after another left never takes its id. */
+  #nextIndex = 0;
   #clock?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -118,8 +141,8 @@ export class CallSimulation extends Resource {
   protected override async _open(): Promise<void> {
     // A failed open is never closed and the manager never stores it, so it releases what it loaded itself.
     try {
-      for (const [index, props] of this.#props.entries()) {
-        this.#participants.push(await this.#load(index, props));
+      for (const props of this.#props) {
+        this.#participants.push(await this.#load(this.#nextIndex++, props));
       }
     } catch (err) {
       await this.#release();
@@ -133,18 +156,64 @@ export class CallSimulation extends Resource {
 
   async #release(): Promise<void> {
     this.#stopClock();
-    for (const { video, stream, audioTrack, monitor, avatar, screenshare } of this.#participants) {
-      await monitor.close();
-      avatar?.close();
-      audioTrack.stop();
-      for (const { stream: tracks, video: player } of [{ stream, video }, ...(screenshare ? [screenshare] : [])]) {
-        tracks.getTracks().forEach((track) => track.stop());
-        player.pause();
-        player.remove();
-      }
+    for (const participant of this.#participants) {
+      await this.#releaseParticipant(participant);
     }
     this.#participants.length = 0;
     await this.#audioContext.close();
+  }
+
+  async #releaseParticipant({
+    video,
+    stream,
+    audioTrack,
+    monitor,
+    avatar,
+    screenshare,
+  }: SimulatedParticipant): Promise<void> {
+    await monitor.close();
+    avatar?.close();
+    audioTrack.stop();
+    for (const { stream: tracks, video: player } of [{ stream, video }, ...(screenshare ? [screenshare] : [])]) {
+      tracks.getTracks().forEach((track) => track.stop());
+      player.pause();
+      player.remove();
+    }
+  }
+
+  /**
+   * Adds a participant while the simulation runs, paused on its first frame: the simulation's next {@link join} plays
+   * it with the others, and its handle plays it alone when it arrives after that. A `screenshare` of a participant
+   * added after the join is never started: only that join's clock schedules screenshares.
+   */
+  async add(props: SimulatedParticipantProps): Promise<SimulatedParticipantHandle> {
+    const participant = await this.#load(this.#nextIndex++, props);
+    this.#participants.push(participant);
+    this.changed.emit();
+    const { video } = participant;
+    return {
+      id: participant.user.id,
+      play: async () => {
+        if (!video.paused) {
+          return;
+        }
+        finished.delete(video);
+        await this.#audioContext.resume();
+        video.currentTime = 0;
+        await video.play();
+      },
+      pause: () => video.pause(),
+      remove: async () => {
+        const index = this.#participants.indexOf(participant);
+        // Already released when the simulation closed first.
+        if (index < 0) {
+          return;
+        }
+        this.#participants.splice(index, 1);
+        await this.#releaseParticipant(participant);
+        this.changed.emit();
+      },
+    };
   }
 
   /** Joins the local user and plays every participant's file from the top, so a scripted conversation starts on one cue. */
@@ -259,7 +328,7 @@ export class CallSimulation extends Resource {
 
   async #load(
     index: number,
-    { name, src, screenshare: share, avatar: avatarOptions, agent }: SimulatedParticipantProps,
+    { name, src, screenshare: share, avatar: avatarOptions, agent, identityKey }: SimulatedParticipantProps,
   ): Promise<SimulatedParticipant> {
     const { video, videoTrack, audioTrack } = await loadMediaFile(this.#audioContext, src);
     holdLastFrame(video);
@@ -280,7 +349,7 @@ export class CallSimulation extends Resource {
     monitor.speakingChanged.on(this._ctx, () => this.changed.emit());
     await monitor.open();
 
-    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}simulated-${index}`;
+    const id = `${agent ? CallsService.AGENT_ID_PREFIX : ''}${SIMULATED_ID_TAG}${index}`;
     // Keyed as a transport would key the participant's tracks: by its id (a device key for a real peer) and kind.
     const videoTrackName = remoteTrackKey(id, 'video');
     const audioTrackName = remoteTrackKey(id, 'audio');
@@ -312,7 +381,14 @@ export class CallSimulation extends Resource {
         },
       )),
     };
-    const user: UserState = { id, name, raisedHand: false, speaking: false, tracks };
+    const user: UserState = {
+      id,
+      name,
+      ...(identityKey && !agent && { identityKey }),
+      raisedHand: false,
+      speaking: false,
+      tracks,
+    };
 
     return { user, videoTrackName, audioTrackName, video, stream, audioTrack, monitor, avatar, screenshare };
   }

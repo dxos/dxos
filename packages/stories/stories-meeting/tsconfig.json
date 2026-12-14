@@ -12,26 +12,96 @@
     "vite.config.ts"
   ],
   "include": [
-    "src"
+    "src",
+    "src/**/*.json"
   ],
   "references": [
     {
       "path": "../../common/effect"
     },
     {
+      "path": "../../common/keys"
+    },
+    {
+      "path": "../../common/log"
+    },
+    {
+      "path": "../../common/util"
+    },
+    {
+      "path": "../../core/compute/ai"
+    },
+    {
+      "path": "../../core/compute/assistant"
+    },
+    {
+      "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/compute-runtime"
+    },
+    {
+      "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/nlp"
+    },
+    {
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-rdf"
+    },
+    {
       "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
     },
     {
       "path": "../../core/echo/echo-react"
     },
     {
+      "path": "../../plugins/plugin-assistant"
+    },
+    {
+      "path": "../../plugins/plugin-attention"
+    },
+    {
       "path": "../../plugins/plugin-calls"
+    },
+    {
+      "path": "../../plugins/plugin-canvas"
     },
     {
       "path": "../../plugins/plugin-client"
     },
     {
+      "path": "../../plugins/plugin-connector"
+    },
+    {
+      "path": "../../plugins/plugin-crm"
+    },
+    {
+      "path": "../../plugins/plugin-debug"
+    },
+    {
+      "path": "../../plugins/plugin-deck"
+    },
+    {
+      "path": "../../plugins/plugin-graph"
+    },
+    {
+      "path": "../../plugins/plugin-illustrator"
+    },
+    {
       "path": "../../plugins/plugin-inbox"
+    },
+    {
+      "path": "../../plugins/plugin-kanban"
     },
     {
       "path": "../../plugins/plugin-markdown"
@@ -40,10 +110,43 @@
       "path": "../../plugins/plugin-meeting"
     },
     {
+      "path": "../../plugins/plugin-navtree"
+    },
+    {
       "path": "../../plugins/plugin-preview"
     },
     {
+      "path": "../../plugins/plugin-projects"
+    },
+    {
+      "path": "../../plugins/plugin-routine"
+    },
+    {
+      "path": "../../plugins/plugin-script"
+    },
+    {
+      "path": "../../plugins/plugin-settings"
+    },
+    {
+      "path": "../../plugins/plugin-sheet"
+    },
+    {
       "path": "../../plugins/plugin-space"
+    },
+    {
+      "path": "../../plugins/plugin-table"
+    },
+    {
+      "path": "../../plugins/plugin-tasks"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
+    },
+    {
+      "path": "../../plugins/plugin-theme"
+    },
+    {
+      "path": "../../plugins/plugin-thread"
     },
     {
       "path": "../../plugins/plugin-transcription"
@@ -56,6 +159,9 @@
     },
     {
       "path": "../../sdk/app-toolkit"
+    },
+    {
+      "path": "../../sdk/client"
     },
     {
       "path": "../../sdk/react-client"
@@ -71,6 +177,18 @@
     },
     {
       "path": "../../ui/react-ui-attention"
+    },
+    {
+      "path": "../../ui/react-ui-list"
+    },
+    {
+      "path": "../../ui/react-ui-rdf"
+    },
+    {
+      "path": "../../ui/react-ui-trace"
+    },
+    {
+      "path": "../../ui/ui-theme"
     },
     {
       "path": "../storybook-testing"

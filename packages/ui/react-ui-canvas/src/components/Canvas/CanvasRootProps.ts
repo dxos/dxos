@@ -20,6 +20,7 @@ import {
   type LinkRegistry,
   type NodeRegistry,
   type ThemeRegistry,
+  type Tool,
   type ViewportProps,
 } from '../../model/index.ts';
 
@@ -87,6 +88,8 @@ export type CanvasRootProps = Util.ThemedClassName<{
    * rather than acting on its own store.
    */
   hostKeys?: ReadonlySet<KeyAction>;
+  /** The tools the host offers (its rail's); a tool key picks only one of these. Every tool when unset. */
+  allowTool?: (tool: Tool) => boolean;
   /** Opens the host's context menu in place of the view's own, at a point in the view, over an element or the canvas. */
   onContextMenu?: (at: Point, kind: 'element' | 'canvas', end?: MenuLinkEnd) => void;
   /** Called when the palette's read-only toggle is pressed; the toggle shows only when given, as the host owns `readonly`. */

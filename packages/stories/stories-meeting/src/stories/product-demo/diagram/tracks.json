@@ -1,0 +1,44 @@
+{
+  "hash": "88a9f5977c1d0874c2c5",
+  "style": "talking",
+  "duration": 49.87,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks, Kofi. Before the new engineers start I want one picture of how DXOS fits together.",
+      "start": 1.5,
+      "end": 7.72
+    },
+    {
+      "speaker": "kofi",
+      "text": "The architecture space has the Composer overview and the EDGE workers, but as two separate drawings.",
+      "start": 8.17,
+      "end": 14.15
+    },
+    {
+      "speaker": "kofi",
+      "text": "Kai, can you draw one architecture diagram from Composer down to the EDGE services?",
+      "start": 14.6,
+      "end": 20.01
+    },
+    {
+      "speaker": "astrid",
+      "text": "While that is running: the part people miss is that ECHO syncs through the edge router.",
+      "start": 20.46,
+      "end": 25.86
+    },
+    {
+      "speaker": "kai",
+      "job": "diagram",
+      "text": "The diagram is ready: DXOS: Composer to EDGE. Composer on top, the SDK and ECHO in the middle, and the EDGE services below, with sync and remote invoke between them.",
+      "start": 36.01,
+      "end": 47.42
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/88a9f5977c1d0874c2c5",
+  "tracks": {
+    "astrid": 5782354,
+    "kofi": 5790613,
+    "kai": 138127
+  }
+}

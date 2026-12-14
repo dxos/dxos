@@ -52,11 +52,11 @@ export class SceneManager {
     return Number(percent[1]);
   }
 
-  /** Ids of the nodes whose frame shows the selection border. */
+  /** Ids of the nodes whose frame shows the selection ring. */
   selectedNodes(): Promise<string[]> {
     return this.page.evaluate(() =>
       Array.from(document.querySelectorAll<HTMLElement>('[data-node-id]'))
-        .filter((element) => element.className.includes('border-focus '))
+        .filter((element) => element.classList.contains('outline-focus'))
         .map((element) => element.dataset.nodeId ?? ''),
     );
   }

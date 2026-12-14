@@ -5,7 +5,6 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
-import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 
 import * as Process from '@dxos/compute/Process';
@@ -18,9 +17,8 @@ import { type Meeting } from '#types';
 
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
 
-/** How long a start waits for EDGE to accept or refuse its queued spawn before it trusts the spawn. */
-const SPAWN_ACCEPT_TIMEOUT = Duration.seconds(5);
-const SPAWN_ACCEPT_POLL = Duration.millis(250);
+/** Where a new participant process runs: on EDGE in the meeting's space, or in this host. */
+export type Location = 'edge' | 'local';
 
 /** The listener this app started for a call, by the call's room, so a Stop reaches it whatever meeting is selected now. */
 type Listener = {
@@ -60,31 +58,6 @@ const union = (
   found: readonly Process.Process<MeetingParticipantProcess.Input>[],
 ) => [...new Map([...(known ? [known] : []), ...found].map((process) => [process.pid, process])).values()];
 
-/**
- * Whether EDGE accepted a spawn: the queued spawn returns before the host answers, and a refusal, such as an EDGE that
- * does not host the process, shows only later as a failed process. A spawn the host has not taken in time counts as
- * refused: an EDGE that keeps failing the request never answers at all.
- */
-const accepted = (manager: Process.Manager, process: Process.Process, space: SpaceId) =>
-  Effect.gen(function* () {
-    const deadline = Date.now() + Duration.toMillis(SPAWN_ACCEPT_TIMEOUT);
-    while (Date.now() < deadline) {
-      // Attaching by the queued pid reads the host's status once the host has taken it under a pid of its own.
-      const state = yield* manager.attach(process.pid, { location: { kind: 'edge', space } }).pipe(
-        Effect.map((attached) => attached.status.state),
-        Effect.catchCause(() => Effect.succeed(Process.State.STARTING)),
-      );
-      if (state === Process.State.FAILED) {
-        return false;
-      }
-      if (state !== Process.State.STARTING) {
-        return true;
-      }
-      yield* Effect.sleep(SPAWN_ACCEPT_POLL);
-    }
-    return false;
-  });
-
 /** Submits `input`, reporting a refusal (a process that has ended) instead of failing. */
 const submit = (process: Process.Process<MeetingParticipantProcess.Input>, input: MeetingParticipantProcess.Input) =>
   process.submitInput(input).pipe(
@@ -99,55 +72,39 @@ const submit = (process: Process.Process<MeetingParticipantProcess.Input>, input
     ),
   );
 
-/** A new participant process on EDGE in the meeting's space, or in this host when EDGE cannot run it or `local` is set. */
-const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | undefined, local = false) =>
-  Effect.gen(function* () {
-    const definition = MeetingParticipantProcess.make();
-    const options = {
-      name: 'Meeting participant',
-      target: meeting,
-      environment: { space },
-      // Detached: the listener outlives whatever started it.
-      parentProcessId: undefined,
-    };
-    const here = manager.spawn(definition, { ...options, location: { kind: 'local' } });
-    if (!space || local) {
-      return yield* here;
-    }
-    const onEdge = yield* manager.spawn(definition, { ...options, location: { kind: 'edge', space } }).pipe(
-      Effect.flatMap((process) =>
-        accepted(manager, process, space).pipe(
-          // A spawn not yet delivered is dropped from the queue rather than left to start later beside the tab's.
-          Effect.flatMap((ok) => (ok ? Effect.succeed(process) : process.terminate().pipe(Effect.as(undefined)))),
-        ),
-      ),
-      // A client without EDGE process control still transcribes the call from this device's own session; a cancelled
-      // start spawns nothing more.
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.failCause(cause)
-          : Effect.sync(() => {
-              log.warn('participant process not started on EDGE', { cause: Cause.pretty(cause) });
-              return undefined;
-            }),
-      ),
-    );
-    if (onEdge) {
-      return onEdge;
-    }
-    log.warn('starting the participant process here');
-    return yield* here;
-  });
+/** A new participant process at `location`; on EDGE it lives in the meeting's space. */
+const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | undefined, location: Location) => {
+  const definition = MeetingParticipantProcess.make();
+  const options = {
+    name: 'Meeting participant',
+    target: meeting,
+    environment: { space },
+    // Detached: the listener outlives whatever started it.
+    parentProcessId: undefined,
+  };
+  if (location === 'local') {
+    return manager.spawn(definition, { ...options, location: { kind: 'local' } });
+  }
+  if (!space) {
+    return Effect.die(new Error('A meeting outside a space has no space on EDGE to run its participant process in.'));
+  }
+  return manager.spawn(definition, { ...options, location: { kind: 'edge', space } });
+};
 
 /**
  * Starts listening to the call in `roomId`: a participant process already running for the meeting, this app's or
- * another device's, else a new one on EDGE in the meeting's space, or in this host when EDGE cannot run it.
- * `meetingId` is the RealtimeKit meeting of the joined call. Returns whether the listener is still wanted: a Stop that
- * arrived meanwhile stops what this start spawned.
+ * another device's, else a new one at `location` (EDGE by default). `meetingId` is the RealtimeKit meeting of the joined
+ * call. Dies when `location` is EDGE and this host has no EDGE process control. Returns whether the listener is still
+ * wanted: a Stop that arrived meanwhile stops what this start spawned.
  */
 export const start = Effect.fn('ParticipantControl.start')(function* (
   manager: Process.Manager,
-  { roomId, meeting, meetingId }: { roomId: string; meeting: Meeting.Meeting; meetingId: CallsService.MeetingId },
+  {
+    roomId,
+    meeting,
+    meetingId,
+    location = 'edge',
+  }: { roomId: string; meeting: Meeting.Meeting; meetingId: CallsService.MeetingId; location?: Location },
 ) {
   const uri = Obj.getURI(meeting);
   const space = Obj.getDatabase(meeting)?.spaceId;
@@ -173,23 +130,18 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
     }
   }
   if (!listener.process) {
-    let process = yield* spawn(manager, uri, space);
+    const process = yield* spawn(manager, uri, space, location);
     // A Stop during the spawn: the new process is stopped before it is ever told to listen.
     if (listener.cancelled) {
       stopping.add(process.pid);
       yield* submit(process, { _tag: 'stop' });
       return false;
     }
-    // EDGE can still refuse the process after the spawn looked accepted; the tab's own process takes over then.
-    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
-      yield* process.terminate();
-      process = yield* spawn(manager, uri, space, true);
-      if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
-        listener.process = process;
-        return false;
-      }
-    }
     listener.process = process;
+    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+      log.warn('the new participant process refused to listen', { roomId, pid: process.pid, location });
+      return false;
+    }
   }
 
   if (listener.cancelled) {

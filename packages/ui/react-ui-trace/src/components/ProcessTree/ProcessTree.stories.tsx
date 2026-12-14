@@ -14,7 +14,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { makeOperationMessage, makeProcess } from '../../testing/index.ts';
 import { translations } from '../../translations.ts';
 import { ProcessTree, type ProcessTreeProps } from './ProcessTree.tsx';
-import { mergeTracedProcesses, processesFromTrace } from './traced-processes.ts';
+import { mergeTracedProcesses, processesFromTrace, runsFromTrace } from './traced-processes.ts';
 
 const processes: Process.Process[] = [
   makeProcess({
@@ -119,5 +119,30 @@ export const WithRemoteProcesses: Story = {
   args: {
     ...Default.args,
     processes: mergeTracedProcesses(processes, processesFromTrace(edgeTrace(Date.now()))),
+  },
+};
+
+/** A feed catch-up of five batches, the last still running: the trace names the first batch as each one's run. */
+const catchUpTrace = (now: number): Trace.Message[] =>
+  [0, 1, 2, 3, 4].flatMap((index) => {
+    const meta = {
+      pid: `batch-${index}`,
+      processName: 'Annotate nouns',
+      ...(index > 0 ? { runId: 'batch-0' } : {}),
+      ...(index < 4 ? { continues: true } : {}),
+    };
+    const startedAt = now - 5_000 + index * 1_000;
+    return [
+      makeOperationMessage({ meta, timestamp: startedAt }),
+      ...(index < 4 ? [makeOperationMessage({ meta, timestamp: startedAt + 600, end: { outcome: 'success' } })] : []),
+    ];
+  });
+
+/** A run of several invocations is one folded row; expanding it lists them. */
+export const WithRun: Story = {
+  args: {
+    ...Default.args,
+    processes: [...processes, ...processesFromTrace(catchUpTrace(Date.now()))],
+    runs: runsFromTrace(catchUpTrace(Date.now())),
   },
 };

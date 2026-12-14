@@ -37,7 +37,7 @@ export const createPropertyForm = <V extends AnyProperties, E extends AnyElement
   values,
   intents,
 }: PropertyFormSpec<V, E>): ComponentType<PropertyFormProps> => {
-  const PropertyForm = ({ element, readonly, onIntents }: PropertyFormProps) =>
+  const PropertyForm = ({ element, readonly, onIntents, group }: PropertyFormProps) =>
     !accepts(element) ? null : (
       <Form.Root
         schema={schema}
@@ -51,7 +51,7 @@ export const createPropertyForm = <V extends AnyProperties, E extends AnyElement
       >
         <Form.Viewport scroll={false}>
           <Form.Content>
-            <Form.Fields />
+            <Form.Fields path={group} />
           </Form.Content>
         </Form.Viewport>
       </Form.Root>

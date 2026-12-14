@@ -778,3 +778,25 @@ decision D-77: Block schemas resolve from the dialect texts the `dialect` module
   affects: [F-9.1, F-9.3]
   why: The code dialect and the umbrella software dialect landed with their own bundler; two copies of the dialect texts could disagree, and matching by URI let a same-version `op` extend itself to nothing.
 ```
+
+```mdl
+decision D-78: Code is not generated from a spec. A spec is deliberately not fully strict, which keeps it flexible and free of boilerplate, and the model implementing it judges the details the spec leaves open.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  rejected:
+    - Generating code from `type` and `op` blocks, as an interface definition language does.
+```
+
+```mdl
+decision D-79: A spec is strict where a wrong guess is costly or visible beyond its component: persisted data (`type`, `table`, `keyspace`), interfaces other components call (`op`, `route`) and observable behavior (`req`, `test`). Internals, naming and control flow are left to the implementer. A detail the implementer chooses that shapes the spec is recorded as an `agent:` decision, and drift is caught by review verdicts. Fills in [D-78].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Without generated code, the decision log and the review are the only checks that a model's judgment stayed within the spec, so the spec must say where that judgment is allowed.
+```
+
+```mdl
+decision D-80: Approve [D-79].
+  date: 2026-12-11
+  by: user:dmaretskyi
+```

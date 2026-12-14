@@ -14,6 +14,8 @@ export type LaneArrangement = {
   readonly messages: Message.Message[];
   /** The lane of each row that belongs to one shown in full, for its gutter. */
   readonly lanes: ReadonlyMap<string, ThreadLane>;
+  /** The id of the row of cards for lanes working out of view, which this makes rather than the conversation. */
+  readonly laneCards?: string;
 };
 
 /** A message as compact lines: its text, and the tools it called. */
@@ -185,15 +187,17 @@ export const arrangeLanes = ({
 
   // The lanes still working out of view, one row each, after everything the transcript holds.
   const pinned = [...byId.values()].filter((lane) => lane.backgrounded && isActive(lane));
-  if (pinned.length > 0) {
-    arranged.push(
-      laneRow(
-        cache,
-        'lane:pinned',
-        pinned[0].created,
-        laneTag(pinned.map((lane) => ({ lane: { ...toThreadLane(lane), first: undefined }, lines: [] }))),
-      ),
-    );
+  const cards =
+    pinned.length > 0
+      ? laneRow(
+          cache,
+          'lane:pinned',
+          pinned[0].created,
+          laneTag(pinned.map((lane) => ({ lane: { ...toThreadLane(lane), first: undefined }, lines: [] }))),
+        )
+      : undefined;
+  if (cards) {
+    arranged.push(cards);
   }
 
   // Only the rows still shown stay cached, so the cache is bounded by the chat rather than growing with every lane.
@@ -203,5 +207,9 @@ export const arrangeLanes = ({
       cache.ids.delete(key);
     }
   }
-  return { messages: [...arranged, ...messages.slice(messages.length - tail)], lanes: chrome };
+  return {
+    messages: [...arranged, ...messages.slice(messages.length - tail)],
+    lanes: chrome,
+    ...(cards ? { laneCards: cards.id } : {}),
+  };
 };
