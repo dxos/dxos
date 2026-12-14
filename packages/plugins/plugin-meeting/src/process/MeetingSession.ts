@@ -34,10 +34,21 @@ export const findSession = Effect.fnUntraced(function* (meeting: Meeting.Meeting
 /**
  * The agent session lines addressed to the agent in `meeting` go to, made on the first one: one per meeting, as the
  * Discord intake keeps one chat per channel thread, with the meeting skill and the meeting bound to it.
+ * `remote` records where its turns run, so a client that opens the session reaches that agent and starts none of its own.
  */
-export const ensureSession = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
+export const ensureSession = Effect.fnUntraced(function* (
+  meeting: Meeting.Meeting,
+  { remote = true }: { remote?: boolean } = {},
+) {
   const existing = yield* findSession(meeting);
   if (existing) {
+    // Only an unset flag is filled in: a reader can move the session elsewhere.
+    if (existing.remote === undefined) {
+      Obj.update(existing, (existing) => {
+        existing.remote = remote;
+      });
+      yield* Database.flush();
+    }
     return existing;
   }
 
@@ -48,6 +59,7 @@ export const ensureSession = Effect.fnUntraced(function* (meeting: Meeting.Meeti
       [Obj.Parent]: meeting,
       name: `${Addressing.AGENT_NAME} in ${meeting.name ?? 'the meeting'}`,
       feed: Ref.make(feed),
+      remote,
     }),
   );
 

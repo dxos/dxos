@@ -27,7 +27,7 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import type * as Process from '@dxos/compute/Process';
+import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
@@ -43,6 +43,7 @@ import { Meeting } from '#types';
 import * as Addressing from './Addressing.ts';
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
 import * as MeetingSession from './MeetingSession.ts';
+import * as ParticipantControl from './ParticipantControl.ts';
 
 const RTK_MEETING = CallsService.MeetingId.make('rtk-meeting');
 const ALICE = IdentityDid.random();
@@ -255,6 +256,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         const [{ session, prompt, options }] = handoffs;
         expect(Obj.getKeys(session, MeetingSession.SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
         expect(Obj.getParent(session)?.id).toBe(meeting.id);
+        expect(Agent.sessionLocation(session)).toBe('edge');
         const texts = textOf(prompt);
         expect(texts[0]).toMatch(/^\[meeting Standup; you are Kai; meeting echo:.*; call rtk-meeting; line \w+; from/);
         expect(texts.slice(1)).toEqual([`Recent lines in Standup:\n[${BOB}]: Morning all.`, 'Kai, what time is it?']);
@@ -292,6 +294,43 @@ describe('MeetingParticipantProcess and the agent', () => {
         expect(handoffs).toHaveLength(1);
       }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
     }),
+  );
+
+  it.live('marks the session to run where the participant process runs', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        yield* ParticipantControl.start(yield* Process.ManagerService, {
+          roomId: 'local-room',
+          meeting,
+          meetingId: RTK_MEETING,
+          location: 'local',
+        });
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai, are you local?', 0), line(BOB, 'Hm.', 1)]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        expect(handoffs[0].session.remote).toBe(false);
+        yield* ParticipantControl.stop(yield* Process.ManagerService, { roomId: 'local-room', meeting });
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live('fills in an unset remote flag on an existing session and keeps one a reader set', () =>
+    Effect.gen(function* () {
+      const { meeting } = yield* createMeeting;
+      const session = yield* MeetingSession.ensureSession(meeting);
+      expect(session.remote).toBe(true);
+      Obj.update(session, (session) => {
+        session.remote = undefined;
+      });
+      expect((yield* MeetingSession.ensureSession(meeting)).remote).toBe(true);
+      Obj.update(session, (session) => {
+        session.remote = false;
+      });
+      expect((yield* MeetingSession.ensureSession(meeting)).remote).toBe(false);
+    }).pipe(Effect.provide(TestDatabaseLayer({ types: TYPES }))),
   );
 
   it.live("reuses the meeting's one session across turns", () =>

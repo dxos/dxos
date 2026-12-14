@@ -8,7 +8,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 
 import * as Process from '@dxos/compute/Process';
-import { Obj } from '@dxos/echo';
+import { Annotation, Obj } from '@dxos/echo';
 import { type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import type * as CallsService from '@dxos/plugin-calls/CallsService';
@@ -83,7 +83,13 @@ const spawn = (manager: Process.Manager, meeting: URI.URI, space: SpaceId | unde
     parentProcessId: undefined,
   };
   if (location === 'local') {
-    return manager.spawn(definition, { ...options, location: { kind: 'local' } });
+    return manager.spawn(definition, {
+      ...options,
+      location: { kind: 'local' },
+      annotations: Annotation.buildDictionary((dictionary) =>
+        Annotation.setDictionary(dictionary, MeetingParticipantProcess.LocalAnnotation, true),
+      ),
+    });
   }
   if (!space) {
     return Effect.die(new Error('A meeting outside a space has no space on EDGE to run its participant process in.'));
