@@ -56,8 +56,9 @@ describe('Annotate nouns: facts', () => {
 
         const first = yield* AnnotateNouns.handler(input);
         expect(first).toMatchObject({ read: 2, annotated: 2, extracted: 2 });
-        // Both lines in one transcript request, which lists what the space knows and names each speaker.
-        expect(prompts).toHaveLength(1);
+        // Both lines in one transcript request, which lists what the space knows and names each speaker; the other
+        // request is for the names.
+        expect(prompts).toHaveLength(2);
         expect(prompts[0]).toContain('author="Astrid Holm"');
         expect(prompts[0]).toContain('The key collision fix for Okapi is in review.');
         expect(prompts[0]).toContain('Okapi Payments');
@@ -76,22 +77,22 @@ describe('Annotate nouns: facts', () => {
         // The annotations fire the routine again: nothing is new, so the model is not asked.
         const second = yield* AnnotateNouns.handler(input);
         expect(second).toMatchObject({ read: 4, annotated: 0, extracted: 0 });
-        expect(prompts).toHaveLength(1);
+        expect(prompts).toHaveLength(2);
 
         // A new line is the only one sent.
         yield* Feed.append(feed, [line('Astrid Holm', 'Thanks. Stripe is next.', 2)]);
         yield* Database.flush({ indexes: true });
         const third = yield* AnnotateNouns.handler(input);
         expect(third).toMatchObject({ read: 5, extracted: 1 });
-        expect(prompts).toHaveLength(2);
-        expect(prompts[1]).toContain('Thanks. Stripe is next.');
-        expect(prompts[1]).not.toContain('cache engine');
+        expect(prompts).toHaveLength(4);
+        expect(prompts[2]).toContain('Thanks. Stripe is next.');
+        expect(prompts[2]).not.toContain('cache engine');
         expect(yield* storedFacts).toHaveLength(3);
 
         // Without a position every line is read again, and the memory's hash of each keeps it from the model.
         const fourth = yield* AnnotateNouns.handler({ feed: Ref.make(feed), facts: true });
         expect(fourth).toMatchObject({ extracted: 0 });
-        expect(prompts).toHaveLength(2);
+        expect(prompts).toHaveLength(4);
         expect(yield* storedFacts).toHaveLength(3);
       }).pipe(
         Effect.provide(
@@ -104,7 +105,9 @@ describe('Annotate nouns: facts', () => {
                     answer('Okapi Payments', 'has fix in', 'review', { message: 'm2' }),
                   ],
                 },
+                { nouns: [noun('l1', 'Omar'), noun('l2', 'Okapi')] },
                 { facts: [answer('Stripe', 'is', 'next')] },
+                { nouns: [noun('l1', 'Stripe')] },
               ],
               prompts,
             ),
@@ -115,16 +118,18 @@ describe('Annotate nouns: facts', () => {
   );
 
   it.effect(
-    'leaves the model alone unless the routine asks for facts',
+    'asks the model for no facts unless the routine does',
     Effect.fnUntraced(function* () {
       const prompts: string[] = [];
       yield* Effect.gen(function* () {
         const { feed, cursor } = yield* seed;
         const result = yield* AnnotateNouns.handler({ feed: Ref.make(feed), cursor: Ref.make(cursor) });
         expect(result).toMatchObject({ annotated: 2, extracted: 0 });
-        expect(prompts).toHaveLength(0);
+        expect(prompts).toHaveLength(1);
         expect(yield* storedFacts).toHaveLength(0);
-      }).pipe(Effect.provide(withMemory(queuedAiService([], prompts))));
+      }).pipe(
+        Effect.provide(withMemory(queuedAiService([{ nouns: [noun('l1', 'Omar'), noun('l2', 'Okapi')] }], prompts))),
+      );
     }),
   );
 
@@ -199,6 +204,95 @@ describe('Annotate nouns: links', () => {
     ),
   );
 });
+
+describe('Annotate nouns: the model', () => {
+  it.effect(
+    'links the names the model finds to the candidates it picks, whatever their spelling or place',
+    Effect.fnUntraced(function* () {
+      const prompts: string[] = [];
+      yield* Effect.gen(function* () {
+        const echo = yield* Database.add(Markdown.make({ name: 'ECHO' }));
+        const composer = yield* Database.add(Markdown.make({ name: 'Composer' }));
+        const { feed, cursor } = yield* seedTranscript([
+          "Hello. Let's talk about Echo today, echo is fast.",
+          "And I'm missing. Composer as well.",
+          'Okay.',
+        ]);
+        const input = { feed: Ref.make(feed), cursor: Ref.make(cursor) };
+        expect(yield* AnnotateNouns.handler(input)).toMatchObject({ annotated: 2 });
+        expect(prompts[0]).toContain('c1 document "ECHO"');
+        expect(prompts[0]).toContain('c2 document "Composer"');
+        // The name no candidate fits is marked, and what the line does not hold or the space does not know is dropped.
+        expect(yield* linksOf(feed)).toEqual({
+          Echo: echo.id,
+          echo: echo.id,
+          Composer: composer.id,
+          Hello: undefined,
+        });
+
+        // A line with no name is not read again, and a new one comes with the lines before it.
+        yield* Feed.append(feed, [line('Astrid Holm', 'It works.', 3)]);
+        yield* Database.flush({ indexes: true });
+        expect(yield* AnnotateNouns.handler(input)).toMatchObject({ annotated: 0 });
+        expect(prompts).toHaveLength(2);
+        const [context, lines] = prompts[1].split('\nLines:\n');
+        expect(context).toContain('Composer as well.');
+        expect(lines).toEqual('l1 "Astrid Holm": "It works."');
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            titledDatabase,
+            queuedAiService(
+              [
+                {
+                  nouns: [
+                    noun('l1', 'Echo', 'c1'),
+                    noun('l1', 'echo', 'c1'),
+                    noun('l1', 'Hello', 'c9'),
+                    noun('l1', 'Discord', 'c2'),
+                    noun('l2', 'Composer', 'c2'),
+                  ],
+                },
+                { nouns: [] },
+              ],
+              prompts,
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect(
+    'matches the names itself when the model fails',
+    Effect.fnUntraced(
+      function* () {
+        const composer = yield* Database.add(Markdown.make({ name: 'Composer' }));
+        const { feed, cursor } = yield* seedTranscript(["Let's talk about Composer today."]);
+        yield* AnnotateNouns.handler({ feed: Ref.make(feed), cursor: Ref.make(cursor) });
+        expect(yield* linksOf(feed)).toEqual({ Composer: composer.id });
+      },
+      Effect.provide(Layer.merge(titledDatabase, failingAiService())),
+    ),
+  );
+});
+
+const titledDatabase = TestDatabaseLayer({ types: [...TYPES, Agent.Session, Markdown.Document, Text.Text] });
+
+/** A transcript feed of one speaker's lines, with a routine's position Cursor. */
+const seedTranscript = Effect.fnUntraced(function* (texts: readonly string[]) {
+  const feed = yield* Database.add(Feed.make());
+  const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(feed) }));
+  yield* Feed.append(
+    feed,
+    texts.map((text, minute) => line('Astrid Holm', text, minute)),
+  );
+  yield* Database.flush({ indexes: true });
+  return { feed, cursor };
+});
+
+/** A name as the model answers it. */
+const noun = (line: string, quote: string, candidate: string | null = null) => ({ line, quote, candidate });
 
 const line = (speaker: string, text: string, minute: number) => {
   const created = new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString();
