@@ -164,7 +164,7 @@ const waitForAgent = async (page) => {
 
 /** Opens the Inbox's assistant, then types and sends a prompt. */
 const ask = async (demo, page, prompt) => {
-  await openTreeItem(demo, page, ['Mailboxes'], 'Inbox');
+  await openTreeItem(demo, page, ['Mailboxes'], 'me@example.com');
   await page.locator(INBOX_CARD).first().waitFor({ timeout: 30_000 });
   const tab = '[data-testid="deck.companion.tab.assistant-chat"]';
   if (
