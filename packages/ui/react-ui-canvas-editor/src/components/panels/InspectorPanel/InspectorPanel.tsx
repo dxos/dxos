@@ -423,6 +423,13 @@ const InspectorPanelFrame = ({ classNames, transparent, children }: InspectorPan
 
 InspectorPanelFrame.displayName = 'InspectorPanel.Frame';
 
+/** Renders the sections below where they are placed rather than into the enclosing panel, which then shows none of them. */
+const InspectorPanelDetached = ({ children }: PropsWithChildren) => (
+  <InspectorPanelContext.Provider value={undefined}>{children}</InspectorPanelContext.Provider>
+);
+
+InspectorPanelDetached.displayName = 'InspectorPanel.Detached';
+
 /** Whether the enclosing panel is docked; outside a panel, false. */
 const useInspectorPanelDocked = (): boolean => usePanelState(useContext(InspectorPanelContext))?.docked ?? false;
 
@@ -430,6 +437,7 @@ export const InspectorPanel = {
   Root: InspectorPanelRoot,
   Frame: InspectorPanelFrame,
   Content: InspectorPanelContent,
+  Detached: InspectorPanelDetached,
   useDocked: useInspectorPanelDocked,
 };
 

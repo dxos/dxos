@@ -106,6 +106,7 @@ export const translations: Theme.Resource[] = [
         'history.status.failure.label': 'Failed',
         'history.status.pending.label': 'Running',
         'history.status.incomplete.label': 'Continuing',
+        'history.status.lost.label': 'Lost',
 
         'pipeline.title': 'Pipeline',
         'pipeline.details.label': 'Details',

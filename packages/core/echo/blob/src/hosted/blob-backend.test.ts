@@ -61,6 +61,23 @@ describe('createEdgeBlobBackend', () => {
     backend.close();
   });
 
+  test('concurrent getUrl calls share one object URL, which close revokes', async ({ expect }) => {
+    const store = createMemoryBlobStore();
+    const backend = createEdgeBlobBackend({ store });
+    const { uri } = await backend.put({ spaceId, data: new Uint8Array([1]), contentHash: 'bb' });
+
+    const created = vi.spyOn(URL, 'createObjectURL');
+    const revoked = vi.spyOn(URL, 'revokeObjectURL');
+    const [first, second] = await Promise.all([backend.getUrl({ spaceId, uri }), backend.getUrl({ spaceId, uri })]);
+    expect(second).toBe(first);
+    expect(created).toHaveBeenCalledTimes(1);
+
+    backend.close();
+    await vi.waitFor(() => expect(revoked).toHaveBeenCalledWith(first));
+    created.mockRestore();
+    revoked.mockRestore();
+  });
+
   test('adoptUpload finalizes the upload and returns an ni: URI with the stored size and type', async ({ expect }) => {
     const finalizeUpload = vi.fn(async () => ({ key: 'deadbeef', size: 42, contentType: 'image/png' }));
     const backend = createEdgeBlobBackend({ store: createMemoryBlobStore(), finalizeUpload });

@@ -30,7 +30,8 @@ export default ReadSkill.pipe(
       }
       // A fork made before its plugin shipped a resource lacks it, so the registry copy's resources still count.
       const sources = [skill, ...known.filter((candidate) => candidate !== skill)];
-      const names = [...new Set(sources.flatMap((source) => Skill.getResourceNames(source)))];
+      const available = yield* Effect.forEach(sources, (source) => Skill.getAvailableResourceNames(source));
+      const names = [...new Set(available.flat())];
       if (resource !== undefined) {
         for (const source of sources) {
           const text = yield* Skill.loadResource(source, resource);

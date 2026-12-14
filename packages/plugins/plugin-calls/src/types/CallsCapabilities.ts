@@ -8,11 +8,12 @@ import type * as Atom from 'effect/reactivity/Atom';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { type RealtimeKitSessionApi } from '@dxos/av';
-import { type MenuActionProperties } from '@dxos/ui-types';
+import { type Label, type MenuActionProperties } from '@dxos/ui-types';
 
-import { type CallManager as CallManagerImpl, type MediaServiceImpl } from '../calls/index.ts';
+import { type CallManager as CallManagerImpl } from '../calls/index.ts';
 import { CallsNamespace } from '../namespace.ts';
 import type * as CallsService from './CallsService.ts';
+import type * as MediaServiceModule from './MediaService.ts';
 
 /** The call manager; plugins that react to a call subscribe to its events (`roomJoined`, `left`, `transcript`, …). */
 export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNamespace.key}.capability.callManager`);
@@ -21,7 +22,7 @@ export const Manager = Capability.makeSingleton<CallManagerImpl>()(`${CallsNames
 export const Session = Capability.makeSingleton<RealtimeKitSessionApi>()(`${CallsNamespace.key}.capability.session`);
 
 /** The device's media: capture, published and remote tracks, over the shared SDK session. */
-export const MediaService = Capability.makeSingleton<MediaServiceImpl>()(
+export const MediaService = Capability.makeSingleton<MediaServiceModule.Service>()(
   `${CallsNamespace.key}.capability.mediaService`,
 );
 
@@ -70,3 +71,25 @@ export type CallMenu = {
 
 // Multi: every contributing plugin's items are shown.
 export const CallMenu = Capability.make<CallMenu>()(`${CallsNamespace.key}.capability.callMenu`);
+
+/** What a participant is doing, as a short tag on its tile. */
+export type ParticipantStatusValue = {
+  /** Stable name of the status, which a test reads off the tile. */
+  id: string;
+  label: Label;
+  /** The participant is busy with it now, so the tag draws attention. */
+  active?: boolean;
+};
+
+/**
+ * A status another plugin shows on a participant's tile (e.g. plugin-meeting's Listening/Working on the agent's), so
+ * calls need not know what it means. It is this device's own reading: nothing is shared with the call. The atom is
+ * undefined for a participant the contributor has nothing to say about.
+ */
+export type ParticipantStatus = {
+  /** `participantId` is the tile's device (`UserState.id`). */
+  status: (participantId: string) => Atom.Atom<ParticipantStatusValue | undefined>;
+};
+
+// Multi: the first contribution with a status for a participant is shown.
+export const ParticipantStatus = CallsNamespace.make<ParticipantStatus>()('participantStatus');

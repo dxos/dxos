@@ -6,19 +6,25 @@ import * as Schema from 'effect/Schema';
 
 import { type Context } from '@dxos/context';
 import { type EdgeHttpClient } from '@dxos/edge-client/http';
+import { EdgeCallFailedError } from '@dxos/protocols';
 
 /** What a device needs to join a call room's RealtimeKit meeting. */
 export type JoinCallRoomRequest = {
-  /** DXN of the object anchoring the call (e.g. a Meeting); also the swarm room id and the meeting title. */
+  /** DXN of the object anchoring the call (e.g. a Meeting); also the meeting title. */
   roomId: string;
-  /** RealtimeKit meeting id the swarm already agreed on; the first joiner omits it. */
+  /** A meeting of the room to join; omitted for the room's oldest. */
   meetingId?: string;
-  /** The joining device's key (== swarm `UserState.id`), which peers key its tracks by. */
+  /** The joining device's key (`customParticipantId`), which peers key its tracks by. */
   deviceKey: string;
+  /**
+   * Names a voice this identity presents as a participant of its own: calls-service names it `<identityDid>/<guestName>`
+   * rather than by the DID alone. `deviceKey` is then an id of the caller's choosing, never the real device's.
+   */
+  guestName?: string;
 };
 
 export type JoinCallResponse = {
-  /** RealtimeKit meeting id; for a room, what the joiner advertises to the swarm. */
+  /** RealtimeKit meeting id. */
   meetingId: string;
   /** Participant token for `RealtimeKitClient.init`, short-lived. */
   authToken: string;
@@ -32,6 +38,10 @@ const Meeting = Schema.Struct({
 type Meeting = typeof Meeting.Type;
 const Participant = Schema.Struct({ id: Schema.String, custom_participant_id: Schema.optional(Schema.String) });
 const Token = Schema.Struct({ token: Schema.String });
+const ActiveSession = Schema.Struct({ id: Schema.String });
+const SessionParticipants = Schema.Struct({
+  participants: Schema.Array(Schema.Struct({ left_at: Schema.optional(Schema.NullOr(Schema.String)) })),
+});
 
 /** Participants fetched per page when looking one up. */
 const PARTICIPANTS_PAGE_SIZE = 100;
@@ -41,8 +51,8 @@ const MAX_PARTICIPANT_PAGES = 10;
 
 /**
  * Client for EDGE's calls-service, which proxies the RealtimeKit REST API (`<edge>/calls/realtimekit/*`) and adds the
- * API token, our preset and a short token lifetime. It finds, creates and joins meetings; which meeting a room uses is
- * agreed over the swarm.
+ * API token, our preset and a short token lifetime. It finds, creates and joins meetings; a room's meeting is its oldest
+ * active meeting titled after the room.
  */
 export class CallsServiceClient {
   #edgeClient: Pick<EdgeHttpClient, 'request'>;
@@ -52,17 +62,20 @@ export class CallsServiceClient {
   }
 
   /**
-   * Joins a call room's meeting as this device: the meeting the swarm agreed on when given, else the oldest active
-   * meeting titled after the room, created when there is none, so joiners that raced to an empty room converge.
-   * Refuses an agreed meeting that is not one of the room's, so a peer cannot move the room into another meeting.
+   * Joins a call room's meeting as this device: the given one, else the oldest active meeting titled after the room,
+   * created when there is none, so joiners that raced to an empty room converge. Refuses a given meeting that is not
+   * one of the room's.
    */
-  async joinCallRoom(ctx: Context, { roomId, meetingId, deviceKey }: JoinCallRoomRequest): Promise<JoinCallResponse> {
+  async joinCallRoom(
+    ctx: Context,
+    { roomId, meetingId, deviceKey, guestName }: JoinCallRoomRequest,
+  ): Promise<JoinCallResponse> {
     const meetings = await this.#listMeetings(ctx, roomId);
     if (meetingId !== undefined && !meetings.some((meeting) => meeting.id === meetingId)) {
       throw new Error(`Meeting ${meetingId} is not an active meeting of this room.`);
     }
     const id = meetingId ?? (await this.#oldestOrCreate(ctx, roomId, meetings));
-    return { meetingId: id, authToken: await this.#mintParticipantToken(ctx, id, deviceKey) };
+    return { meetingId: id, authToken: await this.#mintParticipantToken(ctx, id, deviceKey, guestName) };
   }
 
   /** Joins the identity's one-person meeting, where live transcription runs with nobody else in the room. */
@@ -78,13 +91,63 @@ export class CallsServiceClient {
     return oldest?.id;
   }
 
+  /**
+   * How many are in the meeting now, the agent included; undefined when calls-service cannot say, because it does not
+   * proxy session reads or RealtimeKit refused one.
+   */
+  async countMeetingParticipants(ctx: Context, meetingId: string): Promise<number | undefined> {
+    let session: { id: string } | null;
+    try {
+      session = await this.#call(
+        ctx,
+        Schema.NullOr(ActiveSession),
+        'GET',
+        `/meetings/${encodeURIComponent(meetingId)}/active-session`,
+      );
+    } catch (error) {
+      // calls-service answers 404 for a route it does not proxy, and 502 for any RealtimeKit refusal, a rate limit or an
+      // outage included, so neither is an empty room.
+      if (error instanceof EdgeCallFailedError && (error.status === 404 || error.status === 502)) {
+        return undefined;
+      }
+      throw error;
+    }
+    // calls-service answers null for a meeting nobody is in.
+    if (!session) {
+      return 0;
+    }
+    let count = 0;
+    for (let page = 1; page <= MAX_PARTICIPANT_PAGES; page++) {
+      const query = new URLSearchParams({ page_no: String(page), per_page: String(PARTICIPANTS_PAGE_SIZE) });
+      const { participants } = await this.#call(
+        ctx,
+        SessionParticipants,
+        'GET',
+        `/sessions/${encodeURIComponent(session.id)}/participants?${query}`,
+      );
+      // A session lists everyone who joined it; only those who have not left are in the call.
+      count += participants.filter((participant) => participant.left_at == null).length;
+      if (participants.length < PARTICIPANTS_PAGE_SIZE) {
+        break;
+      }
+    }
+    return count;
+  }
+
   /** The active meetings titled exactly `title`, oldest first; RealtimeKit's search also matches longer titles. */
   async #listMeetings(ctx: Context, title: string): Promise<readonly Meeting[]> {
     const query = new URLSearchParams({ search: title, status: 'ACTIVE', per_page: '50' });
     const meetings = await this.#call(ctx, Schema.Array(Meeting), 'GET', `/meetings?${query}`);
-    return meetings
-      .filter((meeting) => meeting.title === title)
-      .toSorted((left, right) => (left.created_at ?? '').localeCompare(right.created_at ?? ''));
+    return (
+      meetings
+        .filter((meeting) => meeting.title === title)
+        // A meeting with no creation time sorts last and ties break on the id, so every device picks the same oldest.
+        .toSorted(
+          (left, right) =>
+            (left.created_at ?? '\uffff').localeCompare(right.created_at ?? '\uffff') ||
+            left.id.localeCompare(right.id),
+        )
+    );
   }
 
   async #oldestOrCreate(ctx: Context, title: string, meetings: readonly Meeting[]): Promise<string> {
@@ -95,12 +158,20 @@ export class CallsServiceClient {
    * RealtimeKit expects one participant per user per meeting, reused across sessions, so a returning participant gets a
    * fresh token rather than a second roster entry with the same id.
    */
-  async #mintParticipantToken(ctx: Context, meetingId: string, participantId: string): Promise<string> {
+  async #mintParticipantToken(
+    ctx: Context,
+    meetingId: string,
+    participantId: string,
+    guestName?: string,
+  ): Promise<string> {
     const meeting = `/meetings/${encodeURIComponent(meetingId)}`;
     const existing = await this.#findParticipant(ctx, meeting, participantId);
     const { token } = existing
       ? await this.#call(ctx, Token, 'POST', `${meeting}/participants/${encodeURIComponent(existing)}/token`, {})
-      : await this.#call(ctx, Token, 'POST', `${meeting}/participants`, { custom_participant_id: participantId });
+      : await this.#call(ctx, Token, 'POST', `${meeting}/participants`, {
+          custom_participant_id: participantId,
+          ...(guestName === undefined ? {} : { guest_name: guestName }),
+        });
     return token;
   }
 

@@ -3,3 +3,4 @@
 //
 
 export * from './CanvasArticle.tsx';
+export * from './profile.ts';

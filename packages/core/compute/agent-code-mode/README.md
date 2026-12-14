@@ -103,9 +103,10 @@ types. Composer and `dx eval` use this dialect.
 
 Code mode states the skills enabled in the conversation and the Skill Manager's lookups
 (`@dxos/assistant-toolkit`'s `SkillManagerSkill.makeForCodeMode()`). The plain dialect states each
-enabled skill with its instructions and its operations' inputs. The Effect dialect names each one
-and gives the code that reads its instructions (`yield* read('<key>')`), which the model runs on
-demand, so its prompt does not carry them. Nothing else that is available is stated: no other skill, no other
+enabled skill with its instructions and its operations' inputs. The Effect dialect states the
+instructions of the enabled skills, in order, while they fit a budget of 24,000 characters; it names
+the rest and gives the code that reads their instructions (`yield* read('<key>')`), which the model
+runs on demand, so a conversation with many skills enabled does not carry them all. Nothing else that is available is stated: no other skill, no other
 operation, no types.
 Listing every skill, operation and type, each operation as a tool, is what tool calling does, which
 runs when code mode is off (the default; `Settings.codeMode` turns it on); there the Skill

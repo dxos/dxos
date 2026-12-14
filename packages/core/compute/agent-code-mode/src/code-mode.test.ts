@@ -22,7 +22,7 @@ import { Database, Feed, Filter, Obj, Type } from '@dxos/echo';
 import { HypergraphImpl } from '@dxos/echo-client';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId } from '@dxos/keys';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
@@ -501,7 +501,7 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
           EffectDialect,
         );
         expect(output).toEqual(
-          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`\n' +
+          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`, `api.md`\n' +
             '# Queries',
         );
       },
@@ -655,12 +655,15 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
           expect(priorities.get('Fix the build')).toEqual('Fix the build'.length);
           expect(yield* feedText(session.feed)).toContain('Write the docs');
 
-          // The call reaches the feed labelled after the operation its code invoked, still an eval.
+          // The call reaches the feed still an eval, labelled: after the title the model gave it, which wins over the
+          // operation its code invoked (see `labelEvalCall`), or after that operation when it gave none.
           const messages = yield* TrajectoryStore.messages(session.feed);
           const calls = messages.flatMap((message) =>
-            message.blocks.filter((block) => block._tag === 'toolCall' && block.name === EVAL_TOOL_NAME),
+            message.blocks.filter(
+              (block): block is ContentBlock.ToolCall => block._tag === 'toolCall' && block.name === EVAL_TOOL_NAME,
+            ),
           );
-          expect(calls).toContainEqual(expect.objectContaining({ displayName: 'Score' }));
+          expect(calls.every((call) => (call.displayName ?? '').length > 0)).toBe(true);
           expect(calls.every((call) => !('operationName' in call))).toBe(true);
         },
         Effect.provide(agentTestLayer(dialect)),

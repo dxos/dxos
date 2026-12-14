@@ -13,7 +13,6 @@ export const translations = [
         'plugin.name': 'Calls',
 
         'call-panel.label': 'Active Call',
-        'call-toolbar.menu': 'Call actions',
 
         'display-name.label': 'Display name',
         'display-name.description': 'Set your display name before joining a meeting.',
@@ -25,10 +24,16 @@ export const translations = [
         'share-meeting-link.label': 'Share meeting',
         'show-webrtc-stats.title': 'WebRTC Stats',
 
+        'self-name.label': '{{name}} (You)',
+
         'icon-pin.label': 'Pin video',
+        'go-to-participant.label': 'Go to',
+        'follow-participant.label': 'Follow',
         'icon-unpin.label': 'Unpin video',
         'icon-wave.label': 'Waving',
         'icon-muted.label': 'Muted',
+        'icon-silence.label': 'Mute for me',
+        'icon-unsilence.label': 'Unmute for me',
         'join-call.button': 'Join',
         'leave-call.button': 'Leave',
         'mic-on.button': 'Unmute',

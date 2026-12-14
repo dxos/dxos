@@ -42,6 +42,7 @@ import { type Grant } from '@dxos/permission';
 import { markWork } from '@dxos/util';
 
 import * as Consent from './Consent.ts';
+import { isInMemory, markInMemory } from './in-memory-process.ts';
 import { type ProcessIdGenerator, UUIDProcessIdGenerator } from './process-id.ts';
 import { ProcessManagerService } from './process-manager-service.ts';
 import { type PersistedProcess, ProcessStore } from './process-store.ts';
@@ -121,9 +122,6 @@ const scriptHandler = <I, O>(
     // Optional so a caller that hands its scripts a backend (`ScriptRunner.Override`) runs them on a
     // runtime that installs none.
     optionalServices: [ScriptRunner.Service],
-    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime
-    // that was running it, which a restart has already lost.
-    resumable: false,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -184,6 +182,8 @@ const scriptHandler = <I, O>(
         };
       }),
     ),
+    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime that ran it.
+    markInMemory,
   );
 
 const FINISHED_PROCESS_RETENTION = 200;
@@ -346,7 +346,7 @@ export class Impl implements Manager {
   readonly #verifier: Verifier.Api;
   /**
    * Live processes kept out of the durable store, each with the clear of its storage in {@link #memoryKvStore}; see
-   * {@link Operation.DurableProps.resumable}.
+   * {@link markInMemory}.
    */
   readonly #inMemory = new Map<Process.ID, Effect.Effect<void>>();
   readonly #memoryKvStore = Effect.runSync(
@@ -761,9 +761,7 @@ export class Impl implements Manager {
 
       // A child follows its parent, so a persisted parent still hears back from it after a restart.
       const persisted =
-        options?.parentProcessId !== undefined
-          ? !this.#inMemory.has(options.parentProcessId)
-          : definition.resumable !== false;
+        options?.parentProcessId !== undefined ? !this.#inMemory.has(options.parentProcessId) : !isInMemory(definition);
       const storage = storageServiceLayer(persisted ? this.#kvStore : this.#memoryKvStore, `process/${id}/`);
       if (!persisted) {
         this.#inMemory.set(id, storage.clear());

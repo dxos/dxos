@@ -3,6 +3,7 @@ language: typescript
 tags:
   - ts-vite-build
   - ts-test
+  - model-fixture
 tasks:
   # Provision everything the ROOT_DIR-gated tests need: the Enron dataset and the benchmark models.
   setup:

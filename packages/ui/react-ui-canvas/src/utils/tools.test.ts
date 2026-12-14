@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { defaultLinkRegistry, defaultNodeRegistry } from '../components/index.ts';
+import { type Tool } from '../model/index.ts';
 import { SHAPE_RECIPES } from './shape-recipe.ts';
 import {
   CONTAINERS_GROUP,
@@ -21,6 +22,7 @@ import {
   TOOLS_GROUP,
   foldRuns,
   pressSelects,
+  toolForKey,
   toolGroups,
 } from './tools.ts';
 
@@ -114,5 +116,17 @@ describe('toolGroups', () => {
     expect(pressSelects({ kind: 'select' })).toBe(true);
     expect(pressSelects({ kind: 'node', node: 'rect' })).toBe(true);
     expect(pressSelects({ kind: 'hand' })).toBe(false);
+  });
+});
+
+describe('toolForKey', () => {
+  test('a key picks its tool, unless the host leaves that tool out', () => {
+    expect(toolForKey(defaultNodeRegistry, defaultLinkRegistry, ALL, 'r')).toEqual({ kind: 'node', node: 'rect' });
+    const noRect = (tool: Tool) => !(tool.kind === 'node' && tool.node === 'rect');
+    expect(toolForKey(defaultNodeRegistry, defaultLinkRegistry, ALL, 'r', noRect)).toBeUndefined();
+    expect(toolForKey(defaultNodeRegistry, defaultLinkRegistry, ALL, 'r', () => true)).toEqual({
+      kind: 'node',
+      node: 'rect',
+    });
   });
 });

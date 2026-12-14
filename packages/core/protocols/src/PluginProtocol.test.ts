@@ -27,4 +27,15 @@ describe('PluginProtocol', () => {
     expect(PluginProtocol.scopeFor(1, fullScope)).toEqual({ accessTokenService: fullScope.accessTokenService });
     expect(PluginProtocol.scopeFor(PluginProtocol.PROTOCOL_VERSION, fullScope)).toEqual(fullScope);
   });
+
+  test('passes a structured-clone value through and drops one that cannot cross', ({ expect }) => {
+    const record = { name: 'a', nested: [1, 'two'] };
+    expect(PluginProtocol.toCloneable(record)).toBe(record);
+    expect(PluginProtocol.toCloneable('text')).toBe('text');
+    expect(PluginProtocol.toCloneable(3)).toBe(3);
+    expect(PluginProtocol.toCloneable(false)).toBe(false);
+    expect(PluginProtocol.toCloneable(null)).toBe(null);
+    expect(PluginProtocol.toCloneable(undefined)).toBe(null);
+    expect(PluginProtocol.toCloneable(() => 1)).toBe(null);
+  });
 });

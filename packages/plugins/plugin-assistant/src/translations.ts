@@ -266,6 +266,9 @@ export const translations: Theme.Resource[] = [
         'model-unavailable.label': '{{label}} (unavailable)',
         'typename.label': 'Typename',
         'branch-thread.menu': 'Branch chat',
+        'copy-transcript.menu': 'Copy transcript',
+        'transcript-assistant.label': 'Assistant',
+        'transcript-user.label': 'User',
         'chat-toolbar.title': 'Chat toolbar',
 
         // Trigger status

@@ -7,10 +7,11 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { Database, DXN, Obj, Type } from '@dxos/echo';
+import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
 import { registryLayer } from '@dxos/echo-client';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { Text } from '@dxos/schema';
 
 import * as Operation from '../Operation.ts';
 import * as Skill from './Skill.ts';
@@ -63,7 +64,47 @@ describe('Skill', () => {
       expect(await resolve()).toEqual([]);
     });
   });
+
+  describe('resources', () => {
+    const SPEC_KEY = 'org.dxos.plugin.example.spec';
+    const makeSkill = () =>
+      Skill.make({
+        key: SKILL_KEY,
+        name: 'Example',
+        resources: { 'rules.md': 'Be brief.', 'spec': Ref.fromURI(Skill.registryURI(SPEC_KEY)) },
+      });
+
+    test('a registry link the registry does not hold is not listed and reads as absent', async ({ expect }) => {
+      const skill = makeSkill();
+      const { names, spec } = await readResources(skill, []);
+      expect(names).toEqual(['rules.md']);
+      expect(spec).toBeUndefined();
+    });
+
+    test('a registry link reads once the registry holds its object', async ({ expect }) => {
+      const skill = makeSkill();
+      const spec = Obj.make(Text.Text, { [Obj.Meta]: { key: SPEC_KEY }, content: '# Example spec' });
+      const result = await readResources(skill, [spec]);
+      expect(result.names).toEqual(['rules.md', 'spec']);
+      expect(result.spec).toBe('# Example spec');
+    });
+  });
 });
+
+/** The skill's readable resource names and its `spec` text, against a registry holding `registered`. */
+const readResources = (skill: Skill.Skill, registered: Obj.Unknown[]) =>
+  EffectEx.runPromise(
+    Effect.gen(function* () {
+      return {
+        names: yield* Skill.getAvailableResourceNames(skill),
+        spec: yield* Skill.loadResource(skill, 'spec'),
+      };
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(TestDatabaseLayer({ types: [Skill.Skill, Text.Text] }), registryLayer({ initial: registered })),
+      ),
+    ),
+  );
 
 /** Resolves against a database holding `space` and a registry holding `registry`. */
 const resolve = ({ registry = [], space = [] }: { registry?: Skill.Skill[]; space?: Skill.Skill[] } = {}) =>

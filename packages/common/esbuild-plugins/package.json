@@ -14,12 +14,15 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "dependencies": {
+    "assert": "catalog:",
     "debug": "catalog:",
     "domain-browser": "catalog:",
     "esbuild": "catalog:",
+    "events": "catalog:",
     "path-browserify": "catalog:",
     "readable-stream": "catalog:",
-    "tty-browserify": "catalog:"
+    "tty-browserify": "catalog:",
+    "util": "catalog:"
   },
   "devDependencies": {},
   "publishConfig": {

@@ -1,0 +1,37 @@
+{
+  "hash": "db4f8a3c0097222b7dca",
+  "style": "talking",
+  "duration": 29.36,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.",
+      "start": 1.5,
+      "end": 7.01
+    },
+    {
+      "speaker": "kofi",
+      "text": "Sure. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.",
+      "start": 7.46,
+      "end": 13.39
+    },
+    {
+      "speaker": "astrid",
+      "text": "Good. What about Okapi? Nadia Petrov was not happy after the cache incident.",
+      "start": 13.84,
+      "end": 19.51
+    },
+    {
+      "speaker": "kofi",
+      "text": "Okapi paid the September invoice, but they dropped twelve seats. Lumen Biotech signed, which helps.",
+      "start": 19.96,
+      "end": 26.91
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/db4f8a3c0097222b7dca",
+  "tracks": {
+    "astrid": 3380077,
+    "kofi": 3572041,
+    "kai": 13912
+  }
+}

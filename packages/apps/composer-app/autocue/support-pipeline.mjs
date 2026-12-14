@@ -50,8 +50,8 @@ const EMAILS = [
 ];
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
-const ITEMS_TAB = '[data-testid="routine.tab.items"]';
-const ITEM = '[data-testid="routine.pipeline.item"]';
+const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const STAGES = '[data-testid="routine.pipeline.stages"]';
 const PLANK = '[data-testid="deck.plank"]';
 const INBOX_CARD = `${PLANK} :is([data-testid="inbox.conversation.row"], [data-testid="inbox.message.row"])`;
 const COMPANION = '[data-testid="deck.companion"]';
@@ -209,26 +209,25 @@ const deliver = (page, emails) =>
     { name: SPACE, emails },
   );
 
-/** Opens the routine's Items tab and waits until `count` cards show every one of `stages` succeeded. */
-const showCards = async (demo, page, stages, count) => {
+/**
+ * Opens the routine's Pipeline tab and waits until its chain shows every one of `stages`. The Items tab, which showed
+ * each item's progress, is hidden while its per-item view is broken.
+ */
+const showStages = async (demo, page, stages) => {
   const name = await pipelineName(page);
   if (!name) {
     throw new Error('The agent made no pipeline.');
   }
   await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
   await openTreeItem(demo, page, ['Routines'], name);
-  await page.locator(ITEMS_TAB).first().waitFor({ timeout: 30_000 });
-  await demo.click({ selector: ITEMS_TAB, label: 'Items' });
+  await page.locator(PIPELINE_TAB).first().waitFor({ timeout: 30_000 });
+  await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
   await page.waitForFunction(
-    ({ item, stages, count }) =>
-      [...document.querySelectorAll(item)].filter((card) =>
-        stages.every((stage) =>
-          card.querySelector(
-            `[data-testid="routine.pipeline.item.stage"][data-stage="${stage}"][data-status="success"]`,
-          ),
-        ),
-      ).length >= count,
-    { item: ITEM, stages, count },
+    ({ chain, stages }) => {
+      const text = document.querySelector(chain)?.textContent ?? '';
+      return stages.every((stage) => text.includes(stage));
+    },
+    { chain: STAGES, stages },
     { timeout: 60_000, polling: 500 },
   );
 };
@@ -281,8 +280,8 @@ export const steps = [
       await caption(demo, 'Ask the Inbox’s assistant for a first, simple pipeline');
       await ask(demo, page, FIRST);
       await whileAgentWorks(demo, page);
-      await caption(demo, 'Each email, through ingest and entities');
-      await showCards(demo, page, ['ingest', 'entities'], 6);
+      await caption(demo, 'A first pipeline: ingest and entities');
+      await showStages(demo, page, ['ingest', 'entities']);
       await page.waitForTimeout(BEAT * 3);
     },
   },
@@ -293,8 +292,8 @@ export const steps = [
       await deliver(page, EMAILS[0]);
       await ask(demo, page, FACTS);
       await whileAgentWorks(demo, page);
-      await caption(demo, 'Only the new mail runs, now through facts');
-      await showCards(demo, page, ['ingest', 'entities', 'facts'], 2);
+      await caption(demo, 'The pipeline now reads facts too');
+      await showStages(demo, page, ['ingest', 'entities', 'facts']);
       await page.waitForTimeout(BEAT * 3);
     },
   },
@@ -306,7 +305,7 @@ export const steps = [
       await ask(demo, page, TRIAGE);
       await whileAgentWorks(demo, page);
       await caption(demo, 'Four stages: people, facts and tasks');
-      await showCards(demo, page, ['ingest', 'entities', 'facts', 'triage'], 2);
+      await showStages(demo, page, ['ingest', 'entities', 'facts', 'triage']);
       if ((await taskCount(page)) < 2) {
         throw new Error('Triage filed no tasks in Follow-ups.');
       }

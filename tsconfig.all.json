@@ -16,12 +16,6 @@
       "path": "packages/core/compute/ai/tsconfig.json"
     },
     {
-      "path": "packages/core/compute/ai-anthropic/tsconfig.json"
-    },
-    {
-      "path": "packages/core/compute/ai-openai/tsconfig.json"
-    },
-    {
       "path": "packages/common/animation/tsconfig.json"
     },
     {

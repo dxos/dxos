@@ -26,6 +26,7 @@ import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
+import * as Template from '@dxos/compute/Template';
 import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type ContentBlock, Message } from '@dxos/types';
@@ -241,16 +242,17 @@ const runCodeModeTurn = ({
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
                 const read = dialect.skillInstructions;
+                const inlined = read ? yield* inlineWithinBudget(enabled) : enabled;
                 const text = yield* formatSystemPrompt({
                   system: [
                     dialect.instructions({ operations }),
-                    read ? renderSkillIndex(enabled, read) : undefined,
+                    read ? renderSkillIndex(enabled, inlined, read) : undefined,
                     options.system,
                     params.system,
                   ]
                     .filter(isPresent)
                     .join('\n\n'),
-                  skills: [...(own ? [own] : []), lookups, ...(read ? [] : enabled)],
+                  skills: [...(own ? [own] : []), lookups, ...inlined],
                   objects,
                   instructions,
                 }).pipe(Effect.orDie);
@@ -489,17 +491,58 @@ const skillKey = (skill: Skill.Skill): string => (Obj.getMeta(skill).key ?? skil
  * The enabled skills by name and purpose, with the code that reads each one's instructions: a skill's instructions run
  * to thousands of tokens that a turn outside its area never reads.
  */
-const renderSkillIndex = (skills: readonly Skill.Skill[], read: (key: string) => string): string | undefined =>
-  skills.length === 0
-    ? undefined
-    : [
-        '## Enabled skills',
-        '',
-        "Their instructions are not in this prompt. Before working in a skill's area, read the parts you need: " +
-          '`search(words)` finds them, or read them whole (output is cut at 8,000 characters):',
-        '',
-        ...skills.map(
-          (skill) =>
-            `- **${skill.name}**${skill.description ? ` — ${skill.description}` : ''}: \`${read(skillKey(skill))}\``,
-        ),
-      ].join('\n');
+/**
+ * How many characters of enabled skills' instructions the prompt states outright. Every eval run of a pipeline build
+ * spent its first calls reading the instructions of the one or two skills it was given, so those are stated; past
+ * the budget a skill is only named, which keeps a conversation with many skills enabled from a prompt of all of them.
+ */
+const INLINE_INSTRUCTIONS_BUDGET = 24_000;
+
+/** The enabled skills whose instructions fit the budget, in order, skipping any that would overflow it. */
+export const inlineWithinBudget = (skills: readonly Skill.Skill[], budget = INLINE_INSTRUCTIONS_BUDGET) =>
+  Effect.gen(function* () {
+    const inlined: Skill.Skill[] = [];
+    let remaining = budget;
+    for (const skill of skills) {
+      const text = yield* Template.processTemplate(skill.instructions).pipe(Effect.orElseSucceed(() => undefined));
+      if (text !== undefined && text.length <= remaining) {
+        inlined.push(skill);
+        remaining -= text.length;
+      }
+    }
+    return inlined;
+  });
+
+const renderSkillIndex = (
+  skills: readonly Skill.Skill[],
+  inlined: readonly Skill.Skill[],
+  read: (key: string) => string,
+): string | undefined => {
+  const named = skills.filter((skill) => !inlined.includes(skill));
+  if (skills.length === 0) {
+    return undefined;
+  }
+  return [
+    '## Enabled skills',
+    '',
+    ...(inlined.length > 0
+      ? [
+          `The instructions of ${inlined.map((skill) => `**${skill.name}** (\`${skillKey(skill)}\`)`).join(', ')} are under ` +
+            '"Skills Definitions" below; do not read them again. Read a resource they name with ' +
+            '`yield* read(skill, resource)`.',
+          '',
+        ]
+      : []),
+    ...(named.length > 0
+      ? [
+          "These skills' instructions are not in this prompt. Before working in a skill's area, read the parts you " +
+            'need: `search(words)` finds them, or read them whole (output is cut at 8,000 characters):',
+          '',
+          ...named.map(
+            (skill) =>
+              `- **${skill.name}**${skill.description ? ` — ${skill.description}` : ''}: \`${read(skillKey(skill))}\``,
+          ),
+        ]
+      : []),
+  ].join('\n');
+};

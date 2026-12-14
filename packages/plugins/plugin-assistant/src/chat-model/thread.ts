@@ -55,6 +55,8 @@ export type ThreadProjection = {
   tail: number;
   /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
   lanes?: ReadonlyMap<string, ThreadLane>;
+  /** The id of the row of cards for lanes working out of view: a row of the view, not a message. */
+  laneCards?: string;
 };
 
 /** A chat with nothing in it yet. */

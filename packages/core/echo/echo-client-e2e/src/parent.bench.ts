@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -47,44 +47,36 @@ afterAll(async () => {
 
 describe('parent edges', { tags: ['manual'], timeout: 120_000 }, () => {
   // Ten reads per call so tinybench's per-callback overhead (~80ns) does not swamp a cached read.
-  bench(
-    `Obj.getParent x${BATCH} (sub-task → task)`,
-    () => {
+  test(`Obj.getParent x${BATCH} (sub-task → task)`, async ({ bench }) => {
+    await bench(`Obj.getParent x${BATCH} (sub-task → task)`, () => {
       for (let step = 0; step < BATCH; step++) {
         const parent = Obj.getParent(children[cursor++ % children.length]);
         sink += parent ? 1 : 0;
       }
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `Obj.getParent x${BATCH} (root task → set)`,
-    () => {
+  test(`Obj.getParent x${BATCH} (root task → set)`, async ({ bench }) => {
+    await bench(`Obj.getParent x${BATCH} (root task → set)`, () => {
       for (let step = 0; step < BATCH; step++) {
         const parent = Obj.getParent(roots[cursor++ % roots.length]);
         sink += parent ? 1 : 0;
       }
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `Task.orderTree (${TASK_COUNT} tasks)`,
-    () => {
+  test(`Task.orderTree (${TASK_COUNT} tasks)`, async ({ bench }) => {
+    await bench(`Task.orderTree (${TASK_COUNT} tasks)`, () => {
       sink += Task.orderTree(tasks, taskSet.tasks).length;
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `Task.childIndex walk (${TASK_COUNT} tasks)`,
-    () => {
+  test(`Task.childIndex walk (${TASK_COUNT} tasks)`, async ({ bench }) => {
+    await bench(`Task.childIndex walk (${TASK_COUNT} tasks)`, () => {
       const childrenOf = Task.childIndex(tasks);
       for (const task of tasks) {
         sink += childrenOf(task).length;
       }
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

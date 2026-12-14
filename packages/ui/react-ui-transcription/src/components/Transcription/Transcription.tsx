@@ -4,6 +4,7 @@
 
 import React from 'react';
 
+import { Obj } from '@dxos/echo';
 import { useTextEditor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Util from '@dxos/react-ui/Util';
@@ -11,6 +12,7 @@ import { type Message, type Transcript } from '@dxos/types';
 import {
   createBasicExtensions,
   createMarkdownExtensions,
+  createObjectLinkResolver,
   createThemeExtensions,
   decorateMarkdown,
   documentSlots,
@@ -30,6 +32,7 @@ export type TranscriptionProps = {
 export const Transcription = Util.composable<HTMLDivElement, TranscriptionProps>(
   ({ transcript: object, model, children, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
+    const db = object && Obj.getDatabase(object);
     const { parentRef } = useTextEditor(() => {
       return {
         extensions: [
@@ -37,12 +40,13 @@ export const Transcription = Util.composable<HTMLDivElement, TranscriptionProps>
           createThemeExtensions({ themeMode, slots: documentSlots }),
           createMarkdownExtensions(),
           decorateMarkdown(),
-          objectLinks(),
+          // Resolves each linked object so its chip shows the object's type icon.
+          objectLinks({ resolve: db ? createObjectLinkResolver(db) : undefined }),
           transcription({ model, started: object?.started ? new Date(object.started) : undefined }),
           scroller(),
         ],
       };
-    }, [model, themeMode]);
+    }, [model, themeMode, db]);
 
     return (
       <div

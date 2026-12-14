@@ -65,10 +65,16 @@
       "path": "../../core/compute/link"
     },
     {
+      "path": "../../core/compute/nlp"
+    },
+    {
       "path": "../../core/compute/pipeline"
     },
     {
       "path": "../../core/compute/pipeline-email"
+    },
+    {
+      "path": "../../core/compute/pipeline-rdf"
     },
     {
       "path": "../../core/compute/pipeline-support"
@@ -188,16 +194,28 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-crm"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-game"
     },
     {
+      "path": "../plugin-inbox"
+    },
+    {
+      "path": "../plugin-kanban"
+    },
+    {
       "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-routine"
+    },
+    {
+      "path": "../plugin-sheet"
     },
     {
       "path": "../plugin-space"

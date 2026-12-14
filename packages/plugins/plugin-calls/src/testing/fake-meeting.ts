@@ -8,8 +8,29 @@ import {
   type RealtimeKitSelf,
   RealtimeKitSessionImpl,
   type RealtimeKitStats,
+  type RealtimeKitStore,
   type RealtimeKitTranscript,
 } from '@dxos/av';
+
+/** In-memory {@link RealtimeKitStore}; `set` notifies at once, as RealtimeKit does for a local write. */
+export class FakeStore implements RealtimeKitStore {
+  readonly #data: Record<string, unknown> = {};
+  readonly #listeners = new Set<() => void>();
+
+  getAll(): Record<string, unknown> {
+    return { ...this.#data };
+  }
+
+  async set(key: string, value: unknown): Promise<void> {
+    this.#data[key] = value;
+    this.#listeners.forEach((listener) => listener());
+  }
+
+  onChanged(callback: () => void): () => void {
+    this.#listeners.add(callback);
+    return () => this.#listeners.delete(callback);
+  }
+}
 
 /** One publish operation, so tests can assert the exact enable/disable sequence the SDK receives. */
 export type FakeMeetingEvent = { op: 'enable' | 'disable'; kind: 'audio' | 'video' | 'screenshare' };
@@ -34,13 +55,18 @@ export class FakeMeeting implements RealtimeKitMeeting {
   #mediaChanged = new Set<() => void>();
   #transcript = new Set<(transcript: RealtimeKitTranscript) => void>();
   #roomLeft = new Set<(state: string) => void>();
+  #activeSpeaker = new Set<(peerId: string) => void>();
+  /** The session's stores by name; a test writes into one to stand in for another participant. */
+  readonly stores = new Map<string, FakeStore>();
 
   constructor(
     readonly meetingId = 'fake-meeting',
     selfId = 'self-peer',
+    selfDevice?: string,
   ) {
     this.self = {
       id: selfId,
+      customParticipantId: selfDevice,
       name: 'did:halo:self',
       enableAudio: async (track) => this.#record('enable', 'audio', track),
       disableAudio: () => this.#record('disable', 'audio'),
@@ -76,6 +102,32 @@ export class FakeMeeting implements RealtimeKitMeeting {
     return () => this.#roomLeft.delete(callback);
   }
 
+  onActiveSpeaker(callback: (peerId: string) => void): () => void {
+    this.#activeSpeaker.add(callback);
+    return () => this.#activeSpeaker.delete(callback);
+  }
+
+  /** Opens of the session store to fail before one succeeds, as RealtimeKit fails a slow first read. */
+  public failStoreOpens = 0;
+
+  async openStore(name: string): Promise<RealtimeKitStore> {
+    if (this.failStoreOpens > 0) {
+      this.failStoreOpens--;
+      throw new Error('store read timed out');
+    }
+    return this.store(name);
+  }
+
+  /** Test helper: the session's store of this name, created on first use. */
+  store(name: string): FakeStore {
+    let store = this.stores.get(name);
+    if (!store) {
+      store = new FakeStore();
+      this.stores.set(name, store);
+    }
+    return store;
+  }
+
   async getStats(): Promise<RealtimeKitStats> {
     return this.stats;
   }
@@ -92,6 +144,10 @@ export class FakeMeeting implements RealtimeKitMeeting {
 
   emitTranscript(transcript: RealtimeKitTranscript): void {
     this.#transcript.forEach((callback) => callback(transcript));
+  }
+
+  emitActiveSpeaker(peerId: string): void {
+    this.#activeSpeaker.forEach((callback) => callback(peerId));
   }
 
   emitRoomLeft(state: string): void {

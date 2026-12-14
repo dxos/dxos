@@ -150,14 +150,43 @@ export const loadResource = Effect.fnUntraced(function* (skill: Skill, name: str
   if (ref === undefined) {
     return undefined;
   }
-  // A resource in the registry (a plugin's spec) is linked by URI, which no database binds.
+  const target = yield* findResource(ref);
+  return target === undefined ? undefined : yield* resourceText(target);
+});
+
+/**
+ * The names of a skill's resources that can be read now. A plugin's spec is linked by registry URI before its asset
+ * loads, and where it never loads (a node host, an eval) listing it only sent the model to a read that failed.
+ */
+export const getAvailableResourceNames = Effect.fnUntraced(function* (skill: Skill) {
+  const names: string[] = [];
+  for (const [name, ref] of Object.entries(skill.resources ?? {})) {
+    if ((yield* findResource(ref)) !== undefined) {
+      names.push(name);
+    }
+  }
+  return names;
+});
+
+/**
+ * A resource's object: held by the ref, in the registry, or in a database; `undefined` for a registry link the
+ * registry does not hold, which no database can resolve either (loading one failed with "Resolver is not set").
+ */
+const findResource = Effect.fnUntraced(function* (ref: Ref.Ref<Obj.Unknown>) {
+  const peeked = ref.peek();
+  if (peeked !== undefined) {
+    return peeked;
+  }
   const registry = yield* Effect.serviceOption(Registry.Service);
   const registered = Option.flatMapNullishOr(registry, (registry) => registry.getByURI(ref.uri));
-  const target =
-    ref.peek() ??
-    (Option.isSome(registered) && Obj.isObject(registered.value) ? registered.value : undefined) ??
-    (yield* Database.load(ref));
-  return yield* resourceText(target);
+  if (Option.isSome(registered) && Obj.isObject(registered.value)) {
+    return registered.value;
+  }
+  // Registry links are `dxn:` names; an object in a database is linked by an `echo:` URI.
+  if (String(ref.uri).startsWith('dxn:')) {
+    return undefined;
+  }
+  return yield* Database.load(ref);
 });
 
 /** Fields a resource's readable text is held in, most specific first. */

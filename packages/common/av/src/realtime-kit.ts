@@ -26,6 +26,8 @@ export interface RealtimeKitSelf {
 }
 
 export interface RealtimeKitRemoteParticipant {
+  /** This connection's peer id, which {@link RealtimeKitMeeting.onActiveSpeaker} names. */
+  id?: string;
   /** The label the participant chose when it joined (its device key in a call); not verified, so never trust it. */
   customParticipantId?: string;
   /** The participant name, which calls-service sets to the verified identity DID. */
@@ -57,6 +59,17 @@ export interface RealtimeKitTranscript {
   date: Date;
 }
 
+/**
+ * A key/value store shared by everyone in the meeting's session; RealtimeKit keeps it for the session's lifetime, so a
+ * late joiner reads what was written before it joined. Values must be JSON.
+ */
+export interface RealtimeKitStore {
+  getAll(): Record<string, unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  /** Fires, with no payload, when any key changes, locally or remotely. Returns an unsubscribe. */
+  onChanged(callback: () => void): () => void;
+}
+
 /** WebRTC send-side stats for each locally-published track. */
 export type RealtimeKitStats = { outbound: { kind: string; stats: Record<string, unknown> }[] };
 
@@ -70,6 +83,10 @@ export interface RealtimeKitMeeting {
   onMediaChanged(callback: () => void): () => void;
   /** Subscribe to native transcription events; returns an unsubscribe. */
   onTranscript(callback: (transcript: RealtimeKitTranscript) => void): () => void;
+  /** Fires with the peer id of the remote participant RealtimeKit hears loudest. Returns an unsubscribe. */
+  onActiveSpeaker(callback: (peerId: string) => void): () => void;
+  /** Opens the session's store of this name, creating it on first use. */
+  openStore(name: string): Promise<RealtimeKitStore>;
   /** Subscribe to RealtimeKit leaving the room on its own (`LeaveRoomState`); returns an unsubscribe. */
   onRoomLeft(callback: (state: string) => void): () => void;
   getStats(): Promise<RealtimeKitStats>;
@@ -119,6 +136,24 @@ export const connectRealtimeKit: ConnectRealtimeKit = async (authToken) => {
     onTranscript: (callback) => {
       meeting.ai.on('transcript', callback);
       return () => meeting.ai.off('transcript', callback);
+    },
+    onActiveSpeaker: (callback) => {
+      const listener = ({ peerId }: { peerId: string }) => callback(peerId);
+      meeting.participants.on('activeSpeaker', listener);
+      return () => meeting.participants.off('activeSpeaker', listener);
+    },
+    openStore: async (name) => {
+      const store = await meeting.stores.create(name);
+      return {
+        getAll: () => store.getAll(),
+        // Synced to the session and, unlike the SDK's default, notified locally too, so this device's view follows its own writes.
+        set: (key, value) => store.set(key, value, true, true),
+        onChanged: (callback) => {
+          const listener = () => callback();
+          store.subscribe('*', listener);
+          return () => store.unsubscribe('*', listener);
+        },
+      };
     },
     onRoomLeft: (callback) => {
       const listener = ({ state }: { state: string }) => callback(state);

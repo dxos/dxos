@@ -645,7 +645,7 @@ export const makeEdgeCallsService = (options: EdgeCallsServiceOptions): CallsSer
         ),
       ),
 
-    findMeeting: ({ roomId }) => options.backend.findMeeting(roomId),
+    findMeeting: ({ roomId }) => options.backend.findMeeting(roomId).pipe(Effect.map(CallsService.toMeetingId)),
 
     participants: ({ meetingId }) => options.backend.participants(meetingId).pipe(Effect.map((roster) => [...roster])),
 

@@ -56,13 +56,14 @@
     "@dxos/log": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/types": "workspace:*",
+    "@effect/sql-sqlite-do": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@automerge/automerge": "catalog:",
     "@automerge/automerge-repo": "catalog:",
     "@bufbuild/protobuf": "catalog:",
-    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@dxos/echo-client": "workspace:*",
     "vitest": "catalog:"

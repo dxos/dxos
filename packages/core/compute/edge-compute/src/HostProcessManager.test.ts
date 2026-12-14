@@ -16,7 +16,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
-import { SpaceId } from '@dxos/keys';
+import { SpaceId, URI } from '@dxos/keys';
 
 import * as HostProcessManager from './HostProcessManager.ts';
 
@@ -97,6 +97,8 @@ const makeHost = () => {
   return { host, calls };
 };
 
+const CONVERSATION = URI.make('eid:BA25QRC2FWNUGWENQZ26MK5W6C64ZQPTC:01J00000000000000000000000');
+
 describe('HostProcessManager', () => {
   it.effect('spawns, submits and reads through the host, decoding what it answers', () =>
     Effect.gen(function* () {
@@ -118,7 +120,7 @@ describe('HostProcessManager', () => {
       });
 
       yield* control.submitInput({ spaceId, pid: snapshot.pid, input: { _tag: 'prompt' }, idempotencyKey: 'turn-1' });
-      expect(calls[1]).toEqual({ method: 'submitInput', args: [pid, { _tag: 'prompt' }, 'turn-1'] });
+      expect(calls[1]).toEqual({ method: 'submitInput', args: [{ spaceId, pid }, { _tag: 'prompt' }, 'turn-1'] });
 
       const page = yield* control.readEvents({ spaceId, pid: snapshot.pid, cursor: 0 });
       expect(page.cursor).toBe(1);
@@ -152,10 +154,10 @@ describe('HostProcessManager', () => {
       expect(yield* control.list({ spaceId, target: 'echo://chat' })).toEqual([]);
 
       expect((yield* control.status({ spaceId, pid })).pid).toBe(pid);
-      expect(calls[2]).toEqual({ method: 'status', args: [pid] });
+      expect(calls[2]).toEqual({ method: 'status', args: [{ spaceId, pid }] });
 
       yield* control.terminate({ spaceId, pid });
-      expect(calls[3]).toEqual({ method: 'terminate', args: [pid, null] });
+      expect(calls[3]).toEqual({ method: 'terminate', args: [{ spaceId, pid }, null] });
     }),
   );
 
@@ -197,6 +199,23 @@ describe('HostProcessManager', () => {
         .pipe(Effect.exit);
       expect(exit._tag).toBe('Failure');
       expect(calls).toEqual([]);
+    }),
+  );
+
+  it.effect("passes on the conversation a spawn's environment names", () =>
+    Effect.gen(function* () {
+      const { host, calls } = makeHost();
+      yield* HostProcessManager.makeControl(host).spawn({
+        spaceId,
+        key: 'org.dxos.edge.process.coding-agent',
+        environment: { conversation: CONVERSATION },
+      });
+      expect(calls).toEqual([
+        {
+          method: 'spawn',
+          args: [{ key: 'org.dxos.edge.process.coding-agent', environment: { conversation: CONVERSATION } }],
+        },
+      ]);
     }),
   );
 

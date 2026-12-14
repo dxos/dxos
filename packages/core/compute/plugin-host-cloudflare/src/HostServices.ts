@@ -7,6 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
@@ -15,7 +16,10 @@ import * as Stream from 'effect/Stream';
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import { handOffWorkingSet } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Entity, Obj } from '@dxos/echo';
 import * as HostProcessManager from '@dxos/edge-compute/host-process-manager';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -23,7 +27,7 @@ import { BaseError } from '@dxos/errors';
 import { DXN, EntityId, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ErrorCodec } from '@dxos/protocols';
-import type { PluginProtocol } from '@dxos/protocols';
+import type { EdgeFunctionEnv, PluginProtocol } from '@dxos/protocols';
 
 import * as Output from './Output.ts';
 import * as RequestContext from './RequestContext.ts';
@@ -119,6 +123,14 @@ const makeCallProxy = (key: string, host: PluginProtocol.ServiceHost): Capabilit
     },
   );
 
+/** EDGE's process manager among `services`, as each of its methods one call to EDGE; absent where EDGE serves none. */
+export const processManagerHost = (
+  services: PluginProtocol.HostServices | undefined,
+): Capabilities.HostServiceProxy | undefined =>
+  services?.descriptors.some(({ key }) => key === HostProcessManager.PROCESS_MANAGER_HOST_KEY)
+    ? makeCallProxy(HostProcessManager.PROCESS_MANAGER_HOST_KEY, services.host)
+    : undefined;
+
 /**
  * Adapters every bundle gets, after its own (so a plugin's adapter under the same service wins): EDGE's process control
  * as `Process.ManagerService`, so an operation drives processes through `@dxos/compute` alone.
@@ -132,44 +144,81 @@ export const builtinAdapters: readonly Capabilities.HostServiceAdapter[] = [
 ];
 
 /**
- * Gives the handler every service EDGE serves to this invocation, keyed as the plugin declares it: Effect resolves a
- * service by its key, so a proxy under the same key satisfies the plugin's own tag.
+ * A provider for every service EDGE serves to this invocation, keyed as the plugin declares it: Effect resolves a
+ * service by its key, so a proxy under the same key satisfies the plugin's own tag. The first adapter of a service wins,
+ * and any adapter wins over the generic proxy of the same key.
  */
-export const withHostServices = (
-  handler: Handler,
+export const providers = (
   services: PluginProtocol.HostServices | undefined,
   adapters: readonly Capabilities.HostServiceAdapter[] = [],
-): Handler => {
+): Service.AnyProvider[] => {
   if (services === undefined || services.descriptors.length === 0) {
-    return handler;
+    return [];
   }
   const proxies = new Map(
     services.descriptors.map((descriptor) => [descriptor.key, makeProxy(descriptor, services.host)]),
   );
-  const adapted = adapters.flatMap((adapter) =>
-    proxies.has(adapter.host)
-      ? [{ key: adapter.service, service: adapter.make(makeCallProxy(adapter.host, services.host)) }]
-      : [],
-  );
-  return RequestContext.mapHandler(handler, (effect) => {
-    // Provided innermost, so a plugin's own adapter wins over a generic proxy served under the same key.
-    const withAdapters = adapted.reduce(
-      (provided, { key, service }) => provided.pipe(Effect.provideService(Context.Service<unknown>(key), service)),
-      effect,
-    );
-    return [...proxies].reduce(
-      (provided, [key, proxy]) => provided.pipe(Effect.provideService(Context.Service<Proxied>(key), proxy)),
-      withAdapters,
-    );
+  const served = new Map<string, unknown>();
+  for (const adapter of adapters) {
+    if (proxies.has(adapter.host) && !served.has(adapter.service)) {
+      served.set(adapter.service, adapter.make(makeCallProxy(adapter.host, services.host)));
+    }
+  }
+  for (const [key, proxy] of proxies) {
+    if (!served.has(key)) {
+      served.set(key, proxy);
+    }
+  }
+  return [...served].map(([key, service]) => {
+    const tag = Context.Service<unknown>(key);
+    return Service.provide(tag, { lifecycle: 'application', make: () => Layer.succeed(tag, service) });
   });
 };
+
+/**
+ * The broker's services for one space and conversation, as an invocation's {@link PluginProtocol.HostServices}: what a
+ * process's facet, which holds no invocation, serves its operations.
+ */
+export const bind = async (
+  broker: PluginProtocol.ServiceBrokerHost,
+  options: PluginProtocol.ServiceBrokerOptions,
+): Promise<PluginProtocol.HostServices> => ({
+  descriptors: await broker.services(),
+  host: { call: (service, method, args) => broker.call(service, method, args, options) },
+});
+
+/** `CREDENTIALS_SERVICE`, which serves every space, as the service of one: each request names it (EDGE spec D-27). */
+export const credentials = (
+  service: EdgeFunctionEnv.AccessTokenService,
+  spaceId: string,
+): EdgeFunctionEnv.AccessTokenService => ({
+  getAccessToken: (ctx, request) => service.getAccessToken(ctx, { ...request, spaceId }),
+});
+
+/**
+ * The broker as EDGE's contract router: a member's call is one broker call of the contract's key with the payload's
+ * JSON text as its argument, and the result's JSON text as its value (EDGE spec D-14).
+ */
+export const contracts = (broker: PluginProtocol.ServiceBrokerHost): PluginProtocol.ContractHost => ({
+  call: async (service, member, payload, options) => {
+    const result = await broker.call(service, member, [payload], options);
+    if (!result.ok) {
+      return result;
+    }
+    return typeof result.value === 'string'
+      ? { ok: true, value: result.value }
+      : { ok: false, error: { code: 'failed', message: `${service} answered ${member} with no JSON text.` } };
+  },
+});
 
 /** The bare key EDGE routes by (`org.example.op`). */
 const bareKey = (key: string): string => (DXN.isDXN(key) ? DXN.getName(key) : key);
 
 export type OperationsOptions = {
-  /** The context the bundle's handler runs in, which its own nested operations run in too. */
-  readonly context: Context.Context<unknown>;
+  /** The invocation's stack, from which each of the bundle's own operations gets a fresh context of what it declares. */
+  readonly broker: ServiceBroker.ServiceBroker;
+  /** The invocation's database, undefined outside a space. */
+  readonly database: Database.Database | undefined;
   /** The bundle's own handlers, run in process. */
   readonly handlers: readonly Handler[];
   /** EDGE's router, for every other operation; without it only the bundle's own run. */
@@ -179,6 +228,8 @@ export type OperationsOptions = {
   /** The invocation's pid, every nested invocation's parent. */
   readonly pid: string;
   readonly idSeed: PluginProtocol.IdSeed | undefined;
+  /** What each call through `host` carries from the invocation; a process's facet has none. */
+  readonly context?: PluginProtocol.InvocationContext;
   /**
    * Brings the invocation's documents up to date with EDGE (`ServiceContainer.refreshWorkingSet`). Called when a
    * nested call to another invocation returns, since this invocation's data plane is pull-only and would otherwise
@@ -192,13 +243,15 @@ export type OperationsOptions = {
  * objects; any other re-enters EDGE's router, which runs it in the bundle that implements it.
  */
 export const makeOperations = ({
-  context,
+  broker,
+  database,
   handlers,
   host,
   spaceId,
   conversation,
   pid,
   idSeed,
+  context,
   refreshWorkingSet,
 }: OperationsOptions): Operation.OperationService => {
   const local = (op: Operation.Definition.Any): Handler | undefined => {
@@ -212,8 +265,10 @@ export const makeOperations = ({
         new Error(`${String(op.meta.key)} is not an operation of this plugin, and EDGE serves no others.`),
       );
     }
-    const nested = {
-      ...((options?.spaceId ?? spaceId) === undefined ? {} : { spaceId: options?.spaceId ?? spaceId }),
+    const target = options?.spaceId ?? spaceId;
+    const nested: PluginProtocol.OperationOptions = {
+      ...RequestContext.contextFor(context, spaceId, target),
+      ...(target === undefined ? {} : { spaceId: target }),
       ...((options?.conversation ?? conversation) === undefined
         ? {}
         : { conversation: options?.conversation ?? conversation }),
@@ -242,18 +297,8 @@ export const makeOperations = ({
     );
   };
 
-  /**
-   * The invocation's database, where another bundle's call finds the objects this one passes it; undefined outside a
-   * space, where `Database.notAvailable` throws on access.
-   */
-  const databaseOf = (): Database.Database | undefined => {
-    const service = Option.getOrUndefined(Context.getOption(context, Database.Service));
-    try {
-      return service?.db;
-    } catch {
-      return undefined;
-    }
-  };
+  /** Where another bundle's call finds the objects this one passes it. */
+  const databaseOf = (): Database.Database | undefined => database;
 
   /**
    * The input with every entity as a reference: one this invocation has not added yet is added and flushed first, so
@@ -313,14 +358,11 @@ export const makeOperations = ({
               databaseOf() === undefined ? Schema.decodeUnknownEffect(op.output)(output) : checkOutput(op, output),
             ),
           )
-        : // The handler's own nested operations go through this service too.
-          Effect.promise(() => {
+        : // A fresh context of what the operation declares, as any host runs it; its services are released when it returns.
+          Effect.suspend(() => {
             pinChildSeed();
-            return Effect.runPromiseExitWith(Context.add(context, Operation.Service, service))(handler.handler(input));
-          }).pipe(
-            Effect.flatMap((exit) => exit),
-            Effect.flatMap((output) => checkOutput(op, output)),
-          )
+            return RequestContext.runFresh(handler, input, broker);
+          }).pipe(Effect.flatMap((output) => checkOutput(op, output)))
     ).pipe(Effect.orDie);
   };
 
@@ -347,13 +389,33 @@ export const makeOperations = ({
   return service;
 };
 
-/** Gives the handler {@link makeOperations}, in place of the function context's, which needs a deployed id. */
-export const withOperations = (handler: Handler, options: Omit<OperationsOptions, 'context'>): Handler =>
-  RequestContext.mapHandler(handler, (effect) =>
-    Effect.flatMap(Effect.context<unknown>(), (context) =>
-      effect.pipe(Effect.provideService(Operation.Service, makeOperations({ ...options, context }))),
-    ),
-  );
+/**
+ * `Operation.Service` from {@link makeOperations}, in place of the shared one, which needs a deployed id. Requires the
+ * stack's broker, which the bundle's own operations get their contexts from.
+ */
+export const operations = (options: Omit<OperationsOptions, 'broker' | 'database'>): Service.AnyProvider =>
+  Service.provide(Operation.Service, {
+    lifecycle: 'application',
+    requires: [ServiceBroker.ServiceBroker, Database.Service],
+    make: () =>
+      Layer.effect(
+        Operation.Service,
+        Effect.gen(function* () {
+          const broker = yield* ServiceBroker.ServiceBroker;
+          const service = yield* Database.Service;
+          return makeOperations({ ...options, broker, database: databaseOrUndefined(() => service.db) });
+        }),
+      ),
+  });
+
+/** Outside a space `Database.notAvailable` throws on access. */
+const databaseOrUndefined = (read: () => Database.Database): Database.Database | undefined => {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * The output checked against the operation's type side and returned as it is: decoding would rebuild a struct around
@@ -388,4 +450,54 @@ const collectEntities = (value: unknown, seen = new WeakSet<object>()): Entity.U
     return [];
   }
   return Object.values(value).flatMap((entry) => collectEntities(entry, seen));
+};
+
+/**
+ * A process's handler set: `local` first, then every other key through EDGE's router (`env.COMPUTE`), as an
+ * invocation's {@link makeOperations} reaches it. Resolved optimistically, since asking EDGE whether a plugin serves
+ * the key would cost an RPC per lookup; a key none serves fails the invocation there.
+ */
+export type OperationHostOptions = Pick<OperationsOptions, 'spaceId' | 'pid' | 'refreshWorkingSet'>;
+
+export const withOperationHost = (
+  local: OperationHandlerSet.OperationHandlerSet,
+  host: PluginProtocol.OperationHost,
+  options: OperationHostOptions,
+): OperationHandlerSet.OperationHandlerSet => ({
+  [OperationHandlerSet.TypeId]: OperationHandlerSet.TypeId,
+  definitions: () => local.definitions(),
+  getHandlers: () => local.getHandlers(),
+  handlers: local.handlers,
+  getHandlerFor: async (key) => (await local.getHandlerFor(key)) ?? remoteHandler(bareKey(key), host, options),
+});
+
+/** Runs `key` on EDGE with the calling process's database, which holds the entities its input refers to. */
+const remoteHandler = (
+  key: string,
+  host: PluginProtocol.OperationHost,
+  { spaceId, pid, refreshWorkingSet }: OperationHostOptions,
+): Handler => {
+  // Named by the caller's key, which only EDGE resolves; permissive schemas, since the caller holds the real definition
+  // and validates against it.
+  const meta = { key: DXN.make(key) };
+  const definition = Operation.make({ input: Schema.Unknown, output: Schema.Unknown, meta });
+  return Operation.withHandler(definition, (input) =>
+    Effect.flatMap(
+      Effect.all([Effect.serviceOption(Database.Service), Effect.serviceOption(Process.EnvironmentService)]),
+      ([database, environment]) =>
+        makeOperations({
+          // No local handlers, so nothing is built from the broker.
+          broker: ServiceBroker.empty,
+          database: Option.isSome(database) ? databaseOrUndefined(() => database.value.db) : undefined,
+          handlers: [],
+          host,
+          spaceId,
+          // The calling process's conversation, so the operation runs in the session the process works for.
+          conversation: Option.getOrUndefined(environment)?.conversation,
+          pid,
+          idSeed: undefined,
+          ...(refreshWorkingSet === undefined ? {} : { refreshWorkingSet }),
+        }).invoke(definition, input),
+    ),
+  );
 };

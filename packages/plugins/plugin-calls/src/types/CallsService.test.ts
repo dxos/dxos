@@ -16,4 +16,11 @@ describe('CallsService', () => {
     expect(CallsService.isTranscriptGap(segment)).toBe(false);
     expect(CallsService.isTranscriptGap(gap)).toBe(true);
   });
+
+  test('an agent is named only by the prefix calls-service reserves', ({ expect }) => {
+    expect(CallsService.isAgentParticipant('dxos-agent-meeting-1')).toBe(true);
+    expect(CallsService.isAgentParticipant('a1b2c3')).toBe(false);
+    expect(CallsService.isAgentParticipant('x-dxos-agent-')).toBe(false);
+    expect(CallsService.isAgentParticipant(undefined)).toBe(false);
+  });
 });

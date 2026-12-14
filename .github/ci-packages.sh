@@ -11,7 +11,7 @@ set -euo pipefail
 
 NODE_VERSION="${NODE_VERSION:-24.11.1}"
 PNPM_VERSION="${PNPM_VERSION:-12.28.0}"
-PLAYWRIGHT_VERSION="${PLAYWRIGHT_VERSION:-1.63.0}"
+PLAYWRIGHT_VERSION="${PLAYWRIGHT_VERSION:-1.65.2}"
 
 packages=(
   build-essential ca-certificates curl git-lfs gpg jq libenchant-2-2 libpng++-dev libxtst-dev python3 sudo

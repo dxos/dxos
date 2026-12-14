@@ -544,7 +544,9 @@ C '{"op":"caption","value":"Step 2 — Play 1. e4: drag the e2 pawn to e4","subt
 ```
 
 `"position"` (`top`, `middle` or `bottom`) on a caption moves it, and the captions after it, off whatever the
-step shows: `--caption-position` is only where they start.
+step shows: `--caption-position` is only where they start. `"quiet": true` paints nothing and clears the banner,
+but still records the line, with its `hold`, in the timeline: the subtitles and the trimmer's reading windows keep it,
+so a spoken line can pace a take without being shown.
 
 When running a `.mdl` test, the caption is the step's `do:` text verbatim and the subtitle is where it
 came from. A viewer then sees the spec and the app agreeing, which is the whole point of the artifact.

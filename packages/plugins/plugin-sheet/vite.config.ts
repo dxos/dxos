@@ -21,6 +21,7 @@ export default defineConfig({
     SheetCapabilities: 'src/types/SheetCapabilities.ts',
     SheetEvents: 'src/types/SheetEvents.ts',
     SheetOperation: 'src/types/SheetOperation.ts',
+    SheetOperationHandlers: 'src/SheetOperationHandlers.ts',
     types: 'src/types/index.ts',
   },
   jsx: 'react',

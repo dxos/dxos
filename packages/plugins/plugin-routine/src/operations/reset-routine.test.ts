@@ -19,11 +19,13 @@ import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
+import { invariant } from '@dxos/invariant';
+import { Cursor } from '@dxos/link';
 import { Source } from '@dxos/pipeline';
 
 import { RoutineOperation } from '#types';
 
-import { makeRoutine } from '../util/index.ts';
+import { ensurePipelineCursor, makeRoutine } from '../util/index.ts';
 import ResetRoutineHandler from './reset-routine.ts';
 
 const PIPELINE = 'extract';
@@ -31,15 +33,15 @@ const PIPELINE = 'extract';
 /** What the feed holds. */
 const Item = Type.makeObject(DXN.make('com.example.type.item', '0.1.0'))(Schema.Struct({ text: Schema.String }));
 
-type Reset = { trigger: string; remote: boolean; scriptAtStart: boolean };
+type Reset = { trigger: string; remote: boolean; positionAtStart: boolean };
 
 /**
  * Stands in for the aggregate manager, whose real implementation rewinds a `remote` trigger on EDGE over HTTP, and
- * records what it saw at each rewind: the trigger, and where the script's own position on `watch`'s feed stood then.
+ * records what it saw at each rewind: the trigger, and whether the position `watch` holds stood at the start then.
  */
 const recordingManager = () => {
   const resets: Reset[] = [];
-  const watch: { feed?: Feed.Feed } = {};
+  const watch: { position?: Obj.Unknown } = {};
   const layer = Layer.succeed(Trigger.ManagerService, {
     triggers: Atom.make<readonly Trigger.State[]>([]),
     localDispatcherEnabled: false,
@@ -51,7 +53,7 @@ const recordingManager = () => {
             resets.push({
               trigger: trigger.id,
               remote: trigger.remote === true,
-              scriptAtStart: watch.feed !== undefined && Source.cursor(watch.feed, PIPELINE) === Feed.START,
+              positionAtStart: watch.position !== undefined && Source.cursor(watch.position) === Feed.START,
             });
           }),
     runPending: () => Effect.void,
@@ -62,7 +64,7 @@ const recordingManager = () => {
 const testLayer = (manager: Layer.Layer<Trigger.ManagerService>) =>
   AssistantTestLayer({
     operationHandlers: OperationHandlerSet.make(ResetRoutineHandler),
-    types: [Routine.Routine, Trigger.Trigger, Script.Script, Feed.Feed, Item],
+    types: [Routine.Routine, Trigger.Trigger, Script.Script, Feed.Feed, Cursor.Cursor, Item],
     disableLlmMemoization: true,
     // `ResetRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
     extraServices: Layer.mergeAll(
@@ -71,27 +73,74 @@ const testLayer = (manager: Layer.Layer<Trigger.ManagerService>) =>
     ),
   });
 
+/** Runs the routine's pipeline once, which moves its position past what the feed holds. */
+const runPipeline = Effect.fnUntraced(function* (routine: Routine.Routine) {
+  const feed = yield* feedOf(routine);
+  yield* Source.feed(feed, { name: PIPELINE, cursor: routine.cursor, filter: Filter.type(Item) }, () => Effect.void);
+});
+
+/** The feed the routine's first trigger watches. */
+const feedOf = Effect.fnUntraced(function* (routine: Routine.Routine) {
+  const trigger = yield* Database.load(routine.triggers[0]);
+  invariant(trigger.spec?.kind === 'feed' && trigger.spec.feed, 'The routine has no feed trigger.');
+  return yield* Database.load(trigger.spec.feed);
+});
+
+const positionOf = Effect.fnUntraced(function* (routine: Routine.Routine) {
+  invariant(routine.cursor, 'The routine has no position.');
+  return yield* Database.load(routine.cursor);
+});
+
 describe('ResetRoutine', () => {
   for (const remote of [true, false]) {
     it.effect(
-      `rewinds the script's position before it hands a ${remote ? 'remote' : 'local'} feed trigger to the manager`,
+      `rewinds the routine's position before it hands a ${remote ? 'remote' : 'local'} feed trigger to the manager`,
       Effect.fnUntraced(function* ({ expect }) {
         const { resets, watch, layer } = recordingManager();
         yield* Effect.gen(function* () {
-          const { routine, trigger, feed } = yield* addPipeline(remote);
-          watch.feed = feed;
-          // A run moves the script's own position past what it read.
-          yield* Source.feed(feed, { name: PIPELINE, filter: Filter.type(Item) }, () => Effect.void);
-          expect(Source.cursor(feed, PIPELINE)).not.toBe(Feed.START);
+          const feed = yield* addFeed();
+          const { routine, triggers } = yield* addPipeline(feed, remote, 1);
+          const position = yield* positionOf(routine);
+          watch.position = position;
+          yield* runPipeline(routine);
+          expect(Source.cursor(position)).not.toBe(Feed.START);
 
           yield* Operation.invoke(RoutineOperation.ResetRoutine, { routine: Ref.make(routine) });
 
-          // EDGE replays as soon as the trigger is rewound, so the script's position must already be at the start.
-          expect(resets).toEqual([{ trigger: trigger.id, remote, scriptAtStart: true }]);
+          // EDGE replays as soon as the trigger is rewound, so the position must already be at the start.
+          expect(resets).toEqual(triggers.map((trigger) => ({ trigger: trigger.id, remote, positionAtStart: true })));
         }).pipe(Effect.provide(testLayer(layer)));
       }, TestHelpers.provideTestContext),
     );
   }
+
+  it.effect(
+    "rewinds every trigger and only this routine's position, leaving another pipeline's over the same feed",
+    Effect.fnUntraced(function* ({ expect }) {
+      const { resets, watch, layer } = recordingManager();
+      yield* Effect.gen(function* () {
+        const feed = yield* addFeed();
+        const first = yield* addPipeline(feed, false, 2);
+        const second = yield* addPipeline(feed, false, 1);
+        const firstPosition = yield* positionOf(first.routine);
+        const secondPosition = yield* positionOf(second.routine);
+        expect(Obj.getURI(firstPosition)).not.toBe(Obj.getURI(secondPosition));
+        watch.position = firstPosition;
+        yield* runPipeline(first.routine);
+        yield* runPipeline(second.routine);
+        const secondBefore = Source.cursor(secondPosition);
+        expect(secondBefore).not.toBe(Feed.START);
+
+        yield* Operation.invoke(RoutineOperation.ResetRoutine, { routine: Ref.make(first.routine) });
+
+        expect(resets).toEqual(
+          first.triggers.map((trigger) => ({ trigger: trigger.id, remote: false, positionAtStart: true })),
+        );
+        expect(Source.cursor(firstPosition)).toBe(Feed.START);
+        expect(Source.cursor(secondPosition)).toBe(secondBefore);
+      }).pipe(Effect.provide(testLayer(layer)));
+    }, TestHelpers.provideTestContext),
+  );
 
   it.effect(
     'refuses a routine whose trigger keeps no position',
@@ -116,15 +165,28 @@ describe('ResetRoutine', () => {
   );
 });
 
-/** A pipeline over a feed that holds one item, with its feed trigger local or remote. */
-const addPipeline = Effect.fnUntraced(function* (remote: boolean) {
+/** A feed that holds one item. */
+const addFeed = Effect.fnUntraced(function* () {
   const feed = yield* Database.add(Feed.make());
   yield* Feed.append(feed, [Obj.make(Item, { text: 'Hello' })]);
+  return feed;
+});
+
+/** A pipeline over the feed with `count` feed triggers, local or remote, and the position Cursor it owns. */
+const addPipeline = Effect.fnUntraced(function* (feed: Feed.Feed, remote: boolean, count: number) {
   const script = yield* Database.add(Script.make({ name: 'Extract', source: 'return 1;' }));
-  const trigger = Trigger.make({ enabled: true, remote, spec: Trigger.specFeed(feed) });
-  const routine = yield* Database.add(
-    makeRoutine({ name: 'Pipeline', pipeline: true, spec: { kind: 'runnable', runnable: Ref.make(script) }, trigger }),
+  const triggers = Array.from({ length: count }, () =>
+    Trigger.make({ enabled: true, remote, spec: Trigger.specFeed(feed) }),
   );
+  const routine = yield* Database.add(
+    makeRoutine({
+      name: 'Pipeline',
+      pipeline: true,
+      spec: { kind: 'runnable', runnable: Ref.make(script) },
+      triggers: triggers.map((trigger) => Ref.make(trigger)),
+    }),
+  );
+  yield* ensurePipelineCursor(routine);
   yield* Database.flush({ indexes: true });
-  return { routine, trigger, feed };
+  return { routine, triggers };
 });

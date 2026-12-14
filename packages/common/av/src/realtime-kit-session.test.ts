@@ -27,6 +27,8 @@ const fakeSdk = () => {
       getRemoteParticipants: () => [],
       onMediaChanged: () => () => {},
       onTranscript: () => () => {},
+      onActiveSpeaker: () => () => {},
+      openStore: async () => ({ getAll: () => ({}), set: async () => {}, onChanged: () => () => {} }),
       onRoomLeft: (callback) => {
         roomLeft.set(authToken, callback);
         return () => roomLeft.delete(authToken);

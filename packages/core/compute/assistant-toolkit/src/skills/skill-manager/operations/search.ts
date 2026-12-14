@@ -242,6 +242,14 @@ const namedBy = (terms: readonly string[], ...names: readonly (string | undefine
   return terms.filter((term) => words.some((word) => word.startsWith(term))).length;
 };
 
-/** The words of `terms` a type's name or one of its field names starts. */
-const typeScore = ({ typename, fields }: TypeDescription, terms: readonly string[]): number =>
-  namedBy(terms, typename, ...fields.map(({ name }) => name));
+/**
+ * The words of `terms` a type's name or one of its field names starts; its name counts twice, as an operation's does
+ * (its text match and its name). A query that is the type's name (`TaskSet` for `org.dxos.type.taskSet`) ranks it
+ * first: an agent searching a type's name wants its fields, and every operation
+ * mentioning the word outranked it.
+ */
+const typeScore = ({ typename, fields }: TypeDescription, terms: readonly string[]): number => {
+  const name = searchTerms(typename.slice(typename.lastIndexOf('.') + 1));
+  const exact = name.length === terms.length && name.every((word) => terms.includes(word)) ? terms.length + 1 : 0;
+  return exact + 2 * namedBy(terms, typename) + namedBy(terms, ...fields.map(({ name }) => name));
+};

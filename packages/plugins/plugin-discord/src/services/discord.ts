@@ -17,6 +17,8 @@ import { Database, Error, type Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type AccessToken, Connection } from '@dxos/link';
 
+import { DiscordService } from '#types';
+
 import { DISCORD_API_BASE } from '../constants.ts';
 import { DISCORD_BOT_USER_AGENT, makeEdgeProxyHttpClientLayer } from './proxy-http-client.ts';
 
@@ -38,37 +40,6 @@ export const DiscordEndpoint = Context.Reference<Endpoint>('@dxos/plugin-discord
   defaultValue: () => ({ baseUrl: DISCORD_API_BASE, via: 'proxy' }),
 });
 
-/** A Discord API request as plain data: `path` is relative to the API base, which the host chooses. */
-export type HttpRequest = {
-  readonly method: string;
-  readonly path: string;
-  readonly headers: Readonly<Record<string, string>>;
-  /** Base64, so a binary upload crosses unchanged. */
-  readonly body?: string;
-};
-
-export const HttpResponse = Schema.Struct({
-  status: Schema.Number,
-  statusText: Schema.String,
-  headers: Schema.Record(Schema.String, Schema.String),
-  /** Base64. */
-  body: Schema.String,
-});
-export interface HttpResponse extends Schema.Schema.Type<typeof HttpResponse> {}
-
-export interface DiscordHttpService {
-  // The global Error: `Error` here names `@dxos/echo`'s error namespace.
-  readonly fetch: (request: HttpRequest) => Effect.Effect<unknown, globalThis.Error>;
-}
-
-/**
- * Sends Discord API requests for a host that holds the network path to Discord itself (EDGE's discord-service, which
- * also points its own test stack at a fake Discord). Optional: without it the client fetches the {@link DiscordEndpoint}.
- */
-export class DiscordHttp extends Context.Service<DiscordHttp, DiscordHttpService>()(
-  '@dxos/plugin-discord/DiscordHttp',
-) {}
-
 type TokenKind = 'Bot' | 'Bearer';
 
 const toBase64 = (bytes: Uint8Array): string => {
@@ -88,8 +59,12 @@ const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
   return bytes;
 };
 
-/** Sends each request through {@link DiscordHttp}, with the path below `baseUrl` that dfx addressed. */
-const hostFetchLayer = (http: DiscordHttpService, baseUrl: string, tokenKind: TokenKind): Layer.Layer<never> => {
+/** Sends each request through the host's {@link DiscordService.Service.fetch}, with the path below `baseUrl` that dfx addressed. */
+const hostFetchLayer = (
+  send: NonNullable<DiscordService.Service['fetch']>,
+  baseUrl: string,
+  tokenKind: TokenKind,
+): Layer.Layer<never> => {
   const hostFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     if (!request.url.startsWith(baseUrl)) {
@@ -104,14 +79,12 @@ const hostFetchLayer = (http: DiscordHttpService, baseUrl: string, tokenKind: To
     }
     const body = request.body === null ? undefined : toBase64(new Uint8Array(await request.arrayBuffer()));
     const response = await EffectEx.runPromise(
-      http
-        .fetch({
-          method: request.method,
-          path: request.url.slice(baseUrl.length),
-          headers,
-          ...(body === undefined ? {} : { body }),
-        })
-        .pipe(Effect.flatMap((value) => Schema.decodeUnknownEffect(HttpResponse)(value))),
+      send({
+        method: request.method,
+        path: request.url.slice(baseUrl.length),
+        headers,
+        ...(body === undefined ? {} : { body }),
+      }).pipe(Effect.flatMap((value) => Schema.decodeUnknownEffect(DiscordService.HttpResponse)(value))),
     );
     // A null-body status (204, 304) refuses a body, even an empty one.
     const nullBody = response.status === 204 || response.status === 304;
@@ -149,9 +122,11 @@ const makeRestLayer = (token: string, tokenKind: TokenKind): Layer.Layer<Discord
   Layer.unwrap(
     Effect.gen(function* () {
       const endpoint = yield* DiscordEndpoint;
-      const http = yield* Effect.serviceOption(DiscordHttp);
-      const fetchLayer = Option.isSome(http)
-        ? hostFetchLayer(http.value, endpoint.baseUrl, tokenKind)
+      // A host that holds the network path to Discord serves `fetch` on its `DiscordService`.
+      const discord = yield* Effect.serviceOption(DiscordService.DiscordService);
+      const send = Option.flatMap(discord, (service) => Option.fromNullishOr(service.fetch));
+      const fetchLayer = Option.isSome(send)
+        ? hostFetchLayer(send.value, endpoint.baseUrl, tokenKind)
         : endpoint.via === 'direct'
           ? directFetchLayer(tokenKind)
           : makeEdgeProxyHttpClientLayer(tokenKind === 'Bearer' ? { tokenKind } : undefined);

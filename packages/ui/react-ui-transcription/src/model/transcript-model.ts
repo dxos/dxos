@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { Text } from '@codemirror/state';
+import { type EditorState, Text, type TransactionSpec } from '@codemirror/state';
 import { type EditorView } from '@codemirror/view';
 
 import { Event } from '@dxos/async';
@@ -27,8 +27,11 @@ export interface ChunkDocument {
 /**
  * CodeMirror-backed {@link ChunkDocument}.
  */
+/** The part of an {@link EditorView} a {@link EditorChunkDocument} uses. */
+export type ChunkDocumentView = { readonly state: EditorState; dispatch(spec: TransactionSpec): void };
+
 export class EditorChunkDocument implements ChunkDocument {
-  constructor(private readonly _view: EditorView) {}
+  constructor(private readonly _view: ChunkDocumentView) {}
 
   /** The document must always have at least one line. */
   lineCount(): number {
@@ -42,11 +45,8 @@ export class EditorChunkDocument implements ChunkDocument {
     const posFrom = this._view.state.doc.line(from).from;
     const posTo = remove === 0 ? posFrom : this._view.state.doc.line(Math.min(numLines, from + remove)).from;
 
-    // Don't remove the last line.
-    let text = insert.join('\n');
-    if (posTo === this._view.state.doc.length) {
-      text += '\n';
-    }
+    // The removed range ends at the start of the line after it, so each inserted line ends with its own newline.
+    const text = insert.map((line) => `${line}\n`).join('');
 
     this._view.dispatch({
       changes: { from: posFrom, to: posTo, insert: text },
@@ -112,11 +112,16 @@ export class TranscriptModel<T extends Chunk> {
   }
 
   get doc() {
-    return Text.of([...this._chunks.flatMap((chunk, index) => this._renderer(chunk, index)), '']);
+    return Text.of([...this._chunks.flatMap((chunk, index) => this._render(chunk, index)), '']);
   }
 
   get chunks() {
     return this._chunks;
+  }
+
+  /** A chunk's rendering as physical lines, since a renderer may return an element that holds a newline. */
+  private _render(chunk: T, index: number): string[] {
+    return this._renderer(chunk, index).flatMap((line) => line.split('\n'));
   }
 
   /**
@@ -166,37 +171,40 @@ export class TranscriptModel<T extends Chunk> {
   sync(document: ChunkDocument): this {
     log('sync', { changes: this._changes });
 
+    // Line counts as the document stands after each change, since a change can move or resize the lines of the
+    // next; a chunk appended in this batch and not yet written takes no lines.
+    const counts = this._chunkLineCounts;
+    const lineStart = (index: number): number =>
+      this._chunks.slice(0, index).reduce((line, chunk) => line + (counts.get(chunk.id) ?? 0), 1);
+
     // Process each change in order.
     for (const change of this._changes) {
       switch (change.type) {
         case 'append': {
-          // For appends, convert block to lines and add at the end.
-          const lines = this._renderer(change.chunk, change.index);
-          const lastLine = document.lineCount();
-          document.replaceLines(lastLine + 1, 0, lines);
+          // Rendered as it is now, since a later update in this batch may have replaced it.
+          const chunk = this._chunks.find((current) => current.id === change.chunk.id) ?? change.chunk;
+          const lines = this._render(chunk, change.index);
+          document.replaceLines(document.lineCount() + 1, 0, lines);
+          counts.set(chunk.id, lines.length);
           break;
         }
 
         case 'update': {
-          // For updates, find the block's line range and replace with new lines.
-          let lineStart = 1;
-          for (let i = 0; i < change.index; i++) {
-            lineStart += this._chunkLineCounts.get(this._chunks[i].id)!;
+          const previousLineCount = counts.get(change.chunk.id);
+          if (previousLineCount === undefined) {
+            // Appended in this batch, which wrote its latest rendering.
+            break;
           }
-          const previousLineCount = this._chunkLineCounts.get(change.chunk.id)!;
-          const newLines = this._renderer(change.chunk, change.index);
-          document.replaceLines(lineStart, previousLineCount, newLines);
+          const newLines = this._render(change.chunk, change.index);
+          document.replaceLines(lineStart(change.index), previousLineCount, newLines);
+          counts.set(change.chunk.id, newLines.length);
           break;
         }
 
         case 'delete': {
-          // For deletes, find the block's line range and remove those lines.
-          let lineStart = 1;
-          for (let i = 0; i < change.index; i++) {
-            lineStart += this._chunkLineCounts.get(this._chunks[i].id)!;
-          }
-          const previousLineCount = this._chunkLineCounts.get(change.id)!;
-          document.replaceLines(lineStart, previousLineCount, []);
+          const previousLineCount = counts.get(change.id) ?? 0;
+          document.replaceLines(lineStart(change.index), previousLineCount, []);
+          counts.delete(change.id);
           break;
         }
       }
@@ -208,7 +216,7 @@ export class TranscriptModel<T extends Chunk> {
     // Update all block line counts and line-to-block mapping after processing changes.
     let currentLine = 1;
     for (const [index, chunk] of this._chunks.entries()) {
-      const lineCount = this._renderer(chunk, index).length;
+      const lineCount = this._render(chunk, index).length;
       this._chunkLineCounts.set(chunk.id, lineCount);
       this._lineToChunk.set(currentLine, chunk);
       currentLine += lineCount;
