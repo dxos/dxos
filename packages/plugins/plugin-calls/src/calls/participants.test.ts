@@ -10,7 +10,7 @@ import { IdentitySchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import { CallsService } from '#types';
 
-import { AGENT_NAME, findMemberIdentityKey, toCallUsers } from './participants.ts';
+import { AGENT_NAME, findMemberIdentityKey, fromLiveParticipants, toCallUsers } from './participants.ts';
 import { type UserState } from './types.ts';
 
 const participant = (device: string, overrides: Partial<CallsService.Participant> = {}): CallsService.Participant => ({
@@ -183,5 +183,30 @@ describe('parseParticipantName', () => {
     expect(CallsService.parseParticipantName('Astrid Holm')).toEqual({ identity: 'Astrid Holm' });
     expect(CallsService.parseParticipantName('A/B tester')).toEqual({ identity: 'A/B tester' });
     expect(CallsService.parseParticipantName(`${identity}/`)).toEqual({ identity: `${identity}/` });
+  });
+});
+
+describe('fromLiveParticipants', () => {
+  test("lists the lobby's roster as participants with no media, dropping entries with no device", ({ expect }) => {
+    expect(
+      fromLiveParticipants([
+        { deviceKey: 'bob', name: 'did:halo:bob' },
+        { deviceKey: 'carol' },
+        { name: 'did:halo:x' },
+      ]),
+    ).toEqual([
+      participant('bob', { audio: false }),
+      { identity: '', device: 'carol', hidden: false, audio: false, video: false, screenshare: false },
+    ]);
+  });
+
+  test("RealtimeKit's roster replaces the lobby's tiles", ({ expect }) => {
+    const lobby = toCallUsers({ participants: fromLiveParticipants([{ deviceKey: 'bob' }]), presence: {}, self });
+    expect(lobby.map(({ id, tracks }) => ({ id, video: tracks?.videoEnabled }))).toEqual([
+      { id: 'bob', video: false },
+      { id: 'self-device', video: true },
+    ]);
+    const live = toCallUsers({ participants: [participant('carol', { video: true })], presence: {}, self });
+    expect(live.map(({ id }) => id)).toEqual(['carol', 'self-device']);
   });
 });

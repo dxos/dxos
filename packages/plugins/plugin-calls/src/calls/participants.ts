@@ -3,6 +3,7 @@
 //
 
 import { type RealtimeKitRemoteParticipant, type RealtimeKitSelf } from '@dxos/av';
+import { type LiveMeetingParticipant } from '@dxos/client/calls';
 import { type SpaceMember } from '@dxos/client/echo';
 import { generateName } from '@dxos/display-name';
 import { IdentityDid } from '@dxos/keys';
@@ -28,6 +29,17 @@ export const toParticipant = (
   video: participant.videoEnabled ?? false,
   screenshare: participant.screenShareEnabled ?? false,
 });
+
+/**
+ * The live session roster calls-service read for the lobby, as participants with no media yet: tiles for them show
+ * until RealtimeKit's roster arrives. The session API carries no hidden flag.
+ */
+export const fromLiveParticipants = (live: readonly LiveMeetingParticipant[]): CallsService.Participant[] =>
+  live.flatMap(({ deviceKey, name }) =>
+    deviceKey
+      ? [{ identity: name ?? '', device: deviceKey, hidden: false, audio: false, video: false, screenshare: false }]
+      : [],
+  );
 
 /**
  * A participant that shares no name is named from RealtimeKit's `name`: a guest by the label its identity gave it,

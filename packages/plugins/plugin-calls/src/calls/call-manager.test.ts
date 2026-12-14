@@ -8,13 +8,15 @@ import * as Option from 'effect/Option';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test, vi } from 'vitest';
 
-import { waitForCondition } from '@dxos/async';
+import { Trigger, waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
-import { type JoinCallRoomRequest } from '@dxos/client/calls';
+import { type JoinCallRoomRequest, type LiveMeetingParticipant } from '@dxos/client/calls';
+import { generateName } from '@dxos/display-name';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { IdentityDid, PublicKey } from '@dxos/keys';
 import { type ContentBlock } from '@dxos/types';
+import { arrayToHex } from '@dxos/util';
 
 import { FakeMeeting } from '../testing/fake-meeting.ts';
 import { CallManager, type GlobalState } from './call-manager.ts';
@@ -303,7 +305,7 @@ describe('CallManager', () => {
   test("the lobby count reuses the room's meeting and resolves it again after a minute", async ({ expect }) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      const { manager, found, counted } = await setup({ roomMeeting: 'meeting-room', count: 3 });
+      const { manager, found, counted } = await setup({ roomMeeting: 'meeting-room', roster: liveRoster(3) });
 
       expect(await manager.peek(ROOM_ID)).toBe(3);
       expect(await manager.peek(ROOM_ID)).toBe(3);
@@ -321,12 +323,97 @@ describe('CallManager', () => {
   });
 
   test('a room with no meeting counts nobody and is asked again on the next count', async ({ expect }) => {
-    const { manager, found, counted } = await setup({ count: 3 });
+    const { manager, found, counted } = await setup({ roster: liveRoster(3) });
 
     expect(await manager.peek(ROOM_ID)).toBe(0);
     expect(await manager.peek(ROOM_ID)).toBe(0);
     expect(found).toEqual([ROOM_ID, ROOM_ID]);
     expect(counted).toEqual([]);
+
+    await manager.close();
+  });
+  test("the lobby shows 0 while the roster is read, then the meeting's count", async ({ expect }) => {
+    const listGate = new Trigger();
+    const { manager, registry, counted } = await setup({
+      roomMeeting: 'meeting-room',
+      roster: liveRoster(2),
+      listGate,
+    });
+    const count = () => registry.get(manager.lobbyCountAtom(ROOM_ID));
+
+    expect(count()).toBe(0);
+    const peek = manager.peek(ROOM_ID);
+    await waitForCondition({ condition: () => counted.length === 1, timeout: 1_000 });
+    expect(count()).toBe(0);
+
+    listGate.wake();
+    expect(await peek).toBe(2);
+    expect(count()).toBe(2);
+    expect(registry.get(manager.lobbyCountAtom('echo:/another-room'))).toBe(0);
+
+    await manager.close();
+  });
+
+  test('the lobby shows 0 when calls-service cannot say', async ({ expect }) => {
+    const { manager, registry } = await setup({ roomMeeting: 'meeting-room' });
+
+    expect(await manager.peek(ROOM_ID)).toBeUndefined();
+    expect(registry.get(manager.lobbyCountAtom(ROOM_ID))).toBe(0);
+
+    await manager.close();
+  });
+
+  test("a join shows the lobby's roster until RealtimeKit's replaces it, with no second roster read", async ({
+    expect,
+  }) => {
+    const remoteDid = IdentityDid.random();
+    const connectGate = new Trigger();
+    const { manager, joins, registry, counted } = await setup({
+      roomMeeting: 'meeting-room',
+      roster: [
+        { deviceKey: REMOTE_DEVICE, name: remoteDid },
+        { deviceKey: 'dxos-agent-meeting-1', name: 'did:halo:agent' },
+        // This device's earlier session, which the session has not yet closed.
+        { deviceKey: SELF_DEVICE, name: 'did:halo:self' },
+      ],
+      connectGate,
+    });
+    const users = () => registry.get(manager.usersAtom);
+
+    expect(await manager.peek(ROOM_ID)).toBe(3);
+    manager.setRoomId(ROOM_ID);
+    const joined = manager.join();
+
+    // Named from the DID before any presence is shared, with no media yet; the agent is Kai; self once, last.
+    await waitForCondition({ condition: () => users().length === 3, timeout: 3_000 });
+    expect(users()).toEqual([
+      expect.objectContaining({
+        id: REMOTE_DEVICE,
+        name: generateName(arrayToHex(IdentityDid.decode(remoteDid).buffer)),
+        did: remoteDid,
+        tracks: { audioEnabled: false, videoEnabled: false, screenshareEnabled: false },
+      }),
+      expect.objectContaining({ id: 'dxos-agent-meeting-1', name: 'Kai' }),
+      expect.objectContaining({ id: SELF_DEVICE, name: 'Tester' }),
+    ]);
+
+    connectGate.wake();
+    await joined;
+    // Connected: RealtimeKit's roster, empty here, is the truth.
+    expect(users().map(({ id }) => id)).toEqual([SELF_DEVICE]);
+    // The device joined the room's meeting, the one the lobby counted.
+    expect(joins.at(-1)?.meetingId).toBe('meeting-room');
+    meetingOf(joins[joins.length - 1]).setRemoteParticipants([
+      { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: remoteDid, videoEnabled: true },
+    ]);
+    expect(users().map(({ id }) => id)).toEqual([REMOTE_DEVICE, SELF_DEVICE]);
+    expect(users()[0].tracks?.videoEnabled).toBe(true);
+
+    // The roster is read once, for the lobby; once connected it is dropped, and a count read then is not kept.
+    expect(counted).toEqual(['meeting-room']);
+    expect(registry.get(manager.lobbyCountAtom(ROOM_ID))).toBe(0);
+    await manager.peek(ROOM_ID);
+    expect(registry.get(manager.lobbyCountAtom(ROOM_ID))).toBe(0);
 
     await manager.close();
   });
@@ -376,6 +463,9 @@ const identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'> = 
   getDevicesSnapshot: () => [{ key: SELF_DEVICE, current: true }],
 };
 
+const liveRoster = (count: number): LiveMeetingParticipant[] =>
+  Array.from({ length: count }, (_, index) => ({ deviceKey: `device-${index}`, name: IdentityDid.random() }));
+
 type Join = { options: JoinCallRoomRequest; meetingId: string; meeting?: FakeMeeting };
 
 /** True while the join's meeting is the one the device is in. */
@@ -393,10 +483,15 @@ type SetupOptions = {
   unreachable?: string;
   /** A meeting calls-service grants but the SDK cannot connect to. */
   failConnect?: string;
-  count?: number;
+  /** Who calls-service lists in the room's meeting; undefined when it cannot say. */
+  roster?: LiveMeetingParticipant[];
+  /** Holds each roster read until it is opened. */
+  listGate?: Trigger;
+  /** Holds the SDK's connect until it is opened, so a test sees the call before RealtimeKit's roster arrives. */
+  connectGate?: Trigger;
 };
 
-const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOptions = {}) => {
+const setup = async ({ roomMeeting, unreachable, failConnect, roster, listGate, connectGate }: SetupOptions = {}) => {
   // What calls-service answers for the room's meeting; a test changes it to stand in for a racer's late listing.
   const room = { meeting: roomMeeting };
   const registry = AtomRegistry.make();
@@ -406,6 +501,7 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
   const counted: string[] = [];
   const session = new RealtimeKitSessionImpl(async (authToken) => {
     const join = joins[Number(authToken)];
+    await connectGate?.wait();
     if (join.meetingId === failConnect) {
       throw new Error('the SDK could not connect');
     }
@@ -431,9 +527,10 @@ const setup = async ({ roomMeeting, unreachable, failConnect, count }: SetupOpti
       found.push(roomId);
       return room.meeting ?? joins.at(-1)?.meetingId;
     },
-    countMeetingParticipants: async (meetingId) => {
+    listMeetingParticipants: async (meetingId) => {
       counted.push(meetingId);
-      return count;
+      await listGate?.wait();
+      return roster;
     },
   });
   await manager.open();

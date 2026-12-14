@@ -29,17 +29,14 @@ import { ResponsivePanel } from '../ResponsiveGrid/index.ts';
 const PEEK_INTERVAL = 15_000;
 
 /**
- * The room's live participant count while `enabled`: counted while the page is visible and at once when it becomes
- * visible again, one count at a time, and a count that resolves after the room changed is dropped.
+ * Counts the room's meeting while `enabled`: while the page is visible and at once when it becomes visible again, one
+ * count at a time. The count shows through `CallManager.lobbyCountAtom`, 0 until the first one resolves.
  */
-const useRoomParticipantCount = (call: CallManager, roomId: string, enabled: boolean): number | undefined => {
-  const [count, setCount] = useState<number>();
+const usePeekRoom = (call: CallManager, roomId: string, enabled: boolean): void => {
   useEffect(() => {
-    setCount(undefined);
     if (!enabled) {
       return;
     }
-    let current = true;
     let counting = false;
     const peek = () => {
       if (counting || document.hidden) {
@@ -48,7 +45,6 @@ const useRoomParticipantCount = (call: CallManager, roomId: string, enabled: boo
       counting = true;
       void call
         .peek(roomId)
-        .then((value) => current && setCount(value))
         .catch((error) => log.catch(error))
         .finally(() => {
           counting = false;
@@ -58,12 +54,10 @@ const useRoomParticipantCount = (call: CallManager, roomId: string, enabled: boo
     const interval = setInterval(peek, PEEK_INTERVAL);
     document.addEventListener('visibilitychange', peek);
     return () => {
-      current = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', peek);
     };
   }, [call, roomId, enabled]);
-  return count;
 };
 
 //
@@ -146,7 +140,8 @@ type LobbyToolbarProps = Util.ThemedClassName<
 const LobbyToolbar = ({ roomId, participants, ...props }: LobbyToolbarProps) => {
   const call = Hooks.useCapability(CallsCapabilities.Manager);
   // A known count (a simulated call has no meeting to ask) needs no polling.
-  const count = useRoomParticipantCount(call, roomId, participants === undefined);
+  usePeekRoom(call, roomId, participants === undefined);
+  const count = useAtomValue(call.lobbyCountAtom(roomId));
 
   return (
     <Layout.Flex justify='center' classNames='absolute bottom-0 left-0 right-0'>

@@ -179,9 +179,29 @@ describe('CallsServiceClient', () => {
     expect(requests).toHaveLength(2);
   });
 
+  test("lists who is in a meeting now by device and RealtimeKit's name", async ({ expect }) => {
+    const { client, requests } = fakeEdge({
+      'GET /meetings/meeting-1/active-session': { id: 'session-1' },
+      'GET /sessions/session-1/participants?page_no=1&per_page=100': {
+        participants: [
+          { custom_participant_id: 'a', display_name: 'did:halo:a', left_at: null },
+          { custom_participant_id: 'b', display_name: 'did:halo:b', left_at: '2026-12-10T10:00:00Z' },
+          { custom_participant_id: 'dxos-agent-transcription' },
+        ],
+      },
+    });
+
+    expect(await client.listMeetingParticipants(ctx, 'meeting-1')).toEqual([
+      { deviceKey: 'a', name: 'did:halo:a' },
+      { deviceKey: 'dxos-agent-transcription' },
+    ]);
+    expect(requests).toHaveLength(2);
+  });
+
   test('a meeting with no session has nobody in it', async ({ expect }) => {
     const { client } = fakeEdge({ 'GET /meetings/meeting-1/active-session': null });
     expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBe(0);
+    expect(await client.listMeetingParticipants(ctx, 'meeting-1')).toEqual([]);
   });
 
   test('a refused session read leaves the count unknown rather than zero', async ({ expect }) => {

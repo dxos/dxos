@@ -38,6 +38,14 @@ export type MeetingListenerRequest = {
   meeting: string;
 };
 
+/** One participant in a meeting's live session, as RealtimeKit's session REST API lists it. */
+export type LiveMeetingParticipant = {
+  /** `custom_participant_id`: the joining device's key, or an agent's reserved id. */
+  deviceKey?: string;
+  /** RealtimeKit's `display_name`: the identity DID calls-service set, or `<identityDid>/<label>` for a guest. */
+  name?: string;
+};
+
 export type StartMeetingListenerResponse = {
   /** The listener process on EDGE: the same one for every device until a stop. */
   pid: string;
@@ -61,7 +69,13 @@ const Participant = Schema.Struct({ id: Schema.String, custom_participant_id: Sc
 const Token = Schema.Struct({ token: Schema.String });
 const ActiveSession = Schema.Struct({ id: Schema.String });
 const SessionParticipants = Schema.Struct({
-  participants: Schema.Array(Schema.Struct({ left_at: Schema.optional(Schema.NullOr(Schema.String)) })),
+  participants: Schema.Array(
+    Schema.Struct({
+      custom_participant_id: Schema.optional(Schema.NullOr(Schema.String)),
+      display_name: Schema.optional(Schema.NullOr(Schema.String)),
+      left_at: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
 });
 
 const listenerPath = (meetingId: string) => `/meetings/${encodeURIComponent(meetingId)}/listener`;
@@ -137,10 +151,10 @@ export class CallsServiceClient {
   }
 
   /**
-   * How many are in the meeting now, the agent included; undefined when calls-service cannot say, because it does not
-   * proxy session reads or RealtimeKit refused one.
+   * Who is in the meeting now, the agent included; undefined when calls-service cannot say, because it does not proxy
+   * session reads or RealtimeKit refused one. The session API carries no media state and no hidden flag.
    */
-  async countMeetingParticipants(ctx: Context, meetingId: string): Promise<number | undefined> {
+  async listMeetingParticipants(ctx: Context, meetingId: string): Promise<LiveMeetingParticipant[] | undefined> {
     let session: { id: string } | null;
     try {
       session = await this.#call(
@@ -159,9 +173,9 @@ export class CallsServiceClient {
     }
     // calls-service answers null for a meeting nobody is in.
     if (!session) {
-      return 0;
+      return [];
     }
-    let count = 0;
+    const live: LiveMeetingParticipant[] = [];
     for (let page = 1; page <= MAX_PARTICIPANT_PAGES; page++) {
       const query = new URLSearchParams({ page_no: String(page), per_page: String(PARTICIPANTS_PAGE_SIZE) });
       const { participants } = await this.#call(
@@ -171,12 +185,24 @@ export class CallsServiceClient {
         `/sessions/${encodeURIComponent(session.id)}/participants?${query}`,
       );
       // A session lists everyone who joined it; only those who have not left are in the call.
-      count += participants.filter((participant) => participant.left_at == null).length;
+      for (const participant of participants) {
+        if (participant.left_at == null) {
+          live.push({
+            ...(participant.custom_participant_id != null && { deviceKey: participant.custom_participant_id }),
+            ...(participant.display_name != null && { name: participant.display_name }),
+          });
+        }
+      }
       if (participants.length < PARTICIPANTS_PAGE_SIZE) {
         break;
       }
     }
-    return count;
+    return live;
+  }
+
+  /** How many are in the meeting now, the agent included; undefined when calls-service cannot say. */
+  async countMeetingParticipants(ctx: Context, meetingId: string): Promise<number | undefined> {
+    return (await this.listMeetingParticipants(ctx, meetingId))?.length;
   }
 
   /** The active meetings titled exactly `title`, oldest first; RealtimeKit's search also matches longer titles. */
