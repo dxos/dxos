@@ -1,5 +1,5 @@
 ---
-id: org.dxos.plugin.compute-samples
+id: org.dxos.plugin.computeSamples
 name: ComputeSamplesPlugin
 version: 0.1.0
 ---
@@ -69,11 +69,11 @@ decision D-1: The sample processes EDGE hosted as built-ins move to a small dev 
 ```
 
 ```mdl
-decision D-2: The plugin's key is `org.dxos.plugin.compute-samples`, it carries the `labs` tier, and the processes keep their keys from the compute stories. Fills in [D-1].
+decision D-2: The plugin's key is `org.dxos.plugin.computeSamples`, it carries the `labs` tier, and the processes keep their keys from the compute stories. Fills in [D-1].
   date: 2026-12-14
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1.1]
-  why: The stories spawn by key, so keeping the keys leaves them and any stored process unchanged.
+  why: A DXN allows no hyphen, so a multi-word key is camel case (`codeGraph`); the stories spawn by key, so keeping the process keys leaves them and any stored process unchanged.
   rejected: Renaming the keys under the plugin's namespace, which would orphan processes already stored on EDGE.
 ```
