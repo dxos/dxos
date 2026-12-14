@@ -4171,7 +4171,7 @@ feat F-23: Composer demo videos
 
   req F-23.1:
     when: a reader looks at a demo card
-    then: it shows the video's poster frame with a play button and the video's length, then its topic, title, a
+    then: it shows the video's poster frame with a play button and the video's length, then its title and a
           one- or two-sentence summary
 
   req F-23.2:
@@ -7567,6 +7567,14 @@ decision D-395: The Agents section on /plugins shows six demos in this order: Ro
   by: user:wittjosiah
   affects: [F-23]
   why: A demo already shown under two plugins adds nothing a third time, and six fill the grid evenly.
+```
+
+```mdl
+decision D-396: A demo carries no topic: its card and its dialog show only its title above the summary. Amends [F-23.1].
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-23.1]
+  why: The topics were hand-picked labels that matched neither the plugin sections on `/plugins` nor each other, so "Plan a project" opened as AGENTS from the Projects section.
 ```
 
 ## Appendix: Extension Definitions

@@ -3,16 +3,14 @@ import { type DemoVideo, duration, manifestUrl, pageUrl, posterUrl, videoUrl } f
 
 interface Props {
   video: DemoVideo;
-  topic?: boolean;
 }
 
-const { video, topic = true } = Astro.props;
+const { video } = Astro.props;
 
 // Read by VideoDialog's script when the poster is clicked.
 const data = JSON.stringify({
   title: video.title,
   summary: video.summary,
-  topic: video.topic,
   video: videoUrl(video),
   poster: posterUrl(video),
   page: pageUrl(video),
@@ -31,7 +29,6 @@ const data = JSON.stringify({
     <span class="length">{duration(video.seconds)}</span>
   </button>
   <div class="details">
-    {topic && <div class="all-caps is-blue eyebrow">{video.topic}</div>}
     <h3 class="heading-style-h5 title">{video.title}</h3>
     <p class="text-style-muted summary">{video.summary}</p>
   </div>
@@ -114,9 +111,6 @@ const data = JSON.stringify({
     gap: 0.5rem;
     padding: 1.5rem;
     flex: 1;
-  }
-  .eyebrow {
-    font-size: 0.875rem;
   }
   .title {
     margin: 0;

@@ -11,8 +11,6 @@
 
 export const DX_PUB = 'https://dx.pub/demo/';
 
-export type Topic = 'Agents' | 'Meetings' | 'Automation' | 'Collaboration' | 'Editors';
-
 export type DemoVideo = {
   /** The bundle: `https://dx.pub/demo/<slug>/`. */
   slug: string;
@@ -21,7 +19,6 @@ export type DemoVideo = {
   title: string;
   summary: string;
   seconds: number;
-  topic: Topic;
   /** Ids of the plugins in `docs/src/content/plugins` it shows, in order; one that names no listed plugin is not on `/plugins`. */
   plugins: readonly string[];
   featured?: boolean;
@@ -46,7 +43,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Sort an inbox by priority, file each request as a task, then hand the most urgent one to an agent that drafts the reply and asks before it sends.',
     seconds: 53,
-    topic: 'Agents',
     plugins: ['inbox'],
     featured: true,
   },
@@ -57,7 +53,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Create a meeting from a calendar event, join a four-person call with a live transcript, follow a colleague to the whiteboard he is sketching on, and write the action items.',
     seconds: 91,
-    topic: 'Collaboration',
     plugins: ['meetings'],
     featured: true,
   },
@@ -67,7 +62,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     title: 'Draw a diagram',
     summary: 'Draw and label shapes, connect them, then open a frame and draw a detail scene inside it.',
     seconds: 60,
-    topic: 'Editors',
     plugins: ['canvas'],
     featured: true,
   },
@@ -78,7 +72,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Create a project, brief its agent, break the work into tasks and assign them, then hand a task to a coding session and select more for the agent.',
     seconds: 66,
-    topic: 'Agents',
     plugins: ['projects'],
     featured: true,
   },
@@ -89,7 +82,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Ask the Inbox for a routine and the agent writes a pipeline that files a task for every email with a question. Inspect each stage, switch it on, then add stages one at a time.',
     seconds: 283,
-    topic: 'Automation',
     plugins: ['agents'],
   },
   {
@@ -99,7 +91,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       "Sixty days of a Discord community, crawled into facts. Asked what is interesting, the assistant queries the space's memory in SPARQL beside the chat and makes sheets, a deck and a summary.",
     seconds: 198,
-    topic: 'Agents',
     plugins: ['agents'],
   },
   {
@@ -109,7 +100,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'With a $2 budget, the assistant plans a weekend in Victoria, BC from services it was never written against. It finds a Google Maps scraper through the service broker, and each paid call shows its cost.',
     seconds: 142,
-    topic: 'Agents',
     plugins: ['agents'],
     featured: true,
   },
@@ -120,7 +110,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Start with a pipeline that matches senders to people and companies, then ask for facts, then triage. Each message shows the stages it went through.',
     seconds: 60,
-    topic: 'Automation',
     plugins: ['agents'],
   },
   {
@@ -130,7 +119,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       "Index a year of the DXOS Discord on EDGE, query the facts it puts in the space's memory, and have the agent report what they say.",
     seconds: 89,
-    topic: 'Automation',
     plugins: ['agents'],
   },
   {
@@ -140,7 +128,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Mention Kai in a Discord channel and it plans a team offsite in the thread, turns the plan into a project of tasks, and links it. The project opens in Composer with every task.',
     seconds: 120,
-    topic: 'Agents',
     plugins: ['agents', 'projects'],
     featured: true,
   },
@@ -151,7 +138,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       "Alice and Bob see each other's named carets in a document and pointers on a canvas. The pointer stays on its shape when Bob zooms in.",
     seconds: 39,
-    topic: 'Collaboration',
     plugins: ['markdown', 'canvas'],
   },
 
@@ -169,7 +155,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Bob follows Alice: his deck opens what she opens and scrolls with her. Then it shows each way a follow ends.',
     seconds: 80,
-    topic: 'Collaboration',
     plugins: ['markdown'],
   },
   {
@@ -178,7 +163,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     title: 'Jump to a peer',
     summary: "From Bob's avatar, Alice jumps to his selection far down a document, then to the agenda he moved to.",
     seconds: 25,
-    topic: 'Collaboration',
     plugins: ['markdown'],
   },
 
@@ -190,7 +174,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Make a board over a space’s tasks, take its columns from their status, then drag work from stage to stage.',
     seconds: 26,
-    topic: 'Editors',
     plugins: ['kanban'],
   },
   {
@@ -200,7 +183,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Make a presentation slide by slide, each in its own layout: a cover, a fact, two columns and a quote. Then present it.',
     seconds: 55,
-    topic: 'Editors',
     plugins: ['presenter'],
   },
   {
@@ -209,7 +191,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     title: 'Build a deck from your objects',
     summary: 'Make a presentation whose slides embed a drawing and a board from the space, live, then present it.',
     seconds: 38,
-    topic: 'Editors',
     plugins: ['presenter'],
   },
   {
@@ -218,7 +199,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     title: 'Build a table',
     summary: 'Create a table, add a typed number column, enter a few rows and sort them by that column.',
     seconds: 30,
-    topic: 'Editors',
     plugins: ['tables'],
   },
   {
@@ -228,7 +208,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Drag organizations between sales stages on a board, then open the same organizations as a table with their new stages.',
     seconds: 14,
-    topic: 'Editors',
     plugins: ['kanban', 'tables'],
   },
   {
@@ -238,7 +217,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Enter costs in a sheet, total them, work out what remains of the budget, and chart them. Then change one cost and watch the change run through every formula and the chart.',
     seconds: 55,
-    topic: 'Editors',
     plugins: ['sheets'],
   },
   {
@@ -248,7 +226,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       "Asked in the sales inbox's chat, the agent builds a pipeline that counts each sender's email into a sheet, and the sheet fills as new mail arrives.",
     seconds: 83,
-    topic: 'Automation',
     plugins: ['inbox', 'sheets'],
   },
   {
@@ -258,7 +235,6 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Write a script, give it a name, and call it from sheet cells like any built-in function. Change the currency in the header and every converted cell follows.',
     seconds: 53,
-    topic: 'Editors',
     plugins: ['sheets'],
   },
 ];

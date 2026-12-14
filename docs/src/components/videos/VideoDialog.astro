@@ -6,7 +6,6 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
 <dialog id="video-dialog" class="video-dialog" aria-labelledby="video-dialog-title">
   <header class="header">
     <div class="heading">
-      <div class="all-caps is-blue eyebrow" data-field="eyebrow"></div>
       <h2 id="video-dialog-title" class="heading-style-h5 title" data-field="title"></h2>
     </div>
     <a
@@ -36,7 +35,6 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
   type Opened = {
     title: string;
     summary: string;
-    topic: string;
     video: string;
     poster: string;
     page: string;
@@ -93,7 +91,6 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
 
   const open = async (demo: Opened) => {
     const token = ++opened;
-    field('eyebrow').textContent = demo.topic;
     field('title').textContent = demo.title;
     field('summary').textContent = demo.summary;
     field<HTMLAnchorElement>('page').href = demo.page;
@@ -177,9 +174,6 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
   .heading {
     flex: 1;
     min-width: 0;
-  }
-  .eyebrow {
-    font-size: 0.875rem;
   }
   .title {
     margin: 0;

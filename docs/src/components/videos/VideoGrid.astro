@@ -4,15 +4,13 @@ import { type DemoVideo } from '../../videos/catalog.ts';
 
 interface Props {
   videos: readonly DemoVideo[];
-  /** Show each card's topic over its title; off where a section heading already says what the demos show. */
-  topic?: boolean;
 }
 
-const { videos, topic = true } = Astro.props;
+const { videos } = Astro.props;
 ---
 
 <div class="video-grid">
-  {videos.map((video) => <VideoCard video={video} topic={topic} />)}
+  {videos.map((video) => <VideoCard video={video} />)}
 </div>
 
 <style>
