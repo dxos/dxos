@@ -9,10 +9,12 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 import { Trigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Obj } from '@dxos/echo';
+import * as Script from '@dxos/compute/Script';
+import { Obj, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 
 import { ComputeGraphRegistry, defaultPlugins } from './compute-graph-registry.ts';
+import { type FunctionsRuntimeProvider } from './compute-graph-registry.ts';
 import { TestBuilder, createMockedComputeRuntimeProvider } from './testing/index.ts';
 
 const AddDefinition = Operation.make({
@@ -165,5 +167,72 @@ describe('ComputeGraphRegistry', () => {
     node.setValue({ row: 0, col: 0 }, '=ADD(2, 3)');
     const result = await valueSettled.wait();
     expect(result).to.equal(5);
+  });
+
+  test('calls a script by its name with no deploy, nested in another call', async () => {
+    // Stands in for the app's invoker: a script operation over the named Script, given the call's arguments as is.
+    const invocations: { script?: string; input: unknown }[] = [];
+    const computeRuntime: FunctionsRuntimeProvider = {
+      getRuntime: () => ({
+        runPromise: (effect) =>
+          Effect.runPromise(
+            effect.pipe(
+              Effect.provideService(Operation.Service, {
+                invoke: (op: Operation.Definition.Any, input: unknown) => {
+                  const source = Operation.isScript(op) ? op.source : undefined;
+                  invocations.push({
+                    script: source?._tag === 'object' ? source.script.uri.toString() : undefined,
+                    input,
+                  });
+                  const [a, b] = input as number[];
+                  return Effect.succeed(a + b);
+                },
+              } as unknown as Operation.OperationService),
+            ),
+          ),
+      }),
+    };
+    const testBuilder = new TestBuilder({ types: [Operation.PersistentOperation, Script.Script], computeRuntime });
+    await testBuilder.open();
+    onTestFinished(async () => {
+      await testBuilder.close();
+    });
+
+    const space = await testBuilder.client.spaces.create();
+    const registry = new ComputeGraphRegistry({ plugins: defaultPlugins, computeRuntime });
+    await registry.open();
+    onTestFinished(async () => {
+      await registry.close();
+    });
+
+    const graph = registry.createGraph(space);
+    await graph.open();
+    onTestFinished(async () => {
+      await graph.close();
+    });
+
+    const functionsUpdated = graph.update.waitFor(
+      ({ type }) => type === 'functionsUpdated' && graph.getFunctions({ standard: false, echo: true }).length > 0,
+    );
+    const script = space.db.add(Script.make({ name: 'Add', binding: 'PLUS' }));
+    await functionsUpdated;
+    expect(graph.getFunctions({ standard: false, echo: true }).map(({ name }) => name)).toEqual(['PLUS']);
+
+    const node = await graph.getOrCreateNode('sheet').open();
+    onTestFinished(async () => {
+      await node.close();
+    });
+    const valueSettled = new Trigger<number>();
+    node.update.on(() => {
+      // The cell reads 0 while the call is pending.
+      const value = node.getValue({ row: 0, col: 0 });
+      if (typeof value === 'number' && value !== 0) {
+        valueSettled.wake(value);
+      }
+    });
+
+    node.setValue({ row: 0, col: 0 }, '=ROUND(PLUS(2, 3) * 2, 0)');
+    expect(await valueSettled.wait()).to.equal(10);
+    expect(invocations).toEqual([{ script: Ref.make(script).uri.toString(), input: [2, 3] }]);
   });
 });
