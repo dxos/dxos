@@ -596,7 +596,7 @@ test QA-7: Call a script from a sheet by its name
   desc: The custom-function demo — name a script from the Forex template FX, with no deploy, convert a column of dollar costs with it, taking both currencies from the header row, then change the target currency and watch the column reconvert.
   actors: human
   covers: [F-2.5]
-  status: unverified
+  status: passing            # 2026-12-14, recorded by autocue/custom-function.mjs
   given:
     - an identity exists, on a fresh profile
     - space: the default space is open on its Home
