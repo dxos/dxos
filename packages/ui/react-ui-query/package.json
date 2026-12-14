@@ -47,6 +47,7 @@
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/ui": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
+    "@lezer/common": "catalog:",
     "@lezer/highlight": "catalog:",
     "json5": "catalog:"
   },
@@ -56,7 +57,6 @@
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
-    "@lezer/common": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

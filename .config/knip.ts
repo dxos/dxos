@@ -299,10 +299,22 @@ const typeOnlyDependencies = (dir: string, names: string[]): string[] => {
     .map((file) => readFileSync(file, 'utf8'));
   return names.filter((name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const typeOnly = new RegExp(`import type [^;]*? from '${escaped}(?:/[^']*)?'`);
-    const value = new RegExp(`import (?!type )[^;]*? from '${escaped}(?:/[^']*)?'`);
-    return sources.some((source) => typeOnly.test(source)) && !sources.some((source) => value.test(source));
+    const clauses = sources.flatMap((source) =>
+      [...source.matchAll(new RegExp(`import ([^;]*?) from '${escaped}(?:/[^']*)?'`, 'g'))].map(([, clause]) => clause),
+    );
+    return clauses.length > 0 && clauses.every(isTypeOnlyClause);
   });
+};
+
+/** `type X`, `type { X }`, or `{ type X, type Y }`: an import that names only types, in either form. */
+const isTypeOnlyClause = (clause: string): boolean => {
+  const trimmed = clause.trim();
+  if (trimmed.startsWith('type ')) {
+    return true;
+  }
+  const named = /^\{([^}]*)\}$/.exec(trimmed);
+  const specifiers = named?.[1].split(',').map((specifier) => specifier.trim()).filter(Boolean) ?? [];
+  return specifiers.length > 0 && specifiers.every((specifier) => specifier.startsWith('type '));
 };
 
 /**
@@ -424,6 +436,10 @@ const TESTING_ENTRY_ONLY: Record<string, string[]> = {
   // `src/testing/decorators/withRegistry.tsx` builds the storybook atom registry with
   // `AtomEx.makeRegistry` and provides it through `@effect/atom-react`'s context.
   'packages/ui/react-ui': ['@dxos/effect', '@effect/atom-react'],
+  // `src/testing/preview.tsx` fills its preview cards with `random` text.
+  'packages/ui/react-ui-editor': ['@dxos/random'],
+  // `src/testing/sample-graph.ts` builds `createSampleGraph` from `random` data.
+  'packages/ui/react-ui-explorer': ['@dxos/random'],
 };
 
 /**

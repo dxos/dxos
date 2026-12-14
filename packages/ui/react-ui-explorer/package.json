@@ -42,12 +42,12 @@
     "src"
   ],
   "dependencies": {
+    "@dxos/random": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/scene": "workspace:*",
     "@dxos/ui-types": "workspace:*"
   },
   "devDependencies": {
-    "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",

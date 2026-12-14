@@ -47,6 +47,7 @@
     "src"
   ],
   "dependencies": {
+    "@codemirror/autocomplete": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/async": "workspace:*",
     "@dxos/context": "workspace:*",
@@ -66,7 +67,6 @@
     "@effect/atom-react": "catalog:"
   },
   "devDependencies": {
-    "@codemirror/autocomplete": "catalog:",
     "@dxos/echo-react": "workspace:*",
     "@dxos/lit-ui": "workspace:*",
     "@dxos/random": "workspace:*",

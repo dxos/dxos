@@ -49,6 +49,7 @@
     "@solid-primitives/resize-observer": "^2.0.26",
     "@types/topojson-specification": "catalog:",
     "d3": "catalog:",
+    "geojson": "catalog:",
     "leaflet": "catalog:",
     "topojson-client": "catalog:",
     "versor": "catalog:"
@@ -59,7 +60,6 @@
     "@types/leaflet": "catalog:",
     "@types/topojson-client": "catalog:",
     "JSONStream": "catalog:",
-    "geojson": "catalog:",
     "geojson2h3": "catalog:",
     "solid-js": "catalog:",
     "storybook-solidjs-vite": "catalog:"
