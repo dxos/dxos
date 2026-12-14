@@ -415,6 +415,8 @@ export const make = ({
           }
         });
 
+        // TODO(dmaretskyi): Mark the line that addresses the agent on its own feed message, so devices play the cue and show
+        //  Working as it arrives ("Kai heard you", not "Kai started"), not after the quiet wait and the session's start (D-49).
         /** Accepts an event once: stores it, then appends it. */
         const accept = (event: CallsService.TranscriptEvent) =>
           Effect.gen(function* () {
