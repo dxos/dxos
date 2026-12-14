@@ -177,15 +177,12 @@ describe('AiProtocolClient', () => {
       }).pipe(
         Effect.provide(
           AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
+            Layer.provide(statusFilteringClient),
             Layer.provide(
-              Layer.effect(HttpClient.HttpClient, Effect.map(HttpClient.HttpClient, HttpClient.filterStatusOk)).pipe(
-                Layer.provide(
-                  cannedClient([], () =>
-                    Response.json(
-                      { error: AiProtocol.makeError('rate-limited', 'slow down') },
-                      { status: AiProtocol.errorStatus('rate-limited') },
-                    ),
-                  ),
+              cannedClient([], () =>
+                Response.json(
+                  { error: AiProtocol.makeError('rate-limited', 'slow down') },
+                  { status: AiProtocol.errorStatus('rate-limited') },
                 ),
               ),
             ),
@@ -233,5 +230,11 @@ const modelLayer = (recorded: Recorded[], respond: () => Response) =>
   AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
     Layer.provide(cannedClient(recorded, respond)),
   );
+
+/** Rejects every non-2xx status, as the EDGE HTTP client does for 401, 403 and 429. */
+const statusFilteringClient = Layer.effect(
+  HttpClient.HttpClient,
+  Effect.map(HttpClient.HttpClient, HttpClient.filterStatusOk),
+);
 
 const reasonOf = (error: unknown) => (AiError.isAiError(error) ? error.reason._tag : undefined);
