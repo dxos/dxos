@@ -31,6 +31,7 @@ export const translations = [
         'trace-environment-conversation.label': 'Conversation',
 
         'process-remote.label': 'Runs on EDGE ({{runtime}})',
+        'process-edge.label': 'Runs on EDGE',
         'process-traced.label': 'Known from the trace; not running in this client',
         'process-lost.label': 'Lost: no end was recorded',
       },

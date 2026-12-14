@@ -161,6 +161,22 @@ describe('RemoteProcessManager control verbs', () => {
     expect(tree.map((info) => info.key)).toEqual([TEST_KEY]);
   });
 
+  test('the monitor tree says each process runs on EDGE in its space', async ({ expect }) => {
+    // A reader of the aggregate tree cannot otherwise tell this half from the local one.
+    const tree = await runWithMonitor(
+      Effect.gen(function* () {
+        const manager = yield* remoteManager;
+        yield* manager.startup();
+        const remote = yield* RemoteProcessManager.Service;
+        return yield* remote.processTree;
+      }),
+      makeFakeHost({ existing: true }),
+    );
+    expect(tree.map((info) => Annotation.getDictionary(info.params.annotations, Process.LocationAnnotation))).toEqual([
+      Option.some({ kind: 'edge', space: TEST_SPACE }),
+    ]);
+  });
+
   test('terminate drops the process from the monitor tree', async ({ expect }) => {
     const host = makeFakeHost();
     const tree = await runWithMonitor(
