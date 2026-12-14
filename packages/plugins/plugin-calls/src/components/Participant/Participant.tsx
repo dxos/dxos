@@ -53,7 +53,11 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       }),
     [statusProviders, user.id],
   );
-  const status = useAtomValue(statusAtom);
+  const reported = useAtomValue(statusAtom);
+  // An agent this device expects to join or leave says so, whatever its contributor reports.
+  const status: CallsCapabilities.ParticipantStatusValue | undefined = user.transition
+    ? { id: `agent-${user.transition}`, label: [`agent-${user.transition}.label`, { ns: CallsNamespace.key }] }
+    : reported;
   // The call verified the participant's DID, a hash of its identity key; presence knows it by the key itself.
   const members = useMembers(spaceId);
   const identityKey = user.identityKey ?? (user.did ? findMemberIdentityKey(members, user.did) : undefined);

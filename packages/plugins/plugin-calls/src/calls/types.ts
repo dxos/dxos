@@ -16,6 +16,16 @@ export const Tracks = Schema.Struct({
 });
 export type Tracks = Schema.Schema.Type<typeof Tracks>;
 
+/**
+ * The meeting's agent this device expects to join or leave the call: its listener was started or stopped here, and
+ * RealtimeKit's roster has not caught up yet.
+ */
+export const AgentTransition = Schema.Literals(['joining', 'leaving']);
+export type AgentTransition = Schema.Schema.Type<typeof AgentTransition>;
+
+/** An expectation `CallManager.expectAgent` set; `cancel` clears it unless a later one replaced it. */
+export type AgentExpectation = { readonly cancel: () => void };
+
 /** One tile of the call grid. */
 export const UserState = Schema.Struct({
   /** The participant's device (`customParticipantId`). */
@@ -28,6 +38,8 @@ export const UserState = Schema.Struct({
   raisedHand: Schema.optional(Schema.Boolean),
   speaking: Schema.optional(Schema.Boolean),
   tracks: Schema.optional(Tracks),
+  /** The agent's tile while this device expects it to join or leave (see `CallManager.expectAgent`). */
+  transition: Schema.optional(AgentTransition),
 });
 export type UserState = Schema.Schema.Type<typeof UserState>;
 

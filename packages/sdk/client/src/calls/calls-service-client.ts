@@ -74,9 +74,26 @@ const SessionParticipants = Schema.Struct({
       custom_participant_id: Schema.optional(Schema.NullOr(Schema.String)),
       display_name: Schema.optional(Schema.NullOr(Schema.String)),
       left_at: Schema.optional(Schema.NullOr(Schema.String)),
+      peer_events: Schema.optional(Schema.Array(Schema.Struct({ peer_id: Schema.String, event_name: Schema.String }))),
     }),
   ),
 });
+type SessionParticipant = (typeof SessionParticipants.Type)['participants'][number];
+
+/**
+ * Whether a session participant is in the call now: one of its connections joined and has not left. Its `left_at` is
+ * not enough: when a connection replaces another before the old one leaves (the agent reconnecting), the row takes the
+ * old connection's leave time while the new one is still in the call.
+ */
+const isLive = ({ left_at, peer_events }: SessionParticipant): boolean => {
+  if (!peer_events) {
+    return left_at == null;
+  }
+  const left = new Set(
+    peer_events.filter(({ event_name }) => event_name === 'PEER_LEAVING').map(({ peer_id }) => peer_id),
+  );
+  return peer_events.some(({ event_name, peer_id }) => event_name === 'PEER_JOINING' && !left.has(peer_id));
+};
 
 const listenerPath = (meetingId: string) => `/meetings/${encodeURIComponent(meetingId)}/listener`;
 
@@ -177,16 +194,20 @@ export class CallsServiceClient {
     }
     const live: LiveMeetingParticipant[] = [];
     for (let page = 1; page <= MAX_PARTICIPANT_PAGES; page++) {
-      const query = new URLSearchParams({ page_no: String(page), per_page: String(PARTICIPANTS_PAGE_SIZE) });
+      const query = new URLSearchParams({
+        page_no: String(page),
+        per_page: String(PARTICIPANTS_PAGE_SIZE),
+        include_peer_events: 'true',
+      });
       const { participants } = await this.#call(
         ctx,
         SessionParticipants,
         'GET',
         `/sessions/${encodeURIComponent(session.id)}/participants?${query}`,
       );
-      // A session lists everyone who joined it; only those who have not left are in the call.
+      // A session lists everyone who joined it; only those still connected are in the call.
       for (const participant of participants) {
-        if (participant.left_at == null) {
+        if (isLive(participant)) {
           live.push({
             ...(participant.custom_participant_id != null && { deviceKey: participant.custom_participant_id }),
             ...(participant.display_name != null && { name: participant.display_name }),

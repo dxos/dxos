@@ -25,6 +25,7 @@ import { Channel } from '@dxos/types';
 import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
 
 import * as ParticipantControl from '../process/ParticipantControl.ts';
+import { withExpectedAgent } from './expected-agent.ts';
 import { resolveUri } from './resolve-uri.ts';
 import { TranscriptionRequests } from './transcription-requests.ts';
 
@@ -156,20 +157,21 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
       );
       yield* Effect.acquireUseRelease(
         Effect.sync(() => requests.begin(registry, callManager, roomId)),
-        (request) =>
-          Effect.gen(function* () {
-            if (!enabled) {
-              // The participant process writes the transcript; stopping it makes its agent leave the call. The listener this
-              // app started is found by the room, whatever meeting is selected now.
-              const meeting = yield* roomMeeting(roomId);
-              const location = registry.get(settings).processHost ?? 'edge';
-              yield* ParticipantControl.stop(manager, { roomId, meeting, location, edge });
-              if (request.current()) {
-                setActivity();
-              }
-              return;
+        (request) => {
+          // The participant process writes the transcript; stopping it makes its agent leave the call. The listener this
+          // app started is found by the room, whatever meeting is selected now.
+          const stop = Effect.gen(function* () {
+            const meeting = yield* roomMeeting(roomId);
+            const location = registry.get(settings).processHost ?? 'edge';
+            yield* ParticipantControl.stop(manager, { roomId, meeting, location, edge });
+            if (request.current()) {
+              setActivity();
             }
+            return true;
+          });
 
+          /** Whether a listener was started: false when the room has no meeting or call, or the request was superseded. */
+          const start = Effect.gen(function* () {
             const meeting = yield* activateRoomMeeting(roomId, request.current);
             // The RealtimeKit meeting the device's session is in: the call the process listens to.
             const meetingId = meeting ? yield* joinedMeetingId : undefined;
@@ -177,7 +179,7 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
               if (request.current()) {
                 log.warn('no meeting or call for the room; transcription left off', { roomId, meetingId });
               }
-              return;
+              return false;
             }
             // The routine that annotates the transcript's lines; transcription goes on without it if it cannot be made.
             const db = Obj.getDatabase(meeting);
@@ -195,14 +197,22 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
             const location = registry.get(settings).processHost ?? 'edge';
             // A Stop issued while the process was spawning has stopped it already, so only a still-wanted start shows.
             if (
-              request.current() &&
-              (yield* ParticipantControl.start(manager, { roomId, meeting, meetingId, location, edge }))
+              !request.current() ||
+              !(yield* ParticipantControl.start(manager, { roomId, meeting, meetingId, location, edge }))
             ) {
-              if (request.current()) {
-                setActivity();
-              }
+              return false;
             }
-          }),
+            if (request.current()) {
+              setActivity();
+            }
+            return true;
+          });
+
+          // The agent's tile shows it joining or leaving at once, on this device, until the call's roster catches up.
+          return enabled
+            ? withExpectedAgent(callManager, 'joining', start)
+            : withExpectedAgent(callManager, 'leaving', stop);
+        },
         (request) => Effect.sync(() => request.dispose()),
       );
     }),
