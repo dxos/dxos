@@ -155,6 +155,11 @@ export class FakeMeeting implements RealtimeKitMeeting {
   }
 
   #record(op: 'enable' | 'disable', kind: 'audio' | 'video', track?: MediaStreamTrack): void {
+    // The SDK disables only while its track is live (`trackEnabled`): a track stopped first is never unpublished,
+    // so peers keep showing it.
+    if (op === 'disable' && this.published[kind]?.readyState === 'ended') {
+      return;
+    }
     this.events.push({ op, kind });
     this.published[kind] = op === 'enable' ? track : undefined;
   }
