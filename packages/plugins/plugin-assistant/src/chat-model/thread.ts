@@ -10,6 +10,7 @@ import { Annotation, Feed, Obj } from '@dxos/echo';
 import { DeliveryAnnotation, type DeliveryStatus, type ThreadLane } from '@dxos/react-ui-assistant/types';
 import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
+import { recordSources, recordStarts } from './block-info.ts';
 import { type OutboxEntry } from './outbox.ts';
 
 /**
@@ -152,7 +153,11 @@ export const projectThread = ({
             ? 'failed'
             : 'sent';
 
-    const row = deliveryRow(entry.id, turn ?? queueEntry ?? entry, entry.created, status, sender);
+    const copy = turn ?? queueEntry;
+    const row = deliveryRow(entry.id, copy ?? entry, entry.created, status, sender);
+    if (copy) {
+      recordSources(row, [copy]);
+    }
     delivery.set(entry.id, { status, outboxId: entry.id, entryId: queueEntry?.id, turnId: turn?.id });
     if (turn) {
       turns.set(turn.id, row);
@@ -165,7 +170,9 @@ export const projectThread = ({
   // Waiting entries this chat did not send (another device, or a reload) — they predate the outbox.
   for (const entry of entries) {
     if (!claimed.has(entry.id) && !Legacy.isConsumed(entry) && !Legacy.isInFlight(entry)) {
-      tail.push(deliveryRow(entry.id, entry, entry.created, 'delivered', undefined));
+      const row = deliveryRow(entry.id, entry, entry.created, 'delivered', undefined);
+      recordSources(row, [entry]);
+      tail.push(row);
       delivery.set(entry.id, { status: 'delivered', entryId: entry.id });
     }
   }
@@ -186,8 +193,11 @@ const projectHistory = (
   rewindFrom: string | undefined,
   recordedLanes?: ReadonlyMap<string, string>,
 ): Message.Message[] => {
-  const collapse = (history: readonly Message.Message[]) =>
-    collapseToolRuns(history, withUnrecordedLanes(history, unrecorded, recordedLanes));
+  const collapse = (history: readonly Message.Message[]) => {
+    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes);
+    recordStarts(history, lanes);
+    return collapseToolRuns(history, lanes);
+  };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
     if (index === 0) {
@@ -314,6 +324,7 @@ const foldRun = (run: readonly Message.Message[]): Message.Message => {
 
   const folded = { ...first, blocks: run.flatMap((entry) => entry.blocks) } as Message.Message;
   foldedRuns.set(first, { run, folded });
+  recordSources(folded, run);
   return folded;
 };
 

@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import React, { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { type TogglePanelRootProps } from '@dxos/react-ui-components';
 import { JsonHighlighter, SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
@@ -14,11 +14,16 @@ import { type WidgetProps, getXmlTextChild } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { parsePartialJson, safeParseJson } from '@dxos/util';
 
-import { BACKGROUND_TOOL } from '../renderer.ts';
+import { BACKGROUND_TOOL, type ToolkitBlock } from '../renderer.ts';
+import { estimateBlockTokens } from '../tokens.ts';
 import { translationKey } from '../translations.ts';
+import { type BlockOrigin } from '../types.ts';
+import { BlockInfoLine } from './BlockInfoWidget.tsx';
 import { PANEL_FRAME, WidgetPanel, WidgetPanelRow } from './WidgetPanel.tsx';
 
 export type ToolWidgetProps = WidgetProps<{
+  /** `true` on a tag the verbose view emits: the panel and its rows start open. */
+  expanded?: string;
   /** A host's slot at the end of each call's row (its cost, say), keyed by the call's id. */
   renderCallAspect?: (toolCallId: string) => ReactNode;
   /** A host's slot at the end of a run's header, keyed by the ids of the run's calls (their total cost, say). */
@@ -30,10 +35,10 @@ export type ToolWidgetProps = WidgetProps<{
  * the run as JSON — the item is rebuilt from its message alone, so there is no widget-state side
  * channel to accumulate blocks through.
  */
-export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect }: ToolWidgetProps) => {
-  const blocks = useMemo<ContentBlock.Any[]>(() => {
+export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect, expanded }: ToolWidgetProps) => {
+  const blocks = useMemo<ToolkitBlock[]>(() => {
     const parsed = safeParseJson(getXmlTextChild(children ?? []) ?? '');
-    return Array.isArray(parsed) ? (parsed as ContentBlock.Any[]) : [];
+    return Array.isArray(parsed) ? (parsed as ToolkitBlock[]) : [];
   }, [children]);
 
   const entries = useMemo(() => toEntries(blocks), [blocks]);
@@ -63,6 +68,7 @@ export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect }
       renderCallAspect={renderCallAspect}
       renderRunAspect={renderRunAspect}
       onChangeOpen={handleChangeOpen}
+      expanded={expanded === 'true'}
     />
   );
 };
@@ -90,6 +96,36 @@ export type ToolEntry = {
   error?: unknown;
   input?: unknown;
   result?: unknown;
+  /** What the row's blocks took and where they were produced, in the verbose view. */
+  info?: ToolEntryInfo;
+};
+
+export type ToolEntryInfo = {
+  /** Estimated tokens of the row's blocks together. */
+  tokens: number;
+  /** When the row's first block was written. */
+  created: string;
+  /** How long the latest block took: the model writing the call, then the tool answering it. */
+  duration?: number;
+  /** Where the blocks were produced; two when a call and its result came from different sides. */
+  origins: readonly BlockOrigin[];
+};
+
+/** `info` with `block` added to it; unchanged for a block that carries none. */
+const addInfo = (info: ToolEntryInfo | undefined, block: ToolkitBlock): Pick<ToolEntry, 'info'> => {
+  if (!block.info) {
+    return info ? { info } : {};
+  }
+  const { created, duration, origin } = block.info;
+  const origins = info?.origins ?? [];
+  return {
+    info: {
+      tokens: (info?.tokens ?? 0) + estimateBlockTokens(block),
+      created: info?.created ?? created,
+      ...(duration !== undefined ? { duration } : {}),
+      origins: origin === undefined || origins.includes(origin) ? origins : [...origins, origin],
+    },
+  };
 };
 
 const TOOL_ICON = 'ph--wrench--regular';
@@ -110,7 +146,7 @@ const callTitle = (block: ContentBlock.ToolCall): string =>
  * Calls are keyed on `toolCallId` where the transport supplies one, and a result answers the call with
  * its id; a result without one answers the most recent unanswered call, the order the runtime emits them in.
  */
-export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
+export const toEntries = (blocks: readonly ToolkitBlock[]): ToolEntry[] => {
   const entries: ToolEntry[] = [];
   const indexById = new Map<string, number>();
 
@@ -135,6 +171,7 @@ export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           icon: block.displayIcon ?? block.operationIcon ?? TOOL_ICON,
           // Parsed as a prefix: a call still streaming has unterminated JSON, and its `code` should read as code already.
           input: parsePartialJson(block.input) ?? (block.input || undefined),
+          ...addInfo(undefined, block),
         };
         if (existing !== undefined) {
           entries[existing] = { ...entries[existing], ...entry };
@@ -170,6 +207,7 @@ export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           break;
         }
         entry.active = false;
+        Object.assign(entry, addInfo(entry.info, block));
         // What the call turned out to do, which its result knows and its call could not (a code-mode `eval`'s services).
         if (block.displayName) {
           entry.title = block.displayName;
@@ -194,6 +232,7 @@ export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           active: block.pending === true,
           title: text,
           icon: STATUS_ICON,
+          ...addInfo(undefined, block),
         });
         break;
       }
@@ -211,6 +250,7 @@ export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
           title: '',
           icon: REASONING_ICON,
           text,
+          ...addInfo(undefined, block),
         });
         break;
       }
@@ -222,6 +262,8 @@ export const toEntries = (blocks: ContentBlock.Any[]): ToolEntry[] => {
 
 type ToolPanelProps = {
   entries: ToolEntry[];
+  /** Opens the panel and every row of it, and shows each row's info. */
+  expanded: boolean;
 } & Pick<ToolWidgetProps, 'renderCallAspect' | 'renderRunAspect'> &
   Pick<TogglePanelRootProps, 'onChangeOpen'>;
 
@@ -250,7 +292,7 @@ const toneText = (tone: 'error' | 'warning' | undefined): string | undefined =>
 const hasDetail = (entry: ToolEntry): boolean =>
   entry.text !== undefined || entry.input !== undefined || entry.error !== undefined || entry.result !== undefined;
 
-const ToolPanel = ({ entries, renderCallAspect, renderRunAspect, onChangeOpen }: ToolPanelProps) => {
+const ToolPanel = ({ entries, expanded, renderCallAspect, renderRunAspect, onChangeOpen }: ToolPanelProps) => {
   const { t } = Hooks.useTranslation(translationKey);
 
   const calls = entries.filter((entry) => entry.kind === 'call');
@@ -291,7 +333,14 @@ const ToolPanel = ({ entries, renderCallAspect, renderRunAspect, onChangeOpen }:
   // is still saying what it is about to do. A caret that reveals emptiness reads as a failure, so
   // the row stays plain prose until a call or a second line of narration joins it.
   if (single && !hasDetail(single)) {
-    return <WidgetPanelRow icon={icon} label={header} testId={`assistant.tool-${single.kind}`} />;
+    return (
+      <WidgetPanelRow
+        icon={icon}
+        label={header}
+        suffix={<EntryInfo entry={single} />}
+        testId={`assistant.tool-${single.kind}`}
+      />
+    );
   }
 
   return (
@@ -310,6 +359,7 @@ const ToolPanel = ({ entries, renderCallAspect, renderRunAspect, onChangeOpen }:
           {singleCall
             ? callAspect(singleCall, renderCallAspect)
             : runCallIds.length > 0 && renderRunAspect?.(runCallIds)}
+          {single && <EntryInfo entry={single} />}
         </>
       }
       testId={singleCall ? 'assistant.tool-call' : 'assistant.tool-run'}
@@ -317,20 +367,33 @@ const ToolPanel = ({ entries, renderCallAspect, renderRunAspect, onChangeOpen }:
       // A thread is a column of these, nearly all left closed; building each payload at mount was
       // most of the cost of scrolling one into view.
       lazyMount
+      defaultOpen={expanded}
     >
       {single ? (
         // Pads itself only here: inside the accordion the body already insets by `trim-sm`, and
         // padding twice pushed the copy button off the caret's column.
         <ToolCallDetail entry={single} classNames={mx(PANEL_FRAME, 'p-trim-sm')} />
       ) : (
-        <ToolCallList entries={entries} renderCallAspect={renderCallAspect} onOpen={onChangeOpen} />
+        <ToolCallList entries={entries} expanded={expanded} renderCallAspect={renderCallAspect} onOpen={onChangeOpen} />
       )}
     </WidgetPanel>
   );
 };
 
+const EntryInfo = ({ entry: { info } }: { entry: ToolEntry }) =>
+  info ? (
+    <BlockInfoLine
+      classNames='shrink-0'
+      origins={info.origins}
+      tokens={info.tokens}
+      duration={info.duration}
+      created={info.created}
+    />
+  ) : null;
+
 type ToolCallListProps = {
   entries: ToolEntry[];
+  expanded: boolean;
   onOpen?: (open: boolean) => void;
 } & Pick<ToolWidgetProps, 'renderCallAspect'>;
 
@@ -339,14 +402,24 @@ type ToolCallListProps = {
  * APG keymap the hand-rolled rows never had.
  *
  * Rows are collapsed by default: one that opened itself would change this item's height, and the
- * feed measures that height as the row mounts.
+ * feed measures that height as the row mounts. An expanded list is the verbose view's, whose reader
+ * asked for every row open and whose row estimate counts on it.
  */
-const ToolCallList = ({ entries, renderCallAspect, onOpen }: ToolCallListProps) => {
+const ToolCallList = ({ entries, expanded, renderCallAspect, onOpen }: ToolCallListProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const label = (entry: ToolEntry) => entryLabel(entry, t);
 
+  // Which rows the reader toggled away from the default, rather than which are open: a row that arrives while the run
+  // streams then takes the default, and one the reader closed stays closed.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
+  const open = openEntries(entries, toggled, expanded);
+  const handleValueChange = (value: string[]) => {
+    setToggled(new Set(entries.flatMap(({ id }) => (value.includes(id) === expanded ? [] : [id]))));
+    onOpen?.(value.length > 0);
+  };
+
   return (
-    <Accordion.Root onValueChange={(value) => onOpen?.(value.length > 0)}>
+    <Accordion.Root value={open} onValueChange={handleValueChange}>
       {entries.map((entry) => {
         // Nothing to open onto: a caret that reveals emptiness reads as a failure, so a row with
         // no payload is a disabled item — same frame and rhythm, no caret, no toggle.
@@ -362,6 +435,7 @@ const ToolCallList = ({ entries, renderCallAspect, onOpen }: ToolCallListProps) 
               <span className='flex items-center gap-2 h-(--dx-control-sm) min-w-0'>
                 <span className='truncate'>{label(entry)}</span>
                 {callAspect(entry, renderCallAspect)}
+                <EntryInfo entry={entry} />
               </span>
             </Accordion.ItemTrigger>
             {detail && (
@@ -375,6 +449,13 @@ const ToolCallList = ({ entries, renderCallAspect, onOpen }: ToolCallListProps) 
     </Accordion.Root>
   );
 };
+
+/** The ids of the rows to show open: those the reader has not toggled when rows start open, else those they have. */
+export const openEntries = (
+  entries: readonly ToolEntry[],
+  toggled: ReadonlySet<string>,
+  expanded: boolean,
+): string[] => entries.flatMap(({ id }) => (toggled.has(id) === expanded ? [] : [id]));
 
 /** What a row carries, in the order it happened. */
 const ToolCallDetail = ({ entry, classNames }: { entry: ToolEntry; classNames?: string }) => {

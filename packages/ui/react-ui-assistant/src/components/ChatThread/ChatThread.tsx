@@ -17,6 +17,7 @@ import {
   MessageList,
   type MessageListController,
   type MessageRange,
+  isPrompt,
   useMessageList,
 } from '@dxos/react-ui-feed';
 import * as Button from '@dxos/react-ui/Button';
@@ -31,7 +32,7 @@ import {
 } from '@dxos/ui-editor';
 
 import { assistantRegistry } from '../../registry.tsx';
-import { type CreateRendererOptions, createRenderer, estimateRow } from '../../renderer.ts';
+import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
 import { type ChatThreadEvent, type ChatView, type ForkMarker, type ThreadLane } from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
@@ -123,6 +124,7 @@ const ChatThreadRoot = ({
   extensions,
   getObjectLabel,
   getObjectIcon,
+  getBlockInfo,
   userHue,
   userDid,
   getAuthor,
@@ -138,8 +140,20 @@ const ChatThreadRoot = ({
   controllerRef,
 }: ChatThreadRootProps) => {
   const renderer = useMemo(
-    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens }),
-    [viewType, getObjectLabel, getObjectIcon, showTokens],
+    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens, getBlockInfo }),
+    [viewType, getObjectLabel, getObjectIcon, showTokens, getBlockInfo],
+  );
+  const verbose = useMemo(
+    () =>
+      viewType === 'verbose'
+        ? {
+            model,
+            getBlockInfo,
+            isTurnStart: (message: Message.Message, index: number) =>
+              isPrompt(message) || model.messages.slice(0, index).every((earlier) => !model.textOf(earlier.id, renderer)),
+          }
+        : undefined,
+    [viewType, model, getBlockInfo, renderer],
   );
   // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
   // the text they are, but still highlighted as tags.
@@ -180,7 +194,8 @@ const ChatThreadRoot = ({
         showAuthors={showAuthors}
         getAuthor={getAuthor}
         getLane={getLane}
-        showTokens={showTokens && viewType !== 'debug'}
+        showTokens={showTokens && viewType !== 'debug' && viewType !== 'verbose'}
+        verbose={verbose}
       >
         <MessageList.Root
           model={model}
@@ -190,7 +205,7 @@ const ChatThreadRoot = ({
           resolveObjectLink={resolveObjectLink}
           extensions={extensions}
           Chrome={MessageChrome}
-          estimateSize={estimateRow}
+          estimateSize={viewType === 'verbose' ? estimateVerboseRow : estimateRow}
           debug={debug}
           stickyBottom
           tailLines={tailLines}

@@ -2,6 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
+export { getBlockInfo } from './block-info.ts';
 export * from './outbox.ts';
 export * from './presets.ts';
 export * from './chat-model.ts';
