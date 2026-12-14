@@ -32,26 +32,51 @@ A **definition** is the value that `Operation.make` builds from metadata and two
 `MarkRead` has no handler yet. Its one input field, `link`, is a reference to the link, not the link itself, and its
 output is `Schema.Void`, so a caller gets nothing back.
 
+**Errors.** An operation is an Effect with a key. An Effect has an error type beside its success type, and a
+definition has an error schema beside its output schema in the same way. The error schema names the errors a handler
+can fail with, so a caller knows from the definition which failures to handle. It is part of the model, and
+definitions do not carry it yet.
+
 ### Handler
 
-A **handler** takes the input and returns an Effect that produces the output. `Operation.withHandler` attaches one to a
-definition.
+A **handler** does an operation's work. The definition does not name its handler, so a caller depends only on the key
+and the schemas, and a handler is one of these kinds:
 
-**Example** (Attaching a handler)
+| Kind           | What does the work                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Function       | An Effect, from code in a plugin. Most operations have a function handler                                  |
+| Script         | A `Script` object in the space, code that people and agents write and keep as an object                    |
+| Agent          | An agent that follows an `Instructions` object. `AgentOperation.RunInstructions` runs one on an input      |
+| Service method | A method of a service, called with the input. Planned, and not built yet                                   |
+
+A caller invokes an operation the same way, whatever handles it. A trigger can also start a `Script` object directly,
+with no record in the operation registry between them.
+
+A **function** takes the input and returns an Effect that produces the output. `Operation.withHandler` attaches one to
+a definition.
+
+**Example** (Attaching a function)
 
 <Snippet file="plex-tutorial/src/operations/mark-read" region="handler" />
 
-`handler` is the `MarkRead` definition with its handler attached. The handler can call `Database.resolve` because the
-definition lists `Database.Service`. It then sets `read` to `true` inside `Obj.update`.
+`handler` is the `MarkRead` definition with its function attached. The function can call `Database.resolve` because
+the definition lists `Database.Service`. It then sets `read` to `true` inside `Obj.update`.
 
-The definition and the handler are separate values, so a package can publish the definition for others to call
+The definition and the function are separate values, so a package can publish the definition for others to call
 without shipping how it runs.
 
-`Operation.lazyHandler` names the module that holds the handler. Use it when the code should load only on the first
+`Operation.lazyHandler` names the module that holds the function. Use it when the code should load only on the first
 call.
 
 A **handler set** is a group of handlers that a runtime loads together. A PLEX plugin contributes one through a
 capability. See PLEX's [Operations](/docs/plex/concepts/operations/).
+
+### Operations and services
+
+A handler requires services, such as the space's database, and the process it runs in gets them from its host. An
+operation is an act that a caller names by its key, and each call is a process. A **service** is a dependency that code
+holds. An operation relies on services, and an operation is not a service. See
+[Services](/docs/edge/concepts/services/).
 
 ### Invoker
 
@@ -81,8 +106,8 @@ A definition carries hints for its callers:
 
 - One definition serves every caller. A button, the command palette, an agent and a trigger invoke the same key with
   the same input.
-- Errors are typed. A handler fails with tagged errors that the caller catches by tag. If you invoke a key that no
-  handler set serves, the call fails with `NoHandlerError`.
+- A handler fails with tagged errors, as any Effect can. The caller's type names only `NoHandlerError` today, the
+  error a call fails with when no handler set serves its key.
 - A handler can stop early when its run is cancelled. It reads the run's `AbortSignal` from `Cancellation.signal` in
   `@dxos/compute`, and hands the signal to work that can stop, such as a `fetch`.
 - The runtime that runs the operation fires the signal. In the app, it fires when the
@@ -102,3 +127,5 @@ A definition carries hints for its callers:
 - A handler gets only the services its definition declares and the ones every process has. It does not get the UI.
 - An operation that sets `skipRegistry` is not in the operation registry, so agents and the MCP server cannot find it.
   Use it for an operation that only makes sense in the UI.
+- A definition has no error schema yet. Until it does, a caller cannot see from the definition which errors a handler
+  fails with.

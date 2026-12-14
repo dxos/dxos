@@ -37,9 +37,6 @@ export type JoinPanelActiveView =
   | 'space-invitation-accepted'
   | 'never';
 
-/** @deprecated Use JoinPanelActiveView. */
-export type JoinView = JoinPanelActiveView;
-
 export type JoinStepProps = Omit<StepProps, 'send' | 'onDone'> & {
   send: JoinSend;
   onDone?: (result: InvitationResult | null) => void;
@@ -141,24 +138,8 @@ export interface AdditionMethodAction {
   method: 'recover identity' | 'accept device invitation' | 'create identity';
 }
 
-export type JoinAction = IdentityAction | EmptyJoinAction | AdditionMethodAction | InvitationAction;
-
 export type InvitationView =
   | 'invitation input'
   | 'invitation rescuer'
   | 'invitation authenticator'
   | 'invitation accepted';
-
-export interface JoinStateContext {
-  activeView: JoinPanelActiveView;
-  unredeemedSpaceInvitationCode?: string;
-  spaceInvitation?: AuthenticatingInvitationObservable;
-  spaceViewState: InvitationView;
-  spaceInvitationAnnotation?: 'authenticating' | 'authentication failed';
-  unredeemedHaloInvitationCode?: string;
-  haloInvitation?: AuthenticatingInvitationObservable;
-  haloViewState: InvitationView;
-  haloInvitationAnnotation?: 'authenticating' | 'authentication failed';
-  selectedIdentity?: Identity;
-  additionMethod?: AdditionMethodAction['method'];
-}

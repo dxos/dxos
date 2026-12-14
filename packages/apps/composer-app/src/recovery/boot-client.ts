@@ -90,7 +90,7 @@ export const exportBootedSqlite = async (): Promise<Uint8Array> => {
   }
   const devtoolsHost = await EffectEx.runPromise(
     (bootedClient.services as LocalClientServices).stack
-      .getServiceResolver()
+      .getServiceBroker()
       .resolve(Devtools.DevtoolsHostService, {})
       .pipe(Effect.orDie, Effect.scoped),
   );

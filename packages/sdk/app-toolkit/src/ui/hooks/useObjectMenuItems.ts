@@ -79,8 +79,8 @@ export const useCardPivot = (): readonly [RefObject<HTMLDivElement | null>, stri
   return [ref, pivotId];
 };
 
-/** True when subject is an Echo object of a user-facing type. */
-const canNavigateToSubject = (subject: unknown): subject is Obj.Unknown =>
+/** True when subject is a stored Echo object of a user-facing type, the objects the app opens as a place of their own. */
+export const canNavigateToSubject = (subject: unknown): subject is Obj.Unknown =>
   Obj.isObject(subject) &&
   !!Obj.getDatabase(subject) &&
   !!Obj.getTypename(subject) &&

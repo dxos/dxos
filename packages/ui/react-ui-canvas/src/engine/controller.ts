@@ -13,12 +13,14 @@ import {
   type Node,
   type NodeId,
   type Point,
+  type Scene,
   type Size,
   type StyleClass,
   type ViewId,
   isInstanceNode,
   isLink,
   isViewNode,
+  linkMarkers,
 } from '@dxos/scene';
 
 import {
@@ -45,7 +47,6 @@ import {
   classedLink,
   classedNode,
   clipboardBounds,
-  composeSelection,
   compositeBounds,
   compositeViews,
   contentBounds,
@@ -65,12 +66,12 @@ import {
   reorderElement,
   restackZ,
   topOfView,
-  ungroupInstance,
   unionBounds,
   updateElement,
   withEndMarker,
   zoomAt,
 } from '../utils/index.ts';
+import { groupIntent2D, listsAfterIntent, ungroupIntent2D } from '../viewport2d/index.ts';
 import { type CanvasAtoms, type HistoryEntry, type LinkEnd } from './atoms.ts';
 import { type DrawState, drawStateVersions } from './draw-state.ts';
 import { type DrawScene, readonlyCapabilities } from './draw.ts';
@@ -87,6 +88,8 @@ export type CameraMotion = {
   target: () => Camera;
   /** The portal a drill-in is zooming into, while it is. */
   setOpening: (id: ElementId | undefined) => void;
+  /** Stops a move under way without calling its `done`, so a camera set directly is not overtaken by it. */
+  cancel?: () => void;
 };
 
 /** What the view does around a camera move: it owns fit mode and whether the user has taken the camera over. */
@@ -118,6 +121,8 @@ export type CanvasControllerOptions = {
   viewport: () => Size;
   /** Least gap between a fitted frame and each viewport edge, in scene units. */
   inset: () => number;
+  /** How the Views a scene places scale their scenes into their frames, by that scene; `fit` when unset. */
+  viewScale?: () => (container: ViewId) => Scene.ViewScale;
   /** What Fit frames instead of the scene's shapes, when the host gives one. */
   frame?: () => Bounds | undefined;
   camera?: () => CameraMotion;
@@ -250,6 +255,9 @@ export type ToolsCommands = {
   toggleDebug: () => void;
 };
 
+/** Navigation across more levels than this cuts to its target rather than zooming through each one. */
+const MAX_ZOOM_LEVELS = 2;
+
 /**
  * The canvas's commands, organised by aspect. Each reads the state it needs from the registry when it runs, so the
  * controller is created once per canvas and its identity never changes with the state (DESIGN.md §13).
@@ -273,6 +281,7 @@ export const createCanvasController = ({
   grid,
   viewport,
   inset,
+  viewScale,
   frame,
   camera: cameraMotion,
   fit: viewFit,
@@ -346,19 +355,28 @@ export const createCanvasController = ({
       }
       const base = draw();
       const current = registry.get(base.scene);
+      const views = registry.get(store.views);
       const instanceId = newId('instance');
-      const composition = composeSelection(current, registry.get(atoms.selection), {
-        compositeId: newId('object'),
-        instanceId,
-        name: `Group ${compositeViews(registry.get(store.views)).length + 1}`,
+      const names = {
+        id: instanceId,
+        parts: newId('object'),
+        name: `Group ${compositeViews(views).length + 1}`,
         layer: activeLayer(current, registry.get(atoms.layer)),
-        anonymous: true,
-      });
-      if (!composition) {
+      };
+      // The model makes the group, as it does in every editor; these lists are the document it makes it in.
+      const next = listsAfterIntent({ ...views, [current.id]: current }, roots()[0] ?? current.id, (model) =>
+        groupIntent2D(current, registry.get(atoms.selection), model, names),
+      );
+      const grouped = next?.[current.id];
+      const composite = next?.[names.parts];
+      if (!grouped || !composite) {
         return undefined;
       }
-      const { composite, edit } = composition;
-      applyWithRecords(base, edit, (views) => ({ ...views, [composite.id]: composite }));
+      applyWithRecords(
+        base,
+        () => grouped,
+        (after) => ({ ...after, [composite.id]: composite }),
+      );
       // The edit may drop the Instance, which leaves the definition an orphan, already gone.
       if (!registry.get(base.scene).nodes[instanceId]) {
         return undefined;
@@ -371,22 +389,31 @@ export const createCanvasController = ({
         return [];
       }
       const base = draw();
-      const views = registry.get(store.views);
-      // Each Instance is exploded into the scene the ones before it left, so their new nodes stack in order.
-      let scene = registry.get(base.scene);
-      const edits: SceneEdit[] = [];
+      const current = registry.get(base.scene);
+      const root = roots()[0] ?? current.id;
+      // Each Instance is taken apart in the lists the ones before it left, so their new nodes stack in order.
+      let lists: RenderLists2D = { ...registry.get(store.views), [current.id]: current };
       const created: NodeId[] = [];
       for (const id of registry.get(atoms.selection)) {
-        const instance = scene.nodes[id];
-        const composite = instance && isInstanceNode(instance) ? views[instance.composite] : undefined;
-        if (instance && isInstanceNode(instance) && composite) {
-          const exploded = ungroupInstance(scene, instance, composite, newId);
-          edits.push(exploded.edit);
-          created.push(...exploded.created);
-          scene = exploded.edit(scene);
+        const instance = lists[current.id]?.nodes[id];
+        const composite = instance && isInstanceNode(instance) ? lists[instance.composite] : undefined;
+        if (!composite) {
+          continue;
+        }
+        // Fresh ids, since a definition that stays keeps its own.
+        const nodes = Object.keys(composite.nodes).map((key): [string, string] => [key, newId('node')]);
+        const links = Object.keys(composite.links).map((key): [string, string] => [key, newId('link')]);
+        const from = lists;
+        const next = listsAfterIntent(from, root, (model) =>
+          ungroupIntent2D(from, current.id, id, model, Object.fromEntries([...nodes, ...links])),
+        );
+        if (next) {
+          lists = next;
+          created.push(...nodes.map(([, created]) => created));
         }
       }
-      if (edits.length === 0 || !applyWithRecords(base, chainEdits(edits))) {
+      const ungrouped = lists[current.id];
+      if (created.length === 0 || !ungrouped || !applyWithRecords(base, () => ungrouped)) {
         return [];
       }
       select(created);
@@ -401,10 +428,12 @@ export const createCanvasController = ({
       const styleMap = registry.get(store.styles);
       const id = newId('class');
       const name = `Class ${Object.keys(styleMap).length + 1}`;
-      const style = isLink(element) ? classedLink(element, styleMap).style : classedNode(element, styleMap).style;
-      const styleClass: StyleClass = { id, name, ...(style ? { style } : {}) };
+      const look = isLink(element)
+        ? classedLink(element, styleMap).overrides
+        : classedNode(element, styleMap).overrides;
+      const styleClass: StyleClass = { id, name, ...(look ? { style: look } : {}) };
       registry.set(store.styles, { ...styleMap, [id]: styleClass });
-      draw().apply(updateElement(element.id, { class: id, style: undefined }));
+      draw().apply(updateElement(element.id, { style: id, overrides: undefined }));
       return id;
     },
   };
@@ -459,7 +488,7 @@ export const createCanvasController = ({
     setTool: (tool) => {
       registry.set(atoms.tool, tool);
       if (tool.kind === 'link') {
-        registry.set(atoms.linkType, tool.type);
+        registry.set(atoms.linkPath, tool.path);
       }
       if (tool.kind === 'node' || tool.kind === 'link') {
         select([]);
@@ -485,7 +514,9 @@ export const createCanvasController = ({
   const noFit: ViewFit = { enterFit: () => {}, exitFit: () => {}, takeOver: () => {} };
   const fitMode = () => viewFit?.() ?? noFit;
   const centre = () => ({ x: viewport().width / 2, y: viewport().height / 2 });
-  const frameIn = (portal: Node, child: RenderList2D) => childFrame(portal, child, viewport());
+  // A portal's frame follows the scene that places it, which is the open one unless `container` names another.
+  const frameIn = (portal: Node, child: RenderList2D, container = registry.get(atoms.path).at(-1)) =>
+    childFrame(portal, child, viewport(), container === undefined ? 'fit' : viewScale?.()(container));
 
   const portalTo = (parentId: ViewId | undefined, childId: ViewId): Node | undefined => {
     const parent = parentId ? registry.get(store.views)[parentId] : undefined;
@@ -493,7 +524,7 @@ export const createCanvasController = ({
   };
   const frameOf = (path: ViewId[], current: RenderList2D): Bounds => {
     const portal = portalTo(path[path.length - 2], current.id);
-    return portal ? frameIn(portal, current) : (contentBounds(current) ?? EMPTY_FRAME);
+    return portal ? frameIn(portal, current, path[path.length - 2]) : (contentBounds(current) ?? EMPTY_FRAME);
   };
   // A scene entered through a portal keeps the frame it arrived with. Deriving it from the content on every edit moves
   // the child under the user as they work, and maps a drill-out differently from the drill-in that opened it; the root
@@ -525,7 +556,10 @@ export const createCanvasController = ({
     const childBounds = frameIn(portal, child);
     const swap = (next: Camera) => {
       const entered = enterPortal(next, portal, childBounds);
-      registry.set(atoms.path, [...registry.get(atoms.path), child.id]);
+      const path = [...registry.get(atoms.path), child.id];
+      // The frame the camera was mapped through, so drilling back out reverses it even if the scale changed meanwhile.
+      frames.set(path.join(' '), childBounds);
+      registry.set(atoms.path, path);
       setCamera(entered);
       camera().setOpening(undefined);
       pushHistory({ path: registry.get(atoms.path), camera: entered });
@@ -559,7 +593,7 @@ export const createCanvasController = ({
       }
       // The level being left exits through the frame it was entered with, so the camera lands where the drill-in took
       // it from however the child was edited in between.
-      exited = exitPortal(exited, portal, frames.get(next.join(' ')) ?? frameIn(portal, child));
+      exited = exitPortal(exited, portal, frames.get(next.join(' ')) ?? frameIn(portal, child, next[next.length - 2]));
       next = next.slice(0, -1);
     }
     registry.set(atoms.path, next);
@@ -644,15 +678,40 @@ export const createCanvasController = ({
       shared++;
     }
     const descend = target.slice(shared);
+    // Zooming across many levels flies through every scene between them, so a long jump cuts to the target instead; a
+    // target with a missing frame on the way is left to go as far as it can, as a cut there would land nowhere new.
+    const reachable = descend.every((id, index) => portalTo(index === 0 ? target[shared - 1] : descend[index - 1], id));
+    const cut = animate && reachable && current.length - shared + descend.length > MAX_ZOOM_LEVELS;
+    const zoom = animate && !cut;
+    if (shared < current.length || descend.length > 0) {
+      // A drill still in flight would complete onto the new path and push its scene there, whatever the path becomes.
+      camera().cancel?.();
+    }
     if (shared < current.length) {
-      drillOut(current.length - shared, animate && descend.length === 0);
+      drillOut(current.length - shared, zoom && descend.length === 0);
     }
     for (const [index, id] of descend.entries()) {
       const portal = portalTo(registry.get(atoms.path).at(-1), id);
       if (!portal) {
         break;
       }
-      drillInto(portal, animate && index === descend.length - 1);
+      drillInto(portal, zoom && index === descend.length - 1);
+    }
+    if (cut) {
+      // Read from the path just set, as the open View's draw scene follows it only on the next render.
+      const landed = registry.get(store.views)[registry.get(atoms.path).at(-1) ?? ''];
+      const fitted = fitBounds(landed ? fitFrame(landed) : EMPTY_FRAME, viewport(), inset(), NOMINAL_ZOOM);
+      setCamera(fitted);
+      const history = registry.get(atoms.history);
+      const last = history.entries[history.index];
+      last &&
+        registry.set(atoms.history, {
+          ...history,
+          entries: history.entries.map((entry, index) =>
+            index === history.index ? { ...last, camera: fitted } : entry,
+          ),
+        });
+      registry.set(atoms.cut, registry.get(atoms.cut) + 1);
     }
     return true;
   };
@@ -735,7 +794,7 @@ export const createCanvasController = ({
       fitMode().exitFit();
       camera().animateTo(target, undefined, duration);
     },
-    childFrame: frameIn,
+    childFrame: (portal, child) => frameIn(portal, child),
     frame: (path, scene) => {
       const key = path.join(' ');
       for (const kept of [...frames.keys()]) {
@@ -823,8 +882,8 @@ export const createCanvasController = ({
       if (!link || link.locked || !capabilities().update) {
         return false;
       }
-      const ends = withEndMarker(link.ends, end, marker);
-      draw().apply(updateElement(id, { ends: ends.start || ends.end ? ends : undefined }));
+      const ends = withEndMarker(linkMarkers(link), end, marker);
+      draw().apply(updateElement(id, { tail: ends.tail, head: ends.head }));
       registry.set(atoms.linkEnds, ends);
       return true;
     },

@@ -7,7 +7,10 @@ import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 
 import { ClientServicesRpcs } from '@dxos/client-protocol';
-import type { JsonSchema } from '@dxos/echo';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { type JsonSchema, QueryAST } from '@dxos/echo';
+
+import { Attachment } from './attachments.ts';
 
 /** Document id to Automerge heads. */
 const DocumentHeads = Schema.Record(Schema.String, Schema.mutable(Schema.Array(Schema.String)));
@@ -45,6 +48,11 @@ export const SandboxHostRpcs = RpcGroup.make(
     payload: Schema.Struct({ values: Schema.Array(Schema.String) }),
     success: Schema.Void,
   }),
+  // A file or image the code printed, shown to the model after the call's text; checked, as the worker is untrusted.
+  Rpc.make('Sandbox.attach', {
+    payload: Schema.Struct({ attachment: Attachment }),
+    success: Schema.Void,
+  }),
   Rpc.make('Sandbox.invokeOperation', {
     payload: Schema.Struct({ key: Schema.String, input: Schema.Any }),
     // The operation's own failure is data, not an RPC failure: the model's next move is to read it
@@ -79,10 +87,39 @@ export const SandboxHostRpcs = RpcGroup.make(
     payload: Schema.Struct({ report: WorkingSetReport }),
     success: Schema.Void,
   }),
+  // An operation of a skill the code enabled after the evaluation began; null when no bound skill provides it.
+  Rpc.make('Sandbox.lookupOperation', {
+    payload: Schema.Struct({ key: Schema.String }),
+    success: Schema.NullOr(
+      Schema.Struct({ key: Schema.String, name: Schema.String, description: Schema.optional(Schema.String) }),
+    ),
+  }),
   // A type the worker's registry does not hold (on EDGE, a published type); null when the host has none.
   Rpc.make('Sandbox.resolveType', {
     payload: Schema.Struct({ uri: Schema.String }),
     success: Schema.NullOr(Schema.Any),
+  }),
+  // What the process's service broker lists, so the code finds a service by key; empty where the host has no broker.
+  Rpc.make('Sandbox.services', {
+    success: Schema.Array(ServiceBroker.ServiceInfo),
+  }),
+  // What the process's broker finds, in its own hosts and every registry; the filter travels as its AST.
+  Rpc.make('Sandbox.search', {
+    payload: Schema.Struct({
+      text: Schema.optional(Schema.String),
+      key: Schema.optional(Schema.String),
+      limit: Schema.optional(Schema.Number),
+      filter: Schema.optional(QueryAST.Filter),
+    }),
+    success: ServiceBroker.SearchResult,
+  }),
+  // A method of a found service, called by name with JSON through the process's broker; the service's failure is data.
+  Rpc.make('Sandbox.serviceCall', {
+    payload: Schema.Struct({ key: Schema.String, method: Schema.String, payload: Schema.Json }),
+    success: Schema.Union([
+      Schema.Struct({ _tag: Schema.Literal('Ok'), value: Schema.Json }),
+      Schema.Struct({ _tag: Schema.Literal('Error'), message: Schema.String }),
+    ]),
   }),
 );
 
@@ -111,6 +148,8 @@ export type SandboxInit = {
   readonly handover: 'heads' | 'flush';
   /** Whether the host keeps a working set for the space, which the worker's database then opens over. */
   readonly workingSet: boolean;
+  /** Whether the host serves the feed service, which the worker's client then connects to so feed writes are stored. */
+  readonly feeds: boolean;
   /** Which database to open, named the way the host's own client names it. */
   readonly space: { readonly spaceId: string; readonly spaceKey: string; readonly rootUrl: string };
   /** Every registered type, as schema rather than as the class the worker cannot receive. */

@@ -60,14 +60,30 @@ builds it with its own worker bundler. Each evaluation pays for loading that run
 
 ### 3. MCP scripts run the Effect dialect
 
-`runScript` runs code mode's Effect dialect through code mode's runner, the `Operation.ScriptRunner` scripts run
+`runScript` runs code mode's Effect dialect through code mode's runner, the `ScriptRunner.ScriptRunner` scripts run
 through (`Operation.inlineScript(code, { dialect: 'effect' })`). The tool description embeds the dialect's reference
 (`EFFECT_API`, shared with the agent's prompt). Each operation an opted-in skill names is a stand-in
 definition that `Database.resolve(key)` answers; `Operation.invoke` runs it as `invokeOperation` does, through the
 skill gate with the script's `skillTokens`.
 
-`ScriptOptions` takes a code mode `Sandbox` (`Sandbox.inProcess` for `dx mcp serve --code-mode`), or a `runner` the
-request is handed to: EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
+`ScriptOptions` takes a code mode `Sandbox` with the host's process manager, or a `runner` the request is handed to:
+EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
+
+With a sandbox, the server calls `evaluate`, which is what the `eval` tool and `dx eval` call: the code is an inline
+script operation (`Operation.makeScript`) spawned through `Process.ManagerService`, with code mode's runner as that
+spawn's backend (`ScriptRunner.withRunner`), and the answer is put together from the process's `Trace.ScriptPrint`
+events, its value and its failure. `dx mcp serve --code-mode` and `dx eval` both pass a `WorkerSandbox` on a worker
+thread served by the CLI's client, as Composer passes one on a Web Worker. A host's own `runner` is run as no process
+(`ScriptRunner.runCollecting`), and its answer is put together the same way. The operation counts of
+the trailer are counted where the operations run here; a host's own runner reports none.
+
+### 4. An `eval` call is a script process
+
+Each `eval` call spawns its code as an inline script (`Operation.makeScript`) through the turn's process manager, as
+a child of the turn's process with the call's `toolCallId` in its trace meta. The process's backend is the turn's own
+runner (`ScriptRunner.withRunner`), which holds its sandbox and operations. The tool reads the prints off the process
+(`Process.awaitOutputWithEvents`) and builds the same text as before: the printed lines, a line for each attachment,
+`Error: …` last when the script failed, and the state trailer.
 
 ## Testing
 

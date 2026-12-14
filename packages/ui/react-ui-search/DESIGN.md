@@ -26,7 +26,7 @@ sites.
   `RangeList` (plugin-sheet), `Mixer` (plugin-zen), `SelectOptionField` (react-ui-form),
   `ToolList` (react-ui-mcp).
 
-Design doc: `agents/superpowers/specs/2026-06-13-react-ui-list-aspects-design.md`.
+Design doc: `.agents/superpowers/specs/2026-06-13-react-ui-list-aspects-design.md`.
 Audit + grammar: `packages/ui/react-ui-list/AUDIT.md`.
 
 ## Where we are now
@@ -105,7 +105,7 @@ Estimated: one PR, ~3-4 file changes. Low risk.
 | `plugin-assistant/src/components/ChatPrompt/ChatMcpErrors.tsx`       | `Listbox`                                                |
 | `plugin-script/src/containers/DeploymentDialog/DeploymentDialog.tsx` | `Listbox`                                                |
 | `plugin-help/.../WelcomeTour.stories.tsx`                            | `Listbox`                                                |
-| `plugin-meeting/src/containers/MeetingsList/MeetingsList.tsx`        | already on `Listbox`; drop the inner `<div role='list'>` |
+| `plugin-meeting/src/containers/MeetingList/MeetingList.tsx`        | already on `Listbox`; drop the inner `<div role='list'>` |
 | (one more in plugin-script)                                          | `Listbox`                                                |
 
 Each is a small PR; parallelise across maintainers. High aggregate value (consistent
@@ -242,7 +242,7 @@ Starting from least risk → most value:
 
 ## References
 
-- `agents/superpowers/specs/2026-06-13-react-ui-list-aspects-design.md` — aspect-layer design
+- `.agents/superpowers/specs/2026-06-13-react-ui-list-aspects-design.md` — aspect-layer design
   this roadmap extends.
 - `packages/ui/react-ui-list/AUDIT.md` — full inventory + grammar rules.
 - `packages/ui/react-ui-stack/PLAN.md` — the original retirement plan for E1.

@@ -9,7 +9,7 @@ import * as Layer from 'effect/Layer';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Credential from '@dxos/compute/Credential';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter } from '@dxos/echo';
 import { Connection } from '@dxos/link';
 import { log } from '@dxos/log';
@@ -46,8 +46,8 @@ export default Capability.makeModule(
             if (!link) {
               return undefined;
             }
-            const [serviceResolver] = capabilities.getAll(Capabilities.ServiceResolver);
-            const [source = fetchFromGitHub(serviceResolver)] = capabilities.getAll(GitHubCapabilities.LinkSource);
+            const [serviceBroker] = capabilities.getAll(Capabilities.ServiceBroker);
+            const [source = fetchFromGitHub(serviceBroker)] = capabilities.getAll(GitHubCapabilities.LinkSource);
             const object = yield* source(link, context);
             return (
               object && { label: Repo.instanceOf(object) ? Repo.fullName(object) : Issue.reference(object), object }
@@ -63,10 +63,10 @@ export default Capability.makeModule(
  * several, and only some may reach a private repository — then anonymous, which reaches a public one.
  */
 const fetchFromGitHub =
-  (serviceResolver: ServiceResolver.ServiceResolver | undefined): GitHubCapabilities.GitHubLinkSource =>
+  (serviceBroker: ServiceBroker.ServiceBroker | undefined): GitHubCapabilities.GitHubLinkSource =>
   (link, { db }) =>
     Effect.gen(function* () {
-      const tokens = db ? yield* connectionTokens(db, serviceResolver) : [];
+      const tokens = db ? yield* connectionTokens(db, serviceBroker) : [];
       for (const token of [...tokens, '']) {
         const object = yield* fetchLink(link).pipe(
           Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })),
@@ -91,12 +91,12 @@ const fetchFromGitHub =
  */
 export const connectionTokens = (
   db: NonNullable<PreviewCapabilities.PreviewLinkContext['db']>,
-  serviceResolver: ServiceResolver.ServiceResolver | undefined,
+  serviceBroker: ServiceBroker.ServiceBroker | undefined,
 ) =>
   Effect.gen(function* () {
-    const credentials = serviceResolver
-      ? ServiceResolver.provide({ space: db.spaceId }, Credential.CredentialsService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)),
+    const credentials = serviceBroker
+      ? ServiceBroker.provide({ space: db.spaceId }, Credential.CredentialsService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
           Layer.catchCause(() => NO_CREDENTIALS),
         )
       : NO_CREDENTIALS;

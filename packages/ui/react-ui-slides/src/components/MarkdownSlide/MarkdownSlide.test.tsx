@@ -6,6 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
+import { gridTemplate, layoutTemplate } from '../../markdown/index.ts';
+import { type Template, makeTemplate } from '../../template/index.ts';
 import { SlideFooterProvider, SlidePositionProvider } from '../SlideDeck/index.ts';
 import { SlideThemeProvider } from '../SlideTheme/index.ts';
 import { MarkdownSlide, parseLineHighlights, parseLineNumbers } from './MarkdownSlide.tsx';
@@ -75,6 +77,17 @@ describe('MarkdownSlide', () => {
     expect(markup).toContain('--slide-accent:#ff0000');
   });
 
+  test('a slide that fits its body says so, and scales what its regions hold but their headings', ({ expect }) => {
+    const markup = renderToStaticMarkup(<MarkdownSlide content={'---\nautosize: true\n---\n\n# Title\n\n- One'} />);
+    expect(markup).toMatch(/data-slide="true"[^>]*data-autosize="true"/);
+    expect(markup).toContain('[zoom:var(--slide-autosize)]');
+    // The scale is given to what a region holds directly, and an embed is one of the things left out of it.
+    expect(markup).toContain(':not(h1,h2,h3,[data-embed])]:[zoom:var(--slide-autosize)]');
+    const plain = renderToStaticMarkup(<MarkdownSlide content={'# Title\n\n- One'} />);
+    expect(plain).not.toContain('data-autosize');
+    expect(plain).not.toContain('[zoom:var(--slide-autosize)]');
+  });
+
   test('step 0 hides every click item', ({ expect }) => {
     const markup = render(clicks, 0);
     expect(markup.match(/<li[^>]*class="[^"]*invisible/g)).toHaveLength(3);
@@ -119,13 +132,55 @@ describe('MarkdownSlide', () => {
     expect(markup).toMatch(/data-slot="default"[^>]*>(?:(?!data-slot).)*Left side/s);
   });
 
-  test('bleed: right moves padding off the frame and keeps none on the right column', ({ expect }) => {
-    const markup = render(
-      ['---', 'layout: two-cols', 'bleed: right', '---', '', 'Left', '', '::right::', '', 'Right'].join('\n'),
-    );
-    expect(markup).toMatch(/data-layout="two-cols" class="(?![^"]*px-40)[^"]*"/);
-    expect(markup).toMatch(/data-slot="default"[^>]*class="[^"]*pl-40[^"]*"/);
-    expect(markup).toMatch(/data-slot="right"[^>]*class="(?![^"]*p[rxy]-)[^"]*"/);
+  test('bleed: right takes the right column to the edges of the page, and leaves the left inside its margins', ({
+    expect,
+  }) => {
+    const slide = (bleed?: string) =>
+      render(
+        [
+          '---',
+          'layout: two-cols',
+          ...(bleed ? [`bleed: ${bleed}`] : []),
+          '---',
+          '',
+          'Left',
+          '',
+          '::right::',
+          'Right',
+        ].join('\n'),
+      );
+    const styleOf = (markup: string, attribute: string) => {
+      const [tag = ''] = new RegExp(`<div[^>]*${attribute}[^>]*>`).exec(markup) ?? [];
+      return (/style="([^"]*)"/.exec(tag)?.[1] ?? '').replace(/\s*([:;/])\s*/g, '$1');
+    };
+    /** The tracks of an axis as the page states them, in percent of the page. */
+    const tracks = (markup: string, axis: 'columns' | 'rows') =>
+      (new RegExp(`grid-template-${axis}:([^;]*)`).exec(styleOf(markup, 'data-layout="two-cols"'))?.[1] ?? '')
+        .split(' ')
+        .map((track) => parseFloat(track));
+    /** Where a cell stands on an axis: the tracks before it, and the tracks it covers. */
+    const along = (markup: string, slot: string, axis: 'column' | 'row') => {
+      const [, start, span] =
+        new RegExp(`grid-${axis}:(\\d+)/span (\\d+)`).exec(styleOf(markup, `data-slot="${slot}"`)) ?? [];
+      const sizes = tracks(markup, axis === 'column' ? 'columns' : 'rows');
+      const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+      return [
+        sum(sizes.slice(0, Number(start) - 1)),
+        sum(sizes.slice(Number(start) - 1, Number(start) - 1 + Number(span))),
+      ];
+    };
+    // To a hundredth of a percent, which is a quarter of a canvas pixel.
+    const percent = (value: number) => `${Math.round(value * 100) / 100}%`;
+    const box = (markup: string, slot: string) => {
+      const [[left, width], [top, height]] = [along(markup, slot, 'column'), along(markup, slot, 'row')];
+      return `left:${percent(left)};top:${percent(top)};width:${percent(width)};height:${percent(height)}`;
+    };
+    // The margins are 160 by 64 of 2560 by 1440: 6.25% across and about 4.44% down.
+    expect(box(slide(), 'default')).toBe('left:6.25%;top:4.44%;width:42.5%;height:91.11%');
+    expect(box(slide(), 'right')).toBe('left:51.25%;top:4.44%;width:42.5%;height:91.11%');
+    expect(box(slide('right'), 'default')).toBe(box(slide(), 'default'));
+    expect(box(slide('right'), 'right')).toBe('left:51.25%;top:0%;width:48.75%;height:100%');
+    expect(box(slide('left'), 'default')).toBe('left:0%;top:0%;width:48.75%;height:100%');
   });
 
   test('three-cols places ::middle:: and ::right:: content in their columns', ({ expect }) => {
@@ -160,6 +215,104 @@ describe('MarkdownSlide', () => {
     ]) {
       expect(markup).toMatch(new RegExp(`data-slot="${slot}"[^>]*>(?:(?!data-slot).)*${text}`, 's'));
     }
+  });
+
+  test('a slide on a grid template fills the cells it names, joins the ones it writes as one, and hides nothing', ({
+    expect,
+  }) => {
+    const template = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 });
+    const content = ['# Title', '', '::a1::', '', 'One', '', '::b1::', '', 'Two', '', '::nowhere::', '', 'Kept'].join(
+      '\n',
+    );
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content} template={template} />);
+    expect(markup).toContain('data-layout="template"');
+    expect(markup).toMatch(/data-region="default"[^>]*>(?:(?!data-region).)*Title(?:(?!data-region).)*Kept/s);
+    expect(markup).toMatch(/data-region="a1"[^>]*>(?:(?!data-region).)*One/s);
+    expect(markup).toMatch(/data-region="b1"[^>]*>(?:(?!data-region).)*Two/s);
+
+    const joined = renderToStaticMarkup(
+      <MarkdownSlide content={['# Title', '', '::a1+b1::', '', 'Both'].join('\n')} template={template} />,
+    );
+    expect(joined).toMatch(/data-region="a1\+b1"[^>]*data-placement="1 3 3 1"/);
+    expect(joined).not.toContain('data-region="b1"');
+
+    // The same slide on no template of its own still says everything, on its layout's one region.
+    const plain = render(content);
+    for (const text of ['Title', 'One', 'Two', 'Kept']) {
+      expect(plain).toContain(text);
+    }
+  });
+
+  test('a slide on a page with no cells says everything in one box that covers the page', ({ expect }) => {
+    // Gutters each side of three columns, and a header and a footer around two rows: five tracks by four.
+    const template = makeTemplate();
+    const content = ['# Title', '', 'Said first.', '', '::left::', '', 'Said under a marker.'].join('\n');
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content} template={template} />);
+    expect(markup).toContain('data-layout="template"');
+    expect(markup.match(/data-region=/g)).toHaveLength(1);
+    expect(markup).toMatch(/data-region="default"[^>]*data-placement="0 0 5 4"/);
+    expect(markup).toMatch(/data-region="default"[^>]*>.*Title.*Said first\..*Said under a marker\./s);
+    // A page with nothing said on it still draws.
+    expect(renderToStaticMarkup(<MarkdownSlide content='' template={template} />)).toContain('data-region="default"');
+  });
+
+  test('a slide on a page it is given paints its image in the cell named for it, as its layout does', ({ expect }) => {
+    const content = ['---', 'layout: image-left', 'image: https://example.com/a.png', '---', '', '# Hi'].join('\n');
+    const painted = /<div[^>]*data-image="true"[^>]*>/;
+    const own = painted.exec(render(content))?.[0] ?? '';
+    expect(own).toContain('https://example.com/a.png');
+    expect(own).toContain('data-placement="0 0 1 3"');
+
+    // A presentation's own copy of the layout's page draws the same picture in the same place.
+    const page = layoutTemplate('image-left');
+    if (!page) {
+      throw new Error('No page for image-left');
+    }
+    const copied = renderToStaticMarkup(<MarkdownSlide content={content} template={page} />);
+    const cell = painted.exec(copied)?.[0] ?? '';
+    expect(copied).toContain('data-layout="template"');
+    expect(cell).toContain('https://example.com/a.png');
+    expect(cell).toContain('data-placement="0 0 1 3"');
+    expect(copied).toMatch(/data-region="default"[^>]*>(?:(?!data-region).)*Hi/s);
+
+    // The cell keeps what the page gives it, and on a page the slide is given it is a region the slide can fill.
+    const styled: Template = {
+      ...page,
+      cells: page.cells.map((cell) =>
+        cell.name === 'image' ? { ...cell, align: 'end', justify: 'center', classNames: 'uppercase' } : cell,
+      ),
+    };
+    const filled = renderToStaticMarkup(
+      <MarkdownSlide content={[content, '', '::image::', '', 'A caption'].join('\n')} template={styled} />,
+    );
+    const [styledCell = ''] = painted.exec(filled) ?? [];
+    const classes = (/class="([^"]*)"/.exec(styledCell)?.[1] ?? '').split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['uppercase', 'justify-end', 'items-center']));
+    expect(styledCell).toContain('https://example.com/a.png');
+    expect(filled).toMatch(/data-image="true"[^>]*>(?:(?!data-region).)*A caption/s);
+    // While an editor draws what the cell says, the picture stays.
+    const edited = renderToStaticMarkup(<MarkdownSlide content={content} template={styled} hiddenRegion='image' />);
+    const hidden = (/class="([^"]*)"/.exec(painted.exec(edited)?.[0] ?? '')?.[1] ?? '').split(' ');
+    expect(hidden).not.toContain('invisible');
+    expect(hidden.some((name) => name.endsWith(':invisible'))).toBe(true);
+  });
+
+  test('a region that holds one picture and says how it fits gives the picture its box', ({ expect }) => {
+    const template = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1] });
+    const content = [
+      '![A chart](https://example.com/a.png "cover")',
+      '',
+      '::b1::',
+      '',
+      '![](https://example.com/b.png)',
+    ];
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content.join('\n')} template={template} />);
+    expect(markup).toMatch(/data-region="a1"[^>]*data-fit="cover"/);
+    // The title said how the picture fits, so it is not the picture's.
+    expect(markup).toMatch(/<img[^>]*alt="A chart"/);
+    expect(markup).not.toContain('title="cover"');
+    // A picture that says nothing of its fit is markdown like any other.
+    expect(markup).not.toMatch(/data-region="b1"[^>]*data-fit/);
   });
 
   test('code block renders its source inside pre', ({ expect }) => {
@@ -228,6 +381,16 @@ describe('MarkdownSlide', () => {
     expect(markup).toMatch(/<article [^>]*class="[^"]*\[&amp;\[data-icon\]\]:grid /);
   });
 
+  test('a written grid is drawn by the view a template is drawn by, with the tracks it states', ({ expect }) => {
+    const sized = render('<Grid cols="2fr 1fr" rows="8rem auto">\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>');
+    // A rem is 16 pixels of the canvas, as on a template.
+    expect(sized).toMatch(/data-cols="2fr 1fr"[^>]*style="[^"]*grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\)/);
+    expect(sized).toMatch(/grid-template-rows:128px auto/);
+    // A count leaves the tracks to the theme's classes, which read the count.
+    const counted = render('<Grid cols="3">\n\nCells\n\n</Grid>');
+    expect(counted).toContain('style="display:grid;--slide-grid-cols:3"');
+  });
+
   test('a grid publishes its alignment, and its rows hold a header track where it holds icon cards', ({ expect }) => {
     const centred = render('<Grid cols="3" align="center">\n\n<Card icon="brain">\n\n### A\n\n</Card>\n\n</Grid>');
     expect(centred).toMatch(/<div [^>]*data-variant="default"[^>]*data-align="center"/);
@@ -240,6 +403,30 @@ describe('MarkdownSlide', () => {
     expect(classes).toContain('[&amp;:has(&gt;[data-icon])&gt;*]:[grid-row:span_calc(var(--slide-row-span,1)*2)]');
     // A grid that asks for nothing fills the space it is given, as it always has.
     expect(render('<Grid cols="3">\n\nCells\n\n</Grid>')).not.toContain('data-align');
+  });
+
+  test('a cell says where its text is set and how its image fits, for its classes to read', ({ expect }) => {
+    const html = render(
+      '<Grid cols="2">\n\n<Cell align="end">\n\n7\n\n</Cell>\n\n<Cell fit="cover">\n\n![a](a.png)\n\n</Cell>\n\n</Grid>',
+    );
+    expect(html).toMatch(/<div [^>]*data-align="end"/);
+    expect(html).toMatch(/<div [^>]*data-fit="cover"/);
+    // Neither reaches the DOM as an attribute of its own.
+    expect(html).not.toMatch(/ (align|fit)="/);
+    const classes = html.match(/<div [^>]*data-fit="cover"[^>]*class="([^"]*)"/)?.[1] ?? '';
+    expect(classes).toContain('data-[align=end]:text-end');
+    expect(classes).toContain('data-[fit=cover]:[&amp;_img]:object-cover');
+  });
+
+  test('a cell that states its role carries the size the theme gives that role', ({ expect }) => {
+    const html = render(
+      '<Grid rows="2">\n\n<Cell role="header">\n\nTitle\n\n</Cell>\n\n<Cell>\n\nText\n\n</Cell>\n\n</Grid>',
+    );
+    const header = html.match(/<div [^>]*data-role="header"[^>]*>/)?.[0] ?? '';
+    expect(header).toMatch(/--slide-cell-text: ?100px/);
+    expect(html).not.toMatch(/ role="header"/);
+    // A cell that states none keeps the theme's own text size.
+    expect(html.match(/--slide-cell-text: ?\d/g)).toHaveLength(1);
   });
 
   test('click tags straight inside a grid leave no box, so what they reveal stays the grid\u2019s children', ({
@@ -285,8 +472,8 @@ describe('MarkdownSlide', () => {
     expect(classes).toContain('[&amp;&gt;article]:[--slide-card-title:48px]');
     expect(classes).toContain('[&amp;&gt;article]:[--slide-card-icon:60px]');
     const card = markup.match(/<article [^>]*class="([^"]*)"/)?.[1] ?? '';
-    expect(card).toContain('[--slide-card-title:56px]');
-    expect(card).toContain('[--slide-card-icon:70px]');
+    expect(card).toContain('[--slide-card-title:64px]');
+    expect(card).toContain('[--slide-card-icon:80px]');
     // The arrow into a row's first child falls outside the grid, which cuts it, so nothing here counts columns.
     expect(classes).toContain('overflow-x-clip');
     expect(markup).not.toContain('data-row-end');
@@ -419,7 +606,7 @@ describe('MarkdownSlide', () => {
       /<h3 [^>]*class="px-10 pt-8 text-\[length:var\(--slide-card-title\)\] leading-tight font-\(family-name:--slide-font-heading\) text-balance"/,
     );
     expect(markup).toMatch(
-      /<p [^>]*class="px-10 pb-8 pt-4 text-\[32px\] leading-snug opacity-80 last:pb-10 \[&amp;:has\(&gt;img\)\]:contents"[^>]*>Text/,
+      /<p [^>]*class="px-10 pb-8 pt-4 text-\[40px\] leading-snug opacity-80 last:pb-10 \[&amp;:has\(&gt;img\)\]:contents"[^>]*>Text/,
     );
   });
 
@@ -428,25 +615,25 @@ describe('MarkdownSlide', () => {
     const lists = markup.match(/<(?:ul|ol) [^>]*>/g) ?? [];
     expect(lists).toHaveLength(3);
     for (const list of lists) {
-      // The card's own list classes, not the slide's (`ml-12 list-disc`), whose markers hang outside the padding.
-      expect(list).toMatch(/class="px-10 [^"]*list-none[^"]*text-\[40px\]/);
-      expect(list).not.toContain('ml-12');
+      // The card's own list classes, not the slide's (`ml-16 list-disc`), whose markers hang outside the padding.
+      expect(list).toMatch(/class="px-10 [^"]*list-none[^"]*text-\[44px\]/);
+      expect(list).not.toContain('ml-16');
       expect(list).not.toContain('data-variant');
     }
     const items = markup.match(/<li [^>]*>/g) ?? [];
     expect(items).toHaveLength(3);
     for (const item of items) {
       expect(item).toContain('ps-(--slide-card-indent)');
-      expect(item).not.toContain('text-[48px]');
+      expect(item).not.toContain('text-[64px]');
     }
   });
 
   test('a list outside a card, or a styled list inside one, is not the card\u2019s', ({ expect }) => {
-    expect(render('- one')).toMatch(/<ul [^>]*class="[^"]*ml-12[^"]*list-disc/);
+    expect(render('- one')).toMatch(/<ul [^>]*class="[^"]*ml-16[^"]*list-disc/);
     const markup = render('<Card>\n\n<List variant="steps">\n\n1. first\n   - nested\n\n</List>\n\n</Card>');
     expect(markup).toMatch(/<ol [^>]*data-variant="steps"/);
     // A list nested in a styled list still starts clean, as it does outside a card.
-    expect(markup).toMatch(/<ul [^>]*class="[^"]*ml-12[^"]*list-disc/);
+    expect(markup).toMatch(/<ul [^>]*class="[^"]*ml-16[^"]*list-disc/);
   });
 });
 

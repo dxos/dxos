@@ -787,7 +787,7 @@ export class ActivationScheduler {
         // A multi require is a collection, so "satisfied" is only meaningful once every plugin
         // definition has registered — a consumer admitted during the streaming window snapshots
         // whatever happens to have contributed so far (the process manager's one-shot
-        // `Capabilities.LayerSpec` read is how this surfaced). Which providers are still to come
+        // `Capabilities.ServiceProvider` read is how this surfaced). Which providers are still to come
         // is unknowable mid-registration, so these wait for the complete pass wholesale; this is
         // the ordering they had before streaming.
         if (!registryComplete && module.activation.requires.some((capability) => capability.arity === 'multi')) {
@@ -998,7 +998,7 @@ export class ActivationScheduler {
    *
    * Multi requires never gate (they resolve to whatever is currently contributed), but a
    * pulled provider that takes a one-shot snapshot of a multi capability (e.g. the process
-   * manager's `Capabilities.LayerSpec` collection) needs its fellow multi providers activated
+   * manager's `Capabilities.ServiceProvider` collection) needs its fellow multi providers activated
    * in the *same* scoped round so the round's ordering can land them first — otherwise a
    * narrow pull (this provider alone) skips that ordering entirely and the snapshot can be
    * taken before sibling providers have contributed.

@@ -29,6 +29,13 @@ const SPAN_TIMEOUT_CHECK_INTERVAL_MS = 60_000;
 // rather than either input's, as `useSessionTimeline` already does.
 const REBUILD_DEBOUNCE = Duration.millis(500);
 
+/**
+ * Newest trace messages the graph is built from. Every rebuild re-reads and re-walks its whole input,
+ * so a window sized for the graph's few thousand events keeps a space with a long trace history from
+ * stalling the page on each append.
+ */
+export const TRACE_MESSAGE_WINDOW = 2_000;
+
 export type UseExecutionGraphOptions = {
   collapseCompletedSpans?: boolean;
   eventLimit?: number;
@@ -89,7 +96,7 @@ const getExecutionGraph = (
     resolveOperation,
   }: UseExecutionGraphOptions & { now: number },
 ): Atom.Atom<ExecutionGraph> => {
-  const traceMessages = getTraceMessagesAtom(space).pipe(
+  const traceMessages = getTraceMessagesAtom(space, { limit: TRACE_MESSAGE_WINDOW }).pipe(
     Atom.debounce(REBUILD_DEBOUNCE),
     Atom.map((messages) => filterTraceMessages(messages, selectedPids)),
   );

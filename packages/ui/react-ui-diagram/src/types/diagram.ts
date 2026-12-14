@@ -110,8 +110,6 @@ export type Overlay = {
   collapsed?: string[];
 };
 
-export const emptyOverlay = (): Overlay => ({});
-
 /** Ontology kind reserved for containers. A group is a node, not a separate entity. */
 export const GROUP = 'group';
 
@@ -120,8 +118,5 @@ export const isGroup = (node: Node): boolean => node.type === GROUP;
 /** Direct children of `id`, in declaration order. */
 export const childrenOf = (graph: Graph, id: string | undefined): readonly Node[] =>
   graph.nodes.filter((node) => node.parent === id);
-
-/** Root nodes — those with no parent. */
-export const rootsOf = (graph: Graph): readonly Node[] => childrenOf(graph, undefined);
 
 export const findNode = (graph: Graph, id: string): Node | undefined => graph.nodes.find((node) => node.id === id);

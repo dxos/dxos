@@ -10,8 +10,8 @@ import * as Schema from 'effect/Schema';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/echo';
 
 // #region service
@@ -37,16 +37,16 @@ const LinkCheckerLive = Layer.succeed(LinkChecker, {
   check: (url) => Effect.succeed(url.startsWith('https://')),
 });
 
-// A layer spec says what the layer provides and how widely it is shared; the
+// A provider says what the layer provides and how widely it is shared; the
 // runtime builds it for any operation that declares the service.
 export const LinkCheckerModule = Capability.makeModule(() =>
   Effect.succeed(
     Capability.contribute(
-      Capabilities.LayerSpec,
-      LayerSpec.make(
-        { affinity: 'application', requires: [], provides: [LinkChecker] },
-        () => LinkCheckerLive,
-      ),
+      Capabilities.ServiceProvider,
+      Service.provide(LinkChecker, {
+        lifecycle: 'application',
+        make: () => LinkCheckerLive,
+      }),
     ),
   ),
 );

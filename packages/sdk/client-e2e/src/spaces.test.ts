@@ -68,13 +68,14 @@ describe('Spaces', () => {
     const openStarted = new Trigger();
     const openReleased = new Trigger();
     const open = DatabaseImpl.prototype.open;
-    const openSpy = vi
-      .spyOn(DatabaseImpl.prototype, 'open')
-      .mockImplementationOnce(async function (this: DatabaseImpl, ctx) {
-        openStarted.wake();
-        await openReleased.wait();
-        return open.call(this, ctx);
-      });
+    const openSpy = vi.spyOn(DatabaseImpl.prototype, 'open').mockImplementationOnce(async function (
+      this: DatabaseImpl,
+      ctx,
+    ) {
+      openStarted.wake();
+      await openReleased.wait();
+      return open.call(this, ctx);
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -116,14 +117,15 @@ describe('Spaces', () => {
 
     const open = DatabaseImpl.prototype.open;
     let attempts = 0;
-    const openSpy = vi
-      .spyOn(DatabaseImpl.prototype, 'open')
-      .mockImplementation(async function (this: DatabaseImpl, ctx) {
-        if (this.spaceId === spaceId && attempts++ === 0) {
-          throw error;
-        }
-        return open.call(this, ctx);
-      });
+    const openSpy = vi.spyOn(DatabaseImpl.prototype, 'open').mockImplementation(async function (
+      this: DatabaseImpl,
+      ctx,
+    ) {
+      if (this.spaceId === spaceId && attempts++ === 0) {
+        throw error;
+      }
+      return open.call(this, ctx);
+    });
     onTestFinished(() => openSpy.mockRestore());
 
     const [client, server] = testBuilder.createClientServer(host);
@@ -269,12 +271,12 @@ describe('Spaces', () => {
     await space1.waitUntilReady();
 
     const dataSpaceManager1 = await EffectEx.runPromise(
-      services1.stack.getServiceResolver().resolve(SpacesContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
+      services1.stack.getServiceBroker().resolve(SpacesContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const dataSpace1 = dataSpaceManager1.spaces.get(space1.key);
     const feedKey = dataSpace1!.inner.dataFeedKey;
     const hypercoreStore1 = await EffectEx.runPromise(
-      services1.stack.getServiceResolver().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
+      services1.stack.getServiceBroker().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const feed1 = hypercoreStore1.getHypercore(feedKey!)!;
 
@@ -300,7 +302,7 @@ describe('Spaces', () => {
 
     await waitForSpace(client2, space1.key, { ready: true });
     const hypercoreStore2 = await EffectEx.runPromise(
-      services2.stack.getServiceResolver().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
+      services2.stack.getServiceBroker().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const feed2 = hypercoreStore2.getHypercore(feedKey!)!;
 

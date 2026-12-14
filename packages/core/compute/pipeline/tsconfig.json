@@ -17,6 +17,12 @@
       "path": "../../../common/log"
     },
     {
+      "path": "../../echo/echo"
+    },
+    {
+      "path": "../../echo/echo-client"
+    },
+    {
       "path": "../progress"
     }
   ]

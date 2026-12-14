@@ -14,11 +14,23 @@ import {
 import { EditorState, type Extension, Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 
-import { type LayoutName, frontmatterCompletion, layoutOptions } from '../markdown/index.ts';
+import {
+  type LayoutName,
+  frontmatterCompletion,
+  layoutOptions,
+  regionCompletion,
+  regionNames,
+} from '../markdown/index.ts';
+import { type Template } from '../template/index.ts';
 
 export type SlideCompletionOptions = {
   /** The layout's display name, shown beside its value. */
   describeLayout: (layout: LayoutName) => string;
+  /**
+   * The page the slide is laid out on, which its `::name::` markers name the regions of; undefined for the built-in
+   * layout its `layout:` names.
+   */
+  template?: (content: string) => Template | undefined;
 };
 
 // Built once: every `EditorView.baseTheme` call mints a new stylesheet, which restyles the whole document.
@@ -55,13 +67,35 @@ const stopAtEnds = Prec.highest(
 
 /**
  * Completes a slide's frontmatter: the keys it takes while one is being typed, and the values of a key whose
- * values are a fixed set — the layouts after `layout:`, and the options the other enum keys offer.
+ * values are a fixed set — the layouts after `layout:`, and the options the other enum keys offer. In the body, a
+ * `::name::` marker completes to the regions of the slide's page.
  */
-export const slideCompletion = ({ describeLayout }: SlideCompletionOptions): Extension => {
+export const slideCompletion = ({ describeLayout, template }: SlideCompletionOptions): Extension => {
+  const regionSource = (context: CompletionContext, content: string): CompletionResult | null => {
+    const result = regionCompletion(content, context.pos, regionNames(content, template?.(content)));
+    if (!result || result.options.length === 0) {
+      return null;
+    }
+    return {
+      from: result.from,
+      to: result.to,
+      options: result.options.map((name) => ({
+        label: name,
+        type: 'variable',
+        // A name chosen in a marker with no closing `::` yet closes it.
+        apply: result.close ? `${name}::` : name,
+      })),
+    };
+  };
+
   const source = (context: CompletionContext): CompletionResult | null => {
-    const result = frontmatterCompletion(context.state.doc.toString(), context.pos);
+    const content = context.state.doc.toString();
+    const result = frontmatterCompletion(content, context.pos);
+    if (!result) {
+      return regionSource(context, content);
+    }
     // Typing a key's colon opens its values; a key on an empty line needs an explicit request (Ctrl-Space).
-    if (!result || (result.prefix === '' && !context.explicit && !context.matchBefore(/:[ \t]*$/))) {
+    if (result.prefix === '' && !context.explicit && !context.matchBefore(/:[ \t]*$/)) {
       return null;
     }
     // No `validFor`: the source is synchronous and cheap, and a cached list filtered for a longer prefix cannot

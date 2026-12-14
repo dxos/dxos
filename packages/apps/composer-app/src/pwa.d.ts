@@ -25,3 +25,9 @@ declare module '*/wasm?url' {
   const url: string;
   export default url;
 }
+
+// Vite inlines an asset imported with `?inline` as a data URL.
+declare module '*.mp4?inline' {
+  const dataUrl: string;
+  export default dataUrl;
+}

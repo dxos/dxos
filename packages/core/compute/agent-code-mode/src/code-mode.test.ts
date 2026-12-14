@@ -16,19 +16,26 @@ import { TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Type } from '@dxos/echo';
 import { HypergraphImpl } from '@dxos/echo-client';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId } from '@dxos/keys';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, SandboxOperation } from './Dialect.ts';
-import { DEFAULT_MAX_OUTPUT, EVAL_TOOL_NAME, type Evaluation, evaluate, makeEvalToolkit } from './eval-tool.ts';
+import { EVAL_TOOL_NAME, STATE_TRAILER, evaluate, makeEvalToolkit } from './eval-tool.ts';
+import { DEFAULT_MAX_OUTPUT } from './printer.ts';
 import { makeCodeModeTurnProducer } from './producer.ts';
+import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
+
+/** What the code printed, without the trailer every result the model reads ends with. */
+const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -148,7 +155,7 @@ const SCORE_KEY = String(Score.meta.key);
 
 /** Runs `code` through the eval tool exactly as a turn would: what the model is shown, and whether the call failed. */
 const runEvalResult = Effect.fnUntraced(function* (code: string, dialect: Dialect = PlainDialect) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
   const toolkit = makeEvalToolkit({
     dialect: { ...dialect, bindings: (context) => ({ ...dialect.bindings(context), ProbeError }) },
     sandbox: Sandbox.inProcess,
@@ -159,17 +166,23 @@ const runEvalResult = Effect.fnUntraced(function* (code: string, dialect: Dialec
     _tag: 'toolCall',
     toolCallId: 'test',
     name: EVAL_TOOL_NAME,
-    input: JSON.stringify({ code }),
+    input: JSON.stringify({ title: 'Run the program', code }),
     providerExecuted: false,
   });
   if (result.error !== undefined) {
     expect(result.result).toBeUndefined();
-    return { output: result.error, ok: false };
+    return { output: untrailed(result.error), ok: false };
   }
-  return { output: Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))), ok: true };
+  return { output: untrailed(Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result)))), ok: true };
 });
 
 /** Runs `code` through the eval tool exactly as a turn would, returning what it printed. */
+/** Registers code mode's skill, with its resources, as the producer does at the start of a turn. */
+const registerCodeModeSkill = Effect.gen(function* () {
+  const { db } = yield* Database.Service;
+  db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+});
+
 const runEval = (code: string, dialect: Dialect = PlainDialect) =>
   runEvalResult(code, dialect).pipe(Effect.map(({ output }) => output));
 
@@ -213,7 +226,7 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
     'evaluate answers with the text the eval tool returns',
     Effect.fnUntraced(
       function* (_) {
-        const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+        const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
         const run = (code: string) =>
           evaluate({ code, dialect: PlainDialect, sandbox: Sandbox.inProcess, runtime, operations: [ScoreOperation] });
 
@@ -475,38 +488,22 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
   );
 
   it.effect(
-    'the effect dialect binds DOCS as a plain object of markdown',
+    "read gives the code mode skill's instructions, which name its resources, and each resource",
     Effect.fnUntraced(
       function* (_) {
-        const output = yield* runEval(
-          "yield* print(Object.keys(DOCS).join(',')); yield* print(DOCS['README.md'].slice(0, 28));",
-          EffectDialect,
-        );
-        expect(output).toEqual(
-          'README.md,database.md,queries.md,operations.md,printing.md,errors.md,catalog/types.md,catalog/operations.md\n' +
-            '# Code mode (Effect dialect)',
-        );
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
-
-  it.effect(
-    "the README's recipe lists every type and operation key from the catalog",
-    Effect.fnUntraced(
-      function* (_) {
+        yield* registerCodeModeSkill;
         const output = yield* runEval(
           `
-          const typeKeys = DOCS['catalog/types.md'].match(/dxn:[^\\s\`]+/g);
-          const operationKeys = DOCS['catalog/operations.md'].match(/dxn:[^\\s\`']+/g) ?? [];
-          yield* print(typeKeys.includes('${TASK_DXN}'), operationKeys.join(','));
-          const Score = yield* Database.resolve(operationKeys[0]);
-          yield* print('scored', yield* Operation.invoke(Score, { title: 'abc' }));
+          const instructions = yield* read('${CodeModeSkill.key}');
+          yield* print(instructions.includes('yield* search(words)'), instructions.split('\\n').at(-1));
+          yield* print((yield* read('${CodeModeSkill.key}', 'queries.md')).split('\\n')[0]);
         `,
           EffectDialect,
         );
-        expect(output).toEqual(`true ${SCORE_KEY}\nscored 3`);
+        expect(output).toEqual(
+          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`, `api.md`\n' +
+            '# Queries',
+        );
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -658,12 +655,15 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
           expect(priorities.get('Fix the build')).toEqual('Fix the build'.length);
           expect(yield* feedText(session.feed)).toContain('Write the docs');
 
-          // The call reaches the feed labelled after the operation its code invoked, still an eval.
+          // The call reaches the feed still an eval, labelled: after the title the model gave it, which wins over the
+          // operation its code invoked (see `labelEvalCall`), or after that operation when it gave none.
           const messages = yield* TrajectoryStore.messages(session.feed);
           const calls = messages.flatMap((message) =>
-            message.blocks.filter((block) => block._tag === 'toolCall' && block.name === EVAL_TOOL_NAME),
+            message.blocks.filter(
+              (block): block is ContentBlock.ToolCall => block._tag === 'toolCall' && block.name === EVAL_TOOL_NAME,
+            ),
           );
-          expect(calls).toContainEqual(expect.objectContaining({ displayName: 'Score' }));
+          expect(calls.every((call) => (call.displayName ?? '').length > 0)).toBe(true);
           expect(calls.every((call) => !('operationName' in call))).toBe(true);
         },
         Effect.provide(agentTestLayer(dialect)),
@@ -680,8 +680,8 @@ describe('code mode records the operations an eval ran', () => {
     'on both dialects, keyed by the eval call, including what ran before a failure',
     Effect.fnUntraced(
       function* (_) {
-        const runtime = yield* Effect.context<Database.Service | Operation.Service>();
-        const evaluations: Evaluation[] = [];
+        const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
+        const evaluations: Runner.Evaluation[] = [];
         const call = Effect.fnUntraced(function* (dialect: Dialect, toolCallId: string, code: string) {
           const toolkit = makeEvalToolkit({
             dialect,
@@ -694,7 +694,7 @@ describe('code mode records the operations an eval ran', () => {
             _tag: 'toolCall',
             toolCallId,
             name: EVAL_TOOL_NAME,
-            input: JSON.stringify({ code }),
+            input: JSON.stringify({ title: 'Run the program', code }),
             providerExecuted: false,
           });
         });
@@ -744,9 +744,11 @@ describe('code mode types', () => {
           throw new Error('The test database is not backed by echo-client.');
         }
         const asked: string[] = [];
-        const unregister = graph.registerTypeSource(async (uri) => {
-          asked.push(String(uri));
-          return DXN.isDXN(uri) && DXN.getName(uri) === NOTE_TYPENAME ? Note : undefined;
+        const unregister = graph.registerRegistrySource({
+          resolve: async (uri) => {
+            asked.push(String(uri));
+            return DXN.isDXN(uri) && DXN.getName(uri) === NOTE_TYPENAME ? Note : undefined;
+          },
         });
         yield* Effect.addFinalizer(() => Effect.sync(unregister));
 
@@ -816,6 +818,69 @@ describe('code mode output', () => {
   );
 
   it.effect(
+    "search finds a passage of a skill's resource through ECHO's full-text query, with the code that reads it whole",
+    Effect.fnUntraced(
+      function* (_) {
+        yield* registerCodeModeSkill;
+        const { output, ok } = yield* runEvalResult("yield* print(yield* search('relation sourceOf'));", EffectDialect);
+        expect(ok).toBe(true);
+        expect(output).toContain(`of skill \`${CodeModeSkill.key}\``);
+        expect(output).toContain('sourceOf');
+        expect(output).toMatch(/yield\* read\('org\.dxos\.skill\.codeMode', '(queries|database)\.md'\)/);
+        expect(yield* runEval("yield* print(yield* search('zebra'));", EffectDialect)).toContain('Nothing matches');
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'a guessed module helper fails naming what does exist',
+    Effect.fnUntraced(
+      function* (_) {
+        const { output, ok } = yield* runEvalResult('yield* print(Obj.getDXN({}));', EffectDialect);
+        expect(ok).toBe(false);
+        expect(output).toContain(
+          "`Obj.getDXN` does not exist. An object's id is `obj.id` and its URI `Obj.getURI(obj)`.",
+        );
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'every result the model reads, failed or not, ends saying the program state is gone',
+    Effect.fnUntraced(
+      function* (_) {
+        const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
+        const toolkit = makeEvalToolkit({
+          dialect: PlainDialect,
+          sandbox: Sandbox.inProcess,
+          runtime,
+          operations: [],
+        });
+        const call = (code: string) =>
+          Effect.gen(function* () {
+            return yield* callTool(yield* toolkit.handlers, {
+              _tag: 'toolCall',
+              toolCallId: 'trailer',
+              name: EVAL_TOOL_NAME,
+              input: JSON.stringify({ title: 'Run the program', code }),
+              providerExecuted: false,
+            });
+          });
+        const ran = yield* call("print('hello');");
+        expect(String(ran.result)).toContain(STATE_TRAILER);
+        const failed = yield* call("throw new Error('boom');");
+        expect(failed.error).toMatch(/boom[\s\S]*\[The program has ended/);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'Database.load takes an object it is handed and Ref.make a reference, and either says what else it got',
     Effect.fnUntraced(
       function* (_) {
@@ -834,6 +899,16 @@ describe('code mode output', () => {
         const load = yield* runEvalResult('yield* Database.load(undefined);', EffectDialect);
         expect(load.ok).toBe(false);
         expect(load.output).toContain('`Database.load` takes a Ref, such as a `Ref<…>` field; this is undefined.');
+        // A skill's `instructions` is a template whose `source` is the Ref; the model loads the template.
+        const wrapped = yield* runEvalResult(
+          [
+            `const [task] = yield* Database.query(Filter.type('${TASK_TYPENAME}')).run;`,
+            'yield* Database.load({ inputs: [], source: Ref.make(task) });',
+          ].join('\n'),
+          EffectDialect,
+        );
+        expect(wrapped.ok).toBe(false);
+        expect(wrapped.output).toContain('this is an object. Its `.source` is a Ref: load that.');
         // A helper that does not exist, as a model wrote it: it failed reading `.uri` of undefined.
         const resolve = yield* runEvalResult('yield* Database.resolve(Obj.getDXN);', EffectDialect);
         expect(resolve.ok).toBe(false);

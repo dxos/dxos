@@ -7,12 +7,13 @@
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import * as Harness from '@dxos/assistant/Harness';
+import * as Agent from '@dxos/compute/Agent';
 import * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
-import { DXN } from '@dxos/echo';
+import { Database, DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 import { AgentOperation, MemoryOperation } from '#types';
@@ -39,12 +40,28 @@ export const EnsureReplySent = Operation.make({
     description: 'Reminds the agent to send its reply when it answered a channel conversation in plain text.',
     icon: 'ph--paper-plane-tilt--regular',
   },
-  services: [Harness.HarnessService, Capability.Service],
+  services: [Agent.Service, Process.ManagerService, Database.Service, Capability.Service],
   input: Schema.Struct({}),
   output: Hook.Output,
 });
 
-const tool = Operation.toolName;
+/**
+ * The skill's failed-request hook: tells a channel conversation that its request failed, when the request ended in an
+ * error before it replied there. Posts a fixed notice without the model, which may be what failed.
+ */
+export const SendFailureNotice = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.agent.sendFailureNotice'),
+    name: 'Send failure notice',
+    description: 'Tells a channel conversation that the agent could not finish its request.',
+    icon: 'ph--warning--regular',
+  },
+  services: [Agent.Service, Process.ManagerService, Database.Service, Capability.Service],
+  input: Schema.Struct({}),
+  output: Hook.Output,
+});
+
+const tool = Skill.toolName;
 
 export const key = 'org.dxos.skill.agentConversation';
 
@@ -78,4 +95,10 @@ export const make = (): Skill.Skill =>
 
 export const hooks: Hook.Declaration[] = [
   { key: 'org.dxos.hook.agent.ensureReplySent', event: 'end-request', skill: key, operation: EnsureReplySent },
+  {
+    key: 'org.dxos.hook.agent.sendFailureNotice',
+    event: 'failed-request',
+    skill: key,
+    operation: SendFailureNotice,
+  },
 ];

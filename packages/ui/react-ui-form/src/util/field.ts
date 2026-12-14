@@ -3,7 +3,6 @@
 //
 
 import { Format, GeoLocation, TypeEnum } from '@dxos/echo/Format';
-import { type ValidationError } from '@dxos/schema';
 
 /**
  * Parse value by field value type.
@@ -137,9 +136,3 @@ export const cellClassesForFieldType = ({ type, format }: CellClassesForFieldTyp
       return undefined;
   }
 };
-
-// TODO(ZaymonFC): How to do this with translations?
-export const pathNotUniqueError = (path: string): ValidationError => ({
-  path: 'path',
-  message: `'${path}' is already present`,
-});

@@ -5,11 +5,10 @@
 // @import-as-namespace
 
 import * as Schema from 'effect/Schema';
-import * as Struct from 'effect/Struct';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
-import { Database, DXN, Type } from '@dxos/echo';
+import { DXN, Type } from '@dxos/echo';
 
 import { templates } from '../templates/index.ts';
 
@@ -32,11 +31,7 @@ export const CreateScript = Operation.make({
     name: 'Create Script',
     icon: 'ph--code--regular',
   },
-  input: ScriptProps.mapFields(
-    Struct.assign({
-      db: Database.Database,
-    }),
-  ),
+  input: ScriptProps,
   output: Schema.Struct({
     object: Type.getSchema(Script.Script),
   }),

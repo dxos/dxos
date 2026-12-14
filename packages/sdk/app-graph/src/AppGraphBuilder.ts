@@ -89,6 +89,11 @@ export type UrlBinding = {
    * segment, at any depth below `path`, and this locates the rest.
    */
   resolve?: PathResolver;
+  /**
+   * Narrows the nodes a binding addresses, by the node-id segments after `path`. A binding that declares it outranks
+   * one sharing its path that does not, so a resolver for one kind of node under a broad path claims only those.
+   */
+  represents?: (tail: readonly string[]) => boolean;
 };
 
 /**
@@ -157,7 +162,7 @@ export const urlRepresentation = (
   if (url.kind === 'singleton') {
     return tail.length === 1 && tail[0] === url.key ? Option.some({ key: url.key }) : Option.none();
   }
-  if (tail.length === 0) {
+  if (tail.length === 0 || (url.represents && !url.represents(tail))) {
     return Option.none();
   }
   if (url.resolve) {

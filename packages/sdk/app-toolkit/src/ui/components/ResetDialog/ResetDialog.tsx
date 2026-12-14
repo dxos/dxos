@@ -14,6 +14,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Menu from '@dxos/react-ui/Menu';
 import * as Popover from '@dxos/react-ui/Popover';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 
 import { NAMESPACE, translations } from './translations.ts';
@@ -173,10 +174,14 @@ const ResetDialog = <Report,>({
               </div>
               {showStack && (
                 <Banner.Root key={error.message}>
-                  <Banner.Body asChild>
-                    <pre className='max-h-[136px] overflow-auto text-xs' data-testid='resetDialog.stackTrace'>
-                      {error.stack}
-                    </pre>
+                  <Banner.Body>
+                    <ScrollArea.Root orientation='all' classNames='max-h-[136px]'>
+                      <ScrollArea.Viewport>
+                        <pre className='w-max text-xs' data-testid='resetDialog.stackTrace'>
+                          {error.stack}
+                        </pre>
+                      </ScrollArea.Viewport>
+                    </ScrollArea.Root>
                   </Banner.Body>
                 </Banner.Root>
               )}

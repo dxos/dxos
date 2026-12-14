@@ -13,16 +13,12 @@ import { Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken } from '@dxos/link';
 
-import { DISCORD_SOURCE } from '../constants.ts';
-import {
-  DiscordHttp,
-  type HttpRequest,
-  makeDiscordLayerFromToken,
-  makeDiscordUserLayerFromToken,
-  resolveDiscordToken,
-} from './discord.ts';
+import { DiscordService } from '#types';
 
-describe('DiscordHttp', () => {
+import { DISCORD_SOURCE } from '../constants.ts';
+import { makeDiscordLayerFromToken, makeDiscordUserLayerFromToken, resolveDiscordToken } from './discord.ts';
+
+describe('DiscordService.fetch', () => {
   test('a host that serves it sends the request, by its path below the API base', async ({ expect }) => {
     const http = recordingHttp([]);
     const messages = await EffectEx.runPromise(
@@ -97,12 +93,14 @@ describe('resolveDiscordToken', () => {
   });
 });
 
-/** A {@link DiscordHttp} that records each request and answers it with `body` as JSON. */
+/** A {@link DiscordService.DiscordService} whose `fetch` records each request and answers it with `body` as JSON. */
 const recordingHttp = (body: unknown) => {
-  const requests: HttpRequest[] = [];
+  const requests: DiscordService.HttpRequest[] = [];
   const layer = Layer.succeed(
-    DiscordHttp,
-    DiscordHttp.of({
+    DiscordService.DiscordService,
+    DiscordService.DiscordService.of({
+      listChannels: () => Effect.succeed([]),
+      fetchMessages: () => Effect.succeed([]),
       fetch: (request) =>
         Effect.sync(() => {
           requests.push(request);

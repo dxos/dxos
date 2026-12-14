@@ -11,15 +11,16 @@ import * as HttpClientError from 'effect/http/HttpClientError';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import type * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
-import { EXEC_STREAM_CONTENT_TYPE, foldExecStream } from './exec-stream.ts';
+import * as MachineService from '@dxos/compute/MachineService';
+import { BaseError } from '@dxos/errors';
+
+import { EXEC_STREAM_CONTENT_TYPE, type ExecStreamEvent, foldExecStream, parseExecStream } from './exec-stream.ts';
 
 /** A repository attached to a sandbox, and the git remote name commands in it address it by. */
-export const AttachedRepository = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-});
-export type AttachedRepository = Schema.Schema.Type<typeof AttachedRepository>;
+export const AttachedRepository = MachineService.Repository;
+export type AttachedRepository = MachineService.Repository;
 
 export const SandboxRecord = Schema.Struct({
   id: Schema.String,
@@ -33,28 +34,17 @@ export const SandboxRecord = Schema.Struct({
 export type SandboxRecord = Schema.Schema.Type<typeof SandboxRecord>;
 
 export const ExecResult = Schema.Struct({
-  stdout: Schema.String,
-  stderr: Schema.String,
-  exitCode: Schema.Number,
-  success: Schema.Boolean,
+  ...MachineService.ExecResult.fields,
   /** Set for a command started in the background, which is all that `success` then means. */
   processId: Schema.optional(Schema.String),
 });
 export type ExecResult = Schema.Schema.Type<typeof ExecResult>;
 
-export const ExposedPort = Schema.Struct({
-  port: Schema.Number,
-  /** Public URL of the port, ending in `/`; the token in it is the only credential it needs. */
-  url: Schema.String,
-});
-export type ExposedPort = Schema.Schema.Type<typeof ExposedPort>;
+export const ExposedPort = MachineService.ExposedPort;
+export type ExposedPort = MachineService.ExposedPort;
 
-export const FileEntry = Schema.Struct({
-  name: Schema.String,
-  type: Schema.Literals(['file', 'directory']),
-  size: Schema.optional(Schema.Number),
-});
-export type FileEntry = Schema.Schema.Type<typeof FileEntry>;
+export const FileEntry = MachineService.FileEntry;
+export type FileEntry = MachineService.FileEntry;
 
 /**
  * Wire encoding of a file's `content`: `utf-8` carries text verbatim, `base64` carries bytes. The
@@ -75,20 +65,23 @@ export const ReadFileResult = Schema.Struct({
 });
 export type ReadFileResult = Schema.Schema.Type<typeof ReadFileResult>;
 
-export type ExecRequest = {
-  command: string;
-  cwd?: string;
-  env?: Record<string, string>;
-  timeout?: number;
-  /** Start the command and return at once, for a server that must outlive the request. */
-  background?: boolean;
+export type ExecRequest = MachineService.ExecRequest & {
+  /** Start the command and return at once; the service then runs it as a process with an id. */
+  readonly background?: boolean;
 };
 
-export type ExposePortOptions = {
-  /** The server behind the port, restarted with the container. */
-  command?: string;
-  cwd?: string;
-};
+/** A background process's state as the service reports it. */
+export const ProcessState = Schema.Struct({
+  processId: Schema.String,
+  status: Schema.Literals(['starting', 'running', 'completed', 'failed', 'killed', 'error']),
+  exitCode: Schema.optional(Schema.Number),
+});
+export type ProcessState = Schema.Schema.Type<typeof ProcessState>;
+
+/** The service takes at most this many characters of stdin per request. */
+export const STDIN_CHUNK_LENGTH = 60_000;
+
+export type ExposePortOptions = MachineService.ExposePortOptions;
 
 /**
  * Ceiling on any single sandbox request. The service bounds the container call itself, so this is
@@ -104,7 +97,11 @@ const CREATE_TIMEOUT = Duration.seconds(90);
 /** Metadata and file calls do no work in the container beyond the syscall. */
 const METADATA_TIMEOUT = Duration.seconds(30);
 
+/** The service answered, but not with what the request asked for. */
+export class SandboxResponseError extends BaseError.extend('SandboxResponseError', 'Unexpected sandbox response.') {}
+
 export type SandboxRequestError =
+  | SandboxResponseError
   | HttpClientError.HttpClientError
   | HttpBody.HttpBodyError
   | Schema.SchemaError
@@ -211,6 +208,115 @@ export class SandboxClient {
         (response.headers['content-type'] ?? '').includes(EXEC_STREAM_CONTENT_TYPE)
           ? Effect.map(response.text, foldExecStream)
           : Effect.flatMap(response.json, Schema.decodeUnknownEffect(ExecResult)),
+    );
+  }
+
+  /**
+   * Starts a command in the background with its stdin open, and answers its process id. The process
+   * keeps running after this request; {@link writeStdin}, {@link processOutput} and
+   * {@link killProcess} reach it by id.
+   */
+  startProcess(
+    spaceId: string,
+    sandboxId: string,
+    options: Pick<ExecRequest, 'command' | 'cwd' | 'env'>,
+  ): RequestEffect<string> {
+    return send(
+      HttpClientRequest.post(this.#url(`/spaces/${spaceId}/sandboxes/${sandboxId}/exec`)),
+      { ...options, background: true, stdin: true },
+      ExecResult,
+      DEFAULT_TIMEOUT,
+      this._authHeader,
+      { checkStatus: true },
+    ).pipe(
+      Effect.flatMap(({ processId, success, stderr }) =>
+        processId && success
+          ? Effect.succeed(processId)
+          : Effect.fail(new SandboxResponseError({ message: stderr || 'The service started no process.' })),
+      ),
+    );
+  }
+
+  /**
+   * Feeds `input` to a process's stdin, one request per chunk in the order the stream emits them; a chunk
+   * over the service's limit is split.
+   */
+  writeStdin<E>(
+    spaceId: string,
+    sandboxId: string,
+    processId: string,
+    input: Stream.Stream<string, E>,
+  ): Effect.Effect<void, SandboxRequestError | E, HttpClient.HttpClient> {
+    const url = this.#url(`/spaces/${spaceId}/sandboxes/${sandboxId}/processes/${processId}/stdin`);
+    return input.pipe(
+      Stream.flatMap((data) =>
+        Stream.fromIterable(
+          Array.from({ length: Math.ceil(data.length / STDIN_CHUNK_LENGTH) }, (_, index) =>
+            data.slice(index * STDIN_CHUNK_LENGTH, (index + 1) * STDIN_CHUNK_LENGTH),
+          ),
+        ),
+      ),
+      Stream.runForEach((chunk) =>
+        send(HttpClientRequest.post(url), { data: chunk }, Schema.Unknown, DEFAULT_TIMEOUT, this._authHeader, {
+          checkStatus: true,
+        }),
+      ),
+    );
+  }
+
+  processState(spaceId: string, sandboxId: string, processId: string): RequestEffect<ProcessState> {
+    return send(
+      HttpClientRequest.get(this.#url(`/spaces/${spaceId}/sandboxes/${sandboxId}/processes/${processId}`)),
+      undefined,
+      ProcessState,
+      METADATA_TIMEOUT,
+      this._authHeader,
+      { checkStatus: true },
+    );
+  }
+
+  killProcess(spaceId: string, sandboxId: string, processId: string, signal?: string): RequestEffect<ProcessState> {
+    return send(
+      HttpClientRequest.delete(this.#url(`/spaces/${spaceId}/sandboxes/${sandboxId}/processes/${processId}`)).pipe(
+        HttpClientRequest.setUrlParams(signal ? { signal } : {}),
+      ),
+      undefined,
+      ProcessState,
+      METADATA_TIMEOUT,
+      this._authHeader,
+      { checkStatus: true },
+    );
+  }
+
+  /**
+   * Follows a process's output until it exits, skipping the characters of each stream already read.
+   * Unbounded in time: the stream's heartbeat keeps the request open, and the reader ends it.
+   */
+  processOutput(
+    spaceId: string,
+    sandboxId: string,
+    processId: string,
+    offsets: { stdout?: number; stderr?: number } = {},
+  ): Stream.Stream<ExecStreamEvent, SandboxRequestError, HttpClient.HttpClient> {
+    const request = HttpClientRequest.get(
+      this.#url(`/spaces/${spaceId}/sandboxes/${sandboxId}/processes/${processId}/logs`),
+    ).pipe(
+      HttpClientRequest.setUrlParams({
+        ...(offsets.stdout ? { stdoutOffset: String(offsets.stdout) } : {}),
+        ...(offsets.stderr ? { stderrOffset: String(offsets.stderr) } : {}),
+      }),
+      HttpClientRequest.setHeader('Accept', EXEC_STREAM_CONTENT_TYPE),
+    );
+    const authHeader = this._authHeader;
+    return Stream.unwrap(
+      Effect.gen(function* () {
+        const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+        const header = yield* Effect.promise(authHeader);
+        const response = yield* client.execute(
+          header ? HttpClientRequest.setHeader(request, 'Authorization', header) : request,
+        );
+        return parseExecStream(response.stream);
+      }),
     );
   }
 

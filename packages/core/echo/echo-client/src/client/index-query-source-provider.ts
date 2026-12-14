@@ -9,7 +9,7 @@ import { type CleanupFn, Event, type ReadOnlyEvent, TimeoutError, yieldOrContinu
 import { Context, ContextDisposedError } from '@dxos/context';
 import { Entity, Feed, type Hypergraph, Obj, Query } from '@dxos/echo';
 import { QueryAST } from '@dxos/echo-protocol';
-import { ATTR_TYPE, makeDecodedEntityLive } from '@dxos/echo/internal';
+import { ATTR_TYPE, makeDecodedEntityLive, setChangeGuard } from '@dxos/echo/internal';
 import { invariant } from '@dxos/invariant';
 import { EID, EntityId, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -20,6 +20,7 @@ import { chunkArray, isNonNullable } from '@dxos/util';
 
 import { getSnapshotState } from '../core-db/snapshot-state.ts';
 import { getObjectCore } from '../echo-handler/index.ts';
+import { FeedItemWriteError } from '../errors.ts';
 import { type FeedHandle } from '../feed/feed-handle.ts';
 import { type QuerySourceProvider, recordObjectDiagnostic } from '../hypergraph.ts';
 import { DatabaseImpl } from '../proxy-db/index.ts';
@@ -783,8 +784,9 @@ export class IndexQuerySource implements RemoteQuerySource {
       // Route through the feed handle so index-hydrated results share identity (and live `Obj.update`
       // semantics) with the same object read via polling or `db.appendToFeed`. When no handle is
       // available (feed service not connected, or the Feed object isn't loaded) we still return a
-      // *live* object — feed objects must uniformly follow the live type-spec/API; only core-tracked
-      // identity and background persistence are unavailable in that degraded state.
+      // *live* object — feed objects must uniformly follow the live type-spec/API; core-tracked
+      // identity and background persistence are unavailable in that degraded state, so a change
+      // of the object throws rather than be lost.
       let feedHandle: FeedHandle | undefined;
       if (database instanceof DatabaseImpl) {
         if (Obj.instanceOf(Feed.Feed)(parent)) {
@@ -817,16 +819,30 @@ export class IndexQuerySource implements RemoteQuerySource {
       const json = JSON.parse(result.documentJson);
       let object;
       try {
-        object = feedHandle
-          ? await feedHandle.upsertFromJSON(json)
-          : makeDecodedEntityLive(
-              await Obj.fromJSON(json, {
-                refResolver,
-                uri: EID.make({ spaceId: result.spaceId, entityId: result.id }),
-                database,
-                parent,
-              }),
-            );
+        if (feedHandle) {
+          object = await feedHandle.upsertFromJSON(json);
+        } else {
+          const decoded = await Obj.fromJSON(json, {
+            refResolver,
+            uri: EID.make({ spaceId: result.spaceId, entityId: result.id }),
+            database,
+            parent,
+          });
+          // Nothing would persist a change of this object, and one that only its holder sees reads as stored.
+          setChangeGuard(
+            decoded,
+            () =>
+              new FeedItemWriteError(
+                { objectId: result.id },
+                {
+                  message:
+                    'Feed item cannot be changed: this client has no feed service to store the change. ' +
+                    'Change it through a client that has one, or through an operation that writes the feed.',
+                },
+              ),
+          );
+          object = makeDecodedEntityLive(decoded);
+        }
       } catch (err) {
         const typeDxn = typeof json[ATTR_TYPE] === 'string' ? json[ATTR_TYPE] : '<unknown>';
         if (!emittedSchemaValidationWarnings.has(typeDxn)) {

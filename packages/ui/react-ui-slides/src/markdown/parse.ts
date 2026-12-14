@@ -12,14 +12,20 @@ import { unified } from 'unified';
 
 import * as SlideTheme from '../SlideTheme.ts';
 import { type LayoutName, type SlideFrontmatter, type SlideIssue, isLayout, parseFrontmatter } from './frontmatter.ts';
+import { unindentGrids } from './grid-indent.ts';
 import { type SlotName, SLOTS, remarkSlidev } from './remark-slidev.ts';
 import { isolateSlotMarkers } from './split.ts';
+
+/** What a slide says under one marker, ready to draw; with no keys, what it says before the first. */
+export type SlideRegionHast = { keys: readonly string[]; content: HastRoot };
 
 /** A single slide parsed into renderable slots plus its metadata. */
 export type ParsedSlide = {
   frontmatter: SlideFrontmatter;
   layout: LayoutName;
   slots: Record<SlotName, HastRoot>;
+  /** The same content by the cells its markers name, for a slide drawn on a template; the first has no keys. */
+  regions: readonly SlideRegionHast[];
   notes?: string;
   clicks: number;
   issues: SlideIssue[];
@@ -33,14 +39,37 @@ const hastProcessor = unified().use(remarkRehype);
 // `runSync` is typed with unist's base node, so the root is narrowed back to mdast here.
 const isMdastRoot = (node: { type: string }): node is MdastRoot => node.type === 'root';
 
+/** One slide's markdown as the renderer reads it, and where an offset in what it read is in what was written. */
+const readSlide = (content: string) => {
+  const flat = unindentGrids(content);
+  const isolated = isolateSlotMarkers(flat.text);
+  const tree = markdownProcessor.runSync(markdownProcessor.parse(isolated.text));
+  return {
+    slidev: isMdastRoot(tree) ? tree.data?.slidev : undefined,
+    toSource: (offset: number) => flat.toSource(isolated.toSource(offset)),
+  };
+};
+
+/** A marker that starts a region of a slide: the cells it names, and where it stands in the slide's markdown. */
+export type RegionMarker = { keys: readonly string[]; offset: number };
+
+/**
+ * The markers the renderer starts a region at, so text is split for editing only where the slide is drawn apart: a
+ * marker inside a written `<Grid>`, a list or a quote is text of that block, and no region of the slide.
+ */
+export const regionMarkers = (content: string): RegionMarker[] => {
+  const { slidev, toSource } = readSlide(content);
+  return (slidev?.regions ?? []).flatMap(({ keys, marker }) =>
+    marker === undefined ? [] : [{ keys, offset: toSource(marker) }],
+  );
+};
+
 /**
  * Parses one slide's markdown (optionally starting with a `---` frontmatter block) into hast slots, notes and
  * click count; problems are reported as issues and never prevent the slide from rendering.
  */
 export const parseSlide = (content: string): ParsedSlide => {
-  const isolated = isolateSlotMarkers(content);
-  const tree = markdownProcessor.runSync(markdownProcessor.parse(isolated.text));
-  const slidev = isMdastRoot(tree) ? tree.data?.slidev : undefined;
+  const { slidev, toSource } = readSlide(content);
   const issues: SlideIssue[] = [];
 
   const parsed = slidev?.frontmatter !== undefined ? parseFrontmatter(slidev.frontmatter) : undefined;
@@ -60,11 +89,12 @@ export const parseSlide = (content: string): ParsedSlide => {
     issues.push({ kind: 'theme', message: `Unknown theme "${frontmatter.theme}"; using "default".` });
   }
 
-  const toHast = (slot: SlotName): HastRoot => {
-    const root = hastProcessor.runSync(slidev?.slots[slot] ?? { type: 'root', children: [] });
-    root.children.forEach((child) => markSource(child, isolated.toSource));
+  const drawn = (tree: MdastRoot): HastRoot => {
+    const root = hastProcessor.runSync(tree);
+    root.children.forEach((child) => markSource(child, toSource));
     return root;
   };
+  const toHast = (slot: SlotName): HastRoot => drawn(slidev?.slots[slot] ?? { type: 'root', children: [] });
 
   return {
     frontmatter,
@@ -77,6 +107,7 @@ export const parseSlide = (content: string): ParsedSlide => {
       'bottom-left': toHast('bottom-left'),
       'bottom-right': toHast('bottom-right'),
     },
+    regions: (slidev?.regions ?? []).map(({ keys, content }) => ({ keys, content: drawn(content) })),
     notes: slidev?.notes,
     clicks: slidev?.clicks ?? 0,
     issues,

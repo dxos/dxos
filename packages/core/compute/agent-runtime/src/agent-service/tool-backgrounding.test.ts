@@ -113,7 +113,7 @@ const makeTestLayer = (turns: readonly ScriptedLanguageModel.ScriptedTurn[]) => 
 };
 
 const backgrounded = makeTestLayer([
-  { parts: [toolCall(Operation.toolName(SlowWork), { label: 'alpha' })] },
+  { parts: [toolCall(Skill.toolName(SlowWork), { label: 'alpha' })] },
   // Reached only once the call is detached: the tool is still parked at this point.
   { parts: [text('Started it; I will report back when it finishes.')] },
   // Reached only once the completion notification is folded back in as a new turn.
@@ -121,12 +121,12 @@ const backgrounded = makeTestLayer([
 ]);
 
 const synchronous = makeTestLayer([
-  { parts: [toolCall(Operation.toolName(SlowWork), { label: 'beta' })] },
+  { parts: [toolCall(Skill.toolName(SlowWork), { label: 'beta' })] },
   { parts: [text('Finished inline.')] },
 ]);
 
 const failing = makeTestLayer([
-  { parts: [toolCall(Operation.toolName(SlowWork), { label: 'gamma' })] },
+  { parts: [toolCall(Skill.toolName(SlowWork), { label: 'gamma' })] },
   { parts: [text('Started it; I will report back when it finishes.')] },
   { parts: [text('The slow work failed.')] },
 ]);

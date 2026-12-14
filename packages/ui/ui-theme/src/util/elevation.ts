@@ -68,12 +68,3 @@ export const surfaces: readonly Surface[] = ['sunken', 'chrome', 'base', 'raised
 /** The surface an elevation lands on, or nothing for no elevation. */
 export const elevationSurface = (elevation?: ElevationLevel): Surface | undefined =>
   elevation === undefined ? undefined : surfaces[elevation];
-
-/**
- * The attribute that enters a surface zone: `data-surface` paints the tone, sets the ink, re-derives
- * every aspect for the subtree, and above `raised` casts the level's shadow (components/surface.css).
- */
-export const elevationAttrs = (elevation?: ElevationLevel): { 'data-surface'?: Surface } => {
-  const surface = elevationSurface(elevation);
-  return surface === undefined ? {} : { 'data-surface': surface };
-};

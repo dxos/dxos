@@ -1,0 +1,13 @@
+layer: library
+language: typescript
+tags:
+  - composer-plugin
+  - ts-vite-build
+  - ts-test
+tasks:
+  # Rebuild src/catalog/catalog.json from Cloudflare's model docs (prices and input schemas).
+  update-catalog:
+    command: 'node scripts/update-catalog.mjs'
+    options:
+      runInCI: false
+      cache: false

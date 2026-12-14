@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -20,7 +19,7 @@ const operations = [
   MemoryOperation.UpdateProfile,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const key = 'org.dxos.skill.interview';
 

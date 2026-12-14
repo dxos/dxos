@@ -133,6 +133,69 @@ export const CellSpans: Story = {
   },
 };
 
+/**
+ * What a cell says about its own content: `fit` gives an image the whole cell, cropped to it (`cover`) or shown whole
+ * inside it (`contain`), `align` sets the cell's text across its width, and `role` sizes it as a title or a footer.
+ */
+export const CellPlacement: Story = {
+  args: {
+    content: slide(
+      { layout: 'default' },
+      '<Grid cols="2" rows="2">',
+      '',
+      '<Cell fit="cover">',
+      '',
+      `![${SUITE[0].label}](${SUITE[0].image})`,
+      '',
+      '</Cell>',
+      '',
+      '<Cell fit="contain">',
+      '',
+      `![${SUITE[1].label}](${SUITE[1].image})`,
+      '',
+      '</Cell>',
+      '',
+      '<Cell align="center" role="header">',
+      '',
+      'Centred',
+      '',
+      '</Cell>',
+      '',
+      '<Cell align="end" role="footer">',
+      '',
+      'At the end',
+      '',
+      '</Cell>',
+      '',
+      '</Grid>',
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const grid = await query(canvasElement, '[data-variant="default"]');
+    const [cover, contain, centred, end] = grid.querySelectorAll<HTMLElement>(':scope > div');
+    // 1. Either fit gives the image the cell's own box; only how the picture sits in it differs.
+    for (const [cell, fit] of [
+      [cover, 'cover'],
+      [contain, 'contain'],
+    ] as const) {
+      const image = await query(cell, 'img');
+      const box = cell.getBoundingClientRect();
+      const drawn = image.getBoundingClientRect();
+      await expect(getComputedStyle(image).objectFit).toBe(fit);
+      await expect(drawn.width).toBeCloseTo(box.width, 0);
+      await expect(drawn.height).toBeCloseTo(box.height, 0);
+    }
+    // 2. The rows stay even: an image out of flow does not give its row the image's own height.
+    await expect(cover.getBoundingClientRect().height).toBeCloseTo(centred.getBoundingClientRect().height, 0);
+    // 3. Each cell's text is set where the cell asked.
+    await expect(getComputedStyle(centred).textAlign).toBe('center');
+    await expect(getComputedStyle(end).textAlign).toBe('end');
+    // 4. A cell that states its role sets its text at the theme's size for it.
+    await expect(getComputedStyle(await query(centred, 'p')).fontSize).toBe('100px');
+    await expect(getComputedStyle(await query(end, 'p')).fontSize).toBe('36px');
+  },
+};
+
 /** The three card styles side by side. */
 export const CardVariants: Story = {
   args: {
@@ -239,7 +302,7 @@ export const IconCards: Story = {
     ]);
     for (const { icon, title } of headers) {
       // The icon is one title line tall and stands on the title's first line, at the card's padding.
-      await expect(getComputedStyle(title).fontSize).toBe('56px');
+      await expect(getComputedStyle(title).fontSize).toBe('64px');
       await expect(getComputedStyle(icon).height).toBe(getComputedStyle(title).lineHeight);
       await expect(icon.getBoundingClientRect().top).toBeCloseTo(title.getBoundingClientRect().top, 0);
       await expect(icon.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
@@ -260,7 +323,7 @@ export const IconCards: Story = {
         const box = item.getBoundingClientRect();
         // The slide is scaled to fit the story, so a computed length is converted to the screen's pixels.
         const scale = box.width / item.offsetWidth;
-        await expect(style.fontSize).toBe('40px');
+        await expect(style.fontSize).toBe('44px');
         await expect(marker.content).toBe('"•"');
         await expect(marker.textAlign).toBe('center');
         await expect(box.left).toBeCloseTo(icon.getBoundingClientRect().left, 0);
@@ -1093,11 +1156,11 @@ export const FlowNestedList: Story = {
       for (const item of list.querySelectorAll('li')) {
         // No line of an item runs past the card: the text wraps inside it.
         await expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
-        // The card's own size, where a plain nested list would take the slide's 48px.
+        // The card's own size, where a plain nested list would take the slide's 64px.
         await expect(getComputedStyle(item).fontSize).toBe(getComputedStyle(card).fontSize);
         await expect(getComputedStyle(item, '::after').content).toBe('none');
       }
     }
-    await expect(getComputedStyle(cards[0]).fontSize).toBe('32px');
+    await expect(getComputedStyle(cards[0]).fontSize).toBe('44px');
   },
 };

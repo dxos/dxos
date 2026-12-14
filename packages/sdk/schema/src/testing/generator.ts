@@ -33,12 +33,6 @@ export type ValueGenerator<T = any> = Record<string, () => T>;
 const randomBoolean = (p = 0.5) => Math.random() <= p;
 const randomElement = <T>(elements: T[]): T => elements[Math.floor(Math.random() * elements.length)];
 
-/**
- * Type that has typename and version properties (created with Type.Obj).
- * @deprecated Use Type.AnyObj instead.
- */
-export type TypedSchema = Type.AnyObj;
-
 export type TypeSpec = {
   type: Type.AnyEntity;
   count: number;
@@ -261,8 +255,6 @@ export const addToDatabase = (db: Database.Database) => {
   // TODO(dmaretskyi): Fix DB types.
   return <T extends AnyProperties>(obj: T): Obj.OfShape<T> => db.add(obj as any) as any;
 };
-
-export const logObject = (message: string) => (obj: any) => log.info(message, { obj });
 
 export const createObjectArray = <T extends AnyProperties>(n: number): Entity.Properties<T>[] =>
   Array.from({ length: n }, () => ({}) as Entity.Properties<T>);

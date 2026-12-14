@@ -9,7 +9,7 @@ import { type ShapeNode } from '@dxos/scene';
 import { type Drag } from '../../engine/index.ts';
 import { type RenderList2D } from '../../model/index.ts';
 import { latticeConstrain } from '../../modes/index.ts';
-import { type SceneEdit } from '../../utils/index.ts';
+import { type SceneEdit, createNode } from '../../utils/index.ts';
 import { constrainEdit, fromRenderLists2D } from '../../viewport2d/index.ts';
 import { movePreview, paramPreview } from './useGesturePreview.ts';
 
@@ -18,7 +18,7 @@ const SPEC = { width: 256, height: 128, gutterX: 128, gutterY: 64 };
 const DETENT = 8;
 
 const box = (id: string, x: number, y: number) => ({
-  type: 'rect',
+  kind: 'rect',
   id,
   z: 'a0',
   center: { x, y },
@@ -36,26 +36,31 @@ const move = (raw: { x: number; y: number }): Extract<Drag, { kind: 'move' }> =>
   raw,
 });
 
+/** The lattice mode's constraint on `list`, as the canvas applies it to a drag. */
+const lattice = (list: RenderList2D) => {
+  const stored = fromRenderLists2D([list]);
+  const document = {
+    ...stored,
+    layouts: stored.layouts.map((layout) => (layout.dim === '2d' ? { ...layout, lattice: SPEC } : layout)),
+  };
+  return {
+    constrain: (edit: SceneEdit) =>
+      constrainEdit(
+        document,
+        { root: list },
+        'root',
+        edit,
+        (layout, intent) => (layout.dim === '2d' ? latticeConstrain(layout, intent) : intent),
+        { snap: true },
+      ),
+  };
+};
+
 describe('movePreview', () => {
   test('on a lattice a move holds each axis on its landing cell within the detent and follows the pointer outside it', ({
     expect,
   }) => {
-    const stored = fromRenderLists2D([scene]);
-    const document = {
-      ...stored,
-      layouts: stored.layouts.map((layout) => (layout.dim === '2d' ? { ...layout, lattice: SPEC } : layout)),
-    };
-    const draw = {
-      constrain: (edit: SceneEdit) =>
-        constrainEdit(
-          document,
-          { root: scene },
-          'root',
-          edit,
-          (layout, intent) => (layout.dim === '2d' ? latticeConstrain(layout, intent) : intent),
-          { snap: true },
-        ),
-    };
+    const draw = lattice(scene);
     const centre = (delta: { x: number; y: number }) =>
       movePreview(scene, move(delta), draw, DETENT).displayScene.nodes.c.center;
     // Far from the landing cell (384, 384) on both axes: C follows the pointer.
@@ -64,6 +69,38 @@ describe('movePreview', () => {
     expect(centre({ x: 380, y: 190 })).toEqual({ x: 384, y: 384 });
     // Within it on x only: x holds on the cell's column while y follows.
     expect(centre({ x: 380, y: 150 })).toEqual({ x: 384, y: 342 });
+  });
+
+  test("a hull's members are held on their cells with it, so their links keep the gutters while it is held", ({
+    expect,
+  }) => {
+    const hull = {
+      ...createNode({ kind: 'hull', id: 'h', z: '0', center: { x: 0, y: 192 }, size: { width: 300, height: 170 } }),
+      kind: 'hull' as const,
+      shape: 'box' as const,
+    };
+    const held: RenderList2D = {
+      id: 'root',
+      nodes: { a: box('a', 0, 0), h: hull, c: { ...box('c', 0, 192), parent: 'h' } },
+      links: {},
+    };
+    const draw = lattice(held);
+    const centres = (delta: { x: number; y: number }) => {
+      const { nodes } = movePreview(held, { ...move(delta), ids: ['h'] }, draw, DETENT).displayScene;
+      return [nodes.h.center, nodes.c.center];
+    };
+    expect(centres({ x: 290, y: 150 })).toEqual([
+      { x: 290, y: 342 },
+      { x: 290, y: 342 },
+    ]);
+    expect(centres({ x: 380, y: 190 })).toEqual([
+      { x: 384, y: 384 },
+      { x: 384, y: 384 },
+    ]);
+    expect(centres({ x: 380, y: 150 })).toEqual([
+      { x: 384, y: 342 },
+      { x: 384, y: 342 },
+    ]);
   });
 
   test('off a lattice a move draws the offset the snap gave it', ({ expect }) => {
@@ -98,7 +135,7 @@ describe('paramPreview', () => {
 
 const arrow = (params: Record<string, number>, locked?: boolean): RenderList2D => {
   const node: ShapeNode = {
-    type: 'shape',
+    kind: 'shape',
     id: 'arrow',
     z: 'a0',
     center: { x: 0, y: 0 },

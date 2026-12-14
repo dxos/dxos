@@ -59,9 +59,9 @@ export const Partial: SampleSpace.Partial<Provides, Requires> = SampleSpace.part
       const people = yield* makeContacts(orgs);
       const directory = { ...team.people, ...people };
       yield* makeViews();
-      const { mailbox, threads } = yield* makeMail(directory, team.agents);
-      // Ahead of the calendar, whose sales review links the board.
+      // Ahead of the mail, whose summaries link the board, and the calendar, whose sales review does.
       const pipeline = yield* makePipeline(orgs);
+      const { mailbox, threads } = yield* makeMail(directory, orgs, pipeline.kanban, team.agents);
       const { calendar, events } = yield* makeCalendar(directory, pipeline.kanban);
       return { orgs, people, mailbox, calendar, threads, events, pipeline };
     }),

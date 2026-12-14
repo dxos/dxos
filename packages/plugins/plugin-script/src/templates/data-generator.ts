@@ -2,53 +2,61 @@
 // Copyright 2025 DXOS.org
 //
 
-// @ts-ignore
-import { Expando, S, create, defineFunction } from 'dxos:functions';
-// @ts-ignore
-import { randText } from 'https://esm.sh/@ngneat/falso@7.1.1?bundle=false';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-export default defineFunction({
-  key: 'org.dxos.script.data-generator',
-  name: 'Data Generator',
-  inputSchema: S.Struct({
-    documentAmount: S.optional(S.Number),
-    textSize: S.optional(S.Number),
-    mutationAmount: S.optional(S.Number),
-    waitAfterCreation: S.optional(S.Number),
-  }),
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Obj } from '@dxos/echo';
+import { Expando } from '@dxos/schema';
 
-  outputSchema: S.Struct({}),
+const ALPHABET = 'abcdefghijklmnopqrstuvwxyz ';
 
-  handler: async ({
-    data: { documentAmount = 1, textSize = 10, mutationAmount = 0, waitAfterCreation = 10_000 },
-    context: { space },
-  }: any) => {
-    space.db.graph.registry.add([Expando]);
-    const result: Record<string, any> = {};
-    const objects: Expando[] = [];
+const randomText = (length: number) =>
+  Array.from({ length }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
 
-    // Create objects.
-    for (let i = 0; i < documentAmount; i++) {
-      const obj = space.db.add(
-        create(Expando, {
-          name: 'scriptGenerated',
-          content: randText({ charCount: textSize }),
-        }),
-      );
-      objects.push(obj);
-      const objectResult: any = {};
-      // Mutate the object.
-      for (let i = 0; i < mutationAmount; i++) {
-        obj.content = randText({ charCount: textSize });
-      }
-      objectResult.mutations = mutationAmount;
-      objectResult.contentLength = obj.content.length;
-      result[obj.id] = objectResult;
-    }
-
-    // Flush and wait for data to propagate.
-    await space.db.flush();
-    await new Promise((resolve) => setTimeout(resolve, waitAfterCreation));
-    return { createdObjects: objects.length };
+const DataGenerator = Operation.make({
+  meta: {
+    key: DXN.make('com.example.operation.script.dataGenerator'),
+    name: 'Data Generator',
+    description: 'Creates and mutates objects in the space, to load-test replication.',
   },
+  input: Schema.Struct({
+    documentAmount: Schema.optional(Schema.Number),
+    textSize: Schema.optional(Schema.Number),
+    mutationAmount: Schema.optional(Schema.Number),
+    waitAfterCreation: Schema.optional(Schema.Number).annotate({
+      description: 'Milliseconds to wait after the flush, so the objects replicate before the invocation ends.',
+    }),
+  }),
+  output: Schema.Struct({
+    createdObjects: Schema.Number,
+  }),
+  types: [Expando.Expando],
+  services: [Database.Service],
 });
+
+export default DataGenerator.pipe(
+  Operation.withHandler(
+    Effect.fnUntraced(function* ({
+      documentAmount = 1,
+      textSize = 10,
+      mutationAmount = 0,
+      waitAfterCreation = 10_000,
+    }) {
+      let createdObjects = 0;
+      for (let index = 0; index < documentAmount; index++) {
+        const object = yield* Database.add(Expando.make({ name: 'scriptGenerated', content: randomText(textSize) }));
+        createdObjects++;
+        for (let mutation = 0; mutation < mutationAmount; mutation++) {
+          Obj.update(object, (object) => {
+            object.content = randomText(textSize);
+          });
+        }
+      }
+
+      yield* Database.flush();
+      yield* Effect.sleep(waitAfterCreation);
+      return { createdObjects };
+    }),
+  ),
+);

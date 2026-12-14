@@ -1088,6 +1088,45 @@ test QA-17: Load a plugin from its manifest
       expect: manifest.json and the operation module's body were fetched, and index.mjs never was
 ```
 
+```mdl
+test QA-18: See each other's cursors in a document and on a canvas
+  desc: |
+    Two people in one space see where the other is working. In a document, each sees the other's caret and
+    selection, tagged with their name. On a Canvas drawing, each sees the other's pointer, tagged the same way and
+    placed in the drawing's own coordinates, so it stays on the shape it points at whatever either one's zoom.
+  actors: human
+  status: unverified
+  given:
+    - host: a booted app with a space holding a document with a few lines and a Canvas drawing with three labelled shapes, shared with a guest
+    - guest: a second browser profile with its own identity and name, a member of that space
+    - both: the Canvas plugin is on, and both have the document open
+  steps:
+    - name: The host's caret
+      do: On the host, click at the end of a line in the document.
+      expect: the guest's editor shows a caret at that spot, tagged with the host's name
+    - name: The guest writes
+      do: On the guest, add a line at the end of the document.
+      expect: the host's editor shows the line as it is typed, with the guest's named caret at its end
+    - name: The guest's selection
+      do: On the guest, select a phrase.
+      expect: the host's editor highlights the same phrase in the guest's colour
+    - name: Both open the drawing
+      do: Open the Canvas drawing on both peers.
+      expect: both show the same three shapes
+    - name: The host points
+      do: On the host, move the pointer over one shape, then another.
+      expect: the guest's canvas shows a pointer tagged with the host's name, following the move and resting over the same shape
+    - name: The guest points
+      do: On the guest, move the pointer over a third shape.
+      expect: the host's canvas shows the guest's named pointer over that shape
+    - name: The guest zooms
+      do: On the guest, zoom in on the canvas; then, on the host, point at a shape again.
+      expect: the guest's canvas still shows the host's pointer over that shape, at the guest's zoom
+    - name: The host draws
+      do: On the host, draw and label a new shape.
+      expect: the shape appears on the guest's canvas, with the host's pointer at it
+```
+
 ## Changelog
 
 ```mdl
@@ -1211,4 +1250,12 @@ decision D-15: QA-9 narrows the window until the editor folds its Format group, 
   for: user:wittjosiah
   affects: [QA-9]
   why: The editor's Format and Insert groups fold in place before any control moves into ⋮, so on a narrow plank Bold sits in the Format menu, where a step that only opened ⋮ never found it.
+```
+
+```mdl
+decision D-16: QA-18 shows collaboration cursors on the two surfaces people point at most, a document and a Canvas drawing, with the guest zooming to show that pointers follow the drawing rather than the screen.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-18]
+  why: The collaboration demo's cursor chapter should show documents and canvases rather than a project's editors.
 ```

@@ -10,12 +10,15 @@ import * as HttpRouter from 'effect/http/HttpRouter';
 import * as Layer from 'effect/Layer';
 import type * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { describe, test } from 'vitest';
+import { describe, onTestFinished, test } from 'vitest';
 
 import { Sandbox } from '@dxos/agent-code-mode';
+import { makeProcessManager } from '@dxos/agent-code-mode/testing';
+import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
+import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Obj, Registry, Type } from '@dxos/echo';
 import { makeRegistry } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -660,6 +663,8 @@ describe('McpServer', () => {
       } = {},
     ) => {
       const { db, water, close } = await taskDatabase();
+      const { manager: processes, dispose } = await makeProcessManager();
+      onTestFinished(dispose);
       try {
         const { host, invocations } = testHost({ spaceIds: [db.spaceId] });
         const result = await EffectEx.runPromise(
@@ -668,7 +673,11 @@ describe('McpServer', () => {
             options.withoutDatabase ? host : { ...host, database: () => Effect.succeed(db) },
             GATE,
             { code, spaceId: options.spaceId ?? db.spaceId, skillTokens: options.skillTokens },
-            { sandbox: Sandbox.inProcess, ...(options.timeout === undefined ? {} : { timeout: options.timeout }) },
+            {
+              sandbox: Sandbox.inProcess,
+              processes,
+              ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+            },
           ),
         );
         return { ...result, invocations, spaceId: db.spaceId, waterStatus: water.status };
@@ -710,7 +719,20 @@ describe('McpServer', () => {
       expect(invocations).to.have.length(0);
     });
 
-    // As `DOCS['errors.md']` tells the model: a failed operation is a defect, which `Effect.exit` contains.
+    test('search and read reach the code mode skill and its resources, with no skill token', async ({ expect }) => {
+      const { output, error, invocations } = await run(
+        trim`
+          yield* print(yield* search('relation sourceOf'));
+          yield* print((yield* read('org.dxos.skill.codeMode', 'queries.md')).split('\\n')[0]);
+        `,
+      );
+      expect(error).to.be.undefined;
+      expect(output).to.include("yield* read('org.dxos.skill.codeMode', ");
+      expect(output.split('\n').at(-1)).to.equal('# Queries');
+      expect(invocations).to.have.length(0);
+    });
+
+    // As `errors.md` tells the model: a failed operation is a defect, which `Effect.exit` contains.
     test('a script contains a failed call with Effect.exit and carries on', async ({ expect }) => {
       const { output, error } = await run(
         trim`
@@ -812,13 +834,12 @@ describe('McpServer', () => {
 
     // EDGE's MCP router runs no code: it hands the request to compute-service, which governs the script's calls.
     test('a host that names a runner hands it the script as an Effect-dialect request', async ({ expect }) => {
-      const requests: Operation.ScriptRequest[] = [];
-      const runner: Operation.ScriptRunner = {
-        run: (request) =>
-          Effect.sync(() => {
-            requests.push(request);
-            return { output: 'ran there', stats: { calls: 2, callMs: 7 } };
-          }),
+      const requests: ScriptRunner.Request[] = [];
+      const runner: ScriptRunner.ScriptRunner = {
+        run: Effect.fnUntraced(function* (request, runtime) {
+          requests.push(request);
+          (yield* ScriptRunner.printWriter(runtime)).write(Trace.ScriptPrint, { _tag: 'text', text: 'ran there' });
+        }),
       };
       const { host } = testHost({ spaceIds: [SPACE_A] });
       const run = (spaceId: SpaceId) =>
@@ -832,7 +853,7 @@ describe('McpServer', () => {
           ),
         );
 
-      expect(await run(SPACE_A)).to.deep.equal({ output: 'ran there', stats: { calls: 2, callMs: 7 } });
+      expect(await run(SPACE_A)).to.deep.equal({ output: 'ran there' });
       expect(requests).to.deep.equal([
         {
           source: Operation.inlineScript("yield* print('x');", { dialect: Operation.ScriptDialects.Effect }),
@@ -890,7 +911,7 @@ describe('McpServer', () => {
               mcpPrompt: true,
               // A skill's `tools` carry derived tool names, not operation NSIDs — the form
               // `Skill.toolDefinitions` emits and governance matches on.
-              tools: [Operation.toolNameFromKey(KEY)],
+              tools: [Skill.toolNameFromKey(KEY)],
               instructions: 'Bind a space first.',
             },
           ],
@@ -1245,8 +1266,10 @@ describe('McpServer.toolsLayer', () => {
     const registry = testRegistry();
     const { db, close } = await taskDatabase();
     const { host, invocations } = testHost({ spaceIds: [db.spaceId] });
+    const { manager: processes, dispose: disposeProcesses } = await makeProcessManager();
+    onTestFinished(disposeProcesses);
     const { handler, dispose } = HttpRouter.toWebHandler(
-      McpServer.toolsLayer({ script: { sandbox: Sandbox.inProcess } }).pipe(
+      McpServer.toolsLayer({ script: { sandbox: Sandbox.inProcess, processes } }).pipe(
         Layer.provide(
           Layer.succeed(McpServer.RegistrySource, McpServer.RegistrySource.of({ registry: Effect.succeed(registry) })),
         ),

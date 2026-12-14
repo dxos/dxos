@@ -35,6 +35,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../common/permission"
+    },
+    {
       "path": "../../common/sql-sqlite"
     },
     {
@@ -42,6 +45,12 @@
     },
     {
       "path": "../../core/compute/agent-claude"
+    },
+    {
+      "path": "../../core/compute/agent-code-mode"
+    },
+    {
+      "path": "../../core/compute/agent-runtime"
     },
     {
       "path": "../../core/compute/ai"
@@ -74,7 +83,16 @@
       "path": "../../core/echo/echo-query"
     },
     {
+      "path": "../../core/protocols"
+    },
+    {
       "path": "../../plugins/plugin-agent"
+    },
+    {
+      "path": "../../plugins/plugin-apify"
+    },
+    {
+      "path": "../../plugins/plugin-apis-guru"
     },
     {
       "path": "../../plugins/plugin-assistant"
@@ -93,6 +111,12 @@
     },
     {
       "path": "../../plugins/plugin-client"
+    },
+    {
+      "path": "../../plugins/plugin-cloudflare"
+    },
+    {
+      "path": "../../plugins/plugin-cloudflare-ai"
     },
     {
       "path": "../../plugins/plugin-connector"
@@ -126,6 +150,9 @@
     },
     {
       "path": "../../plugins/plugin-markdown"
+    },
+    {
+      "path": "../../plugins/plugin-modelcontextprotocol"
     },
     {
       "path": "../../plugins/plugin-pipeline"
@@ -243,6 +270,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../stories-support"
     },
     {
       "path": "../storybook-testing"

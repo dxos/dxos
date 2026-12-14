@@ -8,7 +8,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { DXN, Filter, Obj, Query, Registry, Type } from '@dxos/echo';
+import { DXN, Filter, Obj, Query, Ref, Registry, Type } from '@dxos/echo';
 import { makeRegistry, registryLayer, registryLayerWithUpstream } from '@dxos/echo-client';
 import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -216,6 +216,26 @@ describe('Registry', () => {
     expect(registry.query(Query.select(Filter.text('creates nonexistent'))).results).toHaveLength(0);
     // Vector search needs an embedding index no in-memory executor has.
     expect(registry.query(Query.select(Filter.text('task', { type: 'vector' }))).results).toHaveLength(0);
+  });
+
+  test('reference traversal follows a map of refs to targets held inline or in the registry', ({ expect }) => {
+    const registry = makeRegistry();
+    const inline = makeObj({ value: 1 });
+    const registered = makeObj({ key: 'com.example.doc.registered', version: '1.0.0', value: 2 });
+    const holder = Obj.make(TestSchema.Expando, {
+      name: 'holder',
+      resources: { inline: Ref.make(inline), registered: Ref.fromURI(DXN.make('com.example.doc.registered')) },
+      single: Ref.make(inline),
+    });
+    registry.add([holder, registered]);
+
+    const resources = registry.query(
+      Query.select(Filter.type(TestSchema.Expando, { name: 'holder' })).reference('resources'),
+    ).results;
+    expect(resources.map((resource) => (resource as TestSchema.Expando).value).sort()).toEqual([1, 2]);
+    expect(
+      registry.query(Query.select(Filter.type(TestSchema.Expando, { name: 'holder' })).reference('single')).results,
+    ).toHaveLength(1);
   });
 
   test('query with limit respects count', ({ expect }) => {

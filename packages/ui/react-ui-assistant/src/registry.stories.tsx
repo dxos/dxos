@@ -423,6 +423,27 @@ export const ToolkitCodeMode: Story = {
   },
 };
 
+/** An `eval` call still streaming: its input is cut-off JSON, and the code so far still renders as code. */
+export const ToolkitCodeModeStreaming: Story = {
+  args: {
+    content: toolkit([
+      {
+        ...call('tc-1', 'eval'),
+        input: JSON.stringify(
+          evalCode(`
+            const tasks = yield* Database.query(Filter.type(Task, { status: 'open' })).run;
+            yield* print('open', tasks.length);
+            for (const task of tasks) {
+              yield* print(task.title, "is open");
+            }
+          `),
+        ).slice(0, -12),
+        pending: true,
+      },
+    ]),
+  },
+};
+
 /** The pre-fold shape, kept so a regression to one panel per message is visible. */
 export const ToolkitUnmerged: Story = {
   args: {

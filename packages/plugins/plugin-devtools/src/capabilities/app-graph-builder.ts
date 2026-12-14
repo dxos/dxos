@@ -62,6 +62,13 @@ export default Capability.makeModule(
               data: 'devtoolsOverview' as const,
               position: Position.last,
             }),
+            AppNode.makeDeckCompanion({
+              id: 'devtoolsServices',
+              label: ['devtools-services.label', { ns: DevtoolsNamespace.key }],
+              icon: 'ph--plugs-connected--regular',
+              data: 'devtoolsServices' as const,
+              position: Position.last,
+            }),
           ]),
       }),
     ]);
@@ -116,6 +123,15 @@ export const createDevtoolsExtension = (appGraphAtom: Atom.Atom<AppCapabilities.
                 properties: {
                   label: ['cli.label', { ns: DevtoolsNamespace.key }],
                   icon: 'ph--terminal-window--regular',
+                },
+              }),
+              AppGraphNode.make({
+                id: Devtools.nodeId(Devtools.Services),
+                data: Devtools.Services,
+                type: Devtools.id,
+                properties: {
+                  label: ['devtools-services.label', { ns: DevtoolsNamespace.key }],
+                  icon: 'ph--plugs-connected--regular',
                 },
               }),
               AppGraphNode.make({

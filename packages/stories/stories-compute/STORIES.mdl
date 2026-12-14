@@ -3,6 +3,13 @@
 Storybook demos for the compute service: processes spawned locally and on EDGE through one
 `Process.Manager`, each rendered as a card in a masonry.
 
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
 test QA-1: Prompt background agents locally and on EDGE
   desc: |
     The AgentManager story: each prompt spawns the scripted agent demo process (no model involved),
@@ -73,3 +80,62 @@ test QA-2: Grant agents permissions and watch the guard admit or refuse their to
     - name: Compare the agents
       do: Look at the five cards side by side.
       expect: local agents held exactly their grants (passes and refusals as above); the EDGE agent was not checked.
+
+test QA-3: Translate through a service mesh of a local host and a remote one
+  desc: |
+    The ServiceMesh story: two hosts of the same compute-runtime ServiceRuntime, a local one and a remote one that
+    models EDGE, joined by an rpc link. The local host's gateway ServiceBroker reaches its own services by
+    reference (ProcessManager, Database, a phrasebook Translator, a Detector, a History) and the remote host's
+    contracts over rpc (an AI Translator, and the platform's Ai). The Detector is local but requires Ai, which only
+    the remote host provides, so it is bound upstream. Every card lists the service's contract methods and where
+    each requirement is bound. The model is a deterministic mock.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-compute/ServiceMesh` `Default`
+  steps:
+    - name: Read the mesh
+      do: Look at the local and remote panels.
+      expect: |
+        Local lists process-manager, database, phrasebook, detector and history; the detector's Ai requirement reads
+        remote, history's Database reads local, and process-manager's ServiceBroker reads host. Remote lists ai and
+        ai-translator, whose Ai requirement reads local. Translator cards show translate() and languages().
+    - name: Translate a prebaked phrase locally
+      do: Click the "good morning" phrase, choose French, keep Local phrasebook and click Translate.
+      expect: the result reads "Bonjour" by phrasebook, detected English; the local translator, detector and history cards turn built, and the remote ai card counts one call.
+    - name: Ask the phrasebook for a phrase it does not know
+      do: Type "the library is open" and click Translate with Local phrasebook.
+      expect: the result reads No prebaked reply for "the library is open".
+    - name: Send the same text to the remote translator
+      do: Choose Remote AI translator and click Translate.
+      expect: the result reads "la bibliothèque est ouverte" by ai-translator (mock-model), and the remote ai-translator card counts one call.
+      note: The remote host builds the contracts it serves when it starts serving them, so its cards are built from the start.
+    - name: Resolve the system services through the gateway
+      do: Click ProcessManager and Database under Resolve through the gateway.
+      expect: ProcessManager reads running, 0 processes, Database names the space, and both local cards turn built.
+
+## Changelog
+
+```mdl
+decision D-1: The ServiceMesh story shows the ServiceBroker as a host's entrypoint, from which ProcessManager, Database and custom services are resolved. It has three panels — a translation form, the local services and the remote services (modelling EDGE on the same service runtime) — and a card per service with its name, its requirements marked local or remote, and its contract's method names. The local translator answers from prebaked replies; the remote one depends on the platform's AI service.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-2: The platform AI is a deterministic mock, and the local Detector requires it so one local service binds upstream. Fills in [D-1].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: A recorded demo and its QA test need the same answer every run, and the detector shows a local service running on a remote one.
+  rejected: Calling the EDGE AI service, which needs network access and gives different text on each run.
+```
+
+```mdl
+decision D-3: The ServiceResolver is renamed ServiceBroker; the story's gateway is the host's ServiceBroker.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [QA-3]
+```

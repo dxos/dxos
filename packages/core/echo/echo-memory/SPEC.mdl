@@ -1549,6 +1549,14 @@ decision D-63: echo-memory has no n3 dependency: its RDF/JS terms and data facto
   why: n3 pulls in `readable-stream`, which fails to load under workerd's `nodejs_compat`, so EDGE's `MemoryObject` could not load; the memory core needs only a term factory.
 ```
 
+```mdl
+decision D-64: `@dxos/echo-memory`'s `MemoryService` is the one store for RDF and facts. Code that reads or writes facts declares and uses it, never another store or a wrapper that renames it; scripts import it from `@dxos/echo-memory`, which the script runtime serves. Enforced by the `echo-memory-is-the-fact-store` rule in `.agents/rules/echo.mdl`.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [MemoryService]
+  why: A second store, or an alias such as the pipeline-support `SupportStage.Memory` it replaces, splits where facts live and hides which service a script needs.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

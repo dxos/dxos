@@ -11,7 +11,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Credential from '@dxos/compute/Credential';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { EdgeAiHttpClient } from '@dxos/edge-client';
 
 import { AssistantOptions } from '#types';
@@ -62,15 +62,12 @@ export default Capability.makeModule(
       );
     }
 
-    const aiServiceSpec = LayerSpec.make(
-      {
-        affinity: 'space',
-        requires: [Credential.CredentialsService],
-        provides: [AiService.AiService],
-      },
-      () => aiServiceLayer,
-    );
+    const aiServiceSpec = Service.provide(AiService.AiService, {
+      lifecycle: 'space',
+      requires: [Credential.CredentialsService],
+      make: () => aiServiceLayer,
+    });
 
-    return Capability.contribute(Capabilities.LayerSpec, aiServiceSpec);
+    return Capability.contribute(Capabilities.ServiceProvider, aiServiceSpec);
   }),
 );

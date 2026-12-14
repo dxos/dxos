@@ -7,8 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Format, Obj, Ref } from '@dxos/echo';
 import { Channel, Task, TaskSet } from '@dxos/types';
@@ -107,8 +106,7 @@ export type DeliveryChannel = Schema.Schema.Type<typeof DeliveryChannel>;
 /**
  * Delivers a message to a person through whatever conversation the agent has with them: their chat with
  * the agent (see `ChatParticipant`, posted through its channel when it mirrors one), else a direct
- * message opened through one of the agent's channels. On a mirrored channel (Discord) the message is
- * appended to the conversation's chat and the channel's host posts it. Given a relay, delivery to its
+ * message opened through one of the agent's channels. The channel's backend posts it. Given a relay, delivery to its
  * recipient marks it `delivered` and delivery to its requester marks it `reported`.
  */
 export const SendMessage = Operation.make({
@@ -128,10 +126,10 @@ export const SendMessage = Operation.make({
   }),
   output: Schema.Struct({
     delivered: Schema.Boolean.annotate({
-      description: "Whether the message was delivered, or on a mirrored channel queued for the channel's host to post.",
+      description: 'Whether the message was delivered.',
     }),
     via: Schema.optional(DeliveryChannel),
-    chat: Schema.optional(Ref.Ref(Chat.Chat).annotate({ description: 'The chat the message was recorded in.' })),
+    chat: Schema.optional(Ref.Ref(Agent.Session).annotate({ description: 'The chat the message was recorded in.' })),
     reason: Schema.optional(Schema.String.annotate({ description: 'Why the message was not delivered.' })),
   }),
 }).pipe(AgentChannels.channelSend('chat'));
@@ -146,7 +144,7 @@ export const AssignChatParticipant = Operation.make({
   },
   services: [Database.Service],
   input: Schema.Struct({
-    chat: Ref.Ref(Chat.Chat),
+    chat: Ref.Ref(Agent.Session),
     person: Ref.Ref(Obj.Unknown).annotate({ description: 'The person the chat is with.' }),
   }),
   output: Schema.Struct({}),

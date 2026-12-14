@@ -12,21 +12,21 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import { AgentService as AgentServiceRuntime } from '@dxos/agent-runtime';
 import { AiService, Model, OpaqueToolkit, Provider } from '@dxos/ai';
 import { RemoteEdgeAiServiceLayer } from '@dxos/ai/testing';
-import { Harness } from '@dxos/assistant';
 import { type Client } from '@dxos/client';
 import {
   ProcessManager,
   RemoteProcessManager,
   RemoteTraceMonitor,
   UnifiedProcessManager,
+  Verifier,
   configuredCredentialsLayer,
 } from '@dxos/compute-runtime';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Registry as EchoRegistry, Hypergraph } from '@dxos/echo';
 import { registryLayer } from '@dxos/echo-client';
@@ -56,25 +56,16 @@ const captureProcessManager = (holder: ProcessManagerHolder): Layer.Layer<never,
     }),
   );
 
-/** What operations and the agent process resolve: the space's database, the model, and the harness for a conversation. */
-const serviceResolverLayer = (holder: ProcessManagerHolder) =>
+/** What operations and the agent process resolve: the space's database and the model. */
+const serviceBrokerLayer = (holder: ProcessManagerHolder) =>
   Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const runtime = yield* Effect.context<Database.Service>().pipe(Effect.map(Context.pick(Database.Service)));
       const { db } = yield* Database.Service;
-      return ServiceResolver.compose(
-        ServiceResolver.succeed(Harness.HarnessService, (context) =>
-          Effect.gen(function* () {
-            const processManager = holder.current;
-            if (!context.conversation || !processManager) {
-              return yield* Effect.fail(new ServiceResolver.ServiceNotAvailableError(Harness.HarnessService.key));
-            }
-            return yield* Harness.make({ conversation: context.conversation, processManager, runtime });
-          }),
-        ),
-        ServiceResolver.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
-        yield* ServiceResolver.fromRequirements(
+      return ServiceBroker.compose(
+        ServiceBroker.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
+        yield* ServiceBroker.fromRequirements(
           Database.Service,
           OpaqueToolkit.OpaqueToolkitProvider,
           AiService.AiService,
@@ -97,7 +88,7 @@ const operationRegistryLayer = Layer.effect(
 ).pipe(Layer.provide(registryLayer()));
 
 /**
- * The agent runtime of the permissions story: {@link AgentService.AgentService} over a local process
+ * The agent runtime of the permissions story: {@link Agent.Service} over a local process
  * manager (and EDGE's, when `edge`), a real model through the EDGE AI service, and the story's
  * declared operations as the only tools.
  */
@@ -107,7 +98,7 @@ export const makeAgentLayer = ({
   db,
   edge,
 }: AgentLayerOptions): Layer.Layer<
-  AgentService.AgentService | Process.ManagerService | Database.Service | EchoRegistry.Service
+  Agent.Service | Process.ManagerService | Database.Service | EchoRegistry.Service
 > => {
   const holder: ProcessManagerHolder = {};
   return Layer.empty.pipe(
@@ -116,8 +107,8 @@ export const makeAgentLayer = ({
     Layer.provideMerge(edge ? EdgeProcessManager.fromClient(client) : RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
     Layer.provideMerge(captureProcessManager(holder)),
-    Layer.provideMerge(ProcessManager.layer()),
-    Layer.provideMerge(serviceResolverLayer(holder)),
+    Layer.provideMerge(ProcessManager.layer().pipe(Layer.provide(Verifier.layer()))),
+    Layer.provideMerge(serviceBrokerLayer(holder)),
     Layer.provideMerge(operationRegistryLayer),
     Layer.provideMerge(OperationHandlerSet.provide(PermissionHandlers)),
     Layer.provideMerge(OpaqueToolkit.providerLayer(OpaqueToolkit.empty)),

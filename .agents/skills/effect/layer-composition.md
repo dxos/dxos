@@ -63,7 +63,7 @@ never fork the whole stack:
 
 ```ts
 Layer.provideMerge(
-  options.spaceAwareResolver ? SpaceAwareResolverLayer : ServiceResolver.layerRequirements(Database.Service),
+  options.spaceAwareResolver ? SpaceAwareResolverLayer : ServiceBroker.layerRequirements(Database.Service),
 ),
 ```
 

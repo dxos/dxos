@@ -51,6 +51,9 @@ test.describe('Extension', () => {
   let extensionId: string;
 
   test.beforeEach(async () => {
+    // Hooks share the test's budget, which must cover the app boot plus the full 120s registry poll.
+    test.setTimeout(180_000);
+
     userDataDir = await mkdtemp(path.join(tmpdir(), 'composer-crx-'));
     context = await chromium.launchPersistentContext(userDataDir, {
       // `--headless=new` rather than Playwright's `headless`: the old headless mode loads no

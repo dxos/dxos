@@ -9,6 +9,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 import type * as Statement from 'effect/sql/Statement';
 
 import type { Obj } from '@dxos/echo';
+import { EchoFeedCodec } from '@dxos/echo-protocol';
 import { ATTR_TYPE } from '@dxos/echo/internal';
 
 import { MIGRATIONS, MIGRATIONS_TABLE } from '../migrations/object-snapshot/index.ts';
@@ -42,6 +43,31 @@ export class ObjectSnapshotIndex implements Index {
       Effect.provideService(SqlClient.SqlClient, this.#sql),
     ),
   );
+
+  /**
+   * Stamps feed snapshots with the positions their blocks were assigned after being indexed, since a
+   * reader takes an item's position from its snapshot.
+   */
+  setQueuePositions(
+    updates: readonly { recordId: number; position: number }[],
+  ): Effect.Effect<void, SqlError.SqlError> {
+    return Effect.gen({ self: this }, function* () {
+      const sql = this.#sql;
+      for (const { recordId, position } of updates) {
+        const [row] = yield* sql<{
+          snapshot: string;
+        }>`SELECT snapshot FROM objectSnapshot WHERE recordId = ${recordId}`;
+        if (row === undefined) {
+          continue;
+        }
+        const snapshot = JSON.parse(row.snapshot);
+        const stamped = EchoFeedCodec.withPosition(snapshot, position);
+        if (stamped !== snapshot) {
+          yield* sql`UPDATE objectSnapshot SET snapshot = ${JSON.stringify(stamped)} WHERE recordId = ${recordId}`;
+        }
+      }
+    });
+  }
 
   /**
    * Query snapshots by recordIds.

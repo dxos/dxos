@@ -6,7 +6,7 @@ import '../../theme/index.css';
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { GEOMETRY, byTestId, expectArrow, expectNoTooltip, expectTooltip } from '../../testing/geometry.ts';
 import { withLayout, withTheme } from '../../testing/index.ts';
@@ -14,6 +14,7 @@ import { SIZE_ARG_TYPES, type SizeArgs, withSizes } from '../../testing/stories.
 import { Button } from '../Button/Button.tsx';
 import { Group } from '../Group/Group.tsx';
 import { Input } from '../Input/Input.tsx';
+import * as Menu from '../Menu/Menu.tsx';
 import * as Tooltip from './Tooltip.tsx';
 
 const LONG =
@@ -22,8 +23,8 @@ const LONG =
 const SIDES: readonly Tooltip.Side[] = ['top', 'right', 'bottom', 'left'];
 
 /**
- * Two triggers, then an Input without a tooltip to tab onto; a trigger per side using the `content`/`side` shorthand; and two
- * TextTooltips, one truncated and one that fits.
+ * Two triggers, then an Input without a tooltip to tab onto; a trigger per side using the `content`/`side` shorthand; two
+ * TextTooltips, one truncated and one that fits; and an icon button, named by its tooltip, that opens a menu.
  */
 const DefaultStory = ({ size }: SizeArgs) => (
   <>
@@ -51,6 +52,14 @@ const DefaultStory = ({ size }: SizeArgs) => (
     </Group>
     <Tooltip.TextTooltip text={LONG} classNames='w-48' data-testid={`truncated-${size}`} />
     <Tooltip.TextTooltip text='Short' classNames='w-48' data-testid={`fits-${size}`} />
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <Button icon='ph--rows--regular' label='Row' iconOnly data-testid={`menu-${size}`} />
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item item={{ value: 'insert', label: 'Insert row below' }} />
+      </Menu.Content>
+    </Menu.Root>
   </>
 );
 
@@ -172,5 +181,31 @@ export const Test: Story = {
     const long = body.getByRole('tooltip').getBoundingClientRect();
     await expect(long.width).toBeLessThanOrEqual(320.5);
     await expect(long.height).toBeGreaterThan(40);
+  },
+};
+
+/**
+ * A button that opens a menu shows no tooltip while the menu is open, though the pointer is still on it: the tooltip
+ * would lie over the menu. Closed again, the button shows its tooltip on hover as before.
+ */
+export const PopupTest: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = byTestId(canvasElement, 'menu-md');
+    await userEvent.click(trigger);
+    await body.findByRole('menu');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    // A browser takes the pointer from the trigger and gives it back as the menu's layer comes up.
+    const watch = expectNoTooltip(canvasElement, 900);
+    await fireEvent.pointerOut(trigger, { relatedTarget: canvasElement });
+    await fireEvent.pointerOut(canvasElement, { relatedTarget: trigger });
+    await watch;
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await userEvent.unhover(trigger);
+    await userEvent.hover(trigger);
+    await expectTooltip(trigger, 'Row');
   },
 };

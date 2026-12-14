@@ -168,8 +168,10 @@ WHERE ${this.#filter(query.filter, 'e')}`);
 
       case 'reference-traversal': {
         const anchor = this.node(query.anchor, deleted);
+        const path = propPath(query.property);
+        // The property's own refs, or a map's (`Record<string, Ref>`): those stored one segment below it.
         return this.#cte(sql`SELECT t.recordId AS rid, t.objectId AS id, MAX(a.rank) AS rank, MIN(a.ord) AS ord FROM ${raw(anchor)} a
-CROSS JOIN reverseRef r ON r.recordId = a.rid AND r.propPathNormalized = ${propPath(query.property)}
+CROSS JOIN reverseRef r ON r.recordId = a.rid AND (r.propPathNormalized = ${path} OR (substr(r.propPathNormalized, 1, ${path.length + 1}) = ${`${path}.`} AND instr(substr(r.propPathNormalized, ${path.length + 2}), '.') = 0))
 CROSS JOIN objectMeta t ON ${this.#target('t', raw(`substr(r.targetDXN, ${LOCAL_REF.length + 1})`))}
 WHERE r.targetDXN LIKE ${`${LOCAL_REF}%`} AND ${this.#visible('t', deleted)} GROUP BY t.recordId`);
       }

@@ -35,6 +35,16 @@ export const BackgroundChoice = Schema.Union([
 ]);
 export type BackgroundChoice = Schema.Schema.Type<typeof BackgroundChoice>;
 
+/** The right-click menu: a pie around the pointer, picked by direction, or a list. */
+export const ContextMenuChoice = Schema.Union([
+  Schema.Literal('radial').annotate({ title: 'Radial' }),
+  Schema.Literal('list').annotate({ title: 'List' }),
+]);
+export type ContextMenuChoice = Schema.Schema.Type<typeof ContextMenuChoice>;
+
+/** The context menu when the setting is unset. */
+export const DEFAULT_CONTEXT_MENU: ContextMenuChoice = 'radial';
+
 /**
  * The canvas variant's user preferences. Each one maps to a `Canvas` prop, so a setting that is
  * not wired to anything cannot appear here; per-document state (the camera, the snap toggle) stays on
@@ -53,6 +63,12 @@ export const Settings = Schema.Struct({
       description: 'Display the node and link palette over the canvas.',
     }),
   ),
+  showCursors: Schema.optional(
+    Schema.Boolean.annotate({
+      title: 'Show cursors',
+      description: "Display collaborators' pointers over a drawing, unless its toolbar toggle says otherwise.",
+    }),
+  ),
   liveDepth: Schema.optional(
     Schema.Number.annotate({
       title: 'Live depth',
@@ -63,6 +79,12 @@ export const Settings = Schema.Struct({
     ThemeChoice.annotate({
       title: 'Theme',
       description: 'How shapes, links and the canvas are drawn, unless a drawing picks its own.',
+    }),
+  ),
+  contextMenu: Schema.optional(
+    ContextMenuChoice.annotate({
+      title: 'Context menu',
+      description: 'The right-click menu: a radial menu around the pointer, or a list.',
     }),
   ),
 }).mapFields(Struct.map(Schema.mutableKey));

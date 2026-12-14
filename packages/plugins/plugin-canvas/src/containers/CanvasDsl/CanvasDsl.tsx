@@ -126,7 +126,7 @@ const CanvasDslEditor = ({ role, canvas, attendableId }: CanvasDslEditorProps) =
             {
               label: ['dsl.rebuild.label', { ns: CanvasNamespace.key }],
               icon: 'ph--arrows-clockwise--regular',
-              disabled: !dirty,
+              // Unedited text rebuilds too, which brings the shapes drawn by hand under the DSL.
               disposition: 'toolbar',
               testId: 'canvas-dsl.rebuild',
             },
@@ -163,8 +163,9 @@ const CanvasDslEditor = ({ role, canvas, attendableId }: CanvasDslEditorProps) =
     ).build();
   }, [readOnly, dirty, hasIntent, form, handleRebuild, handleRevert, handleToggleForm]);
 
+  // A rebuild's result stands only while the drawing is still the one it made.
   const status =
-    result ??
+    (current ? result : undefined) ??
     (dirty
       ? t('dsl.edited.message')
       : form === 'intent'

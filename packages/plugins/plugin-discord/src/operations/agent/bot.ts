@@ -3,18 +3,32 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
-import { type Agent } from '@dxos/assistant/Agent';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Filter, Query, type Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
-import { Person } from '@dxos/types';
+import { type Channel, Person } from '@dxos/types';
 
 import { DiscordBot, DiscordChannel } from '#types';
 
-/** The bot that serves the agent's Discord channels; an agent is in Discord through one bot. */
-export const agentBot = Effect.fnUntraced(function* (agentRef: Ref.Ref<Agent>) {
-  const agent = yield* Database.load(agentRef);
+/** The agent named, else the agent that is running, which `Agent.Service` names when the caller runs in one's turn. */
+const actingAgent = Effect.fnUntraced(function* (agentRef: Ref.Ref<Agent.Agent> | undefined) {
+  if (agentRef !== undefined) {
+    return yield* Database.load(agentRef);
+  }
+  const service = yield* Effect.serviceOption(Agent.Service);
+  const running = Option.isSome(service) ? yield* service.value.currentAgent : Option.none<Agent.Agent>();
+  if (Option.isNone(running)) {
+    return yield* Effect.fail(new DiscordBot.DiscordBotError({ message: 'No agent is running here: pass `agent`.' }));
+  }
+  return running.value;
+});
+
+/** The acting agent, its Discord channel and the bot that serves it; an agent is in Discord through one bot. */
+export const agentDiscordChannel = Effect.fnUntraced(function* (agentRef: Ref.Ref<Agent.Agent> | undefined) {
+  const agent = yield* actingAgent(agentRef);
   const { db } = yield* Database.Service;
   for (const channel of yield* AgentChannels.loadChannels(agent)) {
     if (channel.backend.kind !== DiscordChannel.BACKEND_KIND) {
@@ -22,15 +36,20 @@ export const agentBot = Effect.fnUntraced(function* (agentRef: Ref.Ref<Agent>) {
     }
     const config = yield* Database.load(channel.backend.config).pipe(Effect.orElseSucceed(() => undefined));
     if (DiscordChannel.instanceOf(config)) {
-      return {
+      const bot: DiscordBot.Bot = {
         applicationId: config.applicationId,
         spaceId: db.spaceId,
         channel: EID.make({ spaceId: db.spaceId, entityId: channel.id }),
-      } satisfies DiscordBot.Bot;
+      };
+      return { agent, bot, channel } satisfies { agent: Agent.Agent; bot: DiscordBot.Bot; channel: Channel.Channel };
     }
   }
   return yield* Effect.fail(new DiscordBot.DiscordBotError({ message: 'The agent is not in any Discord channel.' }));
 });
+
+/** The bot that serves the acting agent's Discord channels. */
+export const agentBot = (agentRef: Ref.Ref<Agent.Agent> | undefined) =>
+  agentDiscordChannel(agentRef).pipe(Effect.map(({ bot }) => bot));
 
 /** An account found, or why there is none. */
 type Lookup = { readonly userId: string } | { readonly reason: string };

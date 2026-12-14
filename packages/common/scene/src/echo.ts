@@ -4,7 +4,7 @@
 
 import { Obj, Ref } from '@dxos/echo';
 
-import { withCurrentType } from './element.ts';
+import { withCurrentKind } from './element.ts';
 import {
   type Element2D,
   type Element3D,
@@ -58,7 +58,7 @@ const defined = <T extends object, K extends keyof T>(record: T, keys: readonly 
 
 /** The optional fields a layout record and its stored object share, 2D's modes included. */
 const LAYOUT_FIELDS = ['name', 'styles', 'layers', 'kind', 'anonymous', 'arrange', 'props'] as const;
-const LAYOUT_2D_FIELDS = [...LAYOUT_FIELDS, 'grid', 'lattice', 'constraints'] as const;
+const LAYOUT_2D_FIELDS = [...LAYOUT_FIELDS, 'grid', 'lattice', 'constraints', 'viewScale'] as const;
 
 const storeLayout = (record: LayoutRecord): StoredLayout =>
   record.dim === '2d'
@@ -208,7 +208,7 @@ export const readDocument = ({
       // name here: this is the one place every reader of a stored drawing goes through.
       const stored: Record<string, Element2D> = plain({ ...layout.elements });
       const elements: Record<string, Element2D> = Object.fromEntries(
-        Object.entries(stored).map(([id, element]) => [id, withCurrentType(element)]),
+        Object.entries(stored).map(([id, element]) => [id, withCurrentKind(element)]),
       );
       layouts.push({ ...base, ...plain(defined(layout, LAYOUT_2D_FIELDS)), dim: '2d', elements });
     } else {

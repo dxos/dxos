@@ -34,6 +34,7 @@ import {
   MissingProviderError,
   ProvidesMismatchError,
 } from '../errors.ts';
+import * as ModuleImport from '../module-import.ts';
 import * as Plugin from '../plugin.ts';
 import { PluginManagerError } from './errors.ts';
 import * as PluginManager from './plugin-manager.ts';
@@ -1563,7 +1564,7 @@ describe('PluginManager', () => {
         // Regression: multi requires never gate, so a consumer registered in the first streaming
         // batch would activate against whatever had contributed so far. In dev (one request per
         // plugin definition) that window is wide enough for the process manager to snapshot
-        // `Capabilities.LayerSpec` without the client's specs — identity creation then failed with
+        // `Capabilities.ServiceProvider` without the client's specs — identity creation then failed with
         // `ServiceNotAvailable`.
         let releaseLoader!: () => void;
         const gate = new Promise<void>((resolve) => {
@@ -1965,6 +1966,67 @@ describe('PluginManager', () => {
         // The plugin was added to `enabled` before the lazy resolution failed,
         // so the auto-disable fork should clear it.
         yield* waitFor(registry, manager.enabled, (ids) => !ids.includes(lazyMeta.profile.key));
+      }),
+    );
+
+    it.effect('reports a failed lazy plugin import and keeps the plugin enabled for a reload', () =>
+      Effect.gen(function* () {
+        ModuleImport.clear();
+        const lazyMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleChunk'), name: 'Stale Chunk' });
+        const LazyTest = Plugin.lazy(lazyMeta, () =>
+          Promise.reject<{ default: Plugin.PluginFactory }>(staleChunkError()),
+        );
+        plugins = [LazyTest()];
+
+        const reported: ModuleImport.Failure[] = [];
+        const unsubscribe = ModuleImport.subscribe((failure) => reported.push(failure));
+        const registry = Registry.make();
+        // Enabled as persisted from an earlier session, which is the state a reload restores.
+        const manager = PluginManager.make({ pluginLoader, registry, enabled: [lazyMeta.profile.key] });
+        // Adding an already-enabled plugin resolves it, so the import fails here.
+        const exit = yield* Effect.exit(manager.add(lazyMeta.profile.key));
+        unsubscribe();
+        // Lets a forked auto-disable, were one scheduled, run before the assertion below.
+        for (let turn = 0; turn < 10; turn++) {
+          yield* Effect.yieldNow;
+        }
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.strictEqual(reported.length, 1);
+        assert.strictEqual(reported[0].id, lazyMeta.profile.key);
+        assert.strictEqual(reported[0].source, 'plugin');
+        assert.strictEqual(manager.getFailed()[0].id, lazyMeta.profile.key);
+        assert.isTrue(ModuleImport.isImportFailure(manager.getFailed()[0].error));
+        assert.include(registry.get(manager.enabled), lazyMeta.profile.key);
+      }),
+    );
+
+    it.effect('reports a failed module body import as a ModuleImportError', () =>
+      Effect.gen(function* () {
+        ModuleImport.clear();
+        const meta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.staleModule'), name: 'Stale Module' });
+        const StalePlugin = Plugin.define(meta).pipe(
+          Plugin.addModule(
+            Capability.lazyModule(
+              'Stale',
+              { activatesOn: ActivationEvents.Startup, provides: [] },
+              (): Promise<{ default: () => Effect.Effect<void> }> => Promise.reject(staleChunkError()),
+            ),
+          ),
+          Plugin.make,
+        );
+        plugins = [StalePlugin()];
+
+        const manager = PluginManager.make({ pluginLoader });
+        yield* manager.add(meta.profile.key);
+        yield* manager.enable(meta.profile.key);
+        yield* Effect.exit(manager.activate(ActivationEvents.Startup));
+
+        const [failure] = ModuleImport.getFailures();
+        assert.isDefined(failure);
+        assert.strictEqual(failure.source, 'module');
+        assert.isTrue(ModuleImport.ModuleImportError.is(failure.error));
+        assert.instanceOf(failure.error.cause, TypeError);
       }),
     );
 
@@ -2650,7 +2712,7 @@ describe('PluginManager', () => {
         // Regression: an event fired while the startup dependency round is still activating pulls
         // its providers into a *separate* scoped round. A multi provider mid-load in the startup
         // round is dropped from that round's candidates (memoized load), taking its soft edge with
-        // it — so a snapshot consumer (e.g. the process manager reading `Capabilities.LayerSpec`)
+        // it — so a snapshot consumer (e.g. the process manager reading `Capabilities.ServiceProvider`)
         // could take its one-shot `.get()` before the provider contributed.
         const EventX = ActivationEvent.make('org.dxos.test.snapshotRace');
         const providerStarted = yield* Deferred.make<void>();
@@ -3462,3 +3524,6 @@ describe('PluginManager', () => {
       Plugin.make(Plugin.define({ profile: { key: id, name: id, tags } }))();
   });
 });
+
+/** The rejection a browser gives an `import()` of a chunk that a deploy removed. */
+const staleChunkError = () => new TypeError('Failed to fetch dynamically imported module');

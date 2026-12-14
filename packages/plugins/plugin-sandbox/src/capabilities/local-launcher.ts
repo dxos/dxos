@@ -6,17 +6,18 @@ import type { Child } from '@tauri-apps/plugin-shell';
 import * as Effect from 'effect/Effect';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import * as MachineService from '@dxos/compute/MachineService';
 import { log } from '@dxos/log';
 import { isTauri } from '@dxos/util';
 
 import * as HttpBackend from '../services/HttpBackend.ts';
+import * as SandboxBackend from '../types/SandboxBackend.ts';
 import * as SandboxCapabilities from '../types/SandboxCapabilities.ts';
-import * as SandboxService from '../types/SandboxService.ts';
 
 /** How long the helper may take to report its port before the start counts as failed. */
 const START_TIMEOUT_MS = 15_000;
 
-type Helper = { child: Child; backend: SandboxService.Backend };
+type Helper = { child: Child; backend: SandboxBackend.Backend };
 
 /**
  * Runs local sandboxes for the desktop app's webview through `dx-sandbox` (`local/sidecar.ts`),
@@ -92,7 +93,7 @@ export default Capability.makeModule(
           throw error;
         })),
       catch: (cause) =>
-        new SandboxService.SandboxError({
+        new MachineService.MachineError({
           message: `could not start the local sandbox helper: ${cause instanceof Error ? cause.message : String(cause)}`,
           cause,
         }),

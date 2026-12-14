@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type MouseEvent, type PropsWithChildren, createContext, useCallback, useContext } from 'react';
+import React, { type PropsWithChildren, createContext, useCallback, useContext } from 'react';
 
 /** What an item can do about its own selection — the item-side face of the host's selection model. */
 export type ItemSelection = {
@@ -47,7 +47,3 @@ export const useItemSelection = (id: string): ItemSelection => {
   const toggle = useCallback((additive = true) => onSelect?.(id, additive), [id, onSelect]);
   return { selected: selectedIds?.has(id) ?? false, toggle };
 };
-
-/** Reads the additive intent off a gesture, so callers do not each invent the modifier rule. */
-export const isAdditive = (event: MouseEvent | globalThis.MouseEvent): boolean =>
-  event.metaKey || event.ctrlKey || event.shiftKey;

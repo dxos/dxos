@@ -12,6 +12,7 @@ export default defineConfig({
     editor: 'src/editor/index.ts',
     index: 'src/index.ts',
     testing: 'src/testing/index.ts',
+    translations: 'src/translations.ts',
   },
   jsx: 'react',
   test: { node: true, storybook: true },

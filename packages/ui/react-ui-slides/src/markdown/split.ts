@@ -7,10 +7,10 @@ const SEPARATOR = /^---\s*$/;
 const YAML_LINE = /^([A-Za-z_][\w-]*\s*:|\s+\S|-\s|#)/;
 const YAML_KEY = /^[A-Za-z_][\w-]*\s*:/;
 
-/** Per line: whether it is part of a fenced code block (opening fence, content or closing fence). */
-export const fencedLines = (lines: string[]): boolean[] => {
+/** Fed a document's lines in order, says of each whether it is part of a fenced code block (either fence included). */
+export const fenceTracker = (): ((line: string) => boolean) => {
   let fence: { char: string; length: number } | undefined;
-  return lines.map((line) => {
+  return (line) => {
     if (fence) {
       const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
       if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
@@ -24,8 +24,11 @@ export const fencedLines = (lines: string[]): boolean[] => {
       return true;
     }
     return false;
-  });
+  };
 };
+
+/** Per line: whether it is part of a fenced code block (opening fence, content or closing fence). */
+export const fencedLines = (lines: string[]): boolean[] => lines.map(fenceTracker());
 
 /** Indexes of `---` lines outside fenced code. */
 const findSeparators = (lines: string[]): number[] => {
@@ -33,8 +36,16 @@ const findSeparators = (lines: string[]): number[] => {
   return lines.flatMap((line, index) => (!fenced[index] && SEPARATOR.test(line) ? [index] : []));
 };
 
-// Only the slot names the renderer knows, indented at most as far as markdown allows before it becomes code.
-export const SLOT_LINE = /^ {0,3}::(default|left|middle|right|bottom-left|bottom-right)::\s*$/;
+const REGION_NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
+
+/** What a marker may hold between its colons: one name, or several joined by `+`. */
+export const REGION_NAMES = new RegExp(`^(${REGION_NAME}(?:\\+${REGION_NAME})*)$`);
+
+/**
+ * A line that starts a region of a slide: `::name::` for a layout's slot or a template's cell, `::left+right::` for the
+ * cells between them drawn as one. Indented at most as far as markdown allows before it becomes code.
+ */
+export const SLOT_LINE = new RegExp(`^ {0,3}::(${REGION_NAME}(?:\\+${REGION_NAME})*)::\\s*$`);
 
 /**
  * Puts a blank line around every `::name::` line outside fenced code, so a marker written without blank lines

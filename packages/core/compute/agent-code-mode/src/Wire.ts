@@ -20,6 +20,7 @@ import { EID, EntityId, URI } from '@dxos/keys';
  * an operation accepts.
  *
  * - A stored object crosses as its id and heads; the receiver loads its own copy once it has them.
+ * - A removed object crosses the same way and arrives removed, as an operation that deletes answers with what it deleted.
  * - A detached object crosses as its properties and is rebuilt as a detached object of its type.
  * - A reference crosses as its `{ '/': uri }` envelope and comes back a `Ref`.
  * - A stored object's JSON (an `@uri` record, as a runtime that answers in JSON returns one) crosses as that object,
@@ -43,6 +44,8 @@ const Stored = Schema.Struct({
   spaceId: Schema.String,
   uri: Schema.String,
   heads: Schema.Array(Schema.String),
+  // A removed object reads as absent unless the receiver asks for it.
+  deleted: Schema.optional(Schema.Boolean),
 });
 
 const Detached = Schema.Struct({ typename: Schema.String, properties: Schema.Record(Schema.String, Schema.Unknown) });
@@ -109,6 +112,7 @@ export const encode = (value: unknown, db: Database.Database): unknown => {
         spaceId: String(owner.spaceId),
         uri: Obj.getURI(value),
         heads: Obj.version(value).automergeHeads ?? [],
+        ...(Obj.isDeleted(value) ? { deleted: true } : {}),
       },
     };
   }
@@ -188,14 +192,14 @@ const detached = (object: Obj.Unknown, db: Database.Database): unknown => {
  * space's index.
  */
 const load = (
-  { id, spaceId, uri, heads }: typeof Stored.Type,
+  { id, spaceId, uri, heads, deleted }: typeof Stored.Type,
   db: Database.Database,
 ): Effect.Effect<Obj.Unknown, WireError> =>
   Effect.tryPromise({
     try: async () => {
       const [indexed] =
         spaceId === String(db.spaceId) && EntityId.isValid(id) ? await db.query(Filter.id(id)).run() : [];
-      return indexed ?? (await db.makeRef(URI.make(uri)).load());
+      return indexed ?? (await db.makeRef(URI.make(uri)).load({ deleted: deleted ? 'include' : 'exclude' }));
     },
     catch: (cause) => new WireError({ message: `Object not found: ${uri}`, cause }),
   }).pipe(

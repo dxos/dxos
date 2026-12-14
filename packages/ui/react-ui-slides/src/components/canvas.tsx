@@ -7,6 +7,7 @@ import React, { type PropsWithChildren, type RefObject, useLayoutEffect, useRef,
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
+import { CANVAS } from './MarkdownSlide/theme.ts';
 import { ScrimContext } from './scrim.ts';
 import {
   slideThemeClasses,
@@ -28,13 +29,15 @@ export type SlideCanvasProps = Util.ThemedClassName<
      * own scrim, so the panel reads as part of Composer rather than as a projection.
      */
     scrim?: string;
+    /** The inset's padding in place of `p-4`, where a host lines the slide up with another view of its page. */
+    insetClassNames?: string;
   }>
 >;
 
 /**
  * The 2560 × 1440 slide canvas scaled to fit its container (16:9); `Slide.Frame` and embedded text slides share it.
  */
-export const SlideCanvas = ({ children, classNames, inset, scrim: hostScrim }: SlideCanvasProps) => {
+export const SlideCanvas = ({ children, classNames, inset, insetClassNames, scrim: hostScrim }: SlideCanvasProps) => {
   const themeStyle = useSlideThemeStyle();
   const deckScrim = useSlideScrimSetting();
   const themeScrim = useSlideThemeScrim();
@@ -66,7 +69,11 @@ export const SlideCanvas = ({ children, classNames, inset, scrim: hostScrim }: S
 
   // One color wherever a slide is letterboxed, inset or not, so the inset void and the bands never disagree.
   return inset ? (
-    <div data-scrim-surface className='flex grow relative p-4 overflow-hidden' style={scrimStyle}>
+    <div
+      data-scrim-surface
+      className={mx('flex grow relative p-4 overflow-hidden', insetClassNames)}
+      style={scrimStyle}
+    >
       {frame}
     </div>
   ) : (
@@ -78,9 +85,9 @@ export const SlideCanvas = ({ children, classNames, inset, scrim: hostScrim }: S
  * The 16:9 slide canvas, scaled to fit its container. Beside the canvas rather than in `Slide`, because it needs
  * none of what a slide resolves: given children it draws them, which is all a renderer wants.
  */
-export const SlideFrame = ({ children, classNames, inset, scaled = true, scrim }: SlideFrameProps) =>
+export const SlideFrame = ({ children, classNames, inset, insetClassNames, scaled = true, scrim }: SlideFrameProps) =>
   scaled ? (
-    <SlideCanvas inset={inset} classNames={classNames} scrim={scrim}>
+    <SlideCanvas inset={inset} insetClassNames={insetClassNames} classNames={classNames} scrim={scrim}>
       {children}
     </SlideCanvas>
   ) : (
@@ -97,6 +104,8 @@ export type SlideFrameProps = Util.ThemedClassName<
     scaled?: boolean;
     /** The scrim to paint around the slide when neither the slide nor the deck names one. */
     scrim?: string;
+    /** The inset's padding in place of `p-4`, where a host lines the slide up with another view of its page. */
+    insetClassNames?: string;
   }>
 >;
 
@@ -158,9 +167,7 @@ const useContainerSize = (ref: RefObject<HTMLDivElement | null>): Size | undefin
  */
 const createLayoutProps = ({ width, height }: Size) => {
   // Config.
-  const aspectRatio = 16 / 9;
-  const nominalWidth = 2560;
-  const nominalHeight = nominalWidth / aspectRatio;
+  const { width: nominalWidth, height: nominalHeight } = CANVAS;
 
   // NOTE: Hack to detect full height on Macbook Pro due to notch.
   // const macIntelNotch = 1117 - 1080;

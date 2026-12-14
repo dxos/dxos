@@ -17,6 +17,7 @@ import {
   EscapedPropPath,
   PROPERTY_ID,
   QueryAST,
+  getPropertyReferences,
   isEncodedReference,
   referenceIndexKey,
 } from '@dxos/echo-protocol';
@@ -407,18 +408,7 @@ export class WorkingSetQueryExecutor {
     if (property !== null) {
       // Collect refs at specified property path only.
       const path = EscapedPropPath.unescape(property);
-      const value = getDeep(structure.data, path);
-      const refs: EncodedReference[] = [];
-      if (isEncodedReference(value)) {
-        refs.push(value);
-      } else if (Array.isArray(value)) {
-        for (const element of value) {
-          if (isEncodedReference(element)) {
-            refs.push(element);
-          }
-        }
-      }
-      return refs;
+      return getPropertyReferences(getDeep(structure.data, path));
     } else {
       // Collect all outgoing refs.
       return EntityStructure.getAllOutgoingReferences(structure).map((refEntry) => refEntry.reference);

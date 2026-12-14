@@ -20,6 +20,7 @@ export const AgentOperationHandlerSet = OperationHandlerSet.lazy([
   AgentOperation.CreateEmailChannel.pipe(Operation.lazyHandler(() => import('./create-email-channel.ts'))),
   AgentOperation.EnsureIdentity.pipe(Operation.lazyHandler(() => import('./ensure-identity.ts'))),
   AgentOperation.EnsureChannelChat.pipe(Operation.lazyHandler(() => import('./ensure-channel-chat.ts'))),
+  AgentOperation.RecordChannelSend.pipe(Operation.lazyHandler(() => import('./record-channel-send.ts'))),
   AgentOperation.EnsureSessionChat.pipe(Operation.lazyHandler(() => import('./ensure-session-chat.ts'))),
   AgentOperation.ListAgents.pipe(Operation.lazyHandler(() => import('./list-agents.ts'))),
   AgentOperation.ListSkills.pipe(Operation.lazyHandler(() => import('./list-skills.ts'))),
@@ -50,5 +51,6 @@ export const AgentOperationHandlerSet = OperationHandlerSet.lazy([
   TriggerOperation.ResetBrain.pipe(Operation.lazyHandler(() => import('./reset-brain.ts'))),
   BrainSkill.RunTriggers.pipe(Operation.lazyHandler(() => import('./run-triggers.ts'))),
   ConversationSkill.EnsureReplySent.pipe(Operation.lazyHandler(() => import('./ensure-reply-sent.ts'))),
+  ConversationSkill.SendFailureNotice.pipe(Operation.lazyHandler(() => import('./send-failure-notice.ts'))),
   EmailOperation.Send.pipe(Operation.lazyHandler(() => import('./send-email.ts'))),
 ]);

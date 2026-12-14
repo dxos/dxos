@@ -59,8 +59,12 @@ type Story = StoryObj<typeof meta>;
 
 const LOAD_TIMEOUT = { timeout: 10_000 };
 
-/** The document's `---`-separated slides page and step in place; `f` requests presenting. */
 export const Default: Story = {
+  decorators: withDocument('Deck', DECK),
+};
+
+/** The document's `---`-separated slides page and step in place; `f` requests presenting. */
+export const PagingTest: Story = {
   decorators: withDocument('Deck', DECK),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

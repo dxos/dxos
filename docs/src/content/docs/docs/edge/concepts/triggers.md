@@ -16,6 +16,9 @@ A trigger names the operation to run, a spec for when to run it, and an input te
 enabled, whether it runs on EDGE, and how many runs may be in flight at once. By default, one run is in flight at a
 time.
 
+What a trigger runs is an operation from the operation registry, or a `Script` object in the space. A script needs no
+registry record, so a trigger can point straight at the object.
+
 **Kinds.** The spec's kind says what fires the trigger:
 
 | Kind           | Fires when                                           | Settings                                                      |

@@ -3,14 +3,16 @@
 //
 
 import * as Tool from 'effect/ai/Tool';
+import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 
 import { type MakeTurnProducer, type TurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { type OpaqueToolkit, callTool } from '@dxos/ai';
+import { OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
 import {
+  AiAssistantError,
   AiRequest,
   AiSession,
   TrajectoryStore,
@@ -22,22 +24,30 @@ import {
 } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
-import { type Database, Obj, Ref } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
+import * as Template from '@dxos/compute/Template';
+import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type ContentBlock, Message } from '@dxos/types';
 
-import { PlainDialect } from './dialect-plain.ts';
-import type { Dialect, SandboxOperation } from './Dialect.ts';
-import { type CallLabel, EVAL_TOOL_NAME, type Evaluation, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
-import * as Runner from './Runner.ts';
+import { EffectDialect } from './dialect-effect.ts';
+import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
+import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, labelEvaluation, makeEvalToolkit } from './eval-tool.ts';
+import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+
+/**
+ * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
+ * or the provider pauses, and a bound keeps a model that never stops calling from holding the request open.
+ */
+const FINAL_ANSWER_CALLS = 3;
 
 /** How a code-mode producer is configured; every field has a default, so `{}` is a working producer. */
 export type CodeModeOptions = {
   /**
    * What the model writes and what it writes it against.
-   * @default PlainDialect
+   * @default the sandbox's `defaultDialect`, else EffectDialect
    */
   dialect?: Dialect;
 
@@ -57,8 +67,9 @@ export type CodeModeOptions = {
   maxOutput?: number;
 
   /**
-   * Cap on the model/tool turns of a single request; uncapped when omitted. A code-mode agent's loop is driven
-   * entirely by what its own code printed, so a host that cannot watch the turn can bound it here.
+   * Cap on the model/tool turns of a single turn request. A code-mode agent's loop is driven entirely by what its own
+   * code printed; past the cap the model gets calls without tools to write its answer.
+   * @default no cap
    */
   maxTurns?: number;
 };
@@ -69,7 +80,7 @@ export type CodeModeOptions = {
  * skills are not projected as tools at all — they are functions the code calls, so a task spanning
  * several of them costs one turn instead of one turn each.
  *
- * Substituted for {@link makeAiSessionTurnProducer} through `AgentProcessOptions.makeTurnProducer`;
+ * Substituted for {@link makeAiSessionTurnProducer} through `SessionProcessOptions.makeTurnProducer`;
  * the process's queue, alarms, redelivery and hydration are untouched.
  */
 export const makeCodeModeTurnProducer =
@@ -102,15 +113,35 @@ const runCodeModeTurn = ({
   options,
 }: RunTurnOptions): Effect.Effect<Message.Message[], AiRequest.RunError, AiRequest.RunRequirements> =>
   Effect.gen(function* () {
-    const dialect = options.dialect ?? PlainDialect;
     // Resolved from the environment when a host provided one, so an out-of-process sandbox can be
     // installed as a layer without every caller passing it; the in-process one is the fallback.
     const sandbox =
       options.sandbox ?? Option.getOrElse(yield* Effect.serviceOption(Sandbox.Service), () => Sandbox.inProcess);
+    const dialect = options.dialect ?? sandbox.defaultDialect ?? EffectDialect;
 
     // The turn's own services, not the producer's database-only runtime: the sandbox runs the
     // model's effects, and `Operation.invoke` resolves its handler through `Operation.Service`.
-    const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+    const services = yield* Effect.context<Database.Service | Operation.Service>();
+    // Each `eval` call runs as a child process of the turn's, so the turn must be running as one.
+    const manager = yield* Effect.serviceOption(Process.ManagerService).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.die(new Error('Code mode runs each eval call as a process: the turn has no process manager.')),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    const runtime = Context.add(services, Process.ManagerService, manager);
+
+    // The dialect's own skill is stated in every turn, and registered so `search` finds and `read` reads its resources.
+    const own = dialect.skill?.();
+    if (own !== undefined) {
+      const { db } = yield* Database.Service;
+      if (db.registry.getByURI(Skill.registryURI(Skill.getKey(own))) === undefined) {
+        db.registry.add(Skill.registryEntities(own));
+      }
+    }
 
     // A turn in a thread (a light thread or a fork) sees that thread's prompt, not main's.
     const history =
@@ -130,12 +161,13 @@ const runCodeModeTurn = ({
         Effect.gen(function* () {
           // Rebound each turn below, since a skill enabled mid-request changes what the operations are.
           let labelCall = labelEvalCall([]);
+          let labelRun = labelEvaluation([]);
           const evaluations = makeEvaluationLog();
           const request = new AiRequest.Request({
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
-                : append([annotateEvalBlocks(message, labelCall, evaluations)]).pipe(Effect.provide(runtime)),
+                : append([annotateEvalBlocks(message, labelCall, labelRun, evaluations)]).pipe(Effect.provide(runtime)),
           });
 
           yield* request.begin({
@@ -168,46 +200,59 @@ const runCodeModeTurn = ({
               // The prompt states the Skill Manager's lookups and the enabled skills, with their operations; the model
               // looks up every other skill, operation and type through the lookups. A bound Skill Manager is stated as
               // its code-mode form, since its own instructions list every skill, but its operations stay callable.
-              const lookups = SkillManagerSkill.makeForCodeMode();
+              const lookups = SkillManagerSkill.makeForCodeMode({
+                sameProgram: dialect.lookupOperations === true,
+                search: dialect.skill !== undefined,
+              });
+              const stated = [SkillManagerSkill.key, ...(own ? [Skill.getKey(own)] : [])];
               const enabled = skills.filter(
-                (skill) => Obj.getMeta(skill).key?.replace(/^dxn:/, '') !== SkillManagerSkill.key,
+                (skill) => !stated.includes(Obj.getMeta(skill).key?.replace(/^dxn:/, '') ?? ''),
               );
-              const operations = (yield* projectOperations([lookups, ...skills], mcps)).filter(
-                ({ definition }) => !dialect.database || !definition || !Operation.isHiddenInCodeMode(definition),
-              );
+              const callable = ({ definition }: SandboxOperation) =>
+                !dialect.database || !definition || !Operation.isHiddenInCodeMode(definition);
+              const operations = (yield* projectOperations([lookups, ...skills], mcps)).filter(callable);
               labelCall = labelEvalCall(operations);
+              labelRun = labelEvaluation(operations);
+              // The services `projectOperations` builds a toolkit against, held so a lookup made from the sandbox runs on them.
+              const projection = yield* Effect.context<ProjectionServices>();
+              // Re-reads the conversation's skills, so code that enabled one calls its operations in the same program.
+              const lookupOperation: LookupOperation = (key) =>
+                Effect.gen(function* () {
+                  yield* Effect.promise(() => session.context.sync());
+                  const current = yield* projectOperations([lookups, ...session.context.getSkills()]);
+                  const wanted = key.replace(/^dxn:/, '');
+                  return current
+                    .filter(callable)
+                    .find(({ definition }) => definition && String(definition.meta.key).replace(/^dxn:/, '') === wanted)
+                    ?.definition;
+                }).pipe(Effect.orDie, Effect.provideContext(projection));
               const evalOptions = {
                 dialect,
                 sandbox,
                 runtime,
                 operations,
+                lookupOperation,
                 skills: skills.flatMap((skill) => Obj.getMeta(skill).key ?? []),
                 maxOutput: options.maxOutput,
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
               };
-              // Through the script API rather than straight into the sandbox: the turn states what to
-              // run and the runner says where, which is what lets a deployment move code mode off
-              // this thread without touching the turn loop. The turn's own dialect is registered under
-              // its name, since a producer may hand the model a variant of it (extra bindings) and the
-              // runner must evaluate THAT one, not the canonical entry.
-              const toolkit = makeEvalToolkit({
-                ...evalOptions,
-                ...(Operation.isScriptDialect(dialect.name)
-                  ? {
-                      runner: ({ toolCallId }: { readonly toolCallId?: string }) =>
-                        Runner.make({ ...evalOptions, dialects: { [dialect.name]: dialect }, toolCallId }),
-                    }
-                  : {}),
-              });
+              const toolkit = makeEvalToolkit(evalOptions);
               const objects = session.context.getObjects();
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
+                const read = dialect.skillInstructions;
+                const inlined = read ? yield* inlineWithinBudget(enabled) : enabled;
                 const text = yield* formatSystemPrompt({
-                  system: [dialect.instructions({ operations }), options.system, params.system]
+                  system: [
+                    dialect.instructions({ operations }),
+                    read ? renderSkillIndex(enabled, inlined, read) : undefined,
+                    options.system,
+                    params.system,
+                  ]
                     .filter(isPresent)
                     .join('\n\n'),
-                  skills: [lookups, ...enabled],
+                  skills: [...(own ? [own] : []), lookups, ...inlined],
                   objects,
                   instructions,
                 }).pipe(Effect.orDie);
@@ -247,10 +292,32 @@ const runCodeModeTurn = ({
               // Checked before the pause branch below: a provider that keeps pausing would otherwise
               // re-issue the request forever, since a paused turn skips the rest of the loop.
               if (turn + 1 >= maxTurns) {
+                // The calls just made get their results first, so the answer can report them; then one call with no
+                // tools, since a request that ends on a call leaves the person who asked with no answer at all.
+                if (finishReason !== 'pause') {
+                  yield* request.runTools({ toolkit });
+                }
                 yield* request.submitNotice(
-                  `Stopped after ${maxTurns} turns without a final answer. Report what you established and what is left.`,
+                  `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
+                    'Write your answer now: what you did, what failed, and what is left.',
                 );
-                return 'done' as const;
+                for (let call = 1; ; call++) {
+                  const final = yield* request.runAgentTurn({ system: turnSystem.text, toolkit: OpaqueToolkit.empty });
+                  if (final.done) {
+                    return 'done' as const;
+                  }
+                  if (call >= FINAL_ANSWER_CALLS) {
+                    return yield* Effect.fail(
+                      new AiAssistantError({
+                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the request stopped running code.`,
+                      }),
+                    );
+                  }
+                  // A call to a tool it no longer has gets an error result, since the provider rejects a call left unanswered.
+                  if (final.finishReason !== 'pause') {
+                    yield* request.runTools({ toolkit: OpaqueToolkit.empty });
+                  }
+                }
               }
               // A paused server-tool turn resumes with another request and no local tool execution.
               if (finishReason === 'pause') {
@@ -272,20 +339,23 @@ const runCodeModeTurn = ({
     Effect.withSpan('CodeMode.runTurn'),
   );
 
+/** What {@link projectOperations} builds its toolkit against. */
+type ProjectionServices = ToolResolverService | ToolExecutionService;
+
 /**
  * The request's evaluations by the `eval` call each answered, so a result written to the feed takes the operations
  * its own call ran. An evaluation whose result is never written (the call was interrupted) is dropped when the next
  * iteration starts.
  */
 const makeEvaluationLog = () => {
-  const byCall = new Map<string, Evaluation>();
+  const byCall = new Map<string, Runner.Evaluation>();
   return {
-    add: (evaluation: Evaluation): void => {
+    add: (evaluation: Runner.Evaluation): void => {
       if (evaluation.toolCallId !== undefined) {
         byCall.set(evaluation.toolCallId, evaluation);
       }
     },
-    take: (block: ContentBlock.ToolResult): Evaluation | undefined => {
+    take: (block: ContentBlock.ToolResult): Runner.Evaluation | undefined => {
       const evaluation = byCall.get(block.toolCallId);
       byCall.delete(block.toolCallId);
       return evaluation;
@@ -294,8 +364,11 @@ const makeEvaluationLog = () => {
   };
 };
 
-/** What an `eval` block is annotated with: a call's label, or the operations a result's evaluation ran. */
-type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
+/**
+ * What an `eval` block is annotated with: a call's label, or what a result's evaluation ran — its operations, and its
+ * label once the services it called are known.
+ */
+type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations' | 'displayName'>;
 
 /**
  * Annotates the message's `eval` blocks before it reaches the feed, which is what the thread renders and what a
@@ -305,6 +378,7 @@ type EvalAnnotation = CallLabel | Pick<ContentBlock.ToolResult, 'invocations'>;
 const annotateEvalBlocks = (
   message: Message.Message,
   labelCall: (block: ContentBlock.ToolCall) => CallLabel | undefined,
+  labelRun: (evaluation: Runner.Evaluation) => CallLabel | undefined,
   evaluations: ReturnType<typeof makeEvaluationLog>,
 ): Message.Message => {
   const annotations = message.blocks.map((block): EvalAnnotation | undefined => {
@@ -312,8 +386,16 @@ const annotateEvalBlocks = (
       return labelCall(block);
     }
     if (block._tag === 'toolResult' && block.name === EVAL_TOOL_NAME) {
-      const invocations = evaluations.take(block)?.invocations ?? [];
-      return invocations.length > 0 ? { invocations: [...invocations] } : undefined;
+      const evaluation = evaluations.take(block);
+      const invocations = evaluation?.invocations ?? [];
+      // Only where it names services: otherwise it says what the call's own label already does.
+      const label = evaluation?.services?.length ? labelRun(evaluation)?.displayName : undefined;
+      return invocations.length > 0 || label !== undefined
+        ? {
+            ...(invocations.length > 0 ? { invocations: [...invocations] } : {}),
+            ...(label !== undefined ? { displayName: label } : {}),
+          }
+        : undefined;
     }
     return undefined;
   });
@@ -401,3 +483,66 @@ const tryParseJson = (text: string): unknown => {
 };
 
 const isPresent = (value: string | undefined): value is string => value !== undefined && value.length > 0;
+
+/** A skill's key, as `Dialect.skillInstructions` takes it. */
+const skillKey = (skill: Skill.Skill): string => (Obj.getMeta(skill).key ?? skill.id).replace(/^dxn:/, '');
+
+/**
+ * The enabled skills by name and purpose, with the code that reads each one's instructions: a skill's instructions run
+ * to thousands of tokens that a turn outside its area never reads.
+ */
+/**
+ * How many characters of enabled skills' instructions the prompt states outright. Every eval run of a pipeline build
+ * spent its first calls reading the instructions of the one or two skills it was given, so those are stated; past
+ * the budget a skill is only named, which keeps a conversation with many skills enabled from a prompt of all of them.
+ */
+const INLINE_INSTRUCTIONS_BUDGET = 24_000;
+
+/** The enabled skills whose instructions fit the budget, in order, skipping any that would overflow it. */
+export const inlineWithinBudget = (skills: readonly Skill.Skill[], budget = INLINE_INSTRUCTIONS_BUDGET) =>
+  Effect.gen(function* () {
+    const inlined: Skill.Skill[] = [];
+    let remaining = budget;
+    for (const skill of skills) {
+      const text = yield* Template.processTemplate(skill.instructions).pipe(Effect.orElseSucceed(() => undefined));
+      if (text !== undefined && text.length <= remaining) {
+        inlined.push(skill);
+        remaining -= text.length;
+      }
+    }
+    return inlined;
+  });
+
+const renderSkillIndex = (
+  skills: readonly Skill.Skill[],
+  inlined: readonly Skill.Skill[],
+  read: (key: string) => string,
+): string | undefined => {
+  const named = skills.filter((skill) => !inlined.includes(skill));
+  if (skills.length === 0) {
+    return undefined;
+  }
+  return [
+    '## Enabled skills',
+    '',
+    ...(inlined.length > 0
+      ? [
+          `The instructions of ${inlined.map((skill) => `**${skill.name}** (\`${skillKey(skill)}\`)`).join(', ')} are under ` +
+            '"Skills Definitions" below; do not read them again. Read a resource they name with ' +
+            '`yield* read(skill, resource)`.',
+          '',
+        ]
+      : []),
+    ...(named.length > 0
+      ? [
+          "These skills' instructions are not in this prompt. Before working in a skill's area, read the parts you " +
+            'need: `search(words)` finds them, or read them whole (output is cut at 8,000 characters):',
+          '',
+          ...named.map(
+            (skill) =>
+              `- **${skill.name}**${skill.description ? ` — ${skill.description}` : ''}: \`${read(skillKey(skill))}\``,
+          ),
+        ]
+      : []),
+  ].join('\n');
+};

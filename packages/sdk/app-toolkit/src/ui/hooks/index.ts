@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+export * from './useAction.ts';
 export * from './useAppGraph.ts';
 export * from './useAwareness.ts';
 export * from './useDetailNavigation.ts';

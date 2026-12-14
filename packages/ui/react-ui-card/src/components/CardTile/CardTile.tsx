@@ -21,7 +21,7 @@ import { Row } from '../Row/index.ts';
 
 type CardTileRootProps = Util.ThemedClassName<
   PropsWithChildren<
-    Pick<MosaicTileProps<unknown>, 'data' | 'location' | 'current' | 'binding'> & {
+    Pick<MosaicTileProps<unknown>, 'data' | 'location' | 'current' | 'binding' | 'draggable'> & {
       'id': string;
       'onCurrentChange': () => void;
       'onClick'?: (event: MouseEvent) => void;
@@ -39,7 +39,19 @@ type CardTileRootProps = Util.ThemedClassName<
  */
 const CardTileRoot = forwardRef<HTMLDivElement, CardTileRootProps>(
   (
-    { id, data, location, current, binding, onCurrentChange, onClick, classNames, children, 'data-testid': testId },
+    {
+      id,
+      data,
+      location,
+      current,
+      binding,
+      draggable,
+      onCurrentChange,
+      onClick,
+      classNames,
+      children,
+      'data-testid': testId,
+    },
     forwardedRef,
   ) => (
     <Mosaic.Tile
@@ -48,6 +60,7 @@ const CardTileRoot = forwardRef<HTMLDivElement, CardTileRootProps>(
       data={data}
       location={location}
       binding={binding}
+      draggable={draggable}
       classNames={classNames ?? 'dx-hover dx-current dx-selected p-1 rounded-md'}
     >
       {/* Selected here too: the item would otherwise override the tile's `aria-selected` with its own unset one. */}

@@ -63,8 +63,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     ),
     // Dependency-mode: the specs resolve services (client, database, ...) lazily at
     // slice-materialisation time, so activation needs nothing — and providing
-    // Capabilities.LayerSpec soft-orders this module before the process-manager snapshot.
-    AppCapability.layerSpec(() => import('./src/capabilities/layer-specs.ts', { with: { type: 'module-url' } }), {
+    // Capabilities.ServiceProvider soft-orders this module before the process-manager snapshot.
+    AppCapability.serviceProvider(() => import('./src/capabilities/layer-specs.ts', { with: { type: 'module-url' } }), {
       environments: ['browser', 'node', 'tauri'],
       name: 'LayerSpecs',
       provides: [Capabilities.TraceSink],

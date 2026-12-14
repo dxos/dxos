@@ -15,7 +15,7 @@ import { RemoteProcessManager } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { DXN } from '@dxos/keys';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
@@ -57,7 +57,7 @@ type App = Awaited<ReturnType<typeof createApp>>;
 
 /** Resolves a service from the stack in the application context, as an application-affinity consumer does. */
 const resolve = <Tag extends Context.Key<any, any>>(harness: App, tag: Tag) =>
-  harness.runPromise(Effect.scoped(ServiceResolver.resolve(tag, {})));
+  harness.runPromise(Effect.scoped(ServiceBroker.resolve(tag, {})));
 
 /** Pids of the process tree, in order. */
 const pids = (tree: readonly Process.Process[]) => tree.map(({ pid }) => pid);

@@ -12,7 +12,7 @@ import * as SchemaEx from '@dxos/effect/SchemaEx';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { hues } from '@dxos/ui-types';
 
-import { type CreateOptions, type RefFieldDataProps } from '#types';
+import { type CreateOptions, type RefFieldDataProps, type RefOption } from '#types';
 
 import { omitHiddenFormFields, omitId } from '../../util/index.ts';
 import { filterTagCandidates } from '../meta-tags.ts';
@@ -24,14 +24,22 @@ export const TAG_TYPENAME = Type.getTypename(Tag.Tag);
  * The candidates for a ref field: objects of its type in the space and the registry (space objects only for an untyped
  * ref); tag candidates are the user tags only (`filterTagCandidates`).
  */
-export const defaultUseResults: NonNullable<RefFieldDataProps['useResults']> = (db, typename) => {
+export const defaultUseResults: NonNullable<RefFieldDataProps['useResults']> = (db, typename, targets) => {
   const results = useQuery(
     db,
-    !typename
-      ? Query.select(Filter.nothing())
-      : typename === ANY_OBJECT_TYPENAME
-        ? Query.select(Filter.everything())
-        : Query.select(Filter.type(DXN.make(typename))).from(Scope.space(), Scope.registry()),
+    targets && targets.length > 0
+      ? Query.select(
+          Filter.or(
+            ...targets.map((target) =>
+              target === ANY_OBJECT_TYPENAME ? Filter.everything() : Filter.type(DXN.make(target)),
+            ),
+          ),
+        ).from(Scope.space(), Scope.registry())
+      : !typename
+        ? Query.select(Filter.nothing())
+        : typename === ANY_OBJECT_TYPENAME
+          ? Query.select(Filter.everything())
+          : Query.select(Filter.type(DXN.make(typename))).from(Scope.space(), Scope.registry()),
   );
   const isTagField = typename === TAG_TYPENAME;
   return useMemo(() => (isTagField ? filterTagCandidates(results) : results), [isTagField, results]);
@@ -44,6 +52,20 @@ export const defaultGetOptions: NonNullable<RefFieldDataProps['getOptions']> = (
     const hue = Obj.instanceOf(Tag.Tag, result) ? hues.find((hue) => hue === result.hue) : undefined;
     return { id, label: Entity.getLabel(result) ?? id, ...(hue && { hue }) };
   });
+
+/**
+ * Gives each option that names no icon its entity's type icon (`IconAnnotation`), matched by the id the default options
+ * use, so a caller's `getOptions` gets the icon without deriving it; an entity whose type has none stays without.
+ */
+export const withEntityIcons = (options: RefOption[], results: readonly Entity.Any[]): RefOption[] => {
+  const icons = new Map<string, ReturnType<typeof Entity.getIcon>>(
+    results.map((result) => [Entity.getURI(result, { prefer: 'named' }), Entity.getIcon(result)]),
+  );
+  return options.map((option) => {
+    const icon = option.icon ? undefined : icons.get(option.id);
+    return icon ? { ...option, icon: icon.icon, iconHue: option.iconHue ?? icon.hue } : option;
+  });
+};
 
 export type RefCandidatesOptions = RefFieldDataProps &
   Pick<CreateOptions, 'createOptionLabel'> & {
@@ -72,8 +94,17 @@ export const useRefCandidates = (options: RefCandidatesOptions) => {
     () => SchemaEx.findAnnotation<ReferenceAnnotationValue>(refType, ReferenceAnnotationId)?.typename,
     [refType],
   );
-  const results = useResults(db, typename);
-  const candidates = useMemo(() => getOptions(results), [results, getOptions]);
+  // A union ref names its member types; its `typename` is any object, which would offer every object.
+  const targets = useMemo(
+    () =>
+      SchemaEx.findAnnotation<{ targets?: readonly { typename: string }[] }>(
+        refType,
+        ReferenceAnnotationId,
+      )?.targets?.map(({ typename }) => typename),
+    [refType],
+  );
+  const results = useResults(db, typename, targets);
+  const candidates = useMemo(() => withEntityIcons(getOptions(results), results), [results, getOptions]);
   const entity = useType(db, typename && typename !== ANY_OBJECT_TYPENAME ? DXN.make(typename) : undefined);
   // A plugin-registered entry (e.g. `SpaceCapabilities.CreateObjectEntry`) replaces the raw type's schema and create.
   const createEntry = typename ? resolveCreateEntry?.(typename) : undefined;

@@ -3,7 +3,7 @@
 //
 
 import { endpointNode, rebindEndpoint } from './element.ts';
-import { type LayoutIntent } from './intent.ts';
+import { type LayoutIntent, faceEdges } from './intent.ts';
 import { type Element2D, type Element3D, type LayoutRecord } from './Scene.ts';
 
 /** A copied selection: a layout of its own, of the layout's dimension, holding the elements as they were copied. */
@@ -18,6 +18,14 @@ const elementsOf = (layout: LayoutRecord): Record<string, Element2D | Element3D>
 export const copyElements = (layout: LayoutRecord, ids: Iterable<string>): Fragment => {
   const elements = elementsOf(layout);
   const chosen = new Set([...ids].filter((id) => elements[id] !== undefined));
+  // A face is drawn between its edges, so a copied face brings them and its copy never names the original's.
+  for (const id of [...chosen]) {
+    for (const edge of faceEdges(elements[id])) {
+      if (elements[edge] !== undefined) {
+        chosen.add(edge);
+      }
+    }
+  }
   // A link comes along when both its ends do, whether or not it was selected itself.
   for (const [id, element] of Object.entries(elements)) {
     if (
@@ -73,12 +81,22 @@ export const pasteIntent = (
   if (source.length === 0 || source.some((element) => element.object !== undefined && refuses?.(element.object))) {
     return undefined;
   }
-  const idMap = new Map(source.map((element) => [element.id, newId(element.type ?? element.object ?? 'element')]));
+  const idMap = new Map(source.map((element) => [element.id, newId(element.kind ?? element.object ?? 'element')]));
   const rebound = <E extends Element2D | Element3D>(element: E): E => ({
     ...element,
     id: idMap.get(element.id) ?? element.id,
     ...(element.source ? { source: rebindEndpoint(element.source, (node) => idMap.get(node) ?? node) } : {}),
     ...(element.target ? { target: rebindEndpoint(element.target, (node) => idMap.get(node) ?? node) } : {}),
+    ...(element.kind === 'face' && element.props
+      ? {
+          props: {
+            ...element.props,
+            edges: faceEdges(element)
+              .map((edge) => idMap.get(edge) ?? edge)
+              .join(' '),
+          },
+        }
+      : {}),
   });
   const intents: LayoutIntent[] =
     fragment.dim === '2d'

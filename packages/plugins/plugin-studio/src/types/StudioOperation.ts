@@ -10,6 +10,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, DXN, JsonSchema, Ref } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
@@ -17,6 +18,7 @@ import * as Frame from './Frame.ts';
 import * as MediaArtifact from './MediaArtifact.ts';
 import * as Storyboard from './Storyboard.ts';
 import * as Variant from './Variant.ts';
+import * as VideoGenerator from './VideoGenerator.ts';
 
 /**
  * Generate variants for a MediaArtifact from its prompt and append them. Resolves the
@@ -189,3 +191,63 @@ export const ListProviders = Operation.make({
   }),
   services: [Capability.Service],
 }).pipe(Operation.mutation('none'));
+
+/** A video generator as an agent chooses one: where it runs, what it costs and what it accepts. */
+export const VideoGeneratorInfo = Schema.Struct({
+  id: Schema.String.annotate({ description: 'Pass as `generator` to generate-clip.' }),
+  host: Schema.String,
+  ...VideoGenerator.Contract.shape.metadata,
+});
+
+/** Discover the video generators the service broker reaches, cheapest first. */
+export const ListVideoGenerators = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.studio.listVideoGenerators'),
+    name: 'List video generators',
+    icon: 'ph--film-reel--regular',
+    description: trim`
+      Lists the text-to-video models available through the service broker, cheapest first: id, vendor,
+      price in US dollars per second of video, the resolutions each accepts and its longest clip.
+      Call before generate-clip to choose a model that fits a budget.
+    `,
+  },
+  input: Schema.Struct({
+    maxPricePerSecond: Schema.optional(
+      Schema.Number.annotate({ description: 'Only generators at or under this price (US dollars per second).' }),
+    ),
+  }),
+  output: Schema.Struct({
+    generators: Schema.Array(VideoGeneratorInfo),
+  }),
+  services: [ServiceBroker.ServiceBroker],
+}).pipe(Operation.mutation('none'));
+
+/** Generate one clip from a prompt with a generator that fits a budget. */
+export const GenerateClip = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.studio.generateClip'),
+    name: 'Generate clip',
+    icon: 'ph--film-strip--regular',
+    description: trim`
+      Generates one video clip from a text prompt and returns its URL and cost. Spends money: the
+      clip's listed cost (price per second times duration) must fit the budget, or nothing is
+      generated. Names a generator from list-video-generators, or leaves the choice to the operation,
+      which takes the cheapest that fits.
+    `,
+  },
+  input: Schema.Struct({
+    prompt: Schema.String.annotate({ description: 'What the clip shows; the model sees nothing else.' }),
+    budget: Schema.Number.annotate({ description: 'The most this clip may cost, in US dollars.' }),
+    duration: Schema.optional(Schema.Number.annotate({ description: 'Seconds (default 5).' })),
+    resolution: Schema.optional(Schema.String.annotate({ description: 'One of the generator resolutions.' })),
+    generator: Schema.optional(
+      Schema.String.annotate({ description: 'A generator id; defaults to the cheapest that fits the budget.' }),
+    ),
+  }),
+  output: Schema.Struct({
+    ...VideoGenerator.Clip.fields,
+    generator: Schema.String,
+    remaining: Schema.Number.annotate({ description: 'The budget less the cost of this clip, in US dollars.' }),
+  }),
+  services: [ServiceBroker.ServiceBroker],
+}).pipe(Operation.mutation('write'));

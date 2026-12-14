@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -13,7 +12,7 @@ import { AgentEmail, EmailOperation } from '#types';
 
 export const operations = [EmailOperation.Send];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const key = AgentEmail.SKILL_KEY;
 

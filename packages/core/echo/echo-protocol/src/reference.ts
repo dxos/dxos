@@ -5,9 +5,6 @@
 import { assertArgument } from '@dxos/invariant';
 import { DXN, EID, URI } from '@dxos/keys';
 
-// TODO(dmaretskyi): Is this used anywhere?
-export const REFERENCE_TYPE_TAG = 'dxos.echo.model.document.Reference';
-
 /**
  * Reference as it is stored in Automerge document.
  */
@@ -35,6 +32,23 @@ export const EncodedReference = Object.freeze({
     return { '/': uri };
   },
 });
+
+/**
+ * The references a property's value holds, as an outgoing traversal follows them: the value itself, the elements of
+ * an array, or the values of a map (`Record<string, Ref>`).
+ */
+export const getPropertyReferences = (value: unknown): EncodedReference[] => {
+  if (isEncodedReference(value)) {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return value.filter(isEncodedReference);
+  }
+  if (typeof value === 'object' && value !== null && !(value instanceof Uint8Array)) {
+    return Object.values(value).filter(isEncodedReference);
+  }
+  return [];
+};
 
 /**
  * Normalizes a reference URI so every spelling of the same target shares one key: an echo

@@ -32,6 +32,7 @@ export default defineConfig({
     'app-framework/TranslationsAdapter': 'src/app-framework/TranslationsAdapter.ts',
     'app-framework/SpaceTemplatesAdapter': 'src/app-framework/SpaceTemplatesAdapter.ts',
     'app-framework/Tour': 'src/app-framework/Tour.ts',
+    'app-graph/AppAction': 'src/app-graph/AppAction.ts',
     'app-graph/AppNode': 'src/app-graph/AppNode.ts',
     'app-graph/AppNodeMatcher': 'src/app-graph/AppNodeMatcher.ts',
     'app-graph/TypeSection': 'src/app-graph/TypeSection.ts',

@@ -16,6 +16,7 @@ import React, {
   useState,
 } from 'react';
 
+import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
 // Registers `<dx-anchor>`, which the link chips render.
 import '@dxos/lit-ui';
@@ -34,6 +35,7 @@ import {
   createBasicExtensions,
   createDataExtensions,
   createMarkdownExtensions,
+  createObjectLinkResolver,
   createThemeExtensions,
   deleteItem,
   getItemText,
@@ -220,6 +222,7 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
   const { t } = Hooks.useTranslation(TasksNamespace.key);
   const themeMode = Hooks.useThemeMode();
   const placeholder = readonly ? undefined : t('outline.placeholder');
+  const db = Obj.getDatabase(text);
 
   const { parentRef, focusAttributes, view } = useTextEditor(
     () => ({
@@ -248,13 +251,13 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
           }
         }),
         // Renders links to converted objects as anchor chips (which dispatch `DX_ANCHOR_ACTIVATE`).
-        objectLinks(),
+        objectLinks({ resolve: db && createObjectLinkResolver(db) }),
         hashtag(),
         // Last, so a host's decoration sees the document the outline's own extensions produced.
         extensions ?? [],
       ],
     }),
-    [id, text, autoFocus, themeMode, readonly, placeholder, extensions],
+    [id, text, db, autoFocus, themeMode, readonly, placeholder, extensions],
   );
 
   // Publish view to Root so the controller can access it.

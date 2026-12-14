@@ -21,9 +21,8 @@ import * as NavigationOperation from '@dxos/app-toolkit/NavigationOperation';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import * as TypeSection from '@dxos/app-toolkit/TypeSection';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
 import { type Space, isSpace } from '@dxos/client/echo';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import { Sequence } from '@dxos/conductor';
@@ -52,7 +51,7 @@ const whenNonChatObject = GraphNodeMatcher.whenAll(
   AppNodeMatcher.whenEchoObject,
   GraphNodeMatcher.whenNot(
     GraphNodeMatcher.whenAny(
-      AppNodeMatcher.whenEchoTypeMatches(Chat.Chat),
+      AppNodeMatcher.whenEchoTypeMatches(Agent.Session),
       AppNodeMatcher.whenEchoTypeMatches(Agent.Agent),
     ),
   ),
@@ -63,7 +62,7 @@ const whenNonChatObject = GraphNodeMatcher.whenAll(
  * assistant companion (which has no chat until one is provisioned) and a space's home.
  */
 const whenPromptHost = GraphNodeMatcher.whenAny(
-  AppNodeMatcher.whenEchoTypeMatches(Chat.Chat),
+  AppNodeMatcher.whenEchoTypeMatches(Agent.Session),
   AppNodeMatcher.whenEchoTypeMatches(Agent.Agent),
   (node: AppGraphNode.Node) =>
     node.type === AppNode.PLANK_COMPANION_TYPE &&
@@ -120,7 +119,7 @@ export const createChatSectionExtensions = (readOnly = WRITABLE) =>
         ]),
     }),
 
-    TypeSection.createTypeSectionExtension(Chat.Chat, {
+    TypeSection.createTypeSectionExtension(Agent.Session, {
       match: AppNodeMatcher.whenNavTreeGroup(GraphPath.GroupTypes.ai),
       groupSegment: GraphPath.GroupSegments.ai,
       urlKey: 'chat',
@@ -131,7 +130,7 @@ export const createChatSectionExtensions = (readOnly = WRITABLE) =>
       id: 'chatsSectionActions',
       match: ReadOnly.unless<Space>(readOnly, (node) => {
         const space = isSpace(node.properties.space) ? node.properties.space : undefined;
-        return node.type === Type.getTypename(Chat.Chat) && space ? Option.some(space) : Option.none();
+        return node.type === Type.getTypename(Agent.Session) && space ? Option.some(space) : Option.none();
       }),
       actions: (space) =>
         Effect.succeed([
@@ -169,6 +168,21 @@ export const createChatSectionExtensions = (readOnly = WRITABLE) =>
     }),
   ]).pipe(Effect.map((extensions) => extensions.flat()));
 
+/**
+ * The trace panel's sidebar companion. Mounted only while selected in an expanded sidebar: the panel
+ * holds a live query over the space's trace feed, which re-runs on every trace write even when a
+ * collapsed sidebar hides it.
+ */
+export const makeTraceCompanion = () =>
+  AppNode.makeDeckCompanion({
+    id: Attention.linkedSegment('trace'),
+    label: ['trace.label', { ns: AssistantNamespace.key }],
+    icon: 'ph--line-segments--regular',
+    data: 'trace',
+    position: Position.last,
+    mount: 'open',
+  });
+
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const readOnly = yield* ReadOnly.atom;
@@ -183,7 +197,7 @@ export default Capability.makeModule(
     const extensions = yield* Effect.all([
       AppGraphBuilder.createTypeExtension({
         id: 'root',
-        type: Chat.Chat,
+        type: Agent.Session,
         actions: (chat, get) => {
           if (get(readOnly)) {
             return Effect.succeed([]);
@@ -330,17 +344,7 @@ export default Capability.makeModule(
         id: 'trace',
         relation: AppNode.companion,
         match: ReadOnly.unless(readOnly, GraphNodeMatcher.whenRoot),
-        connector: () =>
-          Effect.succeed([
-            AppNode.makeDeckCompanion({
-              id: Attention.linkedSegment('trace'),
-              label: ['trace.label', { ns: AssistantNamespace.key }],
-              icon: 'ph--line-segments--regular',
-              data: 'trace',
-              position: Position.last,
-              mount: 'selected',
-            }),
-          ]),
+        connector: () => Effect.succeed([makeTraceCompanion()]),
       }),
     ]);
 

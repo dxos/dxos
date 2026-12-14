@@ -17,14 +17,12 @@ import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ObservabilityOperation from '@dxos/plugin-observability/ObservabilityOperation';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
 
-import { PluginList, type PluginListProps } from '#components';
+import { PluginList, type PluginListProps, SearchBar } from '#components';
 
 import { matchesFilter, registryFilterAtom } from '../../filter.ts';
 import { useDisableConfirmation } from '../../hooks/index.ts';
@@ -134,14 +132,12 @@ export const BaseRegistryArticle = Util.composable<HTMLDivElement, BaseRegistryA
     return (
       <Panel.Root {...Util.composableProps(props)} ref={forwardedRef}>
         <Panel.Header>
-          <Toolbar.Root>
-            <Input.Root
-              aria-label={t('filter.label')}
-              placeholder={t('filter.placeholder')}
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </Toolbar.Root>
+          <SearchBar
+            label={t('filter.label')}
+            placeholder={t('filter.placeholder')}
+            value={filter}
+            onChange={setFilter}
+          />
         </Panel.Header>
         <Panel.Body asChild>
           <ScrollArea.Root>

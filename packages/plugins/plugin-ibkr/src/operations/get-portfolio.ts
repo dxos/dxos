@@ -9,12 +9,13 @@ import * as Operation from '@dxos/compute/Operation';
 import { IbkrOperation } from '#types';
 
 import { parseCash, parsePositions } from '../services/index.ts';
-import { latestReport } from './feed.ts';
+import { latestReport, resolvePortfolio } from './portfolio.ts';
 
 const handler: Operation.WithHandler<typeof IbkrOperation.GetPortfolio> = IbkrOperation.GetPortfolio.pipe(
   Operation.withHandler(
-    Effect.fn(function* () {
-      const report = yield* latestReport;
+    Effect.fn(function* ({ portfolio: portfolioRef }) {
+      const portfolio = yield* resolvePortfolio(portfolioRef);
+      const report = portfolio ? yield* latestReport(portfolio) : undefined;
       const xml = report?.xml;
       return {
         fetchedAt: report?.fetchedAt,

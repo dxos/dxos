@@ -8,8 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import * as Agent from '@dxos/assistant/Agent';
-import type * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Annotation, Database, DXN, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { Channel } from '@dxos/types';
@@ -77,12 +76,6 @@ export const loadChannels: (agent: Agent.Agent) => Effect.Effect<Channel.Channel
   });
 
 /**
- * `Message.properties` flag on a message queued for a mirrored channel's host to post (EDGE's Discord bot). The host
- * posts only these: the agent's own text in a channel conversation is not sent, it speaks through its channel skills.
- */
-export const OUTBOUND_PROPERTY = 'outbound';
-
-/**
  * Marks an operation that answers in a channel conversation (posts, mails, relays or reacts). Its value names the
  * output field that says where the message went: a conversation's thread id, or a reference to the chat it was
  * recorded in.
@@ -113,17 +106,8 @@ export const chatKey = (channelId: string, thread?: string) => ({
   id: thread === undefined ? channelId : `${channelId}/${thread}`,
 });
 
-/**
- * `Obj.Meta` key source of a chat for a direct conversation the agent opened on a mirrored channel; the id is the
- * channel's entity id, so the channel's host can find the conversations it still has to open.
- */
-export const DIRECT_SOURCE = 'org.dxos.agent/direct';
-
-/** Second foreign key of a direct conversation's chat on a mirrored channel; see {@link DIRECT_SOURCE}. */
-export const directKey = (channelId: string) => ({ source: DIRECT_SOURCE, id: channelId });
-
 /** The channel (and thread) a chat mirrors, read back from its {@link chatKey}. */
-export const conversationOf = (chat: Chat.Chat): { channelId: string; thread?: string } | undefined => {
+export const conversationOf = (chat: Agent.Session): { channelId: string; thread?: string } | undefined => {
   const id = Obj.getMeta(chat).keys.find(({ source }) => source === CHAT_SOURCE)?.id;
   if (id === undefined) {
     return undefined;

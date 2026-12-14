@@ -11,15 +11,17 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import { Feed, Filter, Obj, Order, Query, Scope } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
-import { Message, Person } from '@dxos/types';
+import { Message, Organization, Person } from '@dxos/types';
 
 import * as InboxPlugin from '#meta';
-import { initializeMailbox, seedSummaries } from '#testing';
+import { initializeMailbox, initializeSummarizedThread, seedSummaries } from '#testing';
 import { Mailbox } from '#types';
 
 import { MessageArticle } from './MessageArticle.tsx';
@@ -31,6 +33,8 @@ type StoryArgs = {
   length?: number;
   /** Open the thread from its oldest message instead of its most recent. */
   openOldest?: boolean;
+  /** Seed a customer thread whose generated summary links people, organizations and documents. */
+  summarized?: boolean;
 };
 
 /**
@@ -65,14 +69,27 @@ const meta = {
   render: DefaultStory,
   decorators: [
     withLayout({ layout: 'fullscreen' }),
-    withPluginManager<StoryArgs>(({ args: { length = 8 } }) => ({
+    withPluginManager<StoryArgs>(({ args: { length = 8, summarized } }) => ({
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Feed.Feed, Mailbox.Mailbox, Message.Message, Person.Person],
+          types: [
+            Feed.Feed,
+            Mailbox.Mailbox,
+            Message.Message,
+            Person.Person,
+            Organization.Organization,
+            Markdown.Document,
+          ],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               const { defaultSpace } = yield* initializeIdentity(client);
+              if (summarized) {
+                yield* Effect.promise(() => initializeSummarizedThread(defaultSpace.db));
+                yield* Effect.promise(() => defaultSpace.db.flush({ indexes: true }));
+                return;
+              }
+
               // Thread pool of size 1 assigns every seeded message the same threadId — a single
               // conversation of exactly `length` messages, oldest to newest.
               const mailbox = yield* Effect.promise(() => initializeMailbox(defaultSpace.db, length, 1));
@@ -84,6 +101,8 @@ const meta = {
         }),
         StorybookPlugin.make({}),
         InboxPlugin.make(),
+        // Draws the card for a document link in the summary; people and organizations are the preview plugin's.
+        MarkdownPlugin.make(),
         PreviewPlugin.make(),
       ],
     })),
@@ -131,6 +150,24 @@ export const Spec: Story = {
     // Pressing it again appends a second draft — multiple drafts per thread are allowed.
     await userEvent.click(canvas.getByRole('button', { name: 'Reply All' }));
     await waitFor(() => expect(canvas.getAllByTestId('edit-email-form')).toHaveLength(2), { timeout: 5_000 });
+  },
+};
+
+/**
+ * A customer thread with a generated summary whose people, organizations and documents are links to ECHO
+ * objects; hovering one shows its card.
+ */
+export const Summarized: Story = {
+  args: {
+    summarized: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const summaryTile = await canvas.findByTestId('conversation.summary', undefined, { timeout: 12_000 });
+    await waitFor(() => expect(summaryTile.querySelectorAll('dx-anchor').length).toBeGreaterThanOrEqual(8), {
+      timeout: 5_000,
+    });
+    await expect(summaryTile).toHaveTextContent(/Meridian order form/);
   },
 };
 

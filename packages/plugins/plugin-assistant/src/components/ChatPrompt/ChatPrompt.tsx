@@ -19,12 +19,14 @@ import React, {
 } from 'react';
 
 import * as AppHooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
 import { type AiContext } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import type * as Chat from '@dxos/assistant/Chat';
 import { type Event } from '@dxos/async';
+import type * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { type Database, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
@@ -42,7 +44,7 @@ import type { ActionGraphProps } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import type * as Util from '@dxos/react-ui/Util';
-import { objectLinks, pendingText } from '@dxos/ui-editor';
+import { createObjectLinkResolver, objectLinks, pendingText } from '@dxos/ui-editor';
 import { type Merge } from '@dxos/util';
 
 import { insertMention, mentionText, useAttachFile, useChatKeymapExtensions, useObjectMentions } from '#hooks';
@@ -50,7 +52,7 @@ import { AssistantPreset } from '#types';
 
 import { type ChatModel, getChatModelState } from '../../chat-model/index.ts';
 import { AssistantNamespace } from '../../namespace.ts';
-import { type ChatEvent } from '../Chat/index.ts';
+import type { ChatEvent } from '../Chat/events.ts';
 import { attachmentAnchors, dropAnchor, insertAtAnchor, placeAnchor } from './attachment-anchors.ts';
 import { ChatActions, type ChatActionsProps } from './ChatActions.tsx';
 import { ChatAddMenu } from './ChatAddMenu.tsx';
@@ -68,7 +70,7 @@ export type ChatPromptProps = Merge<
     settings?: boolean;
     expandable?: boolean;
     db?: Database.Database;
-    chat?: Chat.Chat;
+    chat?: Agent.Session;
     /** Undefined while the chat model is still opening: the prompt takes text but holds it until then. */
     chatModel?: ChatModel;
     /**
@@ -324,12 +326,19 @@ export const ChatPrompt = ({
   const canSend = hasText && context != null && !queueFull && pending.length === 0;
 
   const extensions = useMemo(
-    () => [keymapExtensions, pendingText(), objectLinks(), attachmentAnchors(), commandsExtension, emptinessExtension],
-    [keymapExtensions, commandsExtension, emptinessExtension],
+    () => [
+      keymapExtensions,
+      pendingText(),
+      objectLinks({ resolve: db && createObjectLinkResolver(db) }),
+      attachmentAnchors(),
+      commandsExtension,
+      emptinessExtension,
+    ],
+    [keymapExtensions, commandsExtension, emptinessExtension, db],
   );
 
   // Submits while a turn is running too: the agent's input queue is feed state, so the prompt is
-  // queued behind the running turn rather than dropped (`Chat.Root` sends it through the chat model's
+  // queued behind the running turn rather than dropped (`Agent.Root` sends it through the chat model's
   // outbox, which queues it while the agent is busy).
   const handleSubmit = useCallback<NonNullable<ChatEditorProps['onSubmit']>>(
     (text) => {
@@ -374,12 +383,17 @@ export const ChatPrompt = ({
     >
       <div
         data-testid='assistant.prompt'
+        // Lets a test or a demo flow wait for the turn to end and read how it ended, ahead of the toast's own effect.
+        data-active={active}
+        data-error={error !== undefined}
         role='group'
         onDragOverCapture={handleDragOver}
         onDropCapture={handleDrop}
         onPasteCapture={handlePaste}
       >
         {chatModel && <ChatMcpErrors chatModel={chatModel} />}
+        {/* Aspects of the conversation other plugins add (its budget, say), above the editor. */}
+        {chat && <Surface.Surface type={AppSurface.PromptAspect} data={{ subject: chat }} />}
         <ChatAttachments
           pending={pending}
           failed={failed}
@@ -443,4 +457,4 @@ export const ChatPrompt = ({
   );
 };
 
-ChatPrompt.displayName = 'Chat.Prompt';
+ChatPrompt.displayName = 'Agent.Prompt';

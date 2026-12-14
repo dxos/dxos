@@ -35,11 +35,11 @@ import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
+import * as StoryEdge from '@dxos/storybook-testing/StoryEdge';
 import { AnchoredTo, Message, Thread } from '@dxos/types';
 import { Cursor } from '@dxos/ui-editor';
 
 import { storyConfig } from '../config.ts';
-import { defaultEdgeEnvironment } from '../story-settings.ts';
 import { type ActorBinding, type ActorSpec, type ThreadMatch } from './actor.ts';
 import { type ActorFlow } from './flow.ts';
 import { actorPresence } from './presence.ts';
@@ -196,7 +196,7 @@ const SoloActor = ({
   useEffect(() => {
     let disposed = false;
     // Separate browsers need a real network; a fresh profile has no EDGE chosen, and local EDGE is rarely running.
-    defaultEdgeEnvironment('dev');
+    StoryEdge.setDefault('dev');
     void fromHost(storyConfig({ persistent: false })).then((services) => {
       if (!disposed) {
         setServices(services);

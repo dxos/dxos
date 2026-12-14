@@ -13,7 +13,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useClock, useExposedClock } from '@dxos/react-ui-animation';
-import { MAJOR_GRID_RATIO, type ViewId, findLayout } from '@dxos/scene';
+import { MAJOR_GRID_RATIO, type Scene, type ViewId, findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
 import { type DrawState, createCanvasAtoms, readonlyCapabilities } from '../../engine/index.ts';
@@ -28,6 +28,7 @@ import {
   useDocumentCommands,
   useDocumentStore,
   useDrawScene,
+  useEdgePan,
   useEditMode,
   useElementHandlers,
   useGeneratorFrames,
@@ -54,7 +55,7 @@ import {
   neuVars,
 } from '../../model/index.ts';
 import { fitFrame, gridPitch, leavesObject, visibleView } from '../../utils/index.ts';
-import { defaultLinkRegistry, defaultNodeRegistry } from '../SceneLayer/index.ts';
+import { ViewScaleContext, defaultLinkRegistry, defaultNodeRegistry } from '../SceneLayer/index.ts';
 import {
   CanvasEditingProvider,
   CanvasGestureProvider,
@@ -113,6 +114,14 @@ export const CanvasRoot = ({
     const layout = findLayout(document, sceneId);
     return layout?.dim === '2d' ? layout.lattice : undefined;
   };
+  // Stable while the document is, as every View reads it through context.
+  const layoutViewScale = useCallback(
+    (sceneId: ViewId): Scene.ViewScale | undefined => {
+      const layout = findLayout(document, sceneId);
+      return layout?.dim === '2d' ? layout.viewScale : undefined;
+    },
+    [document],
+  );
   return (
     <CanvasEngine
       key={root}
@@ -122,6 +131,7 @@ export const CanvasRoot = ({
       contextRef={contextRef}
       preview={preview}
       lattice={lattice}
+      layoutViewScale={layoutViewScale}
     />
   );
 };
@@ -135,6 +145,8 @@ type CanvasEngineProps = Omit<
   store: DrawState;
   root: ViewId;
   contextRef: { current: () => ConstrainContext };
+  /** The `viewScale` a scene's layout sets, if any. */
+  layoutViewScale: (sceneId: ViewId) => Scene.ViewScale | undefined;
 } & Pick<UseDrawSceneOptions, 'lattice'> & { preview: UseDrawSceneOptions['constrain'] };
 
 const CanvasEngine = ({
@@ -144,6 +156,7 @@ const CanvasEngine = ({
   contextRef,
   preview,
   lattice,
+  layoutViewScale,
   capabilities: capabilitiesProp,
   nodes: nodeRegistry = defaultNodeRegistry,
   links: linkRegistry = defaultLinkRegistry,
@@ -166,6 +179,7 @@ const CanvasEngine = ({
   styleSet,
   background,
   backgroundGrid,
+  viewScale = 'fit',
   refitKey,
   refitDuration,
   drift,
@@ -179,6 +193,7 @@ const CanvasEngine = ({
   compileGenerator,
   createGeneratorWorker,
   hostKeys,
+  allowTool,
   onContextMenu: onHostContextMenu,
   children,
 }: CanvasEngineProps) => {
@@ -188,6 +203,10 @@ const CanvasEngine = ({
   const handleThemeChange = useCallback(
     (next: string | undefined) => (onThemeChange ? onThemeChange(next) : setThemeChoice({ theme: next })),
     [onThemeChange],
+  );
+  const viewScaleOf = useCallback(
+    (sceneId: ViewId) => layoutViewScale(sceneId) ?? viewScale,
+    [layoutViewScale, viewScale],
   );
   const { look, themeGrid } = useResolvedLook(themes, {
     theme: shownTheme,
@@ -267,7 +286,12 @@ const CanvasEngine = ({
 
   // Set once the user takes the camera over; a restored camera counts as taken over, so the fit leaves it where it was.
   const interactedRef = useRef(initialCamera !== undefined);
-  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled);
+  // On the lattice a move lands on a cell, which the preview holds it to, so it follows the pointer rather than the grid;
+  // with no mode to place it, it keeps to the grid.
+  const latticeSnap = useAtomValue(atoms.guides) && draw.lattice !== undefined && preview !== undefined;
+  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled, {
+    freeMove: latticeSnap,
+  });
   const fitTarget = useMemo(() => frame ?? fitFrame(scene), [frame, scene]);
   const { fitting, enterFit, exitFit } = useSceneView({
     registry,
@@ -305,8 +329,9 @@ const CanvasEngine = ({
       grid: { major, snap },
       viewport,
       inset,
+      viewScale: viewScaleOf,
       frame,
-      camera: { animateTo, target: cameraTarget, setOpening },
+      camera: { animateTo, target: cameraTarget, setOpening, cancel: cancelAnimation },
       fit: { enterFit, exitFit, takeOver: () => (interactedRef.current = true) },
       look: { onThemeChange: handleThemeChange, onBackgroundGridChange },
       history,
@@ -420,6 +445,7 @@ const CanvasEngine = ({
     cancelAnimation,
     isNavigating,
     cell,
+    grid,
     minor,
     major,
     snap,
@@ -464,6 +490,7 @@ const CanvasEngine = ({
     linkRegistry,
     draw,
     capabilities,
+    allowTool,
     navigation,
     grid,
     select,
@@ -521,7 +548,7 @@ const CanvasEngine = ({
     }
   }, [menu, onHostContextMenu, closeMenu]);
 
-  const { displayScene, blocked, landing, createFrame } = useGesturePreview({
+  const { displayScene, blocked, landing, dropHull, landedScene, createFrame } = useGesturePreview({
     scene,
     drag,
     draw,
@@ -568,7 +595,30 @@ const CanvasEngine = ({
     [registry, atoms.drag, atoms.inside, store, scene, toScene, navigation, finishVertices, onElementDoubleClick],
   );
 
-  useNodeDrop({ rootRef, capabilities, nodeRegistry, cell, toScene, snap, setDrag, cancelDrag, onPointerUp });
+  // A drag held near the canvas's edge pans it, so a shape can be carried past what is in view.
+  const { track: trackEdge } = useEdgePan({ rootRef, registry, atoms, interactedRef, exitFit, setCamera });
+  const onScenePointerMove = useCallback(
+    (event: Parameters<typeof onPointerMove>[0]) => {
+      onPointerMove(event);
+      if (registry.get(atoms.drag)) {
+        trackEdge(event, () => onPointerMove(event));
+      }
+    },
+    [onPointerMove, registry, atoms.drag, trackEdge],
+  );
+
+  useNodeDrop({
+    rootRef,
+    capabilities,
+    nodeRegistry,
+    cell,
+    toScene,
+    snap,
+    setDrag,
+    cancelDrag,
+    onPointerUp,
+    track: trackEdge,
+  });
 
   // Once per atoms, so the providers' values hold still while the root re-renders.
   const timeAtoms = useMemo(() => ({ time: atoms.clock.time, playing: atoms.clock.playing }), [atoms]);
@@ -596,83 +646,87 @@ const CanvasEngine = ({
       document={documentCommands}
       objectActions={objectActions}
     >
-      <CanvasLookProvider
-        look={look}
-        themes={themes}
-        themeOverride={shownTheme}
-        themeGrid={themeGrid}
-        // The grid picker shows only when the host takes its changes; the theme picker always works.
-        setTheme={controller.look.setTheme}
-        setBackgroundGrid={onBackgroundGridChange && controller.look.setBackgroundGrid}
-      >
-        <CanvasTimeProvider atoms={timeAtoms} generated={generated}>
-          <CanvasEditingProvider atoms={editingAtoms} commands={controller.editing}>
-            <CanvasGestureProvider
-              displayScene={displayScene}
-              blocked={blocked}
-              createFrame={createFrame}
-              landing={landing}
-              handlers={handlers}
-              bounds={bounds}
-              viewport={viewport}
-              measured={measured}
-              navigating={navigating}
-              opening={opening}
-              onHandlePointerDown={onHandlePointerDown}
-              onPortPointerDown={onPortPointerDown}
-              onEndPointerDown={onEndPointerDown}
-              onPointPointerDown={onPointPointerDown}
-              onMidpointPointerDown={onMidpointPointerDown}
-              onPointContextMenu={onPointContextMenu}
-              onEndContextMenu={onEndContextMenu}
-              onVertexPointerDown={onVertexPointerDown}
-              onParamPointerDown={onParamPointerDown}
-              onVertexMidpointPointerDown={onVertexMidpointPointerDown}
-              onBendPointerDown={onBendPointerDown}
-              removePoint={removePoint}
-              menu={menu}
-              closeMenu={closeMenu}
-              menuAnchorRef={menuAnchorRef}
-            >
-              <SceneLookContext.Provider value={look}>
-                <Shell classNames={classNames} transparent={transparent}>
-                  <div
-                    ref={rootRef}
-                    tabIndex={0}
-                    className={mx(
-                      '@container/canvas relative grow h-full overflow-clip outline-none touch-none select-none',
-                      // A dark theme's `dark` class paints its own surface, which a transparent canvas must not show.
-                      transparent ? 'bg-transparent' : 'bg-base-surface',
-                      // A theme with a mode takes it over the app's, for everything over the canvas.
-                      look.tone === 'dark' && 'dark',
-                      (tool.kind === 'hand' || commandHeld) && 'cursor-grab',
-                      tool.kind === 'node' && !commandHeld && 'cursor-crosshair',
-                    )}
-                    style={
-                      look.tone === 'light'
-                        ? { ...LIGHT_MODE, ...NEU_STYLE, contain: 'strict' }
-                        : { ...NEU_STYLE, contain: 'strict' }
-                    }
-                    data-testid='scene-view'
-                    data-mode={look.tone === 'theme' ? undefined : look.tone}
-                    onPointerDown={onBackgroundPointerDown}
-                    onPointerMove={onPointerMove}
-                    onPointerUp={onPointerUp}
-                    // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
-                    onPointerCancel={cancelDrag}
-                    onPointerLeave={() => updateHover(undefined)}
-                    onDoubleClick={onDoubleClick}
-                    onContextMenu={onContextMenu}
-                    onKeyDown={onKeyDown}
-                  >
-                    {children}
-                  </div>
-                </Shell>
-              </SceneLookContext.Provider>
-            </CanvasGestureProvider>
-          </CanvasEditingProvider>
-        </CanvasTimeProvider>
-      </CanvasLookProvider>
+      <ViewScaleContext.Provider value={viewScaleOf}>
+        <CanvasLookProvider
+          look={look}
+          themes={themes}
+          themeOverride={shownTheme}
+          themeGrid={themeGrid}
+          // The grid picker shows only when the host takes its changes; the theme picker always works.
+          setTheme={controller.look.setTheme}
+          setBackgroundGrid={onBackgroundGridChange && controller.look.setBackgroundGrid}
+        >
+          <CanvasTimeProvider atoms={timeAtoms} generated={generated}>
+            <CanvasEditingProvider atoms={editingAtoms} commands={controller.editing}>
+              <CanvasGestureProvider
+                displayScene={displayScene}
+                blocked={blocked}
+                createFrame={createFrame}
+                landing={landing}
+                dropHull={dropHull}
+                landedScene={landedScene}
+                handlers={handlers}
+                bounds={bounds}
+                viewport={viewport}
+                measured={measured}
+                navigating={navigating}
+                opening={opening}
+                onHandlePointerDown={onHandlePointerDown}
+                onPortPointerDown={onPortPointerDown}
+                onEndPointerDown={onEndPointerDown}
+                onPointPointerDown={onPointPointerDown}
+                onMidpointPointerDown={onMidpointPointerDown}
+                onPointContextMenu={onPointContextMenu}
+                onEndContextMenu={onEndContextMenu}
+                onVertexPointerDown={onVertexPointerDown}
+                onParamPointerDown={onParamPointerDown}
+                onVertexMidpointPointerDown={onVertexMidpointPointerDown}
+                onBendPointerDown={onBendPointerDown}
+                removePoint={removePoint}
+                menu={menu}
+                closeMenu={closeMenu}
+                menuAnchorRef={menuAnchorRef}
+              >
+                <SceneLookContext.Provider value={look}>
+                  <Shell classNames={classNames} transparent={transparent}>
+                    <div
+                      ref={rootRef}
+                      tabIndex={0}
+                      className={mx(
+                        '@container/canvas relative grow h-full overflow-clip outline-none touch-none select-none',
+                        // A dark theme's `dark` class paints its own surface, which a transparent canvas must not show.
+                        transparent ? 'bg-transparent' : 'bg-base-surface',
+                        // A theme with a mode takes it over the app's, for everything over the canvas.
+                        look.tone === 'dark' && 'dark',
+                        (tool.kind === 'hand' || commandHeld) && 'cursor-grab',
+                        tool.kind === 'node' && !commandHeld && 'cursor-crosshair',
+                      )}
+                      style={
+                        look.tone === 'light'
+                          ? { ...LIGHT_MODE, ...NEU_STYLE, contain: 'strict' }
+                          : { ...NEU_STYLE, contain: 'strict' }
+                      }
+                      data-testid='scene-view'
+                      data-mode={look.tone === 'theme' ? undefined : look.tone}
+                      onPointerDown={onBackgroundPointerDown}
+                      onPointerMove={onScenePointerMove}
+                      onPointerUp={onPointerUp}
+                      // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
+                      onPointerCancel={cancelDrag}
+                      onPointerLeave={() => updateHover(undefined)}
+                      onDoubleClick={onDoubleClick}
+                      onContextMenu={onContextMenu}
+                      onKeyDown={onKeyDown}
+                    >
+                      {children}
+                    </div>
+                  </Shell>
+                </SceneLookContext.Provider>
+              </CanvasGestureProvider>
+            </CanvasEditingProvider>
+          </CanvasTimeProvider>
+        </CanvasLookProvider>
+      </ViewScaleContext.Provider>
     </CanvasServicesProvider>
   );
 };

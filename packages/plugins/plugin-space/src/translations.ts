@@ -221,6 +221,7 @@ export const translations = [
         'presence-see-everyone.label': 'See everyone in this space',
         'presence-show-sessions.label': 'Show each session',
         'presence-viewing.heading': 'Viewing',
+        'activity-unread.label': 'Finished work nobody has looked at yet',
         'presence-active.label': 'Active',
         'presence-idle.label': 'Idle',
         'presence-unknown-device.label': 'Unknown device',

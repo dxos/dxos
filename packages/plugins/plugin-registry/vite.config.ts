@@ -10,6 +10,7 @@ export default defineConfig({
     'ns/PluginStorage': 'src/PluginStorage.ts',
     'ns/PluginLoader': 'src/PluginLoader.ts',
     'ns/Operations': 'src/Operations.ts',
+    'ns/RecommendedServices': 'src/RecommendedServices.ts',
     'ns/RegistryPaths': 'src/RegistryPaths.ts',
     'index': 'src/index.ts',
     'translations': 'src/translations.ts',

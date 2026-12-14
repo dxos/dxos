@@ -48,6 +48,18 @@ describe('table extension', () => {
     ]);
   });
 
+  test('draws a table inside a quote, whose mark on each line is no row', ({ expect }) => {
+    const { header, rows } = renderTable(['> | H | I |', '> | --- | --- |', '> | V | W |'].join('\n'));
+    expect(header).toEqual([['H', 'I']]);
+    expect(rows).toEqual([['V', 'W']]);
+  });
+
+  test('draws no column for the cells a row has past the header', ({ expect }) => {
+    const { header, rows } = renderTable(['| A | B |', '| --- | --- |', '| 1 | 2 | extra |'].join('\n'));
+    expect(header).toEqual([['A', 'B']]);
+    expect(rows).toEqual([['1', '2']]);
+  });
+
   test('does not split on an escaped pipe', ({ expect }) => {
     const { rows } = renderTable(['| A | B |', '| --- | --- |', '| a \\| b | c |'].join('\n'));
     expect(rows).toEqual([['a | b', 'c']]);

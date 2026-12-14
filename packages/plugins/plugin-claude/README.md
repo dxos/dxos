@@ -5,7 +5,7 @@ Claude integration for Composer, including Claude Code as a chat's agent.
 ## End-to-end tests
 
 `src/e2e/ClaudeCode.e2e.test.ts` runs chats that name the Claude Code process through `AgentService`.
-The process starts the real ACP adapter through `ShellService` and drives the real Claude Code on the
+The process starts the real ACP adapter on the host through `MachineService` and drives the real Claude Code on the
 Anthropic API. It spends tokens, so it is tagged `manual`: CI never runs it and it does not gate PRs.
 Run it by hand with a `claude setup-token` token or an API key:
 
@@ -85,5 +85,5 @@ plumbing test, for a container whose image runs edge's fake ACP agent instead of
 task's cache key covers the `DX_E2E_*` variables but not the credentials, so a run that only adds or
 changes a token replays the last result: change any other input, or run vitest in the package directly.
 
-Flows that depend on unfinished work (EDGE sandboxes, registry lookup, `ShellService` on Tauri and
+Flows that depend on unfinished work (EDGE sandboxes, registry lookup, `MachineService`'s host on Tauri and
 the vite dev server) are listed as `todo` in the suite and are filled in as that work lands.

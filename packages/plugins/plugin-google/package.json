@@ -66,6 +66,11 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
+    "./Gmail": {
+      "source": "./src/Gmail.ts",
+      "types": "./dist/types/src/Gmail.d.ts",
+      "import": "./dist/lib/Gmail.mjs"
+    },
     "./GooglePlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",

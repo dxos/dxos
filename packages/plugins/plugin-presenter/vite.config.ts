@@ -14,6 +14,7 @@ export default defineConfig({
     skills: 'src/skills/index.ts',
     translations: 'src/translations.ts',
     testing: 'src/testing/index.ts',
+    DefaultTemplate: 'src/types/DefaultTemplate.ts',
     Presentation: 'src/types/Presentation.ts',
     PresenterCapabilities: 'src/types/PresenterCapabilities.ts',
     PresenterEvents: 'src/types/PresenterEvents.ts',

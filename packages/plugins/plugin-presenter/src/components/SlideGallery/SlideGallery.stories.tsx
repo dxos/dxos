@@ -60,11 +60,13 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const Default: Story = {};
+
 /**
  * Every slide as a fully revealed thumbnail; the first is selected, arrow keys move the selection, the tiles can be
  * dragged to reorder them, and a double-click presents from a slide.
  */
-export const Default: Story = {
+export const SelectionTest: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const first = await canvas.findByTestId('presenter.slide-gallery.0', undefined, { timeout: 10_000 });

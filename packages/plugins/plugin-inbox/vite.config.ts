@@ -36,6 +36,7 @@ export default defineConfig({
     'Settings': 'src/types/Settings.ts',
     'DraftEvent': 'src/types/DraftEvent.ts',
     'SystemTags': 'src/types/SystemTags.ts',
+    'Topics': 'src/types/Topics.ts',
     'MailSend': 'src/types/MailSend.ts',
     'ReplyGeneration': 'src/types/ReplyGeneration.ts',
     'types': 'src/types/index.ts',

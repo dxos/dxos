@@ -86,6 +86,7 @@ const fields = {
   bleed: Schema.Literals(BLEED_SIDES),
   hide: Schema.Boolean,
   footer: Schema.Boolean,
+  autosize: Schema.Boolean,
   theme: Schema.String,
   accent: Color,
   foreground: Color,
@@ -107,6 +108,7 @@ export const FRONTMATTER_VALUES: Partial<Record<FrontmatterKey, readonly string[
   theme: SlideTheme.NAMES,
   hide: ['true', 'false'],
   footer: ['true', 'false'],
+  autosize: ['true', 'false'],
 };
 
 /** Per-slide frontmatter; unknown keys are dropped. */
@@ -133,6 +135,8 @@ export const SlideFrontmatter = Schema.Struct({
   hide: Schema.optionalKey(fields.hide),
   /** DXOS: `false` leaves the deck's footer off this slide, `true` draws it on a layout that shows none (`cover`, `end`). */
   footer: Schema.optionalKey(fields.footer),
+  /** DXOS: the slide's body, all but its headings, shrinks until each region fits its cell. */
+  autosize: Schema.optionalKey(fields.autosize),
   /** Deck theme; read only from the first slide (Slidev headmatter). */
   theme: Schema.optionalKey(fields.theme),
   /** DXOS: theme colors this slide overrides for itself; a deck-wide change belongs in the deck's theme settings. */

@@ -162,6 +162,10 @@
     line-height: var(--dx-line-height);
     font-weight: 500;
   }
+  /* An icon-only Button in a Title fits the text's line, so the Title stays one block tall, level with its squares. */
+  .dx-card-title > .dx-button[data-square] {
+    margin-block: calc((var(--dx-line-height) - var(--dx-control-size)) / 2);
+  }
 
   .dx-card-description {
     margin: 0;

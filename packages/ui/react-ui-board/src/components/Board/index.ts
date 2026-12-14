@@ -6,6 +6,6 @@ export * from './engine.ts';
 export * from './geometry.ts';
 export * from './types.ts';
 
-export { type BoardContextValue, useBoardContext } from './BoardContext.ts';
+export { type BoardContextValue, type InitialScroll, useBoardContext } from './BoardContext.ts';
 
 export * from './Board.tsx';

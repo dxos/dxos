@@ -306,12 +306,6 @@ export const makeAsync = ({ prefix }: Pick<Options, 'prefix'> = {}): Effect.Effe
     return fromPrograms(ops, run);
   });
 
-/** Layer of {@link makeAsync}. */
-export const layerAsync: Layer.Layer<FactStore, SemanticIndexError, SqlClient.SqlClient> = Layer.effect(
-  FactStore,
-  makeAsync(),
-);
-
 /** Storage that runs its own transactions, as every `@dxos/sql-sqlite/SqlStorage` database does. */
 type TransactionalStorage = SqlStorage & Required<Options>;
 

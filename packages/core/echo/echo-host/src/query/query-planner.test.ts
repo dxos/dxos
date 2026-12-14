@@ -2180,6 +2180,23 @@ describe('QueryPlanner', () => {
     expect(hasLimitStep || orderWithLimit).toBe(true);
   });
 
+  test('a limit after an earlier limit and a filter is not propagated past them', () => {
+    // The earlier limit picks the candidates the filter judges, so a later cap on the select or order step would let
+    // it pick from fewer of them.
+    const query = Query.select(Filter.everything())
+      .orderBy(Order.natural('asc'))
+      .limit(2)
+      .select(Filter.type(TestSchema.Task))
+      .limit(1);
+
+    const plan = planner.createPlan(withSpaceIdOptions(query.ast));
+    const capped = plan.steps.filter(
+      (step) => (step._tag === 'SelectStep' || step._tag === 'OrderStep') && step.limit !== undefined,
+    );
+    expect(capped).toEqual([]);
+    expect(plan.steps.at(-1)).toMatchObject({ _tag: 'LimitStep', limit: 1 });
+  });
+
   describe('Filter.in subquery (semi-join)', () => {
     const subquery = Query.select(Filter.type(TestSchema.Task, { completed: true }));
 

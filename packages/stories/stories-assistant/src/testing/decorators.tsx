@@ -28,13 +28,13 @@ import * as AgentSkill from '@dxos/assistant-toolkit/AgentSkill';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as DelegationStrategy from '@dxos/assistant-toolkit/DelegationStrategy';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as AgentSetup from '@dxos/assistant/AgentSetup';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Project from '@dxos/compute/Project';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { ExampleHandlers } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
@@ -60,7 +60,7 @@ import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
 import { Config } from '@dxos/react-client';
-import { useQuery, useSpaces } from '@dxos/react-client/echo';
+import { useQuery, useRegistry, useSpaces } from '@dxos/react-client/echo';
 import { translations as debugTranslations } from '@dxos/react-ui-debug/translations';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { Text } from '@dxos/schema';
@@ -70,6 +70,7 @@ import { Merge, isNonNullable } from '@dxos/util';
 
 import { moduleSurfaces } from '../modules/index.ts';
 import { CalculatorHandlers, CalculatorSkill } from './calculator.ts';
+import { codeModeTurnProducer } from './code-mode.ts';
 
 /** Shared CSF parameters for the assistant story groups (fullscreen canvas + plugin translations). */
 export const storyParameters = {
@@ -99,23 +100,6 @@ export const config = {
       services: SERVICES_CONFIG.LOCAL,
     },
   }),
-  /** A local EDGE stack (`moon run edge:dev` in dxos/edge): every worker behind :8787, ai-service under `/ai`. */
-  edgeLocal: new Config({
-    runtime: {
-      // As `configPreset({ edge: 'local' })`: without these the client never replicates the space to EDGE.
-      client: {
-        edgeFeatures: {
-          signaling: true,
-          subductionReplicator: true,
-          feedReplicator: true,
-        },
-      },
-      services: {
-        edge: { url: 'http://localhost:8787' },
-        ai: { server: 'http://localhost:8787/ai' },
-      },
-    },
-  }),
   /**
    * Persistent OPFS storage with no EDGE: the client gates every EDGE layer on an edge URL, so
    * leaving it out keeps replication, signaling and agents off and a perf run measures only the
@@ -141,7 +125,7 @@ export const config = {
   }),
 };
 
-type DecoratorsProps = Merge<
+export type DecoratorsProps = Merge<
   {
     /** Skill-definition keys to clone into the space and bind into the latest chat's context. */
     skills?: string[];
@@ -157,8 +141,16 @@ type DecoratorsProps = Merge<
      * beside the real models; the chat starts on `select`. Unlike `scripted`, every other model still resolves as usual.
      */
     scriptedModels?: { scenes: Readonly<Record<string, ScriptedScene.Scene>>; select?: string };
-    /** Assistant settings the story starts with (e.g. parallel threads), applied before the chat renders. */
-    assistantSettings?: Partial<Assistant.Settings>;
+    /**
+     * Assistant settings the story starts with (e.g. parallel threads), applied before the chat renders. A story that
+     * names none starts from the defaults, whatever an earlier story set.
+     */
+    assistantSettings?: StorySettings;
+    /**
+     * Run the chat's turns in code mode, as Composer's code-mode setting does: the model writes programs against the
+     * workspace, which run in a worker sandbox off the page.
+     */
+    codeMode?: boolean;
   },
   Omit<StoryHarness.Options, 'Wrapper' | 'setupEvents'>,
   Pick<StoryPluginOptions, 'onChatCreated' | 'createAgent' | 'onReady'>
@@ -176,7 +168,7 @@ const SkillBinder = ({ skills = [], children }: { skills?: string[]; children: R
   // Reactive: the chat is created asynchronously (module.setup on SpacesAvailable), and skill
   // definitions may all be contributed before this mounts — a one-shot query that finds no chat
   // would never re-run, leaving the chat without its story-declared skills.
-  const chats = useQuery(space?.db, Filter.type(Chat.Chat));
+  const chats = useQuery(space?.db, Filter.type(Agent.Session));
 
   UiHooks.useAsyncEffect(async () => {
     if (!space) {
@@ -218,17 +210,75 @@ const SkillBinder = ({ skills = [], children }: { skills?: string[]; children: R
   return <>{children}</>;
 };
 
+/** The settings a story decides, each of which changes how its agent runs. */
+type StorySettings = Pick<
+  Assistant.Settings,
+  'parallelThreads' | 'parallelThreadLimit' | 'parallelThreadAgents' | 'codeMode'
+>;
+
 /**
- * Applies story assistant settings before rendering its children, so an agent spawned by the first prompt already
- * reads them.
+ * The settings without the ones a story decides. The store outlives a story (it is persisted, and every story shares
+ * the origin), so a setting one story turned on would otherwise run the next story's agent too.
  */
-const SettingsApplier = ({ settings, children }: { settings: Partial<Assistant.Settings>; children: ReactNode }) => {
+const withoutStorySettings = ({
+  parallelThreads: _threads,
+  parallelThreadLimit: _limit,
+  parallelThreadAgents: _agents,
+  codeMode: _codeMode,
+  ...rest
+}: Assistant.Settings): Omit<Assistant.Settings, keyof StorySettings> => rest;
+
+// Stable, since the applier re-applies whenever its settings change identity.
+const NO_STORY_SETTINGS: StorySettings = {};
+
+/** The operation every chat's system prompt runs (the skill manager's), the last one to reach the registry as a story boots. */
+const QUERY_SKILLS_URI = 'dxn:org.dxos.operation.assistantToolkit.querySkills';
+
+/** Longest wait for {@link QUERY_SKILLS_URI}; past it the story renders anyway and shows whatever error follows. */
+const REGISTRY_TIMEOUT = 30_000;
+
+/**
+ * Renders its children once the operations an agent's first turn needs are registered: a prompt sent earlier (a play
+ * function's first click, a story that prompts on mount) fails its turn with `FunctionNotFound` building the system
+ * prompt.
+ */
+const OperationsReady = ({ children }: { children: ReactNode }) => {
+  const registry = useRegistry();
+  const [ready, setReady] = useState(() => registry.getByURI(QUERY_SKILLS_URI) !== undefined);
+  useEffect(() => {
+    if (ready) {
+      return;
+    }
+    const finish = () => setReady(true);
+    const timer = setTimeout(finish, REGISTRY_TIMEOUT);
+    const check = () => {
+      if (registry.getByURI(QUERY_SKILLS_URI) !== undefined) {
+        finish();
+      }
+    };
+    const unsubscribe = registry.changed.on(check);
+    // The operation can register between the first render's check and this subscription, which no event reports.
+    check();
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [registry, ready]);
+  return ready ? <>{children}</> : null;
+};
+
+/**
+ * Sets the story's assistant settings, over the defaults, before rendering its children, so an agent spawned by the
+ * first prompt already reads them; and puts the defaults back when the story goes, for stories outside this harness.
+ */
+const SettingsApplier = ({ settings, children }: { settings: StorySettings; children: ReactNode }) => {
   const atomRegistry = Hooks.useCapability(Capabilities.AtomRegistry);
   const atom = Hooks.useCapability(AssistantCapabilities.Settings);
   const [applied, setApplied] = useState(false);
   useEffect(() => {
-    atomRegistry.set(atom, { ...atomRegistry.get(atom), ...settings });
+    atomRegistry.set(atom, { ...withoutStorySettings(atomRegistry.get(atom)), ...settings });
     setApplied(true);
+    return () => atomRegistry.set(atom, withoutStorySettings(atomRegistry.get(atom)));
   }, [atomRegistry, atom, settings]);
   return applied ? <>{children}</> : null;
 };
@@ -245,52 +295,61 @@ const toStoryDecoratorsProps = ({
   onChatCreated,
   onReady,
   assistantSettings,
+  codeMode,
   ...props
-}: DecoratorsProps): StoryHarness.Options => ({
-  ...props,
-  config: configProp,
-  types: [
-    AccessToken.AccessToken,
-    Chat.Chat,
-    Collection.Collection,
-    Outline.Outline,
-    Task.Task,
-    TaskSet.TaskSet,
-    Text.Text,
-    Skill.Skill,
-    Operation.PersistentOperation,
-    Project.Project,
-    Markdown.Document,
-    Instructions.Instructions,
-    Trigger.Trigger,
-    ...types,
-  ],
-  plugins: [
-    // Registers the document card surface. Without it a seeded `Markdown.Document` has no card of
-    // its own and falls through to `plugin-preview`'s JSON dump, which is the last-resort surface.
-    MarkdownPlugin.make(),
-    PreviewPlugin.make(),
-    RoutinePlugin.make(),
-    AssistantPlugin.make(
-      scripted ? { aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(scripted) } : {},
+}: DecoratorsProps): StoryHarness.Options => {
+  // Built once per harness boot, since the applier re-applies whenever its settings change identity.
+  const settings = codeMode ? { ...assistantSettings, codeMode: true } : (assistantSettings ?? NO_STORY_SETTINGS);
+  return {
+    ...props,
+    config: configProp,
+    types: [
+      AccessToken.AccessToken,
+      Agent.Session,
+      Collection.Collection,
+      Outline.Outline,
+      Task.Task,
+      TaskSet.TaskSet,
+      Text.Text,
+      Skill.Skill,
+      Operation.PersistentOperation,
+      Project.Project,
+      Markdown.Document,
+      Instructions.Instructions,
+      Trigger.Trigger,
+      ...types,
+    ],
+    plugins: [
+      // Registers the document card surface. Without it a seeded `Markdown.Document` has no card of
+      // its own and falls through to `plugin-preview`'s JSON dump, which is the last-resort surface.
+      MarkdownPlugin.make(),
+      PreviewPlugin.make(),
+      RoutinePlugin.make(),
+      AssistantPlugin.make(
+        scripted
+          ? { aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(scripted) }
+          : codeMode
+            ? { codeModeTurnProducer }
+            : {},
+      ),
+      TranscriptionPlugin.make(),
+      StoryPlugin({
+        onChatCreated: scriptedModels?.select ? onScriptedChat(scriptedModels.select, onChatCreated) : onChatCreated,
+        createAgent,
+        onReady,
+      }),
+      ...(scriptedModels ? [ScriptedModelPlugin({ scenes: scriptedModels.scenes })] : []),
+      ...plugins,
+    ],
+    Wrapper: ({ children }) => (
+      <SettingsApplier settings={settings}>
+        <OperationsReady>
+          {skills?.length ? <SkillBinder skills={skills}>{children}</SkillBinder> : children}
+        </OperationsReady>
+      </SettingsApplier>
     ),
-    TranscriptionPlugin.make(),
-    StoryPlugin({
-      onChatCreated: scriptedModels?.select ? onScriptedChat(scriptedModels.select, onChatCreated) : onChatCreated,
-      createAgent,
-      onReady,
-    }),
-    ...(scriptedModels ? [ScriptedModelPlugin({ scenes: scriptedModels.scenes })] : []),
-    ...plugins,
-  ],
-  Wrapper:
-    skills?.length || assistantSettings
-      ? ({ children }) => {
-          const bound = skills?.length ? <SkillBinder skills={skills}>{children}</SkillBinder> : children;
-          return assistantSettings ? <SettingsApplier settings={assistantSettings}>{bound}</SettingsApplier> : bound;
-        }
-      : undefined,
-});
+  };
+};
 
 /**
  * Create storybook decorators for the assistant story groups: the shared harness plus the
@@ -323,7 +382,7 @@ type StoryPluginOptions = {
    */
   createAgent?: boolean | CreateAgentOptions;
 
-  onChatCreated?: (props: { db: Database.Database; chat: Chat.Chat; binder: AiContext.Binder }) => Promise<void>;
+  onChatCreated?: (props: { db: Database.Database; chat: Agent.Session; binder: AiContext.Binder }) => Promise<void>;
 
   /**
    * Runs once the space is available and operations can be invoked — for seeding that goes through
@@ -443,7 +502,7 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
       // Create agent.
       if (createAgent) {
         const agentOptions = typeof createAgent === 'object' ? createAgent : {};
-        const agent = yield* Agent.makeInitialized(
+        const agent = yield* AgentSetup.makeInitialized(
           {
             name: agentOptions.name ?? 'Default',
             instructions: agentOptions.instructions ?? '',
@@ -451,8 +510,8 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
           AgentSkill.make(),
         ).pipe(
           Effect.provide(
-            ServiceResolver.provide({ space: space.id }, Database.Service).pipe(
-              Layer.provide(Capability.asLayer(Capabilities.ServiceResolver, ServiceResolver.ServiceResolver)),
+            ServiceBroker.provide({ space: space.id }, Database.Service).pipe(
+              Layer.provide(Capability.asLayer(Capabilities.ServiceBroker, ServiceBroker.ServiceBroker)),
             ),
           ),
         );
@@ -460,7 +519,7 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
           const project = space.db.add(Project.make({ name: agentOptions.project }));
           Obj.setParent(agent, project);
         }
-        const chat = yield* Agent.loadChat(agent).pipe(Effect.provide(Database.layer(space.db)));
+        const chat = yield* Agent.loadSession(agent).pipe(Effect.provide(Database.layer(space.db)));
         invariant(chat, 'Agent chat not found.');
         // An agent's chat runs on EDGE unless told otherwise; the harness runs its agents in the story.
         Obj.update(chat, (chat) => {
@@ -485,7 +544,7 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
         // make every reload write a chat, its feed and its bindings. Matched by key rather than by any
         // chat, since a seeded space can hold earlier chats of its own.
         const [existing] = yield* Effect.promise(() =>
-          space.db.query(Filter.foreignKeys(Chat.Chat, [HARNESS_CHAT_KEY])).run(),
+          space.db.query(Filter.foreignKeys(Agent.Session, [HARNESS_CHAT_KEY])).run(),
         );
         if (existing) {
           return;

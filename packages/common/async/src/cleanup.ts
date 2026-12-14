@@ -2,8 +2,6 @@
 // Copyright 2025 DXOS.org
 //
 
-import { ComplexMap, type PrimitiveProjection } from '@dxos/util';
-
 export type CleanupFn = () => void;
 
 /**
@@ -62,23 +60,5 @@ export class SubscriptionList {
   clear(): void {
     this._cleanups.forEach((cb) => cb());
     this._cleanups.length = 0;
-  }
-}
-
-export class SubscriptionSet<T = any> {
-  private readonly _cleanupMap: ComplexMap<T, CleanupFn>;
-
-  constructor(keyProjection: PrimitiveProjection<T>) {
-    this._cleanupMap = new ComplexMap<T, CleanupFn>(keyProjection);
-  }
-
-  set(key: T, cb: CleanupFn): this {
-    this._cleanupMap.set(key, cb);
-    return this;
-  }
-
-  clear(): void {
-    this._cleanupMap.forEach((cb) => cb());
-    this._cleanupMap.clear();
   }
 }

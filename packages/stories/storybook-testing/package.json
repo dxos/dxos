@@ -39,6 +39,11 @@
       "types": "./dist/types/src/StoryAiPlugin.d.ts",
       "import": "./dist/lib/ns/StoryAiPlugin.mjs"
     },
+    "./StoryEdge": {
+      "source": "./src/StoryEdge.ts",
+      "types": "./dist/types/src/StoryEdge.d.ts",
+      "import": "./dist/lib/ns/StoryEdge.mjs"
+    },
     "./StoryEmbed": {
       "source": "./src/StoryEmbed.tsx",
       "types": "./dist/types/src/StoryEmbed.d.ts",
@@ -92,6 +97,7 @@
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
+    "@dxos/config": "workspace:*",
     "@dxos/devtools": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/echo-query": "workspace:*",

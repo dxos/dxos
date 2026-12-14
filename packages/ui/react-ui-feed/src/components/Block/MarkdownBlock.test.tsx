@@ -52,6 +52,13 @@ describe('MarkdownBlock', () => {
     expect(block.text()).toBe('The first reply. And more.');
   });
 
+  test('host extensions mount with the block', async () => {
+    const block = mount();
+    mounted.push(block);
+    await block.render({ text: 'A reply.', extensions: EditorView.contentAttributes.of({ 'data-host': 'yes' }) });
+    expect(block.container.querySelector('.cm-content')?.getAttribute('data-host')).toBe('yes');
+  });
+
   // CodeMirror stores each line break as one character, so `\r\n` text must be measured the same way.
   test('CRLF text appends without running past the document', async () => {
     const block = mount();

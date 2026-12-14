@@ -188,6 +188,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/agent-runtime": "workspace:*",
+    "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",

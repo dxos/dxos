@@ -1040,18 +1040,6 @@ const metaNotEmpty = (meta: EntityMeta) => {
 };
 
 /**
- * @internal
- */
-// TODO(burdon): Call and remove subscriptions.
-export const destroyObject = <T extends Obj.Unknown>(proxy: T) => {
-  assertArgument(isEchoObject(proxy), 'proxy');
-  const core = (getProxyTarget(proxy) as ProxyTarget)[symbolInternals];
-  for (const unsubscribe of core.subscriptions) {
-    unsubscribe();
-  }
-};
-
-/**
  * Route the core's document updates to the target: drop the lazily-rebuilt schema-slot cache, then
  * notify — deferred to the change context's exit when one is open, so a batch of writes emits once,
  * and immediately otherwise (a sync from a peer).

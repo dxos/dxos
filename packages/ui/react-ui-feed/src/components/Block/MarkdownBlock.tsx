@@ -9,7 +9,13 @@ import { createPortal } from 'react-dom';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
-import { type ObjectLinkProps, type WidgetDef, type WidgetState, type XmlWidgetRegistry } from '@dxos/ui-editor';
+import {
+  type ObjectLinkProps,
+  type ObjectLinkResolver,
+  type WidgetDef,
+  type WidgetState,
+  type XmlWidgetRegistry,
+} from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
 import { diffRange, syncChange } from './diff-range.ts';
@@ -35,6 +41,10 @@ export type MarkdownBlockProps = Util.ThemedClassName<{
   registry?: XmlWidgetRegistry;
   /** The block widget for an object embedded as a card (`![label](echo://…)`). */
   objectImage?: WidgetDef<ObjectLinkProps>;
+  /** Loads a linked object (`[label](echo://…)`) so its chip leads with the object's icon. */
+  resolveObjectLink?: ObjectLinkResolver;
+  /** Host extensions appended to the block's own; keep the identity stable, a new one rebuilds the view. */
+  extensions?: Extension;
   hits?: readonly HighlightRange[];
   /** Number of block widgets this item currently has mounted; 0 once it unmounts. */
   onWidgetsChange?: (count: number) => void;
@@ -54,6 +64,8 @@ export const MarkdownBlock = memo(
     editable = false,
     registry,
     objectImage,
+    resolveObjectLink,
+    extensions: hostExtensions,
     hits,
     onWidgetsChange,
   }: MarkdownBlockProps) => {
@@ -75,14 +87,15 @@ export const MarkdownBlock = memo(
 
     const extensions = useMemo<Extension[]>(
       () => [
-        ...createBlockExtensions({ registry, objectImage, editable, themeMode, setWidgets }),
+        ...createBlockExtensions({ registry, objectImage, resolveObjectLink, editable, themeMode, setWidgets }),
+        hostExtensions ?? [],
         EditorView.updateListener.of((update) => {
           if (update.selectionSet && !update.state.selection.main.empty) {
             selectionGroupRef.current.claim(update.view);
           }
         }),
       ],
-      [editable, themeMode, registry, objectImage],
+      [editable, themeMode, registry, objectImage, resolveObjectLink, hostExtensions],
     );
 
     // Deliberately NOT `useTextEditor`, which builds the view in a passive effect — i.e. after paint.

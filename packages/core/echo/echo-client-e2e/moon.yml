@@ -8,7 +8,7 @@ tasks:
   # The `manual`-tagged benches, as the perf nightly runs them, with the JSON the scorer reads. Never
   # a PR gate and never cached: a measurement is not a pass/fail, and a cached one measured nothing.
   bench:
-    command: pnpm exec vitest bench --run --outputJson ../../../../test-results/echo-bench/results.json
+    command: pnpm exec vitest bench --run --reporter=json --outputFile=../../../../test-results/echo-bench/results.json
     env:
       DX_RUN_MANUAL_TESTS: '1'
     deps:

@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { projectFunctionToTool } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import instructions from './feature-map-skill.md?raw';
 import * as FeatureMapSkill from './FeatureMapSkill.ts';
@@ -26,7 +27,7 @@ describe('FeatureMapSkill', () => {
           return true;
         }
       })
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
 
     expect(unprojectable).toEqual([]);
   });
@@ -38,7 +39,7 @@ describe('FeatureMapSkill', () => {
   test('every operation declares the types it touches, for hosts that do not activate the plugin', ({ expect }) => {
     const undeclared = FeatureMapSkill.operations
       .filter((operation) => (operation.types ?? []).length === 0)
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
     expect(undeclared).toEqual([]);
   });
 

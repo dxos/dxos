@@ -31,11 +31,13 @@
   ],
   "scripts": {},
   "dependencies": {
+    "@dxos/echo": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/progress": "workspace:*"
   },
   "devDependencies": {
+    "@dxos/echo-client": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
     "effect": "catalog:",

@@ -9,19 +9,15 @@ import * as Operation from '@dxos/compute/Operation';
 import { Blob, Database, Obj, Ref } from '@dxos/echo';
 import { File } from '@dxos/types';
 
-import { SandboxOperation, SandboxService } from '#types';
+import { SandboxOperation } from '#types';
+
+import { sandboxMachine } from '../../services/sandbox-machine.ts';
 
 export default SandboxOperation.DownloadFile.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ sandbox, path, dest }) {
-      const { db } = yield* Database.Service;
-
-      const loadedSandbox = yield* Database.load(sandbox);
-      const sandboxId = loadedSandbox.id;
-      const spaceId = db.spaceId;
-      const sandboxService = yield* SandboxService.Service;
-
-      const { bytes, type } = yield* sandboxService.readFileBytes(spaceId, sandboxId, path).pipe(Effect.orDie);
+      const { machine } = yield* sandboxMachine(sandbox).pipe(Effect.orDie);
+      const { bytes, type } = yield* machine.readFile(path).pipe(Effect.orDie);
       const fileName = path.split('/').at(-1) ?? path;
 
       if (dest) {

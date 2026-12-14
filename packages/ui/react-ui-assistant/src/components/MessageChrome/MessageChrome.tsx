@@ -140,8 +140,20 @@ export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps)
         />
       )}
       <Time message={message} />
-      {/* A queued prompt the agent has not taken up can still be withdrawn; one it has, cannot. The
-          thread's delegated `data-action` listener turns the click into a `remove-prompt` event. */}
+      {/* A prompt waiting in the agent's queue can jump it (the running turn stops and this one is sent next) or be
+          withdrawn; one the agent has taken up can do neither. Text, not icons: they are all a waiting prompt shows.
+          The thread's delegated `data-action` listener turns each click into its event. */}
+      {delivery === 'delivered' && (
+        <button
+          type='button'
+          className='underline underline-offset-2 hover:text-fg-default'
+          data-action='send-now'
+          data-value={message.id}
+          data-testid='chat.send-now'
+        >
+          {t('delivery-send-now.label')}
+        </button>
+      )}
       {isRemovable(delivery) && (
         <button
           type='button'
@@ -369,15 +381,13 @@ const isLaneRow = (message: Message.Message): boolean =>
 const promptReveal = mx('justify-end', reveal);
 
 /**
- * Whether an answer row carries the toolbar: only when it has prose to copy or stats to show. A row
- * of machinery alone (a synthetic prompt, a tool run) would otherwise reserve a blank toolbar line.
+ * Whether an answer row carries the toolbar: only when it has prose to copy, whose toolbar then shows the turn's stats
+ * too. A row of machinery alone (a synthetic prompt, a tool run) reserves no toolbar line, even once its stats land:
+ * they arrive after the call, so reserving one for them would push the thread down a beat after the row appeared.
  */
 const hasToolbar = (message: Message.Message): boolean =>
   !isLaneRow(message) &&
-  message.blocks.some(
-    (block) =>
-      block._tag === 'stats' || (block._tag === 'text' && block.disposition !== 'synthetic' && !!block.text.trim()),
-  );
+  message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic' && !!block.text.trim());
 
 /**
  * The assistant feed's per-message frame: the reader's prompts and the model's answers are framed

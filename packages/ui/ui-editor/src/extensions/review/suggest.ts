@@ -15,6 +15,7 @@ import {
 
 import { Domino } from '@dxos/ui';
 
+import { tableSourceRanges } from '../language/markdown/table.ts';
 import { ChangeBarMarker, changeBars } from './change-bar.ts';
 import {
   type DiffHunk,
@@ -252,6 +253,8 @@ export const suggestions = ({
 
   return [
     field,
+    // A table drawn over a change would hide it.
+    tableSourceRanges.from(field, ({ hunks }) => hunks),
     selectHandler(field, onSelect),
     hoverControls ? suggestTooltip(field, onAccept, onReject) : [],
     changeBars((state) => state.field(field).changeBars),

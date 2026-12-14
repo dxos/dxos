@@ -18,4 +18,5 @@ export * from './RelatedEvents/index.ts';
 export * from './Attachment/index.ts';
 export * from './RelatedMessages/index.ts';
 export * from './Toolbar/index.ts';
+export * from './TopicBoard/index.ts';
 export * from './ViewMode/index.ts';

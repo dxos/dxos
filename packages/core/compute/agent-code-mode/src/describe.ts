@@ -10,6 +10,7 @@ import * as Result from 'effect/Result';
 import type * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';
 
+import { describeTypes } from '@dxos/assistant/Describe';
 import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Database, Entity as EchoEntity, Filter, Obj, Query, Ref, Relation, Type } from '@dxos/echo';
 
@@ -78,6 +79,11 @@ export type Neighbourhood = {
 export const formatValue = (value: unknown): string => {
   if (typeof value === 'string') {
     return value;
+  }
+  // A type printed as JSON showed its schema record, not its fields, so models guessed `Type.toJsonSchema` next.
+  const [type] = describeTypes([value].filter(Type.isType), { abridge: false });
+  if (type !== undefined) {
+    return `${type.kind} type ${type.dxn}\n${type.fields.map(({ name, type: label, optional }) => `  ${name}${optional ? '?' : ''}: ${label}`).join('\n')}`;
   }
   if (isEntity(value)) {
     return renderCard(value);

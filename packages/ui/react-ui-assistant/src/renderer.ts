@@ -13,6 +13,8 @@ import { type ChatView } from './types.ts';
 export type CreateRendererOptions = {
   /** Resolves a reference's display label; the tag carries the DXN either way. */
   getObjectLabel?: (uri: URI.URI) => string;
+  /** Resolves the icon a reference's chip leads with; none while the object is not loaded. */
+  getObjectIcon?: (uri: URI.URI) => string | undefined;
   /** Precedes each answer block with a `<tokens>` tag carrying its estimated token count. */
   showTokens?: boolean;
 };
@@ -33,7 +35,7 @@ export type CreateRendererOptions = {
  */
 export const createRenderer = (
   viewType: ChatView | undefined,
-  { getObjectLabel = () => 'Object', showTokens = false }: CreateRendererOptions = {},
+  { getObjectLabel = () => 'Object', getObjectIcon, showTokens = false }: CreateRendererOptions = {},
 ): MessageRenderer => {
   return (message) => {
     const blocks = message.blocks.filter((block) => isBlockVisible(viewType, block));
@@ -93,7 +95,7 @@ export const createRenderer = (
       // Stats belong to their own widget, not the tool panel — but they arrive mid-run, so they
       // must not flush it either, or a run becomes one panel per call again.
       if (block._tag === 'stats') {
-        const rendered = blockToMarkdown(message, block, getObjectLabel);
+        const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon);
         if (rendered) {
           deferred.push(rendered);
         }
@@ -103,7 +105,7 @@ export const createRenderer = (
       // Rendered BEFORE the flush: a block that renders to nothing must not end the run. The
       // runtime interleaves empty text blocks with tool calls, and flushing on one split a single
       // run into a panel per call with nothing visible between them.
-      const rendered = blockToMarkdown(message, block, getObjectLabel);
+      const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon);
       if (!rendered) {
         continue;
       }
@@ -155,6 +157,7 @@ const blockToMarkdown = (
   message: Message.Message,
   block: ContentBlock.Any,
   getObjectLabel: (uri: URI.URI) => string,
+  getObjectIcon?: (uri: URI.URI) => string | undefined,
 ): string | undefined => {
   switch (block._tag) {
     case 'text': {
@@ -192,7 +195,9 @@ const blockToMarkdown = (
         return undefined;
       }
       const uri = block.reference.uri;
-      return `<reference ref="${escapeAttribute(uri.toString())}">${escapeXml(getObjectLabel(uri))}</reference>`;
+      const icon = getObjectIcon?.(uri);
+      const iconAttribute = icon ? ` icon="${escapeAttribute(icon)}"` : '';
+      return `<reference ref="${escapeAttribute(uri.toString())}"${iconAttribute}>${escapeXml(getObjectLabel(uri))}</reference>`;
     }
 
     case 'stats':

@@ -259,6 +259,27 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([]);
   });
 
+  test('an indented <Grid> renders as the same grid written flush, and its elements point at the indented source', () => {
+    const flush = '<Grid cols="2">\n\n<Cell>\n\n# One\n\n- a\n  - b\n\n</Cell>\n\n<Cell>\n\nTwo\n\n</Cell>\n\n</Grid>';
+    const indented =
+      '<Grid cols="2">\n\n  <Cell>\n\n    # One\n\n    - a\n      - b\n\n  </Cell>\n\n  <Cell>\n\n    Two\n\n  </Cell>\n\n</Grid>';
+    const strip = (node: HastNode): unknown =>
+      node.type === 'element'
+        ? { tag: node.tagName, children: node.children.map(strip) }
+        : 'children' in node
+          ? node.children.map(strip)
+          : node.type === 'text'
+            ? node.value
+            : node.type;
+    const slide = parseSlide(indented);
+    expect(slide.issues).toEqual([]);
+    expect(strip(slide.slots.default)).toEqual(strip(parseSlide(flush).slots.default));
+    expect(elements(slide.slots.default, 'pre')).toHaveLength(0);
+    const [heading] = elements(slide.slots.default, 'h1');
+    const range = parseSourceRange(heading.properties.dataSource);
+    expect(range && indented.slice(range[0], range[1])).toBe('# One');
+  });
+
   test('<Grid align> says where the grid stands, and the default says nothing', () => {
     for (const align of ['start', 'center', 'end']) {
       const slide = parseSlide(`<Grid cols="3" align="${align}">\n\nCells\n\n</Grid>`);
@@ -320,10 +341,65 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([]);
   });
 
+  test('<Cell> carries where its text is set and how its image fits', () => {
+    const slide = parseSlide(
+      '<Grid cols="3">\n\n<Cell align="end">\n\n7\n\n</Cell>\n\n<Cell fit="cover">\n\n![a](a.png)\n\n</Cell>\n\n' +
+        '<Cell align="start">\n\nPlain\n\n</Cell>\n\n</Grid>',
+    );
+    const [aligned, fitted, plain] = elements(slide.slots.default, 'slide-cell');
+    expect(aligned.properties.align).toBe('end');
+    expect(fitted.properties.fit).toBe('cover');
+    // The default alignment is the absence of one.
+    expect(plain.properties.align).toBeUndefined();
+    expect(slide.issues).toEqual([]);
+  });
+
+  test('<Cell role> says what a cell is for, and a role the dialect has no name for falls away', () => {
+    const slide = parseSlide(
+      '<Grid>\n\n<Cell role="header">\n\nTitle\n\n</Cell>\n\n<Cell>\n\nText\n\n</Cell>\n\n' +
+        '<Cell role="aside">\n\nNote\n\n</Cell>\n\n</Grid>',
+    );
+    const [header, plain, unknown] = elements(slide.slots.default, 'slide-cell');
+    expect(header.properties.cellRole).toBe('header');
+    expect(plain.properties.cellRole).toBeUndefined();
+    expect(unknown.properties.cellRole).toBeUndefined();
+    // Never the ARIA attribute, which would name a role the element does not have.
+    expect(header.properties.role).toBeUndefined();
+    expect(slide.issues).toEqual([{ kind: 'html', message: expect.stringContaining('Invalid <Cell> role "aside"') }]);
+  });
+
+  test('a cell alignment or fit the dialect has no name for falls away with an issue', () => {
+    const slide = parseSlide('<Grid>\n\n<Cell align="right" fit="fill">\n\nText\n\n</Cell>\n\n</Grid>');
+    const [cell] = elements(slide.slots.default, 'slide-cell');
+    expect(cell.properties.align).toBeUndefined();
+    expect(cell.properties.fit).toBeUndefined();
+    expect(slide.issues).toEqual([
+      { kind: 'html', message: expect.stringContaining('Invalid <Cell> align "right"') },
+      { kind: 'html', message: expect.stringContaining('Invalid <Cell> fit "fill"') },
+    ]);
+  });
+
   test('a track count outside the grid falls away with an issue', () => {
     const slide = parseSlide('<Grid cols="40">\n\nToo wide\n\n</Grid>');
     expect(elements(slide.slots.default, 'slide-grid')[0].properties.cols).toBeUndefined();
     expect(slide.issues).toEqual([{ kind: 'html', message: expect.stringContaining('Invalid <Grid> cols') }]);
+  });
+
+  test('<Grid> sizes its tracks one by one, as a template does, and a list it cannot read falls away', () => {
+    const slide = parseSlide('<Grid cols="2fr 1fr" rows="8rem auto 240px">\n\nCells\n\n</Grid>');
+    const [grid] = elements(slide.slots.default, 'slide-grid');
+    expect(grid.properties.colTracks).toBe('2fr 1fr');
+    expect(grid.properties.rowTracks).toBe('8rem auto 240px');
+    expect(grid.properties.cols).toBeUndefined();
+    expect(slide.issues).toEqual([]);
+    // Even shares are a count, which is what the theme lays down.
+    const even = parseSlide('<Grid cols="1fr 1fr 1fr">\n\nCells\n\n</Grid>');
+    expect(elements(even.slots.default, 'slide-grid')[0].properties.cols).toBe(3);
+    const broken = parseSlide('<Grid cols="2fr wide">\n\nCells\n\n</Grid>');
+    expect(elements(broken.slots.default, 'slide-grid')[0].properties.colTracks).toBeUndefined();
+    expect(broken.issues).toEqual([
+      { kind: 'html', message: expect.stringContaining('Invalid <Grid> cols "2fr wide"') },
+    ]);
   });
 
   test('<Card variant> names a style of its own', () => {

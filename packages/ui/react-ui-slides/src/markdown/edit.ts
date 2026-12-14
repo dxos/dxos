@@ -27,6 +27,29 @@ export const frontmatterTitle = (content: string): string | undefined => {
 };
 
 /**
+ * The layout a slide's frontmatter names, as written: a built-in layout, or the name of a template its presentation
+ * keeps, which the slides package does not know of.
+ */
+export const frontmatterLayout = (content: string): string | undefined => {
+  const match = FRONTMATTER.exec(content);
+  const layout = match ? parseFrontmatter(match[1]).frontmatter.layout?.trim() : undefined;
+  return layout ? layout : undefined;
+};
+
+const readFrontmatter = (content: string) => {
+  const match = FRONTMATTER.exec(content);
+  const document = Yaml.parseDocument(match?.[1] ?? '');
+  const mapping = document.errors.length === 0 && (document.contents === null || Yaml.isMap(document.contents));
+  return { match, document, mapping };
+};
+
+/**
+ * Whether a slide's frontmatter takes a key: malformed YAML, or YAML that is not a mapping, takes none, and
+ * {@link setFrontmatter} then leaves the slide as written.
+ */
+export const takesFrontmatter = (content: string): boolean => readFrontmatter(content).mapping;
+
+/**
  * Sets (or, for `undefined`, removes) frontmatter keys, keeping the block's other keys, order and comments;
  * adds a block when the slide has none and removes it when it ends up empty.
  */
@@ -34,10 +57,8 @@ export const setFrontmatter = (
   content: string,
   patch: Record<string, string | number | boolean | undefined>,
 ): SlideEdit => {
-  const match = FRONTMATTER.exec(content);
-  const document = Yaml.parseDocument(match?.[1] ?? '');
-  // Malformed YAML, or YAML that is not a mapping, cannot take a key; the slide is left as written.
-  if (document.errors.length > 0 || (document.contents !== null && !Yaml.isMap(document.contents))) {
+  const { match, document, mapping } = readFrontmatter(content);
+  if (!mapping) {
     return { from: 0, to: 0, insert: '', cursor: 0 };
   }
   for (const [key, value] of Object.entries(patch)) {

@@ -12,57 +12,72 @@ import agentsDiagram from './diagrams/agents.dx?raw';
 import appDiagram from './diagrams/app.dx?raw';
 import architectureDiagram from './diagrams/architecture.dx?raw';
 import echoDiagram from './diagrams/echo.dx?raw';
-import hyperspaceDiagram from './diagrams/hyperspace.dx?raw';
 import pluginsDiagram from './diagrams/plugins.dx?raw';
 import reactDiagram from './diagrams/react.dx?raw';
+import runtimeDiagram from './diagrams/runtime.dx?raw';
+import spacesDiagram from './diagrams/spaces.dx?raw';
 import superagentDiagram from './diagrams/superagent.dx?raw';
 import agents from './slides/agents.md?raw';
 import app from './slides/app.md?raw';
+import appendix from './slides/appendix.md?raw';
 import architecture from './slides/architecture.md?raw';
+import composer from './slides/composer.md?raw';
 import cover from './slides/cover.md?raw';
-import demo from './slides/demo.md?raw';
 import echo from './slides/echo.md?raw';
-import evolution from './slides/evolution.md?raw';
-import hyperspace from './slides/hyperspace.md?raw';
-import plugins from './slides/plugins.md?raw';
-import problem from './slides/problem.md?raw';
+import fit from './slides/fit.md?raw';
+import model from './slides/model.md?raw';
+import proofs from './slides/proofs.md?raw';
 import react from './slides/react.md?raw';
+import runtime from './slides/runtime.md?raw';
+import spaces from './slides/spaces.md?raw';
 import stack from './slides/stack.md?raw';
+import status from './slides/status.md?raw';
 import superagent from './slides/superagent.md?raw';
+import thesis from './slides/thesis.md?raw';
+import { type TemplateName, TEMPLATES } from './templates.ts';
 
 /** A diagram the deck draws: its text, written as intent (`diagram kind=grid`), and the id a slide embeds it by. */
 export type Diagram = { id: string; source: string };
 
-/** A slide of the deck: a markdown file in the presenter's dialect, titled by its frontmatter or its first heading. */
-export type Slide = { id: string; markdown: string };
+/**
+ * A slide of the deck: a markdown file in the presenter's dialect, titled by its frontmatter or its first heading,
+ * and the page of {@link TEMPLATES} it is laid out on where its frontmatter's layout does not lay it out.
+ */
+export type Slide = { id: string; markdown: string; template?: TemplateName };
 
 /** The diagrams, each drawn once and listed in the order the slides show them; a slide embeds one by naming it (`<Surface ref="{{echo}}" />`). */
 export const DIAGRAMS: readonly Diagram[] = [
+  { id: 'runtime', source: runtimeDiagram },
+  { id: 'spaces', source: spacesDiagram },
+  { id: 'plugins', source: pluginsDiagram },
   { id: 'react', source: reactDiagram },
   { id: 'agents', source: agentsDiagram },
   { id: 'superagent', source: superagentDiagram },
   { id: 'echo', source: echoDiagram },
-  { id: 'hyperspace', source: hyperspaceDiagram },
   { id: 'app', source: appDiagram },
-  { id: 'plugins', source: pluginsDiagram },
   { id: 'architecture', source: architectureDiagram },
 ];
 
 /** The slides in the order they are presented; `slides/<id>.md` is where a title or a note is changed. */
 export const SLIDES: readonly Slide[] = [
   { id: 'cover', markdown: cover },
-  { id: 'stack', markdown: stack },
-  { id: 'evolution', markdown: evolution },
+  { id: 'stack', markdown: stack, template: 'cards-4x2' },
+  { id: 'thesis', markdown: thesis, template: 'points-2x5' },
+  { id: 'fit', markdown: fit, template: 'rows-4' },
+  { id: 'echo', markdown: echo },
+  { id: 'model', markdown: model },
+  { id: 'spaces', markdown: spaces },
+  { id: 'composer', markdown: composer },
+  { id: 'app', markdown: app },
+  { id: 'runtime', markdown: runtime },
+  { id: 'proofs', markdown: proofs },
+  // Kept behind the demo for questions.
+  { id: 'appendix', markdown: appendix },
+  { id: 'status', markdown: status, template: 'cards-3' },
+  { id: 'architecture', markdown: architecture },
   { id: 'react', markdown: react },
   { id: 'agents', markdown: agents },
   { id: 'superagent', markdown: superagent },
-  { id: 'problem', markdown: problem },
-  { id: 'echo', markdown: echo },
-  { id: 'hyperspace', markdown: hyperspace },
-  { id: 'plugins', markdown: plugins },
-  { id: 'app', markdown: app },
-  { id: 'architecture', markdown: architecture },
-  { id: 'demo', markdown: demo },
 ];
 
 /** Where a slide embeds a diagram: the diagram's id in braces, replaced with a reference to its drawing. */
@@ -118,21 +133,38 @@ const DESCRIPTION =
 
 /**
  * The presentation: a slide per file of {@link SLIDES}, each `{{id}}` replaced with that diagram's drawing as
- * a space-relative reference, so the embed resolves in whatever space the template seeds.
+ * a space-relative reference, so the embed resolves in whatever space the template seeds. It owns the pages its
+ * slides are laid out on.
  */
-export const makeStudioDeck = (drawings: ReadonlyMap<string, Drawing.Drawing>): Presentation.Presentation =>
-  Presentation.make({
+export const makeStudioDeck = (drawings: ReadonlyMap<string, Drawing.Drawing>): Presentation.Presentation => {
+  // One object per page the deck uses, so slides on the same page share it.
+  const templates = new Map(
+    [...new Set(SLIDES.flatMap(({ template }) => (template ? [template] : [])))].map((name) => [
+      name,
+      Presentation.makeTemplate(TEMPLATES[name]),
+    ]),
+  );
+  return Presentation.make({
     name: 'DXOS',
     description: DESCRIPTION,
-    theme: { accent: '#2d6fff', heading: '#06c5fd', subheading: '#ff7a45', font: 'space-grotesk', monoFont: 'fira' },
+    theme: {
+      accent: '#2d6fff',
+      heading: '#06c5fd',
+      subheading: '#ff7a45',
+      foreground: '#b3b8c0',
+      font: 'space-grotesk',
+      monoFont: 'fira',
+    },
     footer: { left: 'DXOS', right: '<SlideCurrentNo />/<SlidesTotal />' },
-    slides: SLIDES.map(({ id, markdown }) =>
-      markdown.replaceAll(PLACEHOLDER, (placeholder, diagram: string) => {
+    slides: SLIDES.map(({ id, markdown, template }) => ({
+      content: markdown.replaceAll(PLACEHOLDER, (placeholder, diagram: string) => {
         const drawing = drawings.get(diagram);
         if (!drawing) {
           throw new Error(`The ${id} slide embeds an unknown diagram: ${placeholder}.`);
         }
         return EID.make({ entityId: drawing.id });
       }),
-    ),
+      template: template && templates.get(template),
+    })),
   });
+};

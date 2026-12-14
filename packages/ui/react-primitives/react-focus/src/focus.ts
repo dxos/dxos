@@ -163,25 +163,6 @@ export const findFocusableDescendant = (parent: Element): HTMLElement | null =>
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(CONTROL_SELECTOR) && isRendered(element)) ??
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(FOCUSABLE_SELECTOR) && isRendered(element));
 
-/**
- * Where focus should land when `container` is entered as a whole: the first focusable inside the
- * element it marks with {@link INITIAL_FOCUS_ATTRIBUTE}, else that element itself, else the
- * container's first tabbable descendant. Inside-first, and focusable rather than tabbable, because
- * the mark usually sits on a wrapper that is the tab stop, around a control a library created and
- * kept out of the tab order (an editor's contenteditable) that is where the caret has to go.
- */
-export const findInitialFocusable = (container: HTMLElement | null | undefined): HTMLElement | null => {
-  const marked = container?.querySelector<HTMLElement>(`[${INITIAL_FOCUS_ATTRIBUTE}]`);
-  if (marked) {
-    return findFocusableDescendant(marked) ?? (isTabbable(marked) ? marked : null) ?? findFirstFocusable(container);
-  }
-  return findFirstFocusable(container);
-};
-
-/** Whether `container` has declared where focus should land (see {@link INITIAL_FOCUS_ATTRIBUTE}). */
-export const hasInitialFocusTarget = (container: HTMLElement | null | undefined): boolean =>
-  !!container?.querySelector(`[${INITIAL_FOCUS_ATTRIBUTE}]`);
-
 /** Last tabbable descendant of `container`, in DOM order. */
 export const findLastFocusable = (container: HTMLElement | null | undefined): HTMLElement | null =>
   container ? search(container, true) : null;

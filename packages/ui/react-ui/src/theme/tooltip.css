@@ -17,6 +17,15 @@
     overflow-wrap: break-word;
   }
 
+  /*
+   * Off-screen until floating-ui writes `--x`/`--y`: a reopened tooltip mounts with its last placement but no
+   * position, and drawn at the origin it takes the pointer from a trigger there, which closes it again.
+   */
+  .dx-tooltip-positioner {
+    --x: 0px;
+    --y: -100vh;
+  }
+
   /* One truncating line; its tooltip opens only while the text is cut off. */
   .dx-text-tooltip {
     display: block;

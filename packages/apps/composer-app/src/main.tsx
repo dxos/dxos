@@ -60,6 +60,7 @@ import {
   initializeObservability,
   isFalse,
   isTrue,
+  parseScriptedModel,
   prespawnWorker,
   readBootAssetFailure,
   registerPreloadErrorHandler,
@@ -680,8 +681,9 @@ const main = async () => {
     isStrict: !isFalse(getEnvString(config, 'DX_STRICT')),
     // Loopback only: a shared link must not swap a reader's assistant for the perf script.
     scriptedModel:
-      url.searchParams.get(PARAM_MODEL) === 'scripted' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'),
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? parseScriptedModel(url.searchParams.get(PARAM_MODEL))
+        : undefined,
   };
 
   // `getPlugins` is synchronous: each plugin's main entry exposes only
@@ -809,7 +811,8 @@ const main = async () => {
       pluginRegistryProvider,
       plugins,
       defaults,
-      cacheEnabled: true,
+      // The mocked scene needs its own plugin set, which a profile's saved list would replace.
+      cacheEnabled: conf.scriptedModel !== 'service-discovery',
       safeMode,
       // The useLoading state machine ticks every `debounce` ms (Loading → FadeIn → FadeOut → Done),
       // so the gap between `Startup` activated and `<Placeholder>` dismissed is at least 2× debounce.

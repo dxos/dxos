@@ -22,7 +22,13 @@ import {
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Actor, type Message } from '@dxos/types';
-import { type ObjectLinkProps, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
+import {
+  type Extension,
+  type ObjectLinkProps,
+  type ObjectLinkResolver,
+  type WidgetDef,
+  type XmlWidgetRegistry,
+} from '@dxos/ui-editor';
 
 import { assistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow } from '../../renderer.ts';
@@ -68,6 +74,10 @@ type ChatThreadRootProps = PropsWithChildren<
     registry?: XmlWidgetRegistry;
     /** The block widget for an object embedded as a card (`![label](echo://…)`); the host's, since only it can render one. */
     objectImage?: WidgetDef<ObjectLinkProps>;
+    /** Loads a linked object (`[label](echo://…)`) so its chip leads with the object's icon. */
+    resolveObjectLink?: ObjectLinkResolver;
+    /** Extensions every text block mounts with, e.g. link decorations a plugin contributes; keep the identity stable. */
+    extensions?: Extension;
     /** The reader's identity hue, published to the DOM for the prompt frame's tokens. */
     userHue?: string;
     /** The reader's DID; prompts from anyone else turn on author avatars for the whole thread. */
@@ -109,7 +119,10 @@ const ChatThreadRoot = ({
   viewType,
   registry,
   objectImage,
+  resolveObjectLink,
+  extensions,
   getObjectLabel,
+  getObjectIcon,
   userHue,
   userDid,
   getAuthor,
@@ -125,8 +138,8 @@ const ChatThreadRoot = ({
   controllerRef,
 }: ChatThreadRootProps) => {
   const renderer = useMemo(
-    () => createRenderer(viewType, { getObjectLabel, showTokens }),
-    [viewType, getObjectLabel, showTokens],
+    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens }),
+    [viewType, getObjectLabel, getObjectIcon, showTokens],
   );
   // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
   // the text they are, but still highlighted as tags.
@@ -174,6 +187,8 @@ const ChatThreadRoot = ({
           renderer={renderer}
           registry={merged}
           objectImage={objectImage}
+          resolveObjectLink={resolveObjectLink}
+          extensions={extensions}
           Chrome={MessageChrome}
           estimateSize={estimateRow}
           debug={debug}
@@ -270,6 +285,8 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
       return { type: 'submit', text: value };
     case 'remove':
       return { type: 'remove-prompt', id: value };
+    case 'send-now':
+      return { type: 'send-now', id: value };
     default:
       return undefined;
   }

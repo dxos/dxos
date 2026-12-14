@@ -4,18 +4,19 @@
 
 // @import-as-namespace
 
-import type * as Context from 'effect/Context';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
+import * as Scope from 'effect/Scope';
+import * as Tracer from 'effect/Tracer';
 
+import { EdgeServices } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, type Entity, Feed, Obj } from '@dxos/echo';
-import * as EffectEx from '@dxos/effect/EffectEx';
+import { Obj, Registry } from '@dxos/echo';
 import { messageOf } from '@dxos/errors';
-import { URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import type { PluginProtocol, TraceProtocol } from '@dxos/protocols';
 
@@ -28,13 +29,56 @@ const SINK_DRAIN_TIMEOUT = 10_000;
 
 type Handler = Operation.WithHandler<Operation.Definition.Any>;
 
-type HandlerEffect = ReturnType<Handler['handler']>;
+/**
+ * What a handler gets without declaring: `Operation.Service`, which `Operation.withHandler` admits for every handler,
+ * and the services `@dxos/compute` reads optionally (`Cancellation.signal`, a skill's registry lookup).
+ */
+const AMBIENT = [Operation.Service, Cancellation.Service, Registry.Service];
 
-/** Runs `transform` over the handler's Effect. */
-export const mapHandler = (handler: Handler, transform: (effect: HandlerEffect) => HandlerEffect): Handler => ({
-  ...handler,
-  handler: (input: unknown) => transform(handler.handler(input)),
-});
+/**
+ * What a nested call in `target` carries from the invocation: the space-bound services only within the invocation's
+ * own space, since EDGE bound them to it.
+ */
+export const contextFor = (
+  context: PluginProtocol.InvocationContext | undefined,
+  spaceId: string | undefined,
+  target: string | undefined,
+): PluginProtocol.InvocationContext => {
+  if (context === undefined) {
+    return {};
+  }
+  const { accessTokenService, workingSet, agent, ...unbound } = context;
+  return target === spaceId ? context : unbound;
+};
+
+/**
+ * Runs a handler as any host runs an operation: in a fresh context of only the services it declares, resolved from the
+ * invocation's stack and released when it returns. It keeps the caller's span, so its trace stays under the caller's.
+ */
+export const runFresh = (
+  handler: Handler,
+  input: unknown,
+  broker: ServiceBroker.ServiceBroker,
+): Effect.Effect<unknown, unknown> =>
+  Effect.scoped(
+    Effect.flatMap(EdgeServices.resolveContext([...AMBIENT, ...handler.services]), (declared) =>
+      handler.handler(input).pipe(Effect.updateContext((outer: Context.Context<never>) => fresh(outer, declared))),
+    ),
+  ).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker));
+
+/** What a run keeps of its caller's context: the scope the run's services are released with, and the caller's span. */
+const CARRIED = [Scope.Scope.key, Tracer.ParentSpan.key];
+
+/** `declared`, with the {@link CARRIED} entries of `outer`. */
+const fresh = (outer: Context.Context<never>, declared: Context.Context<never>): Context.Context<unknown> => {
+  const entries = new Map(declared.mapUnsafe);
+  for (const key of CARRIED) {
+    if (outer.mapUnsafe.has(key)) {
+      entries.set(key, outer.mapUnsafe.get(key));
+    }
+  }
+  return Context.makeUnsafe<unknown>(entries);
+};
 
 /**
  * Forwards an invocation's trace messages to the caller's sink, and tracks the RPC calls so they are drained before the
@@ -161,48 +205,4 @@ const disposeStub = (target: unknown): void => {
       }
     }
   }
-};
-
-/** Gives the handler the invocation's {@link Cancellation.Service}; cooperative, so nothing is interrupted. */
-export const withCancellation = (handler: Handler, signal: AbortSignal): Handler =>
-  mapHandler(handler, (effect) => effect.pipe(Effect.provideService(Cancellation.Service, { signal })));
-
-/**
- * Gives the handler the conversation's `HarnessService`, rebuilt from the chat or feed `conversation` names, since the
- * caller's session binder does not cross RPC. `@dxos/assistant` is imported only for an invocation with a conversation.
- */
-export const withConversation = (handler: Handler, conversation: string | undefined): Handler =>
-  conversation === undefined
-    ? handler
-    : mapHandler(handler, (effect) =>
-        Effect.promise(() => harnessLayer(conversation)).pipe(
-          Effect.flatMap((layer) => effect.pipe(Effect.provide(layer))),
-          Effect.scoped,
-        ),
-      );
-
-const harnessLayer = async (conversation: string) => {
-  const [AiContext, Chat, Harness] = await Promise.all([
-    import('@dxos/assistant/AiContext'),
-    import('@dxos/assistant/Chat'),
-    import('@dxos/assistant/Harness'),
-  ]);
-
-  /** A hosted agent names its chat; a brain wake names the feed itself. */
-  const feedOf = (object: Entity.Unknown): Effect.Effect<Feed.Feed, never, Database.Service> =>
-    Obj.instanceOf(Chat.Chat, object)
-      ? Database.load(object.feed).pipe(Effect.orDie)
-      : Obj.instanceOf(Feed.Feed, object)
-        ? Effect.succeed(object)
-        : Effect.die(new Error(`The conversation is not a chat or a feed: ${object.id}`));
-
-  return Layer.effect(
-    Harness.HarnessService,
-    Effect.gen(function* () {
-      const feed = yield* Database.resolve(URI.make(conversation)).pipe(Effect.orDie, Effect.flatMap(feedOf));
-      const runtime: Context.Context<Database.Service> = yield* Effect.context<Database.Service>();
-      const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-      return Harness.fromBinder({ feed, runtime, binder });
-    }),
-  );
 };

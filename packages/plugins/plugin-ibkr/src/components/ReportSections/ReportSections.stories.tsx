@@ -45,8 +45,8 @@ export const Default: Story = {
       },
     ],
     trades: [
-      { date: '20240115', side: 'BUY', quantity: 10, symbol: 'ACME', price: 150, currency: 'USD' },
-      { date: '20260521', side: 'SELL', quantity: -4, symbol: 'WIDG', price: 200, currency: 'USD' },
+      { date: '20240115', side: 'buy', quantity: 10, symbol: 'ACME', price: 150, currency: 'USD' },
+      { date: '20260521', side: 'sell', quantity: -4, symbol: 'WIDG', price: 200, currency: 'USD' },
     ],
     cash: [
       { currency: 'USD', endingCash: 1000 },

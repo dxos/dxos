@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -26,7 +25,7 @@ const operations = [
 export const semanticDiagrams = trim`
   ## Semantic diagrams
 
-  ${Operation.toolName(DrawingOperation.Draw)} takes SEMANTIC statements: you state the boxes, arrows and
+  ${Skill.toolName(DrawingOperation.Draw)} takes SEMANTIC statements: you state the boxes, arrows and
   groups, plus only the placement or routing you care about, and the engine does the rest — boxes on
   a grid, arrows through the gutters with the fewest bends, ports spread along each side, labels
   beside their own arrow. Prefer this to coordinates for any boxes-and-arrows diagram, and never
@@ -69,6 +68,8 @@ export const semanticDiagrams = trim`
 
   - \`node <id> ["label"] [placement…] [ref="…"] [shape=rect|ellipse|diamond|triangle] [color=…]
     [fill=…] [stroke=…]\` — one box; the label defaults to the id. Every box is the same size.
+  - Colours: a name (\`color=blue\`), a name at a tone from 0, an outline, to 3, the lightest
+    (\`color=blue/2\`), or a CSS colour in quotes (\`color="#1e90ff"\`). \`stroke=none\` draws no outline.
   - Placement relations: \`right-of X\` / \`left-of X\` (same row), \`below X\` / \`above X\` (same
     column), \`same-row X\`, \`same-col X\`. They are rules; prefix \`~\` (\`~below X\`) to make one
     a preference. The engine keeps related boxes adjacent when it can. X may be in another group.
@@ -218,7 +219,7 @@ export const semanticDiagrams = trim`
     node web "Web app"
     node cli "CLI"
   }
-  group core "Core" cols=2 gap=16 border=true padding=16 {
+  group core "Core" cols=2 gap=16 stroke=solid padding=16 {
     node graph "Graph"
     node feeds "Feeds"
     node sync "Sync"
@@ -240,7 +241,7 @@ export const semanticDiagrams = trim`
     comes out the same height. \`alignContent\` and \`justifyContent\` (\`start\`, \`center\`, \`end\`) say
     where the tracks sit when they leave space over.
   - A group with a label draws it as a heading over its members; a group without one is only their
-    grid. \`border=true\` (with \`fill\`, \`stroke\`, \`color\`) frames the members; for a frame round the
+    grid. \`stroke=solid\` (or a \`fill\`, with \`color\`) frames the members; for a frame round the
     heading too, put the labelled group inside a framed one.
   - An empty group (\`group spacer { }\`) draws nothing and holds its cell.
   - A node fills its cell. \`width=240\` and \`height=48\` make it keep that size in the middle of the
@@ -267,14 +268,14 @@ export const make = () =>
 
         For any boxes-and-arrows diagram (architecture, data flow, a sequence of messages) and any slide of boxes in
         rows and columns, state the boxes, arrows and groups and let the layout engine place them: call
-        ${Operation.toolName(DrawingOperation.Draw)} with semantic statements (below).
+        ${Skill.toolName(DrawingOperation.Draw)} with semantic statements (below).
         Never position the boxes of such a diagram by hand. Use coordinates (the scene model below) only for a
         picture that is not a graph, or to touch up one object the engine placed.
 
         ${semanticDiagrams}
 
         After each draw, read \`problems\` and \`diagnostics\`: fix every error and draw again. Then call
-        ${Operation.toolName(DrawingOperation.Score)} and refine for a few rounds, keeping the best-scoring version.
+        ${Skill.toolName(DrawingOperation.Score)} and refine for a few rounds, keeping the best-scoring version.
 
         ## Model
 
@@ -293,13 +294,14 @@ export const make = () =>
         - Circle is sugar for ellipse (reads back as ellipse); arc is sugar for curve.
         - Arrows can bind to elements: from/to is an element id in the same object, or
           "objectId/elementId" across objects. Bound arrows track their targets.
-        - Styles: color (named palette), fill (none | solid | pattern),
-          stroke (sketchy | solid | dashed | dotted), weight (s | m | l | xl).
+        - Styles: color (a palette name, a name at a tone such as blue/2, or a CSS colour such as #1e90ff),
+          fill (none | solid | pattern), stroke (none | sketchy | solid | dashed | dotted),
+          weight (s | m | l | xl).
 
         ## Workflow
 
         1. If no drawing exists in context, create one first.
-        2. ALWAYS call ${Operation.toolName(DrawingOperation.Read)} before editing an existing drawing — it returns the scene as you
+        2. ALWAYS call ${Skill.toolName(DrawingOperation.Read)} before editing an existing drawing — it returns the scene as you
            (or the user) last left it, with origins derived from the live canvas, so it stays
            correct even after the user drags shapes around. Note "unmanaged" counts shapes the
            user drew by hand that are not part of the scene.

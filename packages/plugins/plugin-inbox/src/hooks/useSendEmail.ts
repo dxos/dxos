@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
@@ -86,7 +86,7 @@ export const useSendEmail = (
             Effect.catchCause((cause) => Effect.sync(() => log.catch(cause))),
           );
           return result;
-        }).pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))),
+        }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
       );
       if (!sent) {
         throw new TypeError('Mailbox is not connected to an email account.');

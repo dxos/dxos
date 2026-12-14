@@ -8,6 +8,7 @@ import { subtleCrypto } from '@dxos/crypto';
 import { invariant } from '@dxos/invariant';
 import { isNode, trim } from '@dxos/util';
 
+import { type DxnImportResolver, dxnImportPlugin } from './plugins/dxn-import-plugin.ts';
 import { httpPlugin } from './plugins/http-plugin-esbuild.ts';
 import { PluginR2VendoredPackages } from './plugins/r2-vendored-packages.ts';
 
@@ -22,6 +23,16 @@ export type BundleOptions = {
    * Source code to bundle.
    */
   source: string;
+
+  /**
+   * Base URL of the vendored script runtime every bare import resolves against (`<runtimeUrl><specifier>.js`).
+   */
+  runtimeUrl: string;
+
+  /**
+   * Resolves `import X from 'dxn:…' with { type: 'dx-type' | 'dx-operation' }` at build time; without it such imports fail.
+   */
+  resolveDxn?: DxnImportResolver;
 };
 
 export type BundleResult =
@@ -56,7 +67,7 @@ export const initializeBundler = async (options: { wasmUrl: string }) => {
  * This is browser friendly version of the bundler, but it could also be used in Node environment.
  * `initializeBundler` should be called before using it in browser, not required in Node.
  */
-export const bundleFunction = async ({ source }: BundleOptions): Promise<BundleResult> => {
+export const bundleFunction = async ({ source, runtimeUrl, resolveDxn }: BundleOptions): Promise<BundleResult> => {
   const sourceHash = Buffer.from(await subtleCrypto.digest('SHA-256', Buffer.from(source)));
 
   if (!isNode()) {
@@ -95,14 +106,20 @@ export const bundleFunction = async ({ source }: BundleOptions): Promise<BundleR
         'class-private-static-field': true,
         'class-private-static-method': true,
       },
-      external: ['cloudflare:workers'],
-      alias: {
-        'node:path': 'path',
-      },
       plugins: [
+        {
+          // workerd supplies `node:*` (Node.js compatibility) and `cloudflare:*`; without this the http plugin would
+          // fetch a vendored module's builtin imports as URLs.
+          name: 'runtime-builtins',
+          setup: (build: PluginBuild) => {
+            build.onResolve({ filter: /^(node|cloudflare):/ }, ({ path }) => ({ path, external: true }));
+          },
+        },
         httpPlugin as any as Plugin,
         {
           // Provide a virtual entrypoint that wraps the user handler similar to the native bundler.
+          // Cross-repo contract: the wrappers it calls come from the runtime of the EDGE it deploys to, built from EDGE's
+          // pinned dxos packages, not from this commit, so their signatures must stay compatible across that skew.
           name: 'entrypoint',
           setup: (build: PluginBuild) => {
             build.onResolve({ filter: /^dxos:entrypoint$/ }, () => ({
@@ -155,7 +172,8 @@ export const bundleFunction = async ({ source }: BundleOptions): Promise<BundleR
           },
         },
         // PluginESMSh(),
-        PluginR2VendoredPackages(),
+        dxnImportPlugin({ resolve: resolveDxn ?? (async () => undefined) }),
+        PluginR2VendoredPackages({ url: runtimeUrl }),
       ],
     });
 

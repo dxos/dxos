@@ -100,6 +100,9 @@
       "path": "../../core/compute/compute"
     },
     {
+      "path": "../../core/compute/pipeline-support"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -130,6 +133,12 @@
       "path": "../../plugins/plugin-animator"
     },
     {
+      "path": "../../plugins/plugin-apify"
+    },
+    {
+      "path": "../../plugins/plugin-apis-guru"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -137,6 +146,12 @@
     },
     {
       "path": "../../plugins/plugin-attention"
+    },
+    {
+      "path": "../../plugins/plugin-autocue"
+    },
+    {
+      "path": "../../plugins/plugin-bitcoin"
     },
     {
       "path": "../../plugins/plugin-blogger"
@@ -152,6 +167,9 @@
     },
     {
       "path": "../../plugins/plugin-brain"
+    },
+    {
+      "path": "../../plugins/plugin-budget"
     },
     {
       "path": "../../plugins/plugin-calls"
@@ -173,6 +191,9 @@
     },
     {
       "path": "../../plugins/plugin-cloudflare"
+    },
+    {
+      "path": "../../plugins/plugin-cloudflare-ai"
     },
     {
       "path": "../../plugins/plugin-cloudflare-os"
@@ -223,6 +244,12 @@
       "path": "../../plugins/plugin-duffel"
     },
     {
+      "path": "../../plugins/plugin-edgar"
+    },
+    {
+      "path": "../../plugins/plugin-ethereum"
+    },
+    {
       "path": "../../plugins/plugin-excalidraw"
     },
     {
@@ -233,6 +260,9 @@
     },
     {
       "path": "../../plugins/plugin-file-system"
+    },
+    {
+      "path": "../../plugins/plugin-finance"
     },
     {
       "path": "../../plugins/plugin-freeq"
@@ -320,6 +350,9 @@
     },
     {
       "path": "../../plugins/plugin-mobile"
+    },
+    {
+      "path": "../../plugins/plugin-modelcontextprotocol"
     },
     {
       "path": "../../plugins/plugin-native"
@@ -466,10 +499,16 @@
       "path": "../../plugins/plugin-video"
     },
     {
+      "path": "../../plugins/plugin-viewport"
+    },
+    {
       "path": "../../plugins/plugin-voxel"
     },
     {
       "path": "../../plugins/plugin-wnfs"
+    },
+    {
+      "path": "../../plugins/plugin-yahoo"
     },
     {
       "path": "../../plugins/plugin-zen"
@@ -485,9 +524,6 @@
     },
     {
       "path": "../../sdk/client"
-    },
-    {
-      "path": "../../sdk/client-protocol"
     },
     {
       "path": "../../sdk/client-services"

@@ -7,3 +7,4 @@
 
 export * as Shell from './Shell.ts';
 export * from './errors.ts';
+export * as DevServerMachine from './DevServerMachine.ts';

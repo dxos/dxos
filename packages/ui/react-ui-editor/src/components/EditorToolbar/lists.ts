@@ -18,9 +18,14 @@ const listStyles = {
   task: 'ph--list-checks--regular',
 };
 
+export type ListsOptions = {
+  /** Offer the task list. */
+  task?: boolean;
+};
+
 /** Add list actions to the builder. */
 export const addLists =
-  (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
+  (state: EditorToolbarState, getView: () => EditorView, { task = true }: ListsOptions = {}): ActionGroupBuilderFn =>
   (builder) => {
     const value = state.listStyle ?? '';
     builder.group(
@@ -35,6 +40,9 @@ export const addLists =
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [listStyle, icon] of Object.entries(listStyles)) {
+          if (listStyle === 'task' && !task) {
+            continue;
+          }
           const checked = value === listStyle;
           group.action(
             `list-${listStyle}`,

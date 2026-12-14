@@ -69,6 +69,7 @@ export const translations = [
         'chart-type.bar.label': 'Bar',
         'chart-type.pie.label': 'Pie',
         'chart-type.xy.label': 'XY',
+        'chart-type.line.label': 'Time series',
         'chart-type.scatter.label': 'Scatter',
         'chart-type.heatmap.label': 'Heatmap',
         'chart-type.radar.label': 'Radar',

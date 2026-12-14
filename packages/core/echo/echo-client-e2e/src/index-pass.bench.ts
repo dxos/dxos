@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { Filter, Obj, Query, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -54,23 +54,23 @@ afterAll(async () => {
 }, 60_000);
 
 describe('index pass', { tags: ['manual'], timeout: 300_000 }, () => {
-  bench(
-    `index request, nothing changed (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`,
-    async () => {
+  test(`index request, nothing changed (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`, async ({
+    bench,
+  }) => {
+    await bench(`index request, nothing changed (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`, async () => {
       await db.flush({ indexes: true });
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `index request after one write (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`,
-    async () => {
+  test(`index request after one write (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`, async ({
+    bench,
+  }) => {
+    await bench(`index request after one write (${OBJECT_COUNT} objects, ${LIVE_QUERY_COUNT} live queries)`, async () => {
       const task = tasks[edits++ % tasks.length];
       Obj.update(task, (task) => {
         task.title = `edited ${edits}`;
       });
       await db.flush({ indexes: true });
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

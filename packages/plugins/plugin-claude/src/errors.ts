@@ -78,5 +78,11 @@ export class ClaudeCodeTokenInvalidError extends BaseError.extend(
   'Not a Claude Code token. Run `claude setup-token` in a terminal and paste the token it prints.',
 ) {}
 
+/** `claude setup-token` did not print a token: it could not start, exited early, or the sign-in timed out. */
+export class ClaudeSetupTokenError extends BaseError.extend(
+  'ClaudeSetupTokenError',
+  'Could not get a token from `claude setup-token`.',
+) {}
+
 /** A coding agent could not be started, or its ACP connection failed. */
 export class AgentError extends BaseError.extend('AgentError', 'Coding agent failed.') {}

@@ -7,3 +7,4 @@ export * from './agent-layer.ts';
 export * from './layer.ts';
 export * from './mandelbrot.ts';
 export * from './permissions.ts';
+export * from './translation.ts';

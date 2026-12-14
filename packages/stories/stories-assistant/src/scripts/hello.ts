@@ -3,7 +3,7 @@
 //
 
 import { ScriptedScene } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import { Calculate } from '../testing/calculator.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
@@ -28,7 +28,7 @@ export const hello = ScriptedScene.make(
       // A tool call ends the turn; the tool's answer comes back before the next one.
       ScriptedScene.turn('assistant', [
         ScriptedScene.text('Let me work that out.'),
-        ScriptedScene.toolCall(Operation.toolName(Calculate), {
+        ScriptedScene.toolCall(Skill.toolName(Calculate), {
           expression: `${ScriptedScene.capture('a')} * ${ScriptedScene.capture('b')}`,
         }),
       ]),

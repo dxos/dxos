@@ -27,9 +27,9 @@ of types, which is why the result is flattened.
 
 ## Contribute a layer
 
-A service that an operation uses comes from a layer. To supply one, contribute a `LayerSpec` to
-`Capabilities.LayerSpec`. The spec says what the layer provides, what it requires and how widely one instance is
-shared. The `affinity` field sets that width:
+A service that an operation uses comes from a layer. To supply one, contribute a provider, made with
+`Service.provide`, to `Capabilities.ServiceProvider`. The provider says which tag the layer provides, what it requires
+and how widely one instance is shared. The `lifecycle` field sets that width:
 
 - `'application'` builds the layer once, and every operation shares it.
 - `'space'` builds one for each space.
