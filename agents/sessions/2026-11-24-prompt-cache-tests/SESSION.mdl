@@ -43,7 +43,7 @@ goal G-2: Prompt tests check that each request extends the previous request.
 goal G-3: DeepSeek wire tests check that the request body is stable.
   status: review
   notes:
-    - The file is `ChatCompletionsAdapter.cache.test.ts`, with 12 tests.
+    - The file is `src/test/deepseek-prompt-caching.test.ts`, with 13 tests.
     - The header, the tool order, `reasoning_content` and the arguments do not change.
 ```
 

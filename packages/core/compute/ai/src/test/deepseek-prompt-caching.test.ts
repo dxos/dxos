@@ -17,7 +17,7 @@ import { invariant } from '@dxos/invariant';
 import { type ContentBlock, Message } from '@dxos/types';
 
 import * as AiPreprocessor from '../AiPreprocessor.ts';
-import * as ChatCompletionsAdapter from './ChatCompletionsAdapter.ts';
+import * as ChatCompletionsAdapter from '../resolvers/ChatCompletionsAdapter.ts';
 
 // DeepSeek caches automatically on the request's leading tokens, so these tests check the JSON body on the wire.
 
