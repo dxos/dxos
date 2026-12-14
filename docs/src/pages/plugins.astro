@@ -5,8 +5,19 @@ import WebflowLayout from '../layouts/WebflowLayout.astro';
 import WebflowNav from '../components/WebflowNav.astro';
 import WebflowFooter from '../components/WebflowFooter.astro';
 import IconExternalLink from '../components/svg/IconExternalLink.astro';
+import IconChevronRight from '../components/svg/IconChevronRight.astro';
+import VideoDialog from '../components/videos/VideoDialog.astro';
+import VideoGrid from '../components/videos/VideoGrid.astro';
+import { VIDEOS } from '../videos/catalog.ts';
 
 const plugins = (await getCollection('plugins')).sort((a, b) => a.data.sortOrder - b.data.sortOrder);
+
+// Each listed plugin's demos, in the order the cards list the plugins; a plugin with none gets no section.
+const demosOf = (id: string) => VIDEOS.filter((video) => video.plugins.includes(id));
+const sections = plugins
+  .map((plugin) => ({ plugin, videos: demosOf(plugin.id) }))
+  .filter((section) => section.videos.length > 0);
+const anchor = (id: string) => `demos-${id}`;
 
 const topRowIcons = [1,17,3,4,5,6,18,24,9,10,22,21,13,14,20].map(
   (n) => `/webflow/svg/plugins/plugin-${String(n).padStart(2, '0')}.svg`,
@@ -42,6 +53,66 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
     .scroll-right {
       animation: scroll-right 30s linear infinite;
     }
+    .dxos_stack-card.has-demos {
+      transition: background-color 0.2s;
+    }
+    .dxos_stack-card.has-demos:hover {
+      background-color: var(--base-color-neutral--neutral-darker);
+    }
+    .watch-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      margin-top: 1rem;
+      color: var(--base-color-system--blue);
+      font-size: 0.9375rem;
+    }
+    .watch-link .down {
+      transform: rotate(90deg);
+    }
+    .demos {
+      padding-top: 6rem;
+      padding-bottom: 4rem;
+    }
+    .demos-intro {
+      max-width: 40rem;
+      margin-bottom: 1rem;
+    }
+    .demos-lead {
+      margin: 0.5rem 0 0;
+    }
+    .demos .band {
+      padding: 3rem 0;
+      scroll-margin-top: 7rem;
+    }
+    .demos .band-header {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    .demos .band-header h3 {
+      margin: 0;
+    }
+    .band-icon {
+      width: 3.5rem;
+      height: 3.5rem;
+    }
+    .band-summary {
+      max-width: 44rem;
+      margin: 0.25rem 0 0;
+    }
+    .build-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 1.5rem;
+      margin-top: 1rem;
+    }
+    .build-links .button {
+      text-transform: none;
+    }
   </style>
   <WebflowNav currentPage="plugins" />
   <div class="section-plugins">
@@ -63,20 +134,58 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
               <div class="icon-1x1-xsmall w-embed"><IconExternalLink /></div>
             </div>
           </a>
-          {plugins.map((plugin) => (
-            <div class="dxos_stack-card plugin w-inline-block">
-              {plugin.data.icon && (
-                <img src={plugin.data.icon} loading="lazy" alt={plugin.data.name} class="plugin-icon" />
-              )}
-              <div class="spacer-large"></div>
-              <div class="card-text-wrapper">
-                <div class="heading-style-h5">{plugin.data.name}</div>
-                <div class="text-style-muted balanced">{plugin.data.summary}</div>
-              </div>
-            </div>
-          ))}
+          {plugins.map((plugin) => {
+            const Card = demosOf(plugin.id).length > 0 ? 'a' : 'div';
+            return (
+              <Card
+                href={Card === 'a' ? `#${anchor(plugin.id)}` : undefined}
+                class:list={['dxos_stack-card plugin w-inline-block', { 'has-demos': Card === 'a' }]}
+              >
+                {plugin.data.icon && (
+                  <img src={plugin.data.icon} loading="lazy" alt={plugin.data.name} class="plugin-icon" />
+                )}
+                <div class="spacer-large"></div>
+                <div class="card-text-wrapper">
+                  <div class="heading-style-h5">{plugin.data.name}</div>
+                  <div class="text-style-muted balanced">{plugin.data.summary}</div>
+                  {Card === 'a' && (
+                    <div class="watch-link">
+                      Watch demos
+                      <span class="icon-embed-xsmall w-embed down"><IconChevronRight /></span>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       </div>
+    </div>
+  </div>
+
+  <div id="demos" class="section_grid padding-global demos">
+    <div class="container-large">
+      <div class="demos-intro">
+        <div class="all-caps is-blue">Demos</div>
+        <h2 class="heading-style-h2">See each plugin work</h2>
+        <p class="text-style-muted demos-lead">
+          Recorded in the real app. An agent drives each one through the steps of a spec while it records.
+        </p>
+      </div>
+      {
+        sections.map(({ plugin, videos }) => (
+          <section id={anchor(plugin.id)} class="band">
+            <div class="band-header">
+              {plugin.data.icon && <img src={plugin.data.icon} alt="" class="band-icon" loading="lazy" />}
+              <div>
+                <h3 class="heading-style-h4">{plugin.data.name}</h3>
+                <p class="text-style-muted band-summary">{plugin.data.summary}</p>
+              </div>
+            </div>
+            <VideoGrid videos={videos} topic={false} />
+          </section>
+        ))
+      }
     </div>
   </div>
 
@@ -88,6 +197,15 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
           <h2 class="heading-style-h1 balanced">Build your own plugins to add custom functionality</h2>
         </div>
         <p class="text-size-large text-style-muted balanced">Build custom plugins to manipulate data from external sources, connect your favorite LLM and build collaborative workflows to optimize team productivity.</p>
+        <div class="build-links">
+          <a href="/docs/plex/overview/" class="button is-secondary w-inline-block">
+            <div>Read the plugin docs</div>
+          </a>
+          <a href="/docs/plex/build-with-a-coding-agent/" class="button is-link w-inline-block">
+            <div>Build one with a coding agent</div>
+            <div class="icon-embed-xsmall w-embed"><IconChevronRight /></div>
+          </a>
+        </div>
       </div>
       <div class="spacer-xhuge"></div>
       <div class="plugin-icon-scroll-wrap">
@@ -122,5 +240,6 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
     </div>
   </div>
 
+  <VideoDialog />
   <WebflowFooter accent="blue" />
 </WebflowLayout>

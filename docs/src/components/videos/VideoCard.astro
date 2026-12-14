@@ -1,0 +1,131 @@
+---
+import { type DemoVideo, duration, manifestUrl, pageUrl, posterUrl, videoUrl } from '../../videos/catalog.ts';
+
+interface Props {
+  video: DemoVideo;
+  topic?: boolean;
+}
+
+const { video, topic = true } = Astro.props;
+
+// Read by VideoDialog's script when the poster is clicked.
+const data = JSON.stringify({
+  title: video.title,
+  summary: video.summary,
+  topic: video.topic,
+  video: videoUrl(video),
+  poster: posterUrl(video),
+  page: pageUrl(video),
+  manifest: manifestUrl(video),
+  demo: video.demo,
+});
+---
+
+<!-- The whole card opens the video; the poster is its keyboard control. -->
+<article class="video-card" data-video-open={data}>
+  <button type="button" class="poster" data-video-open={data} aria-label={`Play ${video.title}`}>
+    <img src={posterUrl(video)} alt="" loading="lazy" width="1600" height="1000" />
+    <span class="play" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.5v13l11-6.5z"></path></svg>
+    </span>
+    <span class="length">{duration(video.seconds)}</span>
+  </button>
+  <div class="details">
+    {topic && <div class="all-caps is-blue eyebrow">{video.topic}</div>}
+    <h3 class="heading-style-h5 title">{video.title}</h3>
+    <p class="text-style-muted summary">{video.summary}</p>
+  </div>
+</article>
+
+<style>
+  .video-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--black);
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+  .video-card:hover {
+    background: var(--base-color-neutral--neutral-darker);
+  }
+
+  .poster {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--base-color-neutral--neutral-mid);
+    background: var(--base-color-neutral--neutral-darker);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.4s ease;
+  }
+  .video-card:hover .poster img {
+    transform: scale(1.03);
+  }
+  /* In the corner, since a poster's centre is the take's title card. */
+  .play {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.75rem;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid #ffffff80;
+    border-radius: 50%;
+    background: #020202cc;
+    color: white;
+    transition:
+      background-color 0.2s,
+      scale 0.2s;
+  }
+  .play svg {
+    margin-left: 2px;
+  }
+  .video-card:hover .play,
+  .poster:focus-visible .play {
+    background: var(--base-color-system--blue);
+    scale: 1.08;
+  }
+  .length {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #020202cc;
+    color: white;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+  }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1.5rem;
+    flex: 1;
+  }
+  .eyebrow {
+    font-size: 0.875rem;
+  }
+  .title {
+    margin: 0;
+    line-height: 1.25;
+  }
+  .summary {
+    margin: 0;
+    font-size: 0.9375rem;
+    text-wrap: pretty;
+  }
+
+</style>

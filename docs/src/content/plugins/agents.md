@@ -1,6 +1,6 @@
 ---
-name: 'AI Assistant'
+name: 'Agents'
 sortOrder: 3
-summary: 'The AI Assistant allows you to chat with Spaces inside of Composer and create Documents on the fly'
+summary: 'Agents that work alongside you in your space, on the same documents, data and tools you use.'
 icon: '/webflow/images/plugins/ai-assistant-icon.png'
 ---

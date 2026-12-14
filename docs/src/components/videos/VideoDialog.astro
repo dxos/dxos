@@ -1,0 +1,313 @@
+---
+import IconExternalLink from '../svg/IconExternalLink.astro';
+---
+
+<!-- One per page: every `[data-video-open]` control plays its demo here, without leaving the site. -->
+<dialog id="video-dialog" class="video-dialog" aria-labelledby="video-dialog-title">
+  <header class="header">
+    <div class="heading">
+      <div class="all-caps is-blue eyebrow" data-field="eyebrow"></div>
+      <h2 id="video-dialog-title" class="heading-style-h5 title" data-field="title"></h2>
+    </div>
+    <a
+      class="external"
+      data-field="page"
+      target="_blank"
+      rel="noreferrer"
+      title="The full player: chapters, the spec each step follows, where it was recorded, and a prompt that records it again"
+    >
+      Open on dx.pub
+      <span class="icon"><IconExternalLink size={18} /></span>
+    </a>
+    <button type="button" class="close" data-video-close aria-label="Close">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M6 6l12 12M18 6L6 18"></path>
+      </svg>
+    </button>
+  </header>
+  <video class="player" controls playsinline preload="metadata"></video>
+  <div class="below">
+    <p class="text-style-muted summary" data-field="summary"></p>
+    <ol class="chapters" data-field="chapters" aria-label="Chapters"></ol>
+  </div>
+</dialog>
+
+<script>
+  type Opened = {
+    title: string;
+    summary: string;
+    topic: string;
+    video: string;
+    poster: string;
+    page: string;
+    manifest: string;
+    demo: string;
+  };
+  type Chapter = { at: number; end?: number; title: string };
+
+  const dialog = document.getElementById('video-dialog') as HTMLDialogElement;
+  const player = dialog.querySelector('video') as HTMLVideoElement;
+  const field = <T extends HTMLElement>(name: string) => dialog.querySelector(`[data-field="${name}"]`) as T;
+  const chapterList = field<HTMLOListElement>('chapters');
+  let chapters: Chapter[] = [];
+  let current = -1;
+  let opened = 0;
+
+  const clock = (seconds: number) =>
+    `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
+
+  const renderChapters = () => {
+    current = -1;
+    chapterList.replaceChildren(
+      ...chapters.map((chapter, index) => {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.index = String(index);
+        button.innerHTML = '<span class="at"></span><span class="name"></span>';
+        (button.querySelector('.at') as HTMLElement).textContent = clock(chapter.at);
+        (button.querySelector('.name') as HTMLElement).textContent = chapter.title;
+        button.addEventListener('click', () => {
+          player.currentTime = chapter.at;
+          void player.play().catch(() => {});
+        });
+        item.append(button);
+        return item;
+      }),
+    );
+    chapterList.hidden = chapters.length === 0;
+  };
+
+  // Marks the chapter under the playhead.
+  const highlight = () => {
+    let index = -1;
+    chapters.forEach((chapter, candidate) => chapter.at <= player.currentTime + 0.05 && (index = candidate));
+    if (index === current) {
+      return;
+    }
+    current = index;
+    chapterList.querySelectorAll('button').forEach((button) => {
+      button.classList.toggle('current', Number(button.dataset.index) === current);
+    });
+  };
+
+  const open = async (demo: Opened) => {
+    const token = ++opened;
+    field('eyebrow').textContent = demo.topic;
+    field('title').textContent = demo.title;
+    field('summary').textContent = demo.summary;
+    field<HTMLAnchorElement>('page').href = demo.page;
+    player.poster = demo.poster;
+    player.src = demo.video;
+    chapters = [];
+    renderChapters();
+    dialog.showModal();
+    void player.play().catch(() => {});
+
+    // The manifest beside the video carries its chapters; dx.pub serves it to any origin.
+    try {
+      const manifest = await (await fetch(demo.manifest)).json();
+      const entry = manifest.demos?.find((candidate: { id: string }) => candidate.id === demo.demo);
+      if (token === opened && entry?.chapters) {
+        chapters = entry.chapters;
+        renderChapters();
+        highlight();
+      }
+    } catch {
+      // Without chapters the video still plays.
+    }
+  };
+
+  const close = () => dialog.close();
+
+  // Takes differ in shape (a side-by-side take is about 5:2), so the dialog takes the video's own aspect ratio.
+  player.addEventListener('loadedmetadata', () => {
+    if (player.videoWidth && player.videoHeight) {
+      dialog.style.setProperty('--aspect', String(player.videoWidth / player.videoHeight));
+    }
+  });
+  dialog.addEventListener('close', () => {
+    chapters = [];
+    renderChapters();
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  });
+  // A click on the backdrop lands on the dialog itself.
+  dialog.addEventListener('click', (event) => event.target === dialog && close());
+  dialog.querySelector('[data-video-close]')?.addEventListener('click', close);
+  player.addEventListener('timeupdate', highlight);
+  player.addEventListener('seeked', highlight);
+
+  document.addEventListener('click', (event) => {
+    const trigger = (event.target as HTMLElement).closest<HTMLElement>('[data-video-open]');
+    if (trigger?.dataset.videoOpen) {
+      event.preventDefault();
+      void open(JSON.parse(trigger.dataset.videoOpen));
+    }
+  });
+</script>
+
+<style>
+  /*
+   * Sized by the video: as wide as the screen allows, and narrow enough that the video at its own aspect ratio leaves
+   * room below it for the summary and the chapter strip.
+   */
+  .video-dialog {
+    --aspect: 1.6;
+    width: max(min(36rem, calc(100vw - 2rem)), min(80rem, calc(100vw - 2rem), calc((100vh - 20rem) * var(--aspect))));
+    max-height: calc(100vh - 2rem);
+    padding: 0;
+    border: 1px solid var(--base-color-neutral--neutral-mid);
+    background: var(--black);
+    color: white;
+    overflow-y: auto;
+  }
+  .video-dialog::backdrop {
+    background: #020202cc;
+    backdrop-filter: blur(4px);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 1rem 1.25rem 1rem 1.5rem;
+  }
+  .heading {
+    flex: 1;
+    min-width: 0;
+  }
+  .eyebrow {
+    font-size: 0.875rem;
+  }
+  .title {
+    margin: 0;
+    line-height: 1.25;
+  }
+  .external {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-shrink: 0;
+    padding: 0.375rem 0.875rem;
+    border: 1px solid var(--base-color-neutral--neutral-mid);
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+  }
+  .external:hover {
+    border-color: white;
+  }
+  .external .icon {
+    display: inline-flex;
+  }
+  .close {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.25rem;
+    background: transparent;
+    color: var(--base-color-neutral--neutral-dark);
+    cursor: pointer;
+  }
+  .close:hover {
+    background: var(--base-color-neutral--neutral-darker);
+    color: white;
+  }
+
+  .player {
+    display: block;
+    width: 100%;
+    aspect-ratio: var(--aspect);
+    background: black;
+  }
+
+  .below {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  .summary {
+    max-width: 52rem;
+    margin: 0;
+    font-size: 0.9375rem;
+  }
+
+  /* Every chapter in view at once: the strip wraps to more rows rather than scrolling. */
+  .chapters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1px;
+    margin: 0;
+    padding: 1px;
+    list-style: none;
+  }
+  .chapters[hidden] {
+    display: none;
+  }
+  /* The site's global li style adds a left indent and margins. */
+  .chapters > :global(li) {
+    margin: 0;
+    padding: 0;
+    box-shadow: 0 0 0 1px var(--base-color-neutral--neutral-mid);
+  }
+  .chapters :global(button) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    height: 100%;
+    padding: 0.625rem 0.75rem;
+    border: 0;
+    background: transparent;
+    color: var(--base-color-neutral--neutral-dark);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+  }
+  .chapters :global(button:hover) {
+    background: var(--base-color-neutral--neutral-darker);
+    color: white;
+  }
+  .chapters :global(button.current) {
+    color: white;
+    box-shadow: inset 0 2px 0 var(--base-color-system--blue);
+  }
+  .chapters :global(.at) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+  }
+  .chapters :global(button.current .at) {
+    color: var(--base-color-system--blue);
+  }
+  .chapters :global(.name) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  @media (max-width: 767px) {
+    .header {
+      gap: 0.75rem;
+      padding: 0.75rem 0.75rem 0.75rem 1rem;
+    }
+    .external {
+      padding: 0.375rem;
+      font-size: 0;
+      gap: 0;
+    }
+    .below {
+      padding: 1rem;
+    }
+    .chapters {
+      grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    }
+  }
+</style>

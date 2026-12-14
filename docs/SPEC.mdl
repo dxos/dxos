@@ -1731,6 +1731,18 @@ page sage-glossary: Glossary
     - Agent, turn, model, provider, tool, skill, instructions, code mode, memory, fact, goal, MCP, spec, decision and review
     - Assistant, host, resolver and workspace [D-354]
 ```
+
+```mdl
+page sage-storybook: Storybook
+  Where to try SAGE's agents and chat live, in DXOS's Storybook.
+  section: SAGE
+  route: /docs/sage/resources/storybook/
+  group: Resources
+  template: resource
+  status: spike
+  covers:
+    - A link to the Storybook at storybook.dxos.network, and what SAGE has there: the agent, assistant and memory stories [D-393]
+```
 ```mdl
 page sage-llms-txt: llms.txt
   The SAGE site map and full text for agents, in the llms.txt format.
@@ -2250,6 +2262,19 @@ page app-framework-glossary: Glossary
   covers:
     - Action, activation event, annotation, App Graph, App Toolkit, builder extension, capability, filter, handler, module, node, operation, operation invoker, plugin, plugin manager, role, schema registration and surface
     - Assistant, atom, contribution, dev plugin, disposition, DXN, handler set, host, inspector, manifest, module maker, NSID, private registry, skill and tag [D-354]
+```
+
+```mdl
+page plex-storybook: Storybook
+  Where to try a plugin's surfaces live, in DXOS's Storybook.
+  section: PLEX
+  route: /docs/plex/resources/storybook/
+  group: Resources
+  template: resource
+  status: spike
+  covers:
+    - A link to the Storybook at storybook.dxos.network, and what PLEX has there: each plugin's containers in stories, outside the app [D-393]
+    - Many stories are built with PLEX: `withPluginManager` loads the plugins a story needs, and the cross-plugin stories under `stories` are built this way [D-393]
 ```
 
 ```mdl
@@ -3463,6 +3488,18 @@ page tile-glossary: Glossary
   covers:
     - Each term with a link to the page that explains it
 ```
+
+```mdl
+page tile-storybook: Storybook
+  Where to try every TILE component live, in DXOS's Storybook.
+  section: TILE
+  route: /docs/tile/resources/storybook/
+  group: Resources
+  template: resource
+  status: spike
+  covers:
+    - A link to the Storybook at storybook.dxos.network, and what TILE has there: each component's stories, with controls [D-393]
+```
 ```mdl
 page tile-llms-txt: llms.txt
   The TILE site map and full text for agents, in the llms.txt format.
@@ -4121,6 +4158,54 @@ feat F-22: Voice
     when: a page has a table
     then: a cell holds a phrase or a sentence, two facts are two sentences, a type is in code font and a default
           comes last in its cell; spelling across the docs is American [D-355]
+```
+
+```mdl
+feat F-23: Composer demo videos
+
+  desc: |
+    `/composer` has a Demos band of the best recorded demos, linking to `/plugins#demos`. `/plugins` is where every
+    picked demo lives: each listed plugin's demos sit in a section of their own under the plugin cards, and a demo
+    shows on `/plugins` only under a listed plugin. Each is an autocue bundle on dx.pub, picked in
+    `docs/src/videos/catalog.ts` from the index of every flow and bundle, `.agents/skills/autocue/DEMOS.md` [D-390].
+
+  req F-23.1:
+    when: a reader looks at a demo card
+    then: it shows the video's poster frame with a play button and the video's length, then its topic, title, a
+          one- or two-sentence summary
+
+  req F-23.2:
+    when: a reader clicks a card's poster
+    then: the video plays in a dialog on the page at its own aspect ratio, with its summary and a strip of its
+          chapters below it, read from the bundle's manifest; the strip wraps to more rows so every chapter shows at
+          once without scrolling, a chapter seeks the video to it, and the chapter under the playhead is marked
+
+  req F-23.3:
+    when: a reader clicks the dialog's Open on dx.pub
+    then: the bundle's player opens in a new tab on that demo, with its spec, where it was recorded and the prompt
+          that records it again
+
+  req F-23.4:
+    when: a reader closes the dialog, with its close button, Escape or a click on the backdrop
+    then: the video stops and the page is as it was
+
+  req F-23.5:
+    when: a reader clicks a plugin card on `/plugins` whose plugin has demos
+    then: the page scrolls to that plugin's demos; a card with none links nowhere
+
+  req F-23.6:
+    when: a reader reaches the build-your-own band on `/plugins`
+    then: it links the PLEX docs' Overview and Build with a coding agent pages
+
+  req F-23.7:
+    when: a demo is picked for the site
+    then: it was recorded in Composer, not Storybook, in dark mode, and opens on the app and ends on the result: no
+          countdown, no title card, no open or close ident [D-391]
+
+  req F-23.8:
+    when: a reader reaches the plugin cards on `/plugins`
+    then: every card has two to nine demos: Kanban, Canvas, Agents, Tables, Sheets, Projects, Meetings,
+          Markdown, Presenter and Inbox [D-391]
 ```
 
 ## Acceptance
@@ -7433,6 +7518,55 @@ decision D-389: The EDGE pages call what admits or refuses a process's calls its
   affects: [D-354, edge-compute, edge-processes, edge-glossary, edge-guide-effect]
   why: The code replaced the process guard with an authority, persisted with the process, and the Compute page linked to a Processes page that said one sentence about it. PLEX already uses "guard" for a surface filter's predicate.
   source: https://github.com/dxos/dxos/pull/14698
+```
+
+```mdl
+decision D-390: `/composer` shows six featured demo videos and links `/plugins#demos`, where every picked one sits under the plugin it shows. Composer has no demos page of its own: `/composer/demos` would have sent a reader "back" to the page they came from, and a plugin's card is where a reader asks what it does. A video plays in a dialog on the page, and only the dialog links the full player on dx.pub. The picks are a list in the docs, not the whole index: the index holds rehearsals, retakes and developer demos that a product page should not show.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-23]
+  why: A visitor should see Composer work without leaving the site, and a reader who wants the spec and the recording details is one click from them.
+  rejected:
+    - A `/composer/demos` page: it sits under Composer yet is reached from Composer, so its way back reads as a loop.
+    - Linking straight to dx.pub: it takes the reader off the site for a 60-second video.
+    - Embedding the dx.pub player in an iframe: its side panel and keyboard map are for reviewers, not visitors.
+
+decision D-391: Every demo the site links is a Composer take in dark mode with no countdown, intro or outro, and every plugin card on `/plugins` has demos. Canvas replaces Sketch, Agents takes in Scripts, Meetings takes in transcription, and Projects and Inbox join the list. `/composer` features email, meetings, Canvas, service discovery, Discord and Projects.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-23]
+  why: The site shows each take next to its title and summary, with its chapters below, so an intro or outro spends seconds and chapters saying what the page already says. The site sells the app, so a Storybook take or a light one that the app does not open in misleads.
+  rejected:
+    - Keeping Transcription as its own card: it is part of a call, and its takes are the meeting's.
+    - A More demos section for takes of no listed plugin: each take sits under the plugin a reader would look for it in.
+
+decision D-392: The demo dialog's chapter strip wraps to more rows instead of scrolling sideways, and its chapters sit flush with the strip's edge.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-23]
+  why: A strip that scrolls hides chapters past the edge, and the reader cannot tell how many there are; the site's global list indent left a gap that read as a stray column.
+  rejected:
+    - One scrolling row that follows the playhead: it was confusing to the reader.
+
+decision D-393: SAGE, PLEX and TILE each have a Storybook page in Resources, after the Glossary, that links to the Storybook at storybook.dxos.network.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [sage-storybook, plex-storybook, tile-storybook]
+  why: The Storybook shows every component, plugin surface and agent story live, and nothing on the site linked to it. It sits after the Glossary because it is a site of its own, not a page of the docs.
+
+decision D-394: The /plugins page lists its plugins, cards and demo sections alike, in this order: Projects, Canvas, Inbox, Agents, Tables, Kanban, Sheets, Meetings, Markdown, Presenter.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-23]
+
+decision D-395: The Agents section on /plugins shows six demos in this order: Routines from a chat, Findings from memory, Service discovery, Grow a support pipeline, Back-index a Discord server, Kai on Discord. Count the inbox into a sheet shows under Inbox and Sheets only, and under Sheets it follows the budget. Under Tables, Build a table comes before Move leads through a pipeline, and under Kanban, Turn tasks into a board does.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-23]
+  why: A demo already shown under two plugins adds nothing a third time, and six fill the grid evenly.
 ```
 
 ## Appendix: Extension Definitions
