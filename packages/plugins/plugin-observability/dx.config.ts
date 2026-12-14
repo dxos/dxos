@@ -32,6 +32,20 @@ const config: Plugin.PluginConfig<ObservabilityOptions.ObservabilityPluginOption
     },
     modules: [
       Capability.lazyModule(
+        'ApplySetting',
+        {
+          environments: ['browser', 'tauri'],
+          requires: [
+            Capabilities.AtomRegistry,
+            ObservabilityCapabilities.Namespace,
+            ObservabilityCapabilities.Observability,
+            ObservabilityCapabilities.Settings,
+          ],
+          provides: [],
+        },
+        () => import('./src/capabilities/apply-setting.ts', { with: { type: 'module-url' } }),
+      ),
+      Capability.lazyModule(
         'ClientReady',
         {
           environments: ['browser', 'tauri'],

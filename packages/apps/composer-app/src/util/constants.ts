@@ -4,6 +4,9 @@
 
 export const APP_KEY = 'composer.dxos.org';
 
+/** OTEL `service.name`, which is also where the OTEL extension keeps its copy of the opt-out flag. */
+export const OBSERVABILITY_SERVICE_NAME = 'composer';
+
 /**
  * IndexedDB database name for the persistent log store.
  * Shared by the main thread and every Composer worker so all logs land in one

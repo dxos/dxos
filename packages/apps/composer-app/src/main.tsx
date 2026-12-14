@@ -33,6 +33,7 @@ import { LogLevel, log } from '@dxos/log';
 import { IdbLogStore } from '@dxos/log-store-idb';
 import * as Observability from '@dxos/observability/Observability';
 import * as ObservabilityExtension from '@dxos/observability/ObservabilityExtension';
+import * as ObservabilityPlugin from '@dxos/plugin-observability/ObservabilityPlugin';
 import { translations as observabilityTranslations } from '@dxos/plugin-observability/translations';
 import type * as SupportOperation from '@dxos/plugin-support/SupportOperation';
 import * as SupportService from '@dxos/plugin-support/SupportService';
@@ -48,6 +49,7 @@ import { initAutomergeWasm, initEchoHostWasm } from './util/automerge-wasm.ts';
 import {
   APP_KEY,
   LOG_STORE_DB_NAME,
+  OBSERVABILITY_SERVICE_NAME,
   PARAM_LOG_LEVEL,
   PARAM_MODEL,
   PARAM_PROFILER,
@@ -240,6 +242,16 @@ const createAssetCache = async (isPwa: boolean, isTauri: boolean): Promise<Plugi
   return PluginAssetCache.noop();
 };
 
+/** Reads the persisted `enabled` setting of plugin-observability; a value that cannot be read counts as on. */
+const telemetrySettingIsOff = (): boolean => {
+  try {
+    const stored = localStorage.getItem(ObservabilityPlugin.meta.profile.key);
+    return stored !== null && JSON.parse(stored)?.enabled === false;
+  } catch {
+    return false;
+  }
+};
+
 const createDedicatedWorker = () =>
   new Worker(new URL('./workers/dedicated-worker.ts', import.meta.url), {
     type: 'module',
@@ -393,10 +405,20 @@ const main = async () => {
   // Read the persisted opt-out state up front so we can suppress PostHog's heavy
   // instrumentation (session recorder, dead-clicks autocapture) at init time —
   // opting out after init only stops event capture, not script loading.
-  const [observabilityDisabled, observabilityGroup] = await Promise.all([
+  const [observabilityFlagged, observabilityGroup] = await Promise.all([
     Observability.isObservabilityDisabled(APP_KEY),
     Observability.getObservabilityGroup(APP_KEY),
   ]);
+  // The telemetry setting decides. Settings sync writes it without the opt-out flags, so an opt-out it carried
+  // is copied to them here, before the dedicated worker reads them at init.
+  const observabilityDisabled = observabilityFlagged || telemetrySettingIsOff();
+  if (observabilityDisabled && !observabilityFlagged) {
+    await Promise.all(
+      [APP_KEY, OBSERVABILITY_SERVICE_NAME].map((namespace) =>
+        Observability.storeObservabilityDisabled(namespace, true),
+      ),
+    );
+  }
 
   // Intentionally do not await; the buffering backend in TRACE_PROCESSOR captures
   // early spans and replays them once the real OTEL backend registers.
