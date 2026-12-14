@@ -28,6 +28,7 @@ import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation as FindOperation, SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 
@@ -769,6 +770,21 @@ describe('worker sandbox', () => {
     // because it blocks the thread the timeout would have to fire on.
     expect(await run('while (true) {}', '2 seconds')).toContain('the worker was killed');
   }, 60_000);
+
+  test('search and read run in the worker over the registry the host lists', async () => {
+    const { db, runWith: run } = await setup();
+    db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+    const output = await run(
+      EffectDialect,
+      `
+      yield* print(yield* search('relation sourceOf'));
+      yield* print(yield* search('zebra'));
+      yield* print((yield* read('${CodeModeSkill.key}', 'queries.md')).split('\\n')[0]);
+    `,
+    );
+    expect(output).toContain(`of skill \`${CodeModeSkill.key}\``);
+    expect(output.split('\n').slice(-2)).toEqual(['Nothing matches "zebra"; try other words.', '# Queries']);
+  });
 });
 
 const setup = async () => {
