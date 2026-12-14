@@ -2,7 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
-import { type PeerId, cbor } from '@automerge/automerge-repo';
+import { type PeerId, cbor, generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
@@ -15,6 +15,7 @@ import { PeerInfoSchema, SyncMessageSchema } from '@dxos/protocols/buf/dxos/mesh
 import { AutomergeReplicator, type AutomergeReplicatorCallbacks } from '@dxos/teleport-extension-automerge-replicator';
 
 import { EchoNetworkAdapter } from './echo-network-adapter.ts';
+import { type AutomergeReplicator as EchoReplicator, type ReplicatorConnectionMessage } from './echo-replicator.ts';
 import { PeerNotFoundError } from './errors.ts';
 import { MeshEchoReplicator } from './mesh-echo-replicator.ts';
 
@@ -199,8 +200,54 @@ describe('EchoNetworkAdapter', () => {
     expect(events).to.deep.eq(['peer-disconnected']);
   });
 
+  test('a burst of buffered inbound messages lets timers run while it drains', async () => {
+    const MESSAGES = 50;
+    const WORK_MS = 5;
+    let inbound!: ReadableStreamDefaultController<ReplicatorConnectionMessage>;
+    const readable = new ReadableStream<ReplicatorConnectionMessage>({
+      start: (controller) => void (inbound = controller),
+    });
+    const replicator: EchoReplicator = {
+      connect: async (_ctx, context) =>
+        context.onConnectionOpen({
+          peerId: ANOTHER_PEER_ID,
+          readable,
+          writable: new WritableStream(),
+          shouldAdvertise: async () => true,
+          shouldSyncCollection: () => true,
+        }),
+      disconnect: async () => {},
+    };
+    const adapter = await createConnectedAdapter(replicator);
+    let handled = 0;
+    const drained = new Trigger();
+    adapter.on('message', () => {
+      const until = performance.now() + WORK_MS;
+      while (performance.now() < until) {}
+      if (++handled === MESSAGES) {
+        drained.wake();
+      }
+    });
+
+    // One edge batch: every frame is enqueued in the same task, as `EchoEdgeSubductionReplicator` does.
+    const message: ReplicatorConnectionMessage = {
+      type: 'sync',
+      senderId: ANOTHER_PEER_ID,
+      targetId: PEER_ID,
+      documentId: parseAutomergeUrl(generateAutomergeUrl()).documentId,
+      data: PAYLOAD,
+    };
+    for (let index = 0; index < MESSAGES; index++) {
+      inbound.enqueue(message);
+    }
+    const handledWhenTimerRan = new Trigger<number>();
+    setTimeout(() => handledWhenTimerRan.wake(handled), 0);
+    await drained.wait();
+    expect(await handledWhenTimerRan.wait()).to.be.lessThan(MESSAGES);
+  });
+
   const createConnectedAdapter = async (
-    replicator: MeshEchoReplicator,
+    replicator: EchoReplicator,
     props: Partial<ConstructorParameters<typeof EchoNetworkAdapter>[0]> = {},
   ) => {
     const adapter = new EchoNetworkAdapter({
