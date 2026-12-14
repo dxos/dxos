@@ -161,7 +161,21 @@ op SetTranscription
   output: void
   effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room. Starting invokes op:EnsureExtraction for the room's meeting [F-6.4]; transcription starts whether or not it succeeds.
+```
+
+```mdl
+op EnsureExtraction
+  key: org.dxos.operation.meeting.ensureExtraction
+  desc: Makes the meeting's entity extraction routine [F-6.4] in the meeting's space when it has none and the entityExtraction setting is not false; returns the routine in use.
+  input:
+    meeting: Ref<Meeting>
+  output:
+    routine?: Ref<Routine>      # none when entity extraction is turned off
+    created: boolean            # whether this call made the routine
+  effects: [echo:write]
+  requires: [Database]
+  note: The routine is found by its foreign key (source org.dxos.plugin.meeting.extraction, id the meeting's id); of several, the oldest by id is kept and the triggers of the rest are turned off.
 ```
 
 ```mdl
@@ -322,6 +336,10 @@ feat F-6: Entity Extraction
   req F-6.3:
     when: a mention matches several objects equally, or none
     then: it is left unlinked and kept on the message as a candidate
+
+  req F-6.4:
+    when: transcription is turned on for a meeting that has no entity extraction routine, and the entityExtraction setting is true
+    then: op:SetTranscription makes one in the meeting's space, through op:EnsureExtraction; its feed trigger runs the noun script on EDGE over each new line of the meeting's transcript, and turning transcription on again, on this device or another, makes no second one
 ```
 
 ```mdl
@@ -1454,6 +1472,27 @@ decision D-56: The product demo's stories that QA-6 to QA-15 walk, and the autoc
   rejected:
     - Keeping the demo in plugin-meeting: its seed would import the noun script from a package that depends on plugin-meeting.
     - A copy of the noun script in plugin-meeting: two sources for one routine.
+```
+
+```mdl
+decision D-57: Turning transcription on for a meeting also makes the meeting's entity extraction routine when it has none, so new transcript lines are annotated as [F-6] describes, and the routine runs on EDGE as the mailbox pipeline routines do. Turning it on twice, or on two devices, makes one routine, and an entityExtraction setting of false makes none.
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-6, F-6.4, SetTranscription]
+```
+
+```mdl
+decision D-58: op:SetTranscription asks op:EnsureExtraction for the routine once the room's meeting and call are known, before the participant process starts, and a failure only logs. The routine is the noun routine of [D-53]: its script, `ExtractionRoutine` in this plugin, now holds the source the demo stories seed, and its one trigger is a feed trigger on the transcript's feed (`remote`, batches of up to the largest feed batch, one run at a time) with the routine's position Cursor bound as for any pipeline. It carries the foreign key `org.dxos.plugin.meeting.extraction` with the meeting's id, as the meeting's agent session does, and of several the oldest is kept and the others' triggers are turned off. Fills in [D-57]; amends [D-56].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.4, SetTranscription, EnsureExtraction]
+  why: ECHO cannot stop two devices from each making a routine while apart, so both must agree afterwards which one runs; the oldest id is the same answer on every device, as `findSession` picks the meeting's session. A feed trigger is what EDGE dispatches for a feed, and the script moved into plugin-meeting so the plugin and the stories seed one source.
+  rejected:
+    - A reference from the meeting's `attachments`: those are the objects the meeting's tabs make ([D-40]), and a reference is no help when two devices add one each.
+    - A subscription trigger on the transcript's messages, as the demo stories use: EDGE does not run subscription triggers on a feed query.
+    - A routine template in the routine catalog: nothing asks to make this routine by hand, and the meeting would still need a way to find its own.
+    - Removing a routine already made when the setting turns false: the setting decides whether one is made; the user turns off or deletes a routine in the routine's own view.
 ```
 
 ## Appendix: Extension Definitions

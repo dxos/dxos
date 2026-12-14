@@ -28,9 +28,6 @@
     "@dxos/keys": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
-    "@dxos/nlp": "workspace:*",
-    "@dxos/pipeline": "workspace:*",
-    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
@@ -79,7 +76,6 @@
   },
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
-    "@dxos/echo-memory-sqlite": "workspace:*",
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/dom-mediacapture-record": "catalog:",

@@ -12,7 +12,7 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { CallsServiceClient } from '@dxos/client/calls';
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
+import { Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
@@ -178,6 +178,19 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
                 log.warn('no meeting or call for the room; transcription left off', { roomId, meetingId });
               }
               return;
+            }
+            // The routine that annotates the transcript's lines; transcription goes on without it if it cannot be made.
+            const db = Obj.getDatabase(meeting);
+            if (db && request.current()) {
+              yield* Operation.invoke(
+                MeetingOperation.EnsureExtraction,
+                { meeting: Ref.make(meeting) },
+                { spaceId: db.spaceId },
+              ).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.sync(() => log.warn('entity extraction routine not made', { roomId, cause })),
+                ),
+              );
             }
             const location = registry.get(settings).processHost ?? 'edge';
             // A Stop issued while the process was spawning has stopped it already, so only a still-wanted start shows.
