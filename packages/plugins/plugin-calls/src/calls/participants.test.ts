@@ -10,7 +10,13 @@ import { IdentitySchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import { CallsService } from '#types';
 
-import { AGENT_NAME, findMemberIdentityKey, fromLiveParticipants, toCallUsers } from './participants.ts';
+import {
+  AGENT_JOINING_ID,
+  AGENT_NAME,
+  findMemberIdentityKey,
+  fromLiveParticipants,
+  toCallUsers,
+} from './participants.ts';
 import { type UserState } from './types.ts';
 
 const participant = (device: string, overrides: Partial<CallsService.Participant> = {}): CallsService.Participant => ({
@@ -180,6 +186,36 @@ describe('toCallUsers', () => {
       speaking: true,
       tracks: { audioEnabled: true, videoEnabled: true },
     });
+  });
+});
+
+describe('toCallUsers: the agent this device expects', () => {
+  const agent = participant('dxos-agent-meeting-1', { audio: false, identity: 'did:halo:agent' });
+
+  test('an agent expected to join shows as Kai, marked joining, before RealtimeKit lists it', ({ expect }) => {
+    const users = toCallUsers({ participants: [participant('bob')], presence: {}, self, agent: 'joining' });
+
+    expect(users.map(({ id }) => id)).toEqual(['bob', AGENT_JOINING_ID, 'self-device']);
+    expect(users[1]).toMatchObject({ name: AGENT_NAME, transition: 'joining' });
+    expect(CallsService.isAgentParticipant(users[1].id)).toBe(true);
+  });
+
+  test("the agent's own tile stands in for the joining one once RealtimeKit lists it", ({ expect }) => {
+    const users = toCallUsers({ participants: [agent], presence: {}, agent: 'joining' });
+
+    expect(users).toEqual([expect.objectContaining({ id: 'dxos-agent-meeting-1', name: AGENT_NAME })]);
+    expect(users[0].transition).toBeUndefined();
+  });
+
+  test('an agent expected to leave is marked leaving until RealtimeKit drops it', ({ expect }) => {
+    const leaving = toCallUsers({ participants: [agent, participant('bob')], presence: {}, agent: 'leaving' });
+    expect(leaving.map(({ id, transition }) => ({ id, transition }))).toEqual([
+      { id: 'dxos-agent-meeting-1', transition: 'leaving' },
+      { id: 'bob', transition: undefined },
+    ]);
+
+    const gone = toCallUsers({ participants: [participant('bob')], presence: {}, agent: 'leaving' });
+    expect(gone.map(({ id }) => id)).toEqual(['bob']);
   });
 });
 

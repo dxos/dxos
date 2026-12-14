@@ -291,6 +291,14 @@ feat F-3: Real-Time Transcription
     then: the agent's tile says Listening, and Working from a turn of [F-3.9] until the reply that answers it, through
       org.dxos.plugin.calls#CallsCapabilities.ParticipantStatus; a turn with no reply after two minutes, the bound the
       Meeting Participant Process gives a hand-off, stops counting, and leaving the call resets it to Listening
+
+  req F-3.11:
+    when: the user turns transcription on or off for the call this device is joined to (op:SetTranscription)
+    then: this device shows the agent's tile at once, without waiting for the call's roster: turning on shows a Kai
+      tile that says Joining… until the roster lists the agent, whose live tile then replaces it; turning off marks the
+      agent's tile Leaving… until the roster drops it. A roster that has not caught up within 60 seconds, a start or
+      stop that fails, and a start that finds no meeting or call show the roster as it is at once. Other devices show
+      the agent as their roster lists it
 ```
 
 ```mdl
@@ -1554,6 +1562,25 @@ decision D-63: The model is Haiku 5.5 with thinking off, one request per ten lin
     - Thinking on: three times the delay, for a steadier reading of a few everyday words such as "edge".
     - Sending every line that has no annotation: each new line would send the meeting's nameless lines again.
     - Failing the run without a model: the transcript would lose the links it has today.
+```
+
+```mdl
+decision D-64: Turning transcription on or off shows the agent joining or leaving on the call's grid at once, instead of waiting for RealtimeKit to list or drop it, and shows the truth again when the change does not happen in a bounded time or the start fails.
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-3.11, SetTranscription]
+```
+
+```mdl
+decision D-65: The expectation lives in plugin-calls' CallManager (`expectAgent`), local to the device that toggled, and `toCallUsers` builds the joining tile (device `dxos-agent-joining`) or marks the agent's tile leaving, which the tile labels Joining… or Leaving… over the agent's status. The roster meeting it, a later expectation, leaving the call, or 60 seconds end it; op:SetTranscription cancels it when the start or stop fails, is interrupted or starts nothing. Fills in [D-64].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.11, SetTranscription]
+  why: The manager already owns the roster the tile is built from and the lobby's optimistic tiles, so the expectation ends where the roster changes. 60 seconds covers the start's own wait of up to 30 seconds for the device's meeting plus the listener's start on EDGE.
+  rejected:
+    - Showing joining on every device from the call's transcription activity: it is written only once the start succeeded, so it would not show the join any earlier, and a shared flag would need its own clean-up when the starter leaves.
+    - Keeping the expectation in plugin-meeting's state and passing it through `ParticipantStatus`: a status cannot add a tile that the roster does not list.
 ```
 
 ## Appendix: Extension Definitions

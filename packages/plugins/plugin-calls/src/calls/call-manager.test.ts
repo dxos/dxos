@@ -23,9 +23,10 @@ import { type ContentBlock } from '@dxos/types';
 import { arrayToHex } from '@dxos/util';
 
 import { FakeMeeting } from '../testing/fake-meeting.ts';
-import { CallManager, type CallManagerOptions, type GlobalState } from './call-manager.ts';
+import { AGENT_TRANSITION_TIMEOUT, CallManager, type CallManagerOptions, type GlobalState } from './call-manager.ts';
 import { type SimulatedCall, mergeSimulation } from './call-simulation.ts';
 import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
+import { AGENT_JOINING_ID } from './participants.ts';
 import { type UserState } from './types.ts';
 
 const SELF_DEVICE = PublicKey.random().toHex();
@@ -455,6 +456,108 @@ describe('CallManager', () => {
     expect(remoteName()).toBe('test+d');
 
     await manager.close();
+  });
+
+  describe('the agent this device expects', () => {
+    const AGENT_DEVICE = 'dxos-agent-meeting-1';
+    const agentPeer = { id: 'agent-peer', customParticipantId: AGENT_DEVICE, name: 'did:halo:agent' };
+
+    /** The joined call, and its agent tiles as id and transition. */
+    const joinedCall = async () => {
+      const { manager, joins, registry } = await setup();
+      manager.setRoomId(ROOM_ID);
+      await manager.join();
+      const meeting = meetingOf(joins[0]);
+      const agentTiles = () =>
+        registry
+          .get(manager.usersAtom)
+          .filter(({ name }) => name === 'Kai')
+          .map(({ id, transition }) => ({ id, transition }));
+      return { manager, meeting, agentTiles };
+    };
+
+    test("shows Kai joining at once, and Kai's own tile once RealtimeKit lists it", async ({ expect }) => {
+      const { manager, meeting, agentTiles } = await joinedCall();
+
+      manager.expectAgent('joining');
+      expect(agentTiles()).toEqual([{ id: AGENT_JOINING_ID, transition: 'joining' }]);
+
+      meeting.setRemoteParticipants([agentPeer]);
+      expect(agentTiles()).toEqual([{ id: AGENT_DEVICE, transition: undefined }]);
+
+      // Met, the expectation is gone: an agent that leaves later is not shown joining again.
+      meeting.setRemoteParticipants([]);
+      expect(agentTiles()).toEqual([]);
+
+      await manager.close();
+    });
+
+    test('shows Kai leaving at once, and no tile once RealtimeKit drops it', async ({ expect }) => {
+      const { manager, meeting, agentTiles } = await joinedCall();
+      meeting.setRemoteParticipants([agentPeer]);
+
+      manager.expectAgent('leaving');
+      expect(agentTiles()).toEqual([{ id: AGENT_DEVICE, transition: 'leaving' }]);
+
+      meeting.setRemoteParticipants([]);
+      expect(agentTiles()).toEqual([]);
+
+      // An agent that joins later, another device's start, is shown as it is.
+      meeting.setRemoteParticipants([agentPeer]);
+      expect(agentTiles()).toEqual([{ id: AGENT_DEVICE, transition: undefined }]);
+
+      await manager.close();
+    });
+
+    test('an expectation RealtimeKit does not meet in time gives way to the roster', async ({ expect }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { manager, meeting, agentTiles } = await joinedCall();
+
+        manager.expectAgent('joining');
+        await vi.advanceTimersByTimeAsync(AGENT_TRANSITION_TIMEOUT - 1);
+        expect(agentTiles()).toEqual([{ id: AGENT_JOINING_ID, transition: 'joining' }]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(agentTiles()).toEqual([]);
+
+        meeting.setRemoteParticipants([agentPeer]);
+        manager.expectAgent('leaving');
+        await vi.advanceTimersByTimeAsync(AGENT_TRANSITION_TIMEOUT);
+        expect(agentTiles()).toEqual([{ id: AGENT_DEVICE, transition: undefined }]);
+
+        await manager.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('a cancelled expectation clears at once, unless a later one replaced it', async ({ expect }) => {
+      const { manager, agentTiles } = await joinedCall();
+
+      manager.expectAgent('joining').cancel();
+      expect(agentTiles()).toEqual([]);
+
+      const first = manager.expectAgent('joining');
+      const second = manager.expectAgent('joining');
+      first.cancel();
+      expect(agentTiles()).toEqual([{ id: AGENT_JOINING_ID, transition: 'joining' }]);
+      second.cancel();
+      expect(agentTiles()).toEqual([]);
+
+      await manager.close();
+    });
+
+    test('leaving the call drops the expectation, and none is set outside a call', async ({ expect }) => {
+      const { manager, agentTiles } = await joinedCall();
+      manager.expectAgent('joining');
+
+      await manager.leave();
+      manager.expectAgent('joining');
+      await manager.join();
+      expect(agentTiles()).toEqual([]);
+
+      await manager.close();
+    });
   });
 });
 

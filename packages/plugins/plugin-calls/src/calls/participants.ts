@@ -12,10 +12,13 @@ import { arrayToHex } from '@dxos/util';
 
 import { CallsService, type MediaService } from '#types';
 
-import { type UserState } from './types.ts';
+import { type AgentTransition, type UserState } from './types.ts';
 
 /** The name the meeting's agent participant shows under. */
 export const AGENT_NAME = 'Kai';
+
+/** The device of the agent's tile while it is expected to join and RealtimeKit lists no agent yet. */
+export const AGENT_JOINING_ID = `${CallsService.AGENT_ID_PREFIX}joining`;
 
 /** One RealtimeKit participant as a `CallsService.Participant`. */
 export const toParticipant = (
@@ -74,12 +77,15 @@ export type ToCallUsersProps = {
   self?: UserState;
   /** The members of the call's space, which name a participant that shares no presence (yet). */
   members?: readonly Pick<SpaceMember, 'identity'>[];
+  /** The agent this device expects to join or leave (see `CallManager.expectAgent`). */
+  agent?: AgentTransition;
 };
 
 /**
  * The call's tiles: each RealtimeKit participant with its shared presence, then self. The agent shares no presence
  * and is named Kai. A participant with no presence yet, such as a tile from the lobby's roster before the call
- * connects, is named by its space member's display name.
+ * connects, is named by its space member's display name. An agent expected to join shows as a Kai tile marked
+ * joining until RealtimeKit lists one; an agent expected to leave is marked leaving until RealtimeKit drops it.
  */
 export const toCallUsers = ({
   participants,
@@ -87,6 +93,7 @@ export const toCallUsers = ({
   activeSpeaker,
   self,
   members = [],
+  agent: expected,
 }: ToCallUsersProps): UserState[] => {
   const users = new Map<string, UserState>();
   for (const participant of participants) {
@@ -111,6 +118,17 @@ export const toCallUsers = ({
         videoEnabled: participant.video,
         screenshareEnabled: participant.screenshare,
       },
+      ...(agent && expected === 'leaving' && { transition: expected }),
+    });
+  }
+  if (expected === 'joining' && ![...users.keys()].some(CallsService.isAgentParticipant)) {
+    users.set(AGENT_JOINING_ID, {
+      id: AGENT_JOINING_ID,
+      name: AGENT_NAME,
+      raisedHand: false,
+      speaking: false,
+      tracks: { audioEnabled: false, videoEnabled: false, screenshareEnabled: false },
+      transition: expected,
     });
   }
   return self ? [...users.values(), self] : [...users.values()];
