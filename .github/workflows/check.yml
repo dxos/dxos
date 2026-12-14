@@ -401,11 +401,6 @@ jobs:
         id: affected
         uses: ./.github/actions/affected
 
-      # Nightly and dispatch only: knip is never cached, so it costs ~3.5 minutes on every PR run.
-      - name: Check dependencies
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-        run: pnpm run knip
-
       # One moon invocation: `check-plugin-set` and `docs:bundle` overlap in `^:build`, so moon schedules
       # that graph once. Only `moon exec` has `--on-failure`. `env -u` because both checks catch a property
       # of an import edge, whose offending commit lands in a package neither project's inputs name, so
@@ -422,6 +417,16 @@ jobs:
         run: >-
           env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD
           moon exec composer-app:check-plugin-set docs:bundle --on-failure continue
+
+      # After the bundles, which build every package: on a checkout with no `dist` or generated sources
+      # knip did not finish within an hour. Nightly and dispatch only: knip is never cached, so it costs
+      # ~3.5 minutes on every PR run.
+      - name: Check dependencies
+        if: >-
+          ${{ !cancelled() && steps.affected.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        timeout-minutes: 15
+        run: pnpm run knip
 
       - name: Cancel run on failure
         if: ${{ failure() && github.event_name == 'merge_group' }}
