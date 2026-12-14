@@ -82,6 +82,42 @@ describe('ModuleImport', () => {
     }),
   );
 
+  it('rethrows an unresolved specifier as is, without reporting', async () => {
+    // The wording Chrome gives a remote plugin built against a subpath the host no longer exports.
+    const unresolved = new TypeError(
+      'Failed to resolve module specifier "@dxos/app-framework/ui". Relative references must start with either "/", "./", or "../".',
+    );
+    const error = await ModuleImport.wrap(() => Promise.reject(unresolved), {
+      id: 'remote',
+      source: 'remote-plugin',
+    })().catch((error: unknown) => error);
+    expect(error).toBe(unresolved);
+    expect(ModuleImport.isImportFailure(error)).toBe(false);
+    expect(ModuleImport.getFailures()).toHaveLength(0);
+  });
+
+  it.effect('load fails with the raw error of an unresolved specifier', () =>
+    Effect.gen(function* () {
+      const unresolved = new TypeError(
+        'The specifier “@dxos/x” was a bare specifier, but was not remapped to anything.',
+      );
+      const error = yield* Effect.flip(
+        ModuleImport.load(() => Promise.reject(unresolved), { id: 'lazy', source: 'plugin' }),
+      );
+      expect(error).toBe(unresolved);
+      expect(ModuleImport.getFailures()).toHaveLength(0);
+    }),
+  );
+
+  it('isUnresolvedSpecifier matches each browser and not a fetch failure', () => {
+    expect(ModuleImport.isUnresolvedSpecifier(new TypeError('Failed to resolve module specifier "x".'))).toBe(true);
+    expect(ModuleImport.isUnresolvedSpecifier(new TypeError("Module name, 'x' does not resolve to a valid URL."))).toBe(
+      true,
+    );
+    expect(ModuleImport.isUnresolvedSpecifier(fetchError())).toBe(false);
+    expect(ModuleImport.isUnresolvedSpecifier(new Error('Failed to resolve module specifier "x".'))).toBe(false);
+  });
+
   it('isImportFailure finds the error anywhere in the cause chain', () => {
     const importError = new ModuleImport.ModuleImportError({ context: { id: 'x', source: 'module' } });
     expect(ModuleImport.isImportFailure(new Error('outer', { cause: importError }))).toBe(true);

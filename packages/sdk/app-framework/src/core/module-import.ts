@@ -57,6 +57,17 @@ export const isImportFailure = (error: unknown): boolean => {
   return false;
 };
 
+// Chrome, Firefox and Safari wordings for a bare specifier the import map does not map.
+const UNRESOLVED_SPECIFIER =
+  /Failed to resolve module specifier|was a bare specifier, but was not remapped|does not resolve to a valid URL/;
+
+/**
+ * Whether `error` is an import whose specifier the page cannot resolve — code built against an export the host no
+ * longer provides. Every build fails it the same way, so a reload cannot fix it.
+ */
+export const isUnresolvedSpecifier = (error: unknown): error is TypeError =>
+  error instanceof TypeError && UNRESOLVED_SPECIFIER.test(error.message);
+
 const notify = (listener: Listener, failure: Failure): void => {
   try {
     listener(failure);
@@ -107,7 +118,8 @@ export const clear = (): void => {
 /**
  * Wraps a dynamic-import loader so a rejection is reported once and rethrown as a
  * {@link ModuleImportError}. A rejection that already is one (a nested wrapped loader) is rethrown
- * without reporting it again.
+ * without reporting it again, and an unresolved specifier (see {@link isUnresolvedSpecifier}) is rethrown as is,
+ * so it surfaces as an ordinary plugin failure instead of a reload prompt.
  */
 export const wrap =
   <T>(loader: () => Promise<T>, { id, source }: ImportOptions): (() => Promise<T>) =>
@@ -119,7 +131,7 @@ export const wrap =
       pending = Promise.reject(error);
     }
     return pending.catch((cause: unknown) => {
-      if (cause instanceof ModuleImportError) {
+      if (cause instanceof ModuleImportError || isUnresolvedSpecifier(cause)) {
         throw cause;
       }
       const error = new ModuleImportError({ context: { id, source }, cause });
@@ -128,13 +140,19 @@ export const wrap =
     });
   };
 
-/** Runs a dynamic-import loader as an Effect, failing with a reported {@link ModuleImportError}. */
-export const load = <T>(loader: () => Promise<T>, options: ImportOptions): Effect.Effect<T, ModuleImportError> => {
+/**
+ * Runs a dynamic-import loader as an Effect, failing with a reported {@link ModuleImportError}, or with the raw
+ * `TypeError` of an unresolved specifier (see {@link isUnresolvedSpecifier}).
+ */
+export const load = <T>(
+  loader: () => Promise<T>,
+  options: ImportOptions,
+): Effect.Effect<T, ModuleImportError | TypeError> => {
   const guarded = wrap(loader, options);
   return Effect.tryPromise({
     try: guarded,
     catch: (error) =>
-      error instanceof ModuleImportError
+      error instanceof ModuleImportError || isUnresolvedSpecifier(error)
         ? error
         : new ModuleImportError({ context: { id: options.id, source: options.source }, cause: error }),
   });
