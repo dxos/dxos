@@ -54,10 +54,12 @@ export const steps = [
   {
     name: 'Setup (off camera): create the Bramble Coffee Roasters space',
     setup: true,
-    run: async ({ page }) => {
+    run: async ({ demo, page }) => {
       await fromTemplate(page, 'Bramble Coffee Roasters');
       await page.locator(heading('Database')).first().waitFor({ timeout: 60_000 });
       await closeCompanion(page);
+      // The take opens on the new space, not on making it.
+      await demo.cut();
     },
   },
   {
