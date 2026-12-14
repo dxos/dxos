@@ -21,33 +21,6 @@ const MODEL = 'dxn:com.anthropic.model.claude-sonnet-5.default';
 
 type Recorded = { url: string; body: unknown };
 
-/** An `HttpClient` that answers every request with one canned response and records what it was sent. */
-const cannedClient = (recorded: Recorded[], respond: () => Response) =>
-  Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request, url) =>
-      Effect.sync(() => {
-        const body =
-          request.body._tag === 'Uint8Array' ? JSON.parse(new TextDecoder().decode(request.body.body)) : undefined;
-        recorded.push({ url: url.toString(), body });
-        return HttpClientResponse.fromWeb(request, respond());
-      }),
-    ),
-  );
-
-const sse = (events: AiProtocol.StreamEvent[]) =>
-  new Response(events.map(AiProtocol.formatSseEvent).join(''), {
-    status: 200,
-    headers: { 'content-type': 'text/event-stream' },
-  });
-
-const modelLayer = (recorded: Recorded[], respond: () => Response) =>
-  AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
-    Layer.provide(cannedClient(recorded, respond)),
-  );
-
-const reasonOf = (error: unknown) => (AiError.isAiError(error) ? error.reason._tag : undefined);
-
 describe('AiProtocolClient', () => {
   it.effect('encodes the prompt, tools and model into a protocol request', () =>
     Effect.gen(function* () {
@@ -176,6 +149,54 @@ describe('AiProtocolClient', () => {
     }),
   );
 
+  it.effect('fails a stream that ends before its finish event', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        return yield* model.streamText({ prompt: 'hello' }).pipe(Stream.runDrain);
+      }).pipe(
+        Effect.provide(
+          modelLayer([], () =>
+            sse([
+              { type: 'text-start', id: '0' },
+              { type: 'text-delta', id: '0', delta: 'hel' },
+            ]),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(reasonOf(error)).toBe('InvalidResponseError');
+    }),
+  );
+
+  it.effect('reads the protocol body of a status the HTTP client rejected', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        return yield* model.generateText({ prompt: 'hello' });
+      }).pipe(
+        Effect.provide(
+          AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
+            Layer.provide(
+              Layer.effect(HttpClient.HttpClient, Effect.map(HttpClient.HttpClient, HttpClient.filterStatusOk)).pipe(
+                Layer.provide(
+                  cannedClient([], () =>
+                    Response.json(
+                      { error: AiProtocol.makeError('rate-limited', 'slow down') },
+                      { status: AiProtocol.errorStatus('rate-limited') },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(reasonOf(error)).toBe('RateLimitError');
+    }),
+  );
+
   it.effect('treats a 404 without a protocol body as an unavailable model', () =>
     Effect.gen(function* () {
       const error = yield* Effect.gen(function* () {
@@ -187,3 +208,30 @@ describe('AiProtocolClient', () => {
     }),
   );
 });
+
+/** An `HttpClient` that answers every request with one canned response and records what it was sent. */
+const cannedClient = (recorded: Recorded[], respond: () => Response) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request, url) =>
+      Effect.sync(() => {
+        const body =
+          request.body._tag === 'Uint8Array' ? JSON.parse(new TextDecoder().decode(request.body.body)) : undefined;
+        recorded.push({ url: url.toString(), body });
+        return HttpClientResponse.fromWeb(request, respond());
+      }),
+    ),
+  );
+
+const sse = (events: AiProtocol.StreamEvent[]) =>
+  new Response(events.map(AiProtocol.formatSseEvent).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+
+const modelLayer = (recorded: Recorded[], respond: () => Response) =>
+  AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
+    Layer.provide(cannedClient(recorded, respond)),
+  );
+
+const reasonOf = (error: unknown) => (AiError.isAiError(error) ? error.reason._tag : undefined);

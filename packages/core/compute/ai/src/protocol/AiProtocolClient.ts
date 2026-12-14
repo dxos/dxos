@@ -131,20 +131,34 @@ const transportError = (method: string, cause: unknown): AiError.AiError =>
     }),
   });
 
-/** A status the HTTP client itself rejected (the EDGE client turns 401/403/429 into errors) keeps its meaning. */
-const fromHttpClientError = (method: string, error: HttpClientError.HttpClientError): AiError.AiError => {
-  if (error.reason._tag === 'StatusCodeError') {
-    const status = error.reason.response.status;
-    const message = error.reason.cause instanceof Error ? error.reason.cause.message : `HTTP ${status}`;
-    if (status === 429) {
-      return toAiError(method, AiProtocol.makeError('quota-exceeded', message));
+/**
+ * A status the HTTP client itself rejected (the EDGE client turns 401/403/429 into errors) keeps its meaning: the
+ * protocol body decides when the server sent one, and the status only when it did not.
+ */
+const fromHttpClientError = (
+  method: string,
+  error: HttpClientError.HttpClientError,
+  model?: string,
+): Effect.Effect<never, AiError.AiError> =>
+  Effect.gen(function* () {
+    if (error.reason._tag !== 'StatusCodeError') {
+      return yield* Effect.fail(transportError(method, error));
     }
-    if (status === 401 || status === 403) {
-      return toAiError(method, AiProtocol.makeError('authentication', message));
+    const response = error.reason.response;
+    const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''));
+    const decoded = decodeErrorResponse(body);
+    if (decoded._tag === 'Some') {
+      return yield* Effect.fail(toAiError(method, decoded.value.error, model));
     }
-  }
-  return transportError(method, error);
-};
+    const message = error.reason.cause instanceof Error ? error.reason.cause.message : `HTTP ${response.status}`;
+    if (response.status === 429) {
+      return yield* Effect.fail(toAiError(method, AiProtocol.makeError('quota-exceeded', message)));
+    }
+    if (response.status === 401 || response.status === 403) {
+      return yield* Effect.fail(toAiError(method, AiProtocol.makeError('authentication', message)));
+    }
+    return yield* Effect.fail(transportError(method, error));
+  });
 
 const send = (
   method: string,
@@ -159,7 +173,7 @@ const send = (
     );
     const response = yield* httpClient
       .execute(httpRequest)
-      .pipe(Effect.mapError((error) => fromHttpClientError(method, error)));
+      .pipe(Effect.catch((error) => fromHttpClientError(method, error, config.model)));
     if (response.status >= 200 && response.status < 300) {
       return response;
     }
@@ -219,6 +233,8 @@ export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel,
           Effect.gen(function* () {
             const request = yield* makeRequest(config, options, true);
             const response = yield* send('streamText', config, request).pipe(provide);
+            // A body that closes before `finish` is a cut-off answer, which must not read as a completed one.
+            let finished = false;
             return response.stream.pipe(
               Stream.decodeText,
               Stream.pipeThroughChannel(Sse.decodeDataSchema(AiProtocol.StreamEvent)),
@@ -231,7 +247,27 @@ export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel,
                     })
                   : transportError('streamText', error),
               ),
+              Stream.tap((event) =>
+                Effect.sync(() => {
+                  finished ||= event.data.type === 'finish';
+                }),
+              ),
               Stream.mapEffect((event) => toStreamPart('streamText', event.data)),
+              Stream.concat(
+                Stream.suspend(() =>
+                  finished
+                    ? Stream.empty
+                    : Stream.fail(
+                        AiError.make({
+                          module: MODULE,
+                          method: 'streamText',
+                          reason: new AiError.InvalidResponseError({
+                            description: 'The stream ended before its finish event.',
+                          }),
+                        }),
+                      ),
+                ),
+              ),
             );
           }),
         ),

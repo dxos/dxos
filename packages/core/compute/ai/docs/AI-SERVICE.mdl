@@ -154,16 +154,18 @@ type ToolDefinition
 
 ```mdl
 type ToolChoice
-  fields:
-    choice: auto | none | required | { tool: string } | { mode?: auto | required, oneOf: string[] }
+  desc: The value of `toolChoice` itself, not a wrapper object.
+  variants:
+    mode: auto | none | required
+    tool: { tool: string }
+    oneOf: { mode?: auto | required, oneOf: string[] }
 ```
 
 ```mdl
 type ResponseFormat
-  fields:
-    type: text | json
-    name?: string                 # json: the object's name
-    schema?: JsonSchema           # json: the object's JSON Schema
+  variants:
+    text: { type: text }
+    json: { type: json, name: string, schema: JsonSchema }   # the object's name and JSON Schema are required
 ```
 
 ```mdl
@@ -562,4 +564,13 @@ decision D-10: Land in three steps: `@dxos/ai/protocol` alone, with every caller
   by: user:dmaretskyi
   affects: [route:generate, route:models]
   why: EDGE can only depend on what dxos `main` publishes, and callers can only switch once EDGE serves the route.
+```
+
+```mdl
+decision D-11: `ToolChoice` and `ResponseFormat` are written as the variants the wire schema accepts: `toolChoice` is the value itself, and a `json` format requires `name` and `schema`. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ToolChoice, ResponseFormat]
+  why: The spec described a `{ choice }` wrapper and optional json fields that `AiProtocol` rejects, so a client built from the spec would send invalid requests.
 ```
