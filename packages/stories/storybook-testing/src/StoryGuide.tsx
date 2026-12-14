@@ -96,7 +96,9 @@ const variantLabel = (variant: string) =>
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/ ([A-Z])/g, (_, letter: string) => ` ${letter.toLowerCase()}`);
 
-export const posterUrl = (video: Video) => `${DEMOS}${video.slug}/${video.poster}`;
+/** The URL of a video's poster frame on dx.pub, or `undefined` when the video has none. */
+export const posterUrl = (video?: Video): string | undefined =>
+  video?.poster ? `${DEMOS}${video.slug}/${video.poster}` : undefined;
 
 const openVideo = (video: Video) => window.open(`${DEMOS}${video.slug}/`, '_blank', 'noreferrer');
 
@@ -266,13 +268,9 @@ const Diagram = ({ figure }: { figure: Figure }) => {
 /** The step's video frame, or an icon on the group surface when it has no video, so every card starts the same. */
 const StepPoster = ({ step }: { step: Step }) => {
   const video = step.videos?.find((video) => video.poster);
-  return video ? (
-    <Card.Poster
-      src={posterUrl(video)}
-      alt={`Watch ${step.title}`}
-      aspectRatio='16 / 10'
-      onClick={() => openVideo(video)}
-    />
+  const poster = posterUrl(video);
+  return video && poster ? (
+    <Card.Poster src={poster} alt={`Watch ${step.title}`} aspectRatio='16 / 10' onClick={() => openVideo(video)} />
   ) : (
     <Card.Poster classNames='bg-group-surface'>
       <Layout.Flex center classNames='aspect-[16/10]'>
@@ -338,6 +336,7 @@ const StepCard = ({ step, index }: { step: Step; index: number }) => (
 export const Root = ({ guide }: { guide: Guide }) => {
   const { headline } = guide;
   const video = headline.videos?.[0];
+  const poster = posterUrl(video);
   const needsSetup = guide.steps.some((step) => step.needs);
   return (
     <Page>
@@ -345,10 +344,10 @@ export const Root = ({ guide }: { guide: Guide }) => {
 
       <Section eyebrow='Watch first' title={headline.title}>
         <Layout.Grid gap='lg' classNames='lg:grid-cols-[3fr_2fr] items-start'>
-          {video?.poster && (
+          {video && poster && (
             <Card.Root>
               <Card.Poster
-                src={posterUrl(video)}
+                src={poster}
                 alt={`Watch ${headline.title}`}
                 aspectRatio='16 / 10'
                 classNames='max-h-none'

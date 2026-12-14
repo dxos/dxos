@@ -79,41 +79,44 @@ const GUIDES: readonly GuideLink[] = [
 
 const openGuide = (guide: GuideLink) => window.open(StoryGuide.storyHref(guide.title, guide.variant), '_top');
 
-const GuideCard = ({ guide, index }: { guide: GuideLink; index: number }) => (
-  <Card.Root classNames='h-full'>
-    {guide.video ? (
-      <Card.Poster
-        src={StoryGuide.posterUrl(guide.video)}
-        alt={`Open the ${guide.name} guide`}
-        aspectRatio='16 / 10'
-        onClick={() => openGuide(guide)}
-      />
-    ) : (
-      <Card.Poster classNames='bg-group-surface'>
-        <Layout.Flex center classNames='aspect-[16/10]'>
-          <Icon.Icon icon={guide.icon ?? 'ph--book-open--regular'} classNames='size-10 text-fg-subtle' aria-hidden />
+const GuideCard = ({ guide, index }: { guide: GuideLink; index: number }) => {
+  const poster = StoryGuide.posterUrl(guide.video);
+  return (
+    <Card.Root classNames='h-full'>
+      {poster ? (
+        <Card.Poster
+          src={poster}
+          alt={`Open the ${guide.name} guide`}
+          aspectRatio='16 / 10'
+          onClick={() => openGuide(guide)}
+        />
+      ) : (
+        <Card.Poster classNames='bg-group-surface'>
+          <Layout.Flex center classNames='aspect-[16/10]'>
+            <Icon.Icon icon={guide.icon ?? 'ph--book-open--regular'} classNames='size-10 text-fg-subtle' aria-hidden />
+          </Layout.Flex>
+        </Card.Poster>
+      )}
+      <Card.Header>
+        <Layout.Flex column gap='xs' classNames='min-w-0'>
+          <StoryGuide.Eyebrow>{guide.video ? String(index + 1).padStart(2, '0') : 'Setup'}</StoryGuide.Eyebrow>
+          <Card.Title>{guide.name}</Card.Title>
         </Layout.Flex>
-      </Card.Poster>
-    )}
-    <Card.Header>
-      <Layout.Flex column gap='xs' classNames='min-w-0'>
-        <StoryGuide.Eyebrow>{guide.video ? String(index + 1).padStart(2, '0') : 'Setup'}</StoryGuide.Eyebrow>
-        <Card.Title>{guide.name}</Card.Title>
-      </Layout.Flex>
-    </Card.Header>
-    <Card.Body>
-      <Card.Description>{guide.summary}</Card.Description>
-    </Card.Body>
-    <Card.Footer justify='between' classNames='mt-auto'>
-      <StoryGuide.StoryLink title={guide.title} variant={guide.variant}>
-        Open guide
-      </StoryGuide.StoryLink>
-      <Tag.Tag variant='outline' classNames='font-mono'>
-        {guide.extent}
-      </Tag.Tag>
-    </Card.Footer>
-  </Card.Root>
-);
+      </Card.Header>
+      <Card.Body>
+        <Card.Description>{guide.summary}</Card.Description>
+      </Card.Body>
+      <Card.Footer justify='between' classNames='mt-auto'>
+        <StoryGuide.StoryLink title={guide.title} variant={guide.variant}>
+          Open guide
+        </StoryGuide.StoryLink>
+        <Tag.Tag variant='outline' classNames='font-mono'>
+          {guide.extent}
+        </Tag.Tag>
+      </Card.Footer>
+    </Card.Root>
+  );
+};
 
 const StartingPointPage = () => (
   <StoryGuide.Page>
