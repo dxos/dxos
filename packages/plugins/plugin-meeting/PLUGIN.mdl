@@ -1536,6 +1536,26 @@ decision D-61: The agent a turn addressed to Kai goes to is the first enabled on
   affects: [F-9.1]
 ```
 
+```mdl
+decision D-62: Claude Haiku, in its latest version, annotates the transcript: the noun routine sends it the new lines with the list of objects they may name, and it answers with the names and the object each one refers to. Amends [D-15] and [D-53].
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [F-6.1, F-6.3]
+```
+
+```mdl
+decision D-63: The model is Haiku 5.5 with thinking off, one request per ten lines, carrying the five lines before them and at most 300 candidates (the ones nearest to the words said, in a larger space). A quote its line does not hold and a candidate that was not listed are dropped, and positions are computed from the quote. Each line is sent once, so a line with no name is not read again. Where the run has no model, or the request fails or takes over 20 seconds, the tagger and matcher of [D-53] annotate instead. Fills in [D-62].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.3]
+  why: The tagger misses a name in lowercase, in a misspelling it does not know, or at the start of a sentence, and takes "I'm" for one. On ten sample lines Haiku 5.5 answered in about two seconds without thinking and in five to seven with it, with nearly the same links. The model's choice is checked because a wrong offset or an invented object would put a broken link in the transcript.
+  rejected:
+    - Thinking on: three times the delay, for a steadier reading of a few everyday words such as "edge".
+    - Sending every line that has no annotation: each new line would send the meeting's nameless lines again.
+    - Failing the run without a model: the transcript would lose the links it has today.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

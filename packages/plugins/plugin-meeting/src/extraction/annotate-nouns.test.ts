@@ -5,9 +5,13 @@
 import { describe, test } from 'vitest';
 
 import {
+  type Candidate,
   findNames,
+  findQuote,
+  listCandidates,
   matchName,
   matchNoun,
+  nearestCandidates,
   normalizeName,
   organizationAliases,
   personAliases,
@@ -161,6 +165,38 @@ describe('matchNoun', () => {
     const [, design] = titleAliases('ECHO design', 'ECHO design');
     const [, queries] = titleAliases('ECHO queries', 'ECHO queries');
     expect(matchNoun([], [[], [...design, ...queries]], 'ECHO')).toMatchObject({ _tag: 'ambiguous' });
+  });
+});
+
+describe('candidates', () => {
+  const candidate = (kind: string, name: string, entity = `${kind} ${name}`): Candidate<string> => ({
+    kind,
+    name,
+    also: [],
+    entity,
+  });
+
+  test('of kinds that share a name the earlier is listed, and a name one kind repeats is not', ({ expect }) => {
+    const listed = listCandidates([
+      [candidate('document', 'Composer'), candidate('document', 'Notes', 'a'), candidate('document', 'notes', 'b')],
+      [candidate('drawing', 'composer'), candidate('drawing', 'Notes'), candidate('drawing', 'ECHO')],
+    ]);
+    expect(listed.map(({ entity }) => entity)).toEqual(['document Composer', 'drawing ECHO']);
+  });
+
+  test('a large space lists the names nearest to what was said', ({ expect }) => {
+    const candidates = ['Roadmap', 'Composer', 'ECHO design', 'Budget'].map((name) => candidate('document', name));
+    expect(nearestCandidates(candidates, 'Then compozer reads echo.', 2).map(({ name }) => name)).toEqual([
+      'ECHO design',
+      'Composer',
+    ]);
+    expect(nearestCandidates(candidates, '', 4)).toEqual(candidates);
+  });
+
+  test('a quote is found where it stands as whole words', ({ expect }) => {
+    expect(findQuote('Echo, echoes, Echo.', 'Echo')).toEqual([0, 14]);
+    expect(findQuote('echoes', 'echo')).toEqual([]);
+    expect(findQuote('anything', '')).toEqual([]);
   });
 });
 
