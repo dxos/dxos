@@ -105,6 +105,8 @@ export type EvaluationOptions = {
   readonly lookupOperation?: LookupOperation;
   /** Keys of the skills the conversation has bound; see `BindingsContext.skills`. */
   readonly skills?: readonly string[];
+  /** See `Runner.Options.enabledSkills`. */
+  readonly enabledSkills?: Effect.Effect<readonly string[]>;
   readonly maxOutput?: number;
   readonly timeout?: Duration.Input;
   /** See `Runner.Options.onEvaluated`. */

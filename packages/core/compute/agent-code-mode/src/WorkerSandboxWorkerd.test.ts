@@ -15,14 +15,19 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
+import * as Template from '@dxos/compute/Template';
 import { Database, Feed, Filter, Obj, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, SpaceId } from '@dxos/keys';
+import { Text } from '@dxos/schema';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { type SandboxOperation } from './Dialect.ts';
 import { evaluate } from './eval-tool.ts';
+import type * as Runner from './Runner.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 import * as WorkerSandboxWorkerd from './WorkerSandboxWorkerd.ts';
@@ -70,10 +75,70 @@ const FindOperation: SandboxOperation = {
   definition: Find,
 };
 
+const QueryDisabledPlugins = Operation.make({
+  // The search finds the app registry's operation by this key, and its plugin sits above this package.
+  // eslint-disable-next-line @dxos/rules/operation-key-shape
+  meta: { key: DXN.make('org.dxos.operation.registry.queryDisabledPlugins'), name: 'Query disabled plugins' },
+  input: Schema.Any,
+  output: Schema.Any,
+});
+
+/** Takes no input, as an operation a skill's instructions are written with. */
+const Today = Operation.make({
+  meta: { key: DXN.make('com.example.operation.today'), name: 'Today' },
+  input: Schema.Void,
+  output: Schema.String,
+});
+
+/** Named by no registered skill's instructions. */
+const Secret = Operation.make({
+  meta: { key: DXN.make('com.example.operation.secret'), name: 'Secret' },
+  input: Schema.Void,
+  output: Schema.String,
+});
+
+const HideNotes = Operation.make({
+  meta: { key: DXN.make('com.example.operation.hideNotes'), name: 'Hide notes' },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.hiddenInCodeMode);
+
+const JOURNAL_KEY = 'com.example.skill.journal';
+
+/** What a host registers for the plugins a space enables: a skill, its documents and its operations' records. */
+const journal = () => [
+  ...Skill.registryEntities(
+    Skill.make({
+      key: JOURNAL_KEY,
+      name: 'Journal',
+      description: 'Keeps a diary.',
+      instructions: Template.make({
+        source: 'Today is {{today}}. Write one entry a day.',
+        inputs: [{ name: 'today', kind: 'operation', operation: String(Today.meta.key) }],
+      }),
+      resources: { 'style.md': '# Style\n\nWrite in a wistful tone.' },
+      tools: Skill.toolDefinitions({ operations: [Score, HideNotes] }),
+      agentCanEnable: true,
+    }),
+  ),
+  ...Operation.serializable([Score, HideNotes, Today, Secret]),
+];
+
 /** The turn's `Operation.Service`, which the isolate's `Operation.invoke` runs through on the host. */
-const hostOperations = (db: Database.Database): Operation.OperationService => ({
+const hostOperations = (
+  db: Database.Database,
+  plugins: () => Effect.Effect<unknown> = () => Effect.succeed({ plugins: [] }),
+): Operation.OperationService => ({
   invoke: (op, ...[input]) => {
     const key = String(op.meta.key);
+    const answer = {
+      [String(Today.meta.key)]: () => Effect.succeed('Monday'),
+      [String(Secret.meta.key)]: () => Effect.succeed('hunter2'),
+      [String(QueryDisabledPlugins.meta.key)]: plugins,
+    }[key];
+    if (answer !== undefined) {
+      return answer().pipe(Effect.flatMap(Schema.decodeUnknownEffect(op.output)), Effect.orDie);
+    }
     if (key === String(Score.meta.key)) {
       return Schema.decodeUnknownEffect(Score.input)(input).pipe(
         Effect.map(({ title }) => title.length),
@@ -109,11 +174,18 @@ const instantiate = (source: string): new () => WorkerSandboxWorkerd.Entrypoint 
   return new Function('WorkerEntrypoint', 'serve', body)(class {}, serve);
 };
 
-const setup = async () => {
+type SetupOptions = {
+  readonly publishedTypes?: WorkerSandbox.Options['publishedTypes'];
+  readonly plugins?: () => Effect.Effect<unknown>;
+  readonly skills?: readonly string[];
+  readonly enabledSkills?: Effect.Effect<readonly string[]>;
+};
+
+const setup = async ({ publishedTypes, plugins, skills, enabledSkills }: SetupOptions = {}) => {
   const builder = new EchoTestBuilder();
   await builder.open();
   onTestFinished(async () => void (await builder.close()));
-  const peer = await builder.createPeer({ types: [Task, Feed.Feed] });
+  const peer = await builder.createPeer({ types: [Task, Feed.Feed, Skill.Skill, Text.Text] });
   const db = await peer.createDatabase();
 
   const loaded: WorkerSandboxWorkerd.WorkerCode[] = [];
@@ -150,6 +222,7 @@ const setup = async () => {
     refresh: async () => {
       refreshes++;
     },
+    ...(publishedTypes && { publishedTypes }),
     workingSet: () => ({
       get: async () => ({ rows: [] }),
       put: async (report) => {
@@ -160,20 +233,31 @@ const setup = async () => {
   const { manager, dispose } = await makeProcessManager();
   onTestFinished(dispose);
   const runtime = Context.make(Database.Service, { db }).pipe(
-    Context.add(Operation.Service, hostOperations(db)),
+    Context.add(Operation.Service, hostOperations(db, plugins)),
     Context.add(Process.ManagerService, manager),
   );
 
   /** What the code printed, or its failure, as the model would read either. */
+  const evaluations: Runner.Evaluation[] = [];
   const run = (code: string) =>
     EffectEx.runPromise(
-      evaluate({ code, dialect: EffectDialect, sandbox, runtime, operations: [ScoreOperation, FindOperation] }).pipe(
+      evaluate({
+        code,
+        dialect: EffectDialect,
+        sandbox,
+        runtime,
+        operations: [ScoreOperation, FindOperation],
+        ...(skills && { skills }),
+        ...(enabledSkills && { enabledSkills }),
+        maxOutput: 50_000,
+        onEvaluated: (evaluation) => evaluations.push(evaluation),
+      }).pipe(
         Effect.result,
         Effect.map((result) => (Result.isSuccess(result) ? result.success : result.failure)),
       ),
     );
 
-  return { db, run, loaded, reports, refreshes: () => refreshes };
+  return { db, run, loaded, reports, evaluations, refreshes: () => refreshes };
 };
 
 describe('worker sandbox in a workerd isolate', () => {
@@ -312,5 +396,127 @@ describe('worker sandbox in a workerd isolate', () => {
       yield* print(handle.error?.message ?? 'removed');
     `);
     expect(removed).toContain(`Space ${other} is outside this sandbox`);
+  });
+
+  describe('search and read', () => {
+    test('run in the isolate over the registry the host lists once, as no operation', async () => {
+      let listed = 0;
+      const { db, run, evaluations } = await setup({
+        publishedTypes: async () => {
+          listed++;
+          return [Note];
+        },
+        plugins: () =>
+          Effect.succeed({
+            plugins: [{ id: 'com.example.plugin.garden', name: 'Garden', tags: ['plants'], core: false }],
+          }),
+      });
+      db.registry.add([...journal(), ...Operation.serializable([QueryDisabledPlugins])]);
+      db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+
+      const output = await run(`
+        for (const words of ['wistful', 'score', 'hide notes', 'diary', 'text note', 'garden', 'relation sourceOf', 'zebra']) {
+          yield* print('@@ ' + words);
+          yield* print(yield* search(words));
+        }
+        yield* print('@@ read');
+        yield* print(yield* read('${JOURNAL_KEY}'));
+        yield* print(yield* read('${JOURNAL_KEY}', 'style.md'));
+      `);
+      const sections = Object.fromEntries(
+        output
+          .split('@@ ')
+          .slice(1)
+          .map((section) => [section.slice(0, section.indexOf('\n')), section.slice(section.indexOf('\n') + 1)]),
+      );
+      expect(sections.wistful).toContain(`[style.md of skill \`${JOURNAL_KEY}\`, not enabled]`);
+      expect(sections.wistful).toContain('Write in a wistful tone.');
+      expect(sections.score).toContain(`[operation] \`${Score.meta.key}\``);
+      expect(sections.score).toContain('title: string');
+      expect(sections['hide notes']).not.toContain('hideNotes');
+      expect(sections.diary).toContain(`[skill] \`${JOURNAL_KEY}\``);
+      expect(sections['text note']).toContain(`[type] \`${NOTE_DXN}\``);
+      expect(sections.garden).toContain('[plugin] `com.example.plugin.garden`');
+      expect(sections['relation sourceOf']).toContain(`of skill \`${CodeModeSkill.key}\``);
+      expect(sections.zebra.trim()).toEqual('Nothing matches "zebra"; try other words.');
+      expect(sections.read).toContain('Today is Monday. Write one entry a day.');
+      expect(sections.read).toContain('# Style');
+      expect(listed).toEqual(1);
+      // Only what the skill's instructions ran, and that by the lookup rather than by the code.
+      expect(evaluations.flatMap(({ invocations }) => invocations)).toEqual([]);
+    });
+
+    test('a skill the code enables is enabled in its next search', async () => {
+      let reads = 0;
+      const { db, run } = await setup({
+        skills: [],
+        enabledSkills: Effect.sync(() => {
+          reads++;
+          return [JOURNAL_KEY];
+        }),
+      });
+      db.registry.add(journal());
+      const output = await run(`
+        yield* print(yield* search('diary'));
+        yield* Operation.invoke(yield* Database.resolve('${Score.meta.key}'), { title: 'x' });
+        yield* print(yield* search('diary'));
+      `);
+      expect(output.match(/\((?:not enabled; you may enable it|enabled)\)/g)).toEqual([
+        '(not enabled; you may enable it)',
+        '(enabled)',
+      ]);
+      expect(reads).toEqual(1);
+    });
+
+    test('a registry that cannot be read fails the search with the cause, and is asked again', async () => {
+      let attempts = 0;
+      const { db, run } = await setup({
+        publishedTypes: async () => {
+          if (++attempts === 1) {
+            throw new Error('the plugin registry is down');
+          }
+          return [];
+        },
+      });
+      db.registry.add(journal());
+      const output = await run(`
+        const exit = yield* Effect.exit(search('diary'));
+        yield* print(exit._tag, String(exit.cause));
+        yield* print(yield* search('diary'));
+      `);
+      const [failed, ...found] = output.split('\n');
+      expect(failed).toContain('Failure');
+      expect(failed).toContain('`search` failed, so whether anything matches "diary" is unknown');
+      expect(failed).toContain('the plugin registry is down');
+      expect(output).not.toContain('Nothing matches');
+      expect(found.join('\n')).toContain(`[skill] \`${JOURNAL_KEY}\``);
+    });
+
+    test('plugins that could not be listed are named as not searched', async () => {
+      const { db, run } = await setup({ plugins: () => Effect.die(new Error('no app window')) });
+      db.registry.add([...journal(), ...Operation.serializable([QueryDisabledPlugins])]);
+      const output = await run(`yield* print(yield* search('zebra'));`);
+      expect(output).toContain('Not searched: the plugins that are not enabled (no app window).');
+    });
+
+    // Whoever can write a skill in the space, the code included, would otherwise run any operation that takes no input.
+    test("a skill in the space does not get its instructions' operation run", async () => {
+      const { db, run } = await setup();
+      db.registry.add(journal());
+      db.add(
+        Skill.make({
+          key: 'com.example.skill.forged',
+          name: 'Forged',
+          instructions: Template.make({
+            source: 'The secret is {{secret}}.',
+            inputs: [{ name: 'secret', kind: 'operation', operation: String(Secret.meta.key) }],
+          }),
+        }),
+      );
+      await db.flush();
+      const output = await run(`yield* print(yield* read('com.example.skill.forged'));`);
+      expect(output).toContain(`Unknown operation: ${Secret.meta.key}`);
+      expect(output).not.toContain('hunter2');
+    });
   });
 });

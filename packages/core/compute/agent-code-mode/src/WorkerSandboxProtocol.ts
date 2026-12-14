@@ -6,6 +6,7 @@ import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 
+import * as Documentation from '@dxos/assistant-toolkit/Documentation';
 import { ClientServicesRpcs } from '@dxos/client-protocol';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { type JsonSchema, QueryAST } from '@dxos/echo';
@@ -98,6 +99,38 @@ export const SandboxHostRpcs = RpcGroup.make(
   Rpc.make('Sandbox.resolveType', {
     payload: Schema.Struct({ uri: Schema.String }),
     success: Schema.NullOr(Schema.Any),
+  }),
+  // What the host's registry publishes, which the worker's own `search` and `read` run against: asked for once an
+  // evaluation, when the code first uses either. The failure is data, so the code is told why rather than "no results".
+  Rpc.make('Registry.list', {
+    success: Schema.Union([
+      Schema.Struct({
+        _tag: Schema.Literal('Ok'),
+        listing: Schema.Struct({
+          /** Skills, the documents they link and operation records, in `Obj.toJSON` form. */
+          entities: Schema.Array(Schema.Any),
+          types: Schema.Array(
+            Schema.Struct({
+              typename: Schema.String,
+              dxn: Schema.String,
+              kind: Schema.Literals(['object', 'relation']),
+              fields: Schema.Array(
+                Schema.Struct({ name: Schema.String, type: Schema.String, optional: Schema.Boolean }),
+              ),
+            }),
+          ),
+          plugins: Schema.Struct({
+            listed: Schema.Array(Documentation.DisabledPlugin),
+            failure: Schema.optionalKey(Schema.String),
+          }),
+        }),
+      }),
+      Schema.Struct({ _tag: Schema.Literal('Error'), message: Schema.String }),
+    ]),
+  }),
+  // Keys of the skills the conversation has enabled now: the code may have enabled one since the evaluation began.
+  Rpc.make('Sandbox.enabledSkills', {
+    success: Schema.Array(Schema.String),
   }),
   // What the process's service broker lists, so the code finds a service by key; empty where the host has no broker.
   Rpc.make('Sandbox.services', {
