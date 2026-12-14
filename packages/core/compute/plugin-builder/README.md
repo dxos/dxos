@@ -66,6 +66,6 @@ It fails when:
 
 Unless `--no-load` is given, it then rewrites the bundle's bare imports to `vendor/`, as EDGE's loader does, imports
 each workerd module in workerd through Worker Loader, and, when `vendor/` carries the host, calls `describe()`. It fails
-when a module does not import, a module fails to activate, or the plugin contributes no operations, skills or types.
+when a module does not import, a module fails to activate, or the plugin contributes no operations, skills, types or processes.
 
 `check-release [--package <dir>]` builds the package's bundle and runs `check-bundle` on it.
