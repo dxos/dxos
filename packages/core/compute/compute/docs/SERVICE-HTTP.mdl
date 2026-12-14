@@ -37,6 +37,11 @@ as server-sent events [F-2.3].
 | Platform service  | the worker's service binding           | as items arrive     | the worker     |
 | Plugin service    | compute-service → registry → bundle    | after the call ends [Q-1] | compute-service |
 
+**Today**: nothing serves `/service/*` [D-6]. The one platform contract, `org.dxos.service.ai`, has its own
+routes on ai-service (`/ai/v1/generate`, `/ai/v1/models`, specified in `@dxos/ai`'s `docs/AI-SERVICE.mdl`), and plugin
+services are reached only from other plugins on EDGE, by a bundle's `callService` (`org.dxos.services#F-8.2`).
+`ServiceDescriptor` and `ErrorBody` are declared nowhere yet; they belong in `@dxos/compute` beside `Service.make`.
+
 ## Dependencies
 
 ```mdl
@@ -196,7 +201,9 @@ A stream that fails after it started ends with `event: error`, whose data is an 
 service ServiceGateway
   desc: |
     EDGE's router for `/service/*`, in router-service's gateway. Holds the platform table, authenticates the
-    caller once, and forwards each call to the platform worker or to compute-service [F-3].
+    caller once, and forwards each call to the platform worker or to compute-service [F-3]. Reaching a
+    provider by key is its purpose, so its one op is generic. Scope: the caller's verified identity; a
+    `?space` is checked as [Q-2] settles.
   ops:
     route(key: string) → platform(binding) | plugin                       # [F-3.1]
 ```
@@ -211,18 +218,19 @@ service PlatformServiceTable
 ```
 
 ```mdl
-service ServiceHttpHandler
+service ServiceEndpoint
   desc: |
     Serves one contract's implementation on a worker's router at `/service/:key/*`, from the contract and the
     implementation alone: decodes each payload with the member's schema, runs the member, encodes the result or
-    stream, and maps failures onto ErrorBody. A platform worker mounts it for each contract it implements, and
-    compute-service mounts its generic form for plugin services.
+    stream, and maps failures onto ErrorBody. The contract (`Service.make`) is the declaration: the endpoint
+    serves its members and nothing beyond them, dispatching by member name. A platform worker mounts it for each
+    contract it implements, and compute-service mounts its generic form for plugin services.
   ops:
     serve(contract: Contract, implementation: Client) → HttpApp            # [F-1.1], [F-2]
 ```
 
 ```mdl
-service ServiceHttpClient
+service ServiceStub
   desc: |
     The client half: a contract's `Client` whose members are HTTP calls to `/service/:key/*`, made from the
     contract and an `HttpClient` rooted at EDGE. It is `Service.toStub` with an HTTP `WireCall`, so a consumer
@@ -315,10 +323,10 @@ feat F-4: Access
 feat F-5: Clients
   req F-5.1:
     when: code holds a contract and an `HttpClient` rooted at EDGE
-    then: `ServiceHttpClient.make` gives it the contract's typed `Client`, whose failures are `Service.Failure`
+    then: `ServiceStub.make` gives it the contract's typed `Client`, whose failures are `Service.Failure`
   req F-5.2:
     when: code holds only a key
-    then: it can call the contract's methods as JSON through `ServiceHttpClient.dynamic`, after reading its descriptor
+    then: it can call the contract's methods as JSON through `ServiceStub.dynamic`, after reading its descriptor
 ```
 
 ## Changelog
@@ -380,4 +388,36 @@ question Q-1: Should a bundle's `callService` stream items as they are produced,
   options:
     - Stream: extend the bundle protocol with a streamed `callService`, so both providers behave the same.
     - Buffer: accept that plugin streams arrive at the end until a plugin needs otherwise.
+```
+
+```mdl
+decision D-6: Nothing in this spec is built yet, and only route:callMethod has a caller in view: `org.dxos.service.ai`'s `generate`, which `AiProtocolClient` calls today at `/ai/v1/generate`. route:readMember, route:describeService, route:listServices and `ServiceStub.dynamic` stay specified but are built only when a caller needs one; until then the platform's one contract keeps its own routes. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:callMethod, route:readMember, route:describeService, route:listServices, ServiceStub]
+  why: The user asked for the spec without the plumbing; counting callers shows one method of one contract, so building the rest first would serve no one.
+```
+
+```mdl
+decision D-7: The handler and the client are named for their roles, `ServiceEndpoint` and `ServiceStub`, not for HTTP. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceEndpoint, ServiceStub, F-5]
+  why: The client is `Service.toStub` with an HTTP `WireCall`, and the handler is the endpoint a contract is served at; HTTP is how both are built, which the descriptions say.
+  rejected:
+    - "`ServiceHttpHandler` and `ServiceHttpClient`: named after the transport."
+```
+
+```mdl
+question Q-2: Who checks a call's scope: that the caller is a member of `?space`, and which channel's plugins a call without `?space` resolves against?
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4, F-4.2, ServiceGateway, route:listServices]
+  context: F-4.2 requires membership but names no checker, and F-3.4 resolves plugins "for the space's channel", which a call without `?space` (route:listServices, a `call`-lifecycle method) does not have.
+  options:
+    - Gateway: it checks membership once before forwarding, as it authenticates once [D-5]; a call without `?space` resolves against the caller's identity's channel.
+    - Provider: each provider checks the space it is handed; the gateway forwards `?space` unchecked.
 ```

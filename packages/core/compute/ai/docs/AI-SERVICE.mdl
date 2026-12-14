@@ -30,6 +30,12 @@ depend on no provider SDK either [F-4.2].
 | Local models (Ollama, LM Studio) | `OllamaResolver`, `LMStudioResolver` (OpenAI-compatible HTTP, no SDK) | none |
 | Tools and tests that call a provider directly | a provider package's resolver   | that provider's only        |
 
+**Today** (step 1 of [D-10]): `@dxos/ai/protocol` and `EdgeResolver` exist, but no caller uses them yet. Composer
+(`plugin-assistant`'s `edge-model-resolver.ts`) and functions (`compute-runtime`'s `edge-services/ai.ts`) still
+resolve EDGE models with the SDK-backed resolvers over the pass-through routes, and the provider SDKs are still
+dependencies of `@dxos/ai`, `compute-runtime`, `plugin-assistant`, `agent-claude` and `composer-app`. F-3.3, F-3.4
+and F-4 hold only after step 3 [D-12].
+
 ## Dependencies
 
 ```mdl
@@ -273,6 +279,7 @@ route generate: Generates a response from one model, streamed by default.
     Each SSE message is `event: <StreamEvent.type>` and `data: <StreamEvent as JSON>`. An error after the
     stream started is an `error` event, after which the stream ends. Metering reserves before the
     upstream call and commits the usage the `finish` event reports.
+    Scope: the identity the presentation proves is the one metered; the request names no space or account.
 ```
 
 ```mdl
@@ -282,6 +289,7 @@ route models: Lists the models EDGE serves.
   app: ai-service `api`; the gateway strips `/ai`
   auth: none
   output: { models: ModelInfo[] }
+  note: Scope: none; the list is the same for every caller, drawn from the catalog in `@dxos/ai`.
 ```
 
 A streamed request and its response:
@@ -335,11 +343,26 @@ A failed request answers with its status and an `ErrorBody`:
 ## Services
 
 ```mdl
+service AiContract
+  desc: |
+    The service contract `org.dxos.service.ai` [D-8]. It is declared once, by the schemas of `AiProtocol` in
+    `@dxos/ai/protocol`; EDGE's ai-service imports them and serves the contract as route:generate and
+    route:models, nothing beyond them [D-13]. Scope: the caller's verified identity, which EDGE meters; no op
+    takes a space or an account.
+  ops:
+    generate(request: GenerateRequest) → Stream<StreamEvent> | GenerateResponse         # route:generate [F-1]
+    models() → { models: ModelInfo[] }                                                  # route:models [F-1.2]
+  note: |
+    ai-service's `api` also serves routes outside the contract: the pass-through proxies [Q-2], the decision and
+    extraction routes [Q-1], and its chat UI (`/ui`, `/chat`, `/chat-config`).
+```
+
+```mdl
 service AiService
   desc: |
     Resolves a model id to a model layer. Context tag `@dxos/ai/AiService`, built by `AiModelResolver.buildAiService`
     from the resolvers the runtime contributes, chained so a resolver that does not serve a model falls through
-    to the next.
+    to the next. Scope: the runtime that built it; its resolvers carry that runtime's credentials.
   ops:
     languageModel(model: DXN, options?: ResolveOptions) → Layer<LanguageModel>       # [F-3.1]
     decisionModel(model: DXN, options?: ResolveOptions) → Layer<DecisionModel>
@@ -370,12 +393,18 @@ service EdgeResolver
 ```mdl
 service ProviderMapping
   desc: |
-    EDGE's half of the protocol: one per upstream wire format. Turns a `GenerateRequest` into the provider's
-    request and the provider's response into `StreamEvent`s. Selected by the model's catalog entry.
+    EDGE's half of the protocol: one per upstream wire format, selected by the developer authority of the
+    model's catalog id. Turns a `GenerateRequest` into the provider's request, and the provider's answer and
+    errors back into the protocol. `Context` is what the request mapping decided that the response mapping
+    needs (tool names, a JSON tool). In ai-service's `src/protocol/` [D-13].
   ops:
-    toUpstream(request: GenerateRequest, model: ModelInfo) → Request                     # [F-2.1]
-    fromUpstream(response: Response) → Stream<StreamEvent>                                # [F-2.2]
-    usage(events: StreamEvent[]) → Usage                                                  # [F-2.5]
+    toNativeRequest(request: GenerateRequest, model: Model) → { body: Json, context: Context }   # [F-2.1]
+    fromNativeResponse(body: Json, context: Context) → GenerateResponse                         # [F-1.4]
+    makeStreamTranslator(context: Context) → StreamTranslator   # native SSE events → StreamEvent[] [F-2.2]
+    fromNativeErrorBody(status: number, body: Json) → ErrorBody                                 # [F-2.3]
+  note: |
+    Usage for metering [F-2.5] is read by the mapping's `AiProvider`, the same parser the pass-through proxy
+    uses, not by the mapping.
 ```
 
 ## Features
@@ -515,7 +544,7 @@ question Q-1: Should the decision (TypeSafe, Workers AI Clef) and extraction (Cl
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1]
-  context: They are not language models, so `/v1/generate` does not fit them; today each speaks its vendor's wire through EDGE.
+  context: They are not language models, so `/v1/generate` does not fit them; today each speaks its vendor's wire through EDGE. Three packages call them (`plugin-inbox` triage, `plugin-code-graph`, `pipeline-rdf`); none bundles a provider SDK for them.
   options:
     - Move: one protocol for every kind of model.
     - Keep: their wires are already provider-neutral enough and few callers use them.
@@ -527,7 +556,7 @@ question Q-2: When do the pass-through routes (`/ai/generate/anthropic/*`, `/ai/
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1]
-  context: Released Composer builds call them; removing them breaks those builds.
+  context: Released Composer builds call them; removing them breaks those builds. Until step 3 of [D-10], every caller in this repository does too (`edge-http-client`, `compute-runtime`'s `edge-services/ai.ts`).
   options:
     - After one release: once the release that uses the protocol is the oldest supported.
     - Keep: as the direct-SDK path for callers that hold a platform identity but want a provider's native wire.
@@ -573,4 +602,31 @@ decision D-11: `ToolChoice` and `ResponseFormat` are written as the variants the
   for: user:dmaretskyi
   affects: [ToolChoice, ResponseFormat]
   why: The spec described a `{ choice }` wrapper and optional json fields that `AiProtocol` rejects, so a client built from the spec would send invalid requests.
+```
+
+```mdl
+decision D-12: Until the callers switch (step 3 of [D-10]), the client half reports protocol errors as Effect `AiError` reasons, and three things are deferred to that step. Typed errors: `quota-exceeded` becomes `QuotaExhaustedError` and `authentication` `AuthenticationError`, not `UsageQuotaExceededError` or `ByokError` [F-3.4]. Retrying: `ErrorBody.retryable` is not carried into the `AiError`, whose reason decides retrying instead. BYOK: `EdgeResolver.byokSource` names a key only for Anthropic and DeepSeek models, the providers EDGE has a mapping for. Fills in [D-10].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4, AiProtocolClient, EdgeResolver, ErrorBody]
+  why: The typed errors belong to the resolvers being replaced and move with the callers; until then no caller reads them from this client, so mapping them now would only fix a shape step 3 may change.
+```
+
+```mdl
+decision D-13: The contract is declared once, by `AiProtocol` in `@dxos/ai/protocol`, and ai-service serves exactly its two routes for it; `ProviderMapping`'s ops are those ai-service implements (`toNativeRequest`, `fromNativeResponse`, `makeStreamTranslator`, `fromNativeErrorBody`), and usage comes from the provider's existing parser. Fills in [D-7].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AiContract, ProviderMapping]
+  why: The spec stated the contract only in prose and listed mapping ops (`toUpstream`, `fromUpstream`, `usage`) that nothing serves; a reader of the code could not map one to the other.
+```
+
+```mdl
+decision D-14: Once the contract is served at `/service/org.dxos.service.ai/*` [D-8], an AI failure travels as `org.dxos.compute.service-http`'s ErrorBody, with this spec's ErrorBody as its `detail`; the `/ai/v1` aliases keep this spec's ErrorBody as the body. Fills in [D-8].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ErrorBody, route:generate]
+  why: The two specs each listed the errors that cross the same boundary; one list (service-http's) with the contract's code inside keeps them from drifting, and [D-8] understated the move as a change of URL and event names only.
 ```
