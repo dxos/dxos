@@ -28,12 +28,22 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./AgentDemo": {
+      "source": "./src/AgentDemo.ts",
+      "types": "./dist/types/src/AgentDemo.d.ts",
+      "import": "./dist/lib/ns/AgentDemo.mjs"
+    },
     "./ComputeSamplesPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
       "workerd": "./dist/lib/ComputeSamplesPlugin.workerd.mjs",
       "node": "./dist/lib/ComputeSamplesPlugin.node.mjs",
       "import": "./dist/lib/ComputeSamplesPlugin.mjs"
+    },
+    "./Mandelbrot": {
+      "source": "./src/Mandelbrot.ts",
+      "types": "./dist/types/src/Mandelbrot.d.ts",
+      "import": "./dist/lib/ns/Mandelbrot.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

@@ -4,7 +4,7 @@
 
 import React, { type KeyboardEvent, useState } from 'react';
 
-import { MAX_PROMPT_LENGTH, SAMPLE_PROMPTS, randomPrompt } from '@dxos/plugin-compute-samples';
+import * as AgentDemo from '@dxos/plugin-compute-samples/AgentDemo';
 import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Tag from '@dxos/react-ui/Tag';
@@ -25,7 +25,7 @@ export type AgentPromptPanelProps = {
 export const AgentPromptPanel = ({ edge = false, ready = true, error, onCreate }: AgentPromptPanelProps) => {
   const [location, setLocation] = useState<LocationKind>('local');
   const [prompt, setPrompt] = useState('');
-  const [placeholder, setPlaceholder] = useState(randomPrompt);
+  const [placeholder, setPlaceholder] = useState(AgentDemo.randomPrompt);
   const text = prompt.trim();
 
   const handleCreate = () => {
@@ -35,7 +35,7 @@ export const AgentPromptPanel = ({ edge = false, ready = true, error, onCreate }
     // An empty box runs the suggestion it shows.
     onCreate(edge ? location : 'local', text || placeholder);
     setPrompt('');
-    setPlaceholder(randomPrompt());
+    setPlaceholder(AgentDemo.randomPrompt());
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -60,7 +60,7 @@ export const AgentPromptPanel = ({ edge = false, ready = true, error, onCreate }
         <Input.Textarea
           autoResize
           rows={4}
-          maxLength={MAX_PROMPT_LENGTH}
+          maxLength={AgentDemo.MAX_PROMPT_LENGTH}
           placeholder={placeholder}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
@@ -68,7 +68,7 @@ export const AgentPromptPanel = ({ edge = false, ready = true, error, onCreate }
           data-testid='agent-prompt'
         />
         <div className='flex flex-wrap gap-1'>
-          {SAMPLE_PROMPTS.map((sample) => (
+          {AgentDemo.SAMPLE_PROMPTS.map((sample) => (
             <Tag.Tag key={sample} onClick={() => setPrompt(sample)}>
               {sample}
             </Tag.Tag>

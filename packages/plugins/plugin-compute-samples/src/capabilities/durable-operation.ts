@@ -7,7 +7,8 @@ import * as Effect from 'effect/Effect';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 
-import { AgentDemoProcess, MandelbrotProcess } from '../processes/index.ts';
+import { AgentDemoProcess } from '../processes/agent-demo.ts';
+import { MandelbrotProcess } from '../processes/mandelbrot.ts';
 
 //
 // Capability Module

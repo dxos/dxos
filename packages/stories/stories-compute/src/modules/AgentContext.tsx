@@ -2,15 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type AgentDemoInput, AgentDemoProcess, type TranscriptEntry } from '@dxos/plugin-compute-samples';
+import * as AgentDemo from '@dxos/plugin-compute-samples/AgentDemo';
 
 import { type ProcessContextValue, makeProcessContext } from './process-context.tsx';
 
-export type AgentContextValue = ProcessContextValue<AgentDemoInput, AgentDemoInput, TranscriptEntry>;
+export type AgentContextValue = ProcessContextValue<
+  AgentDemo.AgentDemoInput,
+  AgentDemo.AgentDemoInput,
+  AgentDemo.TranscriptEntry
+>;
 
-const { Provider, useProcesses } = makeProcessContext<AgentDemoInput, AgentDemoInput, TranscriptEntry>({
+const { Provider, useProcesses } = makeProcessContext<
+  AgentDemo.AgentDemoInput,
+  AgentDemo.AgentDemoInput,
+  AgentDemo.TranscriptEntry
+>({
   name: 'Agent',
-  definition: AgentDemoProcess,
+  definition: AgentDemo.AgentDemoProcess,
 });
 
 /** Shares the agent processes between the story's modules. */

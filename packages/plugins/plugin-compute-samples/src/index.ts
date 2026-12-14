@@ -2,5 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
+export * as AgentDemo from './AgentDemo.ts';
 export * as ComputeSamplesPlugin from '#meta';
-export * from './processes/index.ts';
+export * as Mandelbrot from './Mandelbrot.ts';

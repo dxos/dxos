@@ -4,13 +4,7 @@
 
 import React, { useState } from 'react';
 
-import {
-  MandelbrotFormValues,
-  type MandelbrotParams,
-  STARTING_POINTS,
-  randomFormValues,
-  startingPointParams,
-} from '@dxos/plugin-compute-samples';
+import * as Mandelbrot from '@dxos/plugin-compute-samples/Mandelbrot';
 import { Form, createSelectField } from '@dxos/react-ui-form';
 import * as Panel from '@dxos/react-ui/Panel';
 
@@ -18,7 +12,7 @@ import { CommandToolbar } from './CommandToolbar.tsx';
 import { type LocationKind } from './types.ts';
 
 const fieldMap = {
-  preset: createSelectField({ options: STARTING_POINTS.map(({ name }) => name), defaultLabel: null }),
+  preset: createSelectField({ options: Mandelbrot.STARTING_POINTS.map(({ name }) => name), defaultLabel: null }),
 };
 
 export type CommandPanelProps = {
@@ -27,21 +21,21 @@ export type CommandPanelProps = {
   /** False until the runtime and space exist. */
   ready?: boolean;
   error?: string;
-  onCreate: (location: LocationKind, params: MandelbrotParams) => void;
+  onCreate: (location: LocationKind, params: Mandelbrot.MandelbrotParams) => void;
 };
 
 export const CommandPanel = ({ edge = false, ready = true, error, onCreate }: CommandPanelProps) => {
   const [location, setLocation] = useState<LocationKind>('local');
-  const [values, setValues] = useState<MandelbrotFormValues>(randomFormValues);
+  const [values, setValues] = useState<Mandelbrot.MandelbrotFormValues>(Mandelbrot.randomFormValues);
 
   // Picking a preset moves the start to it; editing the start by hand keeps the last preset's name.
-  const handleValuesChanged = (next: Partial<MandelbrotFormValues>) =>
+  const handleValuesChanged = (next: Partial<Mandelbrot.MandelbrotFormValues>) =>
     setValues((previous) => {
       const start =
         next.preset !== undefined && next.preset !== previous.preset
-          ? STARTING_POINTS.find(({ name }) => name === next.preset)
+          ? Mandelbrot.STARTING_POINTS.find(({ name }) => name === next.preset)
           : undefined;
-      return { ...previous, ...next, ...(start ? startingPointParams(start) : {}) };
+      return { ...previous, ...next, ...(start ? Mandelbrot.startingPointParams(start) : {}) };
     });
 
   const handleCreate = () => {
@@ -62,7 +56,7 @@ export const CommandPanel = ({ edge = false, ready = true, error, onCreate }: Co
       </Panel.Header>
       <Panel.Body>
         <Form.Root
-          schema={MandelbrotFormValues}
+          schema={Mandelbrot.MandelbrotFormValues}
           values={values}
           fieldMap={fieldMap}
           testId='mandelbrot-params'

@@ -8,7 +8,8 @@ import { activateHeadlessPlugins } from '@dxos/app-toolkit/testing';
 
 import * as ComputeSamplesPlugin from '#meta';
 
-import { AGENT_DEMO_PROCESS_KEY, MANDELBROT_PROCESS_KEY } from './processes/index.ts';
+import { AGENT_DEMO_PROCESS_KEY } from './processes/agent-demo.ts';
+import { MANDELBROT_PROCESS_KEY } from './processes/mandelbrot.ts';
 
 describe('ComputeSamplesPlugin in workerd', () => {
   test('activates alone and contributes exactly the sample processes', async ({ expect }) => {
