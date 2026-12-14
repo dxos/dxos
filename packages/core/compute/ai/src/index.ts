@@ -17,6 +17,7 @@ export * as ToolFormatter from './ToolFormatter.ts';
 export * as OpaqueToolkit from './OpaqueToolkit.ts';
 
 export * from './errors.ts';
+export * from './protocol/index.ts';
 export * from './status-report.ts';
 export * from './tools/index.ts';
 export * from './util/index.ts';
