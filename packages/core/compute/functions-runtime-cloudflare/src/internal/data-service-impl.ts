@@ -124,12 +124,16 @@ export class DataServiceImpl implements DataService.Handlers {
    */
   async refreshWorkingSet(): Promise<void> {
     await Promise.all(
-      [...this.dataSubscriptions.values()].map(async (subscription) => {
+      [...this.dataSubscriptions.entries()].map(async ([subscriptionId, subscription]) => {
         const documentIds = [...subscription.workingSet];
         if (documentIds.length === 0) {
           return;
         }
         const loaded = await this._loadDocuments(subscription.spaceId, documentIds);
+        // A subscription closed during the load has already released its waiters; nothing would resolve a new one.
+        if (this.dataSubscriptions.get(subscriptionId) !== subscription) {
+          return;
+        }
         const updates = documentIds.flatMap((documentId) => {
           const mutation = loaded.get(documentId);
           return mutation ? [{ documentId, mutation }] : [];
