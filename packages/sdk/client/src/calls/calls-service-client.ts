@@ -30,6 +30,27 @@ export type JoinCallResponse = {
   authToken: string;
 };
 
+/** What a device names to start or stop a meeting's listener. */
+export type MeetingListenerRequest = {
+  /** The RealtimeKit meeting of the call; calls-service reads the space from its title. */
+  meetingId: string;
+  /** URI of the Meeting object whose transcript the listener writes; it must be in the call's space. */
+  meeting: string;
+};
+
+export type StartMeetingListenerResponse = {
+  /** The listener process on EDGE: the same one for every device until a stop. */
+  pid: string;
+};
+
+export type StopMeetingListenerResponse = {
+  /** The listener processes told to stop. */
+  stopped: readonly string[];
+};
+
+const StartMeetingListenerResponse = Schema.Struct({ pid: Schema.String });
+const StopMeetingListenerResponse = Schema.Struct({ stopped: Schema.Array(Schema.String) });
+
 const Meeting = Schema.Struct({
   id: Schema.String,
   title: Schema.optional(Schema.String),
@@ -42,6 +63,8 @@ const ActiveSession = Schema.Struct({ id: Schema.String });
 const SessionParticipants = Schema.Struct({
   participants: Schema.Array(Schema.Struct({ left_at: Schema.optional(Schema.NullOr(Schema.String)) })),
 });
+
+const listenerPath = (meetingId: string) => `/meetings/${encodeURIComponent(meetingId)}/listener`;
 
 /** Participants fetched per page when looking one up. */
 const PARTICIPANTS_PAGE_SIZE = 100;
@@ -89,6 +112,28 @@ export class CallsServiceClient {
   async findCallRoomMeeting(ctx: Context, roomId: string): Promise<string | undefined> {
     const [oldest] = await this.#listMeetings(ctx, roomId);
     return oldest?.id;
+  }
+
+  /**
+   * Starts the meeting's listener: calls-service spawns the Meeting object's participant process on EDGE, or reuses the
+   * one running, and tells it to listen to the call. Every device that asks reaches the same process. Refused (403)
+   * unless this identity is a member of the call's space and the Meeting object is in it.
+   */
+  async startMeetingListener(
+    ctx: Context,
+    { meetingId, meeting }: MeetingListenerRequest,
+  ): Promise<StartMeetingListenerResponse> {
+    return this.#call(ctx, StartMeetingListenerResponse, 'POST', listenerPath(meetingId), { meeting });
+  }
+
+  /** Stops the meeting's listener, whichever device started it, so its agent leaves the call. */
+  async stopMeetingListener(
+    ctx: Context,
+    { meetingId, meeting }: MeetingListenerRequest,
+  ): Promise<StopMeetingListenerResponse> {
+    // In the query: a DELETE's body is not reliably forwarded.
+    const query = new URLSearchParams({ meeting });
+    return this.#call(ctx, StopMeetingListenerResponse, 'DELETE', `${listenerPath(meetingId)}?${query}`);
   }
 
   /**
@@ -190,7 +235,7 @@ export class CallsServiceClient {
   async #call<S extends Schema.ConstraintDecoder<unknown>>(
     ctx: Context,
     schema: S,
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
   ): Promise<S['Type']> {
