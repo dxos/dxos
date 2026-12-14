@@ -3,7 +3,8 @@
 //
 
 /**
- * Create a sheet, enter a small budget, total it with SUM, and change a value to watch the totals recompute.
+ * Create a sheet, enter a small budget, total it with SUM, chart the costs, and change a value to watch the totals and
+ * the chart follow.
  *
  * @mdl packages/plugins/plugin-sheet/PLUGIN.mdl test QA-2
  * @app composer-app bundled dev build, served by `vite preview` on :4173
@@ -41,8 +42,36 @@ const EDITED_TOTAL = '380';
 /** A sheet cell, by zero-based column and row. */
 const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex="${col}"][aria-rowindex="${row}"]`;
 
-/** Types as a person would, a character at a time. */
-const typeSlowly = (page, text, delay = 60) => page.keyboard.type(text, { delay });
+/** The cell editor, open while a cell is being edited. */
+const EDITOR = '[data-testid="grid.cell-editor"]';
+
+/** The Charts companion's plot. */
+const PLOT = '[data-testid="deck.companion"] [role="img"]';
+
+/**
+ * Edits the selected cell: Enter opens its editor first, since a key typed while the editor mounts can be lost; the
+ * cell's old value is selected so the typing replaces it, and `commit` (Tab or Enter) saves it and moves on.
+ */
+const editCell = async (page, value, commit, delay = 60) => {
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((editor) => document.activeElement?.closest(editor), EDITOR, { timeout: 5_000 });
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type(value, { delay });
+  await page.waitForTimeout(400);
+  await page.keyboard.press(commit);
+  await page.locator(EDITOR).waitFor({ state: 'detached', timeout: 5_000 });
+  await page.waitForTimeout(200);
+};
+
+/** Waits until the Charts companion draws a bar chart. */
+const waitForBars = (page) =>
+  page.waitForFunction(
+    (selector) => (document.querySelector(selector)?.querySelectorAll('svg rect').length ?? 0) > 0,
+    PLOT,
+    {
+      timeout: 10_000,
+    },
+  );
 
 /** Waits until the cell shows `text`. */
 const waitForCell = (page, col, row, text) =>
@@ -56,11 +85,7 @@ const waitForCell = (page, col, row, text) =>
 const enterRow = async (demo, page, row, values) => {
   await demo.click({ selector: `${CELL(0, row)} >> nth=0`, hud: false });
   for (const [col, value] of values.entries()) {
-    await typeSlowly(page, value);
-    // The grid ignores a commit that follows the typing too closely.
-    await page.waitForTimeout(500);
-    await page.keyboard.press(col < values.length - 1 ? 'Tab' : 'Enter');
-    await page.waitForTimeout(200);
+    await editCell(page, value, col < values.length - 1 ? 'Tab' : 'Enter');
   }
 };
 
@@ -124,14 +149,40 @@ export const steps = [
     },
   },
   {
+    name: 'Chart the costs',
+    narration: 'Select the costs and add a chart of them from the Charts companion.',
+    run: async ({ demo, page }) => {
+      await demo.click({ selector: `${CELL(0, 0)} >> nth=0`, label: 'Item' });
+      // Shift extends the selection from Item to the last cost.
+      await page.keyboard.down('Shift');
+      await demo.click({ selector: `${CELL(BUDGET[0].length - 1, BUDGET.length - 1)} >> nth=0`, label: 'Support Q2' });
+      await page.keyboard.up('Shift');
+      await page.waitForTimeout(BEAT / 2);
+      const tab = '[data-testid="deck.companion.tab.charts"]';
+      if (
+        !(await page
+          .locator(tab)
+          .isVisible()
+          .catch(() => false))
+      ) {
+        await demo.click({ selector: 'role=button[name="Open companion"] >> nth=0', label: 'Open companion' });
+      }
+      await demo.click({ selector: tab, label: 'Charts' });
+      await demo.click({
+        selector: '[data-testid="deck.companion"] role=button[name="Add chart"]',
+        label: 'Add chart',
+      });
+      await waitForBars(page);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
     name: 'Change a cost and watch the total update',
-    narration: 'Change any value and every formula that depends on it updates instantly.',
+    narration: 'Change any value and every formula and chart that depends on it updates instantly.',
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${CELL(EDIT.col, EDIT.row)} >> nth=0`, label: 'Hosting Q1' });
       await page.waitForTimeout(BEAT / 2);
-      await typeSlowly(page, EDIT.value, 120);
-      await page.waitForTimeout(500);
-      await page.keyboard.press('Enter');
+      await editCell(page, EDIT.value, 'Enter', 120);
       await waitForCell(page, EDIT.col, TOTALS_ROW, EDITED_TOTAL);
       await page.waitForTimeout(BEAT * 2);
     },

@@ -466,7 +466,7 @@ test QA-1: Create a sheet, set values, evaluate a formula, read back
 
 ```mdl
 test QA-2: Build a budget and watch its totals recompute
-  desc: The demo path — create a sheet, type a small table, total it with SUM, and change a value.
+  desc: The demo path — create a sheet, type a small table, total it with SUM, chart it, and change a value.
   actors: human
   covers: [F-1.1, F-2.1, F-2.3, T-1, T-2]
   status: passing            # 2026-10-09, recorded by autocue/budget.mjs
@@ -485,9 +485,12 @@ test QA-2: Build a budget and watch its totals recompute
     - name: Total each quarter with SUM
       do: In A6 type "Total", then "=SUM(B2:B5)" in B6 and "=SUM(C2:C5)" in C6.
       expect: B6 shows 300 and C6 shows 355
+    - name: Chart the costs
+      do: Select A1:C5, open the Charts companion and click "Add chart".
+      expect: a bar chart of the four costs for Q1 and Q2 is drawn in the companion
     - name: Change a cost and watch the total update
       do: Click B2, type "200" and press Enter.
-      expect: B6 updates to 380 without any other action
+      expect: B6 updates to 380 and the chart's Hosting bar grows, without any other action
 ```
 
 ```mdl
@@ -726,6 +729,12 @@ decision D-14: When the host contributes `ReadOnly`, every cell is read-only, th
   supersedes: D-12
   affects: [F-9.1]
   why: The sheet and chart containers read the capability when they render, so the behaviour [D-12] chose stays the same with no plugin option.
+
+decision D-19: The budget demo (QA-2) charts its costs from the Charts companion before it changes one, so the change shows the total and the chart following it. Its typing opens each cell's editor with Enter first.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [QA-2]
+  why: The site shows the budget as the first Sheets demo, and no demo on it showed charts. A key typed while a cell's editor mounts can be lost.
 ```
 
 ## Appendix: Extension Definitions
