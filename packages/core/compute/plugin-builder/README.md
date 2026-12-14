@@ -47,6 +47,13 @@ nightly Deploy Apps run publishes every plugin that inherits it to preview with
 `DX_PLUGIN_BUILD=main.<sha> moon exec --on-failure continue :publish-edge-release`, so each snapshot of `main` gets a
 version of its own and becomes `latest`, where the bare release version would be `stale` after its first upload.
 
+Production gets them only when someone dispatches Deploy Apps from `main` with `app: edge-plugins`, which publishes the
+plugins and deploys no app. It reads the production EDGE admin key from the `EDGE_PRODUCTION_ADMIN_KEY` secret:
+
+```bash
+gh workflow run deploy-apps.yml --ref main -f environment=production -f app=edge-plugins
+```
+
 ## Checking a plugin bundle
 
 `check-bundle` checks a built plugin bundle, laid out as the EDGE plugins spec describes (plugin files at the root,
