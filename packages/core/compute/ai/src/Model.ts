@@ -192,6 +192,39 @@ export const gemini31ProPreview: Model = make('com.google.model.gemini-3-1-pro-p
   pricing: { input: 2, output: 12, cacheRead: 0.2 },
 });
 
+// Open-weight models on Cloudflare Workers AI, which EDGE reaches through AI Gateway's OpenAI-compatible endpoint;
+// `@cf/` names the Workers AI back end. Prices are Workers AI's per-token list prices.
+
+export const gptOss120b: Model = make('com.openai.model.gpt-oss-120b.default', {
+  provider: Provider.edge.id,
+  backend: '@cf/openai/gpt-oss-120b',
+  label: 'gpt-oss 120B (Workers AI)',
+  characteristics: { contextWindow: 128_000, maxTokens: 16_384, thinking: true, tools: true },
+  pricing: { input: 0.35, output: 0.75 },
+});
+
+export const llama4Scout: Model = make('com.meta.model.llama-4-scout.instruct', {
+  provider: Provider.edge.id,
+  backend: '@cf/meta/llama-4-scout-17b-16e-instruct',
+  label: 'Llama 4 Scout (Workers AI)',
+  characteristics: { contextWindow: 131_000, maxTokens: 8_192, image: true, tools: true },
+  pricing: { input: 0.27, output: 0.85 },
+});
+
+export const mistralSmall31: Model = make('ai.mistral.model.mistral-small-3-1.instruct', {
+  provider: Provider.edge.id,
+  backend: '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  label: 'Mistral Small 3.1 (Workers AI)',
+  characteristics: { contextWindow: 128_000, maxTokens: 8_192, image: true, tools: true },
+  pricing: { input: 0.351, output: 0.555 },
+});
+
+/**
+ * Models EDGE serves only through the AI protocol (`@dxos/ai/protocol`), kept out of {@link all} so pickers do not
+ * offer them to callers that still resolve EDGE models with a provider SDK; they join it when callers switch.
+ */
+export const protocolOnly: readonly Model[] = [gptOss120b, llama4Scout, mistralSmall31];
+
 //
 // Decision models, which answer typed questions rather than generating text, as served by each
 // provider. All speak TypeSafe's System One wire. Distinct ids so `AiService.decisionModel(id)` picks
@@ -304,6 +337,9 @@ export const developer = (id: DXN.DXN): string => DXN.getName(id).split('.').sli
 
 /** Models served by a given provider. */
 export const forProvider = (provider: DXN.DXN): Model[] => all.filter((model) => model.provider === provider);
+
+/** Every model EDGE serves over the AI protocol: its catalog entries and {@link protocolOnly}. */
+export const servedOverProtocol = (): Model[] => [...forProvider(Provider.edge.id), ...protocolOnly];
 
 /** Look up a catalog model by provider and id; `undefined` when the id is not curated for the provider. */
 export const get = (provider: DXN.DXN, id: DXN.DXN): Model | undefined =>

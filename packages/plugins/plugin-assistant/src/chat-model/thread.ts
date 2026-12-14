@@ -10,6 +10,7 @@ import { Annotation, Feed, Obj } from '@dxos/echo';
 import { DeliveryAnnotation, type DeliveryStatus, type ThreadLane } from '@dxos/react-ui-assistant/types';
 import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
+import { recordSources, recordStarts } from './block-info.ts';
 import { type OutboxEntry } from './outbox.ts';
 
 /**
@@ -152,7 +153,11 @@ export const projectThread = ({
             ? 'failed'
             : 'sent';
 
-    const row = deliveryRow(entry.id, turn ?? queueEntry ?? entry, entry.created, status, sender);
+    const copy = turn ?? queueEntry;
+    const row = deliveryRow(entry.id, copy ?? entry, entry.created, status, sender);
+    if (copy) {
+      recordSources(row, [copy]);
+    }
     delivery.set(entry.id, { status, outboxId: entry.id, entryId: queueEntry?.id, turnId: turn?.id });
     if (turn) {
       turns.set(turn.id, row);
@@ -165,7 +170,9 @@ export const projectThread = ({
   // Waiting entries this chat did not send (another device, or a reload) — they predate the outbox.
   for (const entry of entries) {
     if (!claimed.has(entry.id) && !Legacy.isConsumed(entry) && !Legacy.isInFlight(entry)) {
-      tail.push(deliveryRow(entry.id, entry, entry.created, 'delivered', undefined));
+      const row = deliveryRow(entry.id, entry, entry.created, 'delivered', undefined);
+      recordSources(row, [entry]);
+      tail.push(row);
       delivery.set(entry.id, { status: 'delivered', entryId: entry.id });
     }
   }
@@ -186,8 +193,11 @@ const projectHistory = (
   rewindFrom: string | undefined,
   recordedLanes?: ReadonlyMap<string, string>,
 ): Message.Message[] => {
-  const collapse = (history: readonly Message.Message[]) =>
-    collapseToolRuns(history, withUnrecordedLanes(history, unrecorded, recordedLanes));
+  const collapse = (history: readonly Message.Message[]) => {
+    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes);
+    recordStarts(history, lanes);
+    return collapseToolRuns(history, lanes);
+  };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
     if (index === 0) {
@@ -197,13 +207,30 @@ const projectHistory = (
     // Once a recorded message continues from the rewind head the fork is lineage, whether or not the
     // pointer has been cleared yet.
     if (index > 0 && !sorted.slice(index + 1).some((message) => Feed.getParent(message) === sorted[index - 1].id)) {
-      return collapse([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded]);
+      return collapse(interleave(Feed.history(sorted, { head: sorted[index - 1].id }).items, unrecorded));
     }
     // Not present — a stale pointer (e.g. the message never replicated) — or already continued; fall
     // through to the feed's own lineage rather than blanking the thread.
   }
 
-  return collapse([...Feed.history(sorted).items, ...unrecorded]);
+  return collapse(interleave(Feed.history(sorted).items, unrecorded));
+};
+
+/**
+ * `history` with each message the feed has not recorded before the first agent message written after it. An interrupted
+ * request leaves blocks the feed never records, which at the end would sit below every later turn. Prompts are passed
+ * over: they carry the time they were typed, on another clock, not the time the agent took them up.
+ */
+const interleave = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+): readonly Message.Message[] => {
+  const merged = [...history];
+  for (const message of unrecorded) {
+    const index = merged.findIndex((other) => other.sender.role !== 'user' && other.created > message.created);
+    merged.splice(index === -1 ? merged.length : index, 0, message);
+  }
+  return merged;
 };
 
 /**
@@ -314,6 +341,7 @@ const foldRun = (run: readonly Message.Message[]): Message.Message => {
 
   const folded = { ...first, blocks: run.flatMap((entry) => entry.blocks) } as Message.Message;
   foldedRuns.set(first, { run, folded });
+  recordSources(folded, run);
   return folded;
 };
 

@@ -19,11 +19,11 @@ import { Unit } from '@dxos/util';
 
 import { translationKey } from '../../translations.ts';
 import {
+  type ProcessOrigin,
   type ProcessRun,
   type RunSummary,
-  type TracedProcessInfo,
+  getProcessOrigin,
   getTracedProcessInfo,
-  isRemoteRuntime,
   summarizeRun,
 } from './traced-processes.ts';
 
@@ -201,12 +201,13 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
   }
   const process = node.item?.process;
   const traced = process && getTracedProcessInfo(process);
+  const origin = process && getProcessOrigin(process);
   return (
     <Tree.Item node={node}>
       <Tree.ItemIndicator />
       <Tree.ItemIcon>{process && <StatusIcon state={process.state} lost={traced?.lost ?? false} />}</Tree.ItemIcon>
       <Tree.ItemText />
-      <span>{traced && <OriginMarker traced={traced} />}</span>
+      <span>{origin && <OriginMarker origin={origin} />}</span>
       <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
         {process && (
           <ProcessDuration
@@ -239,7 +240,7 @@ const ProcessRow = ({ node, onProcessTerminate }: ProcessRowProps) => {
 
 /** A run of several invocations: its state and time span across them, with the invocations folded beneath. */
 const RunRow = ({ node, run }: { node: TreeNode<ProcessNode>; run: RunNode }) => {
-  const traced = getTracedProcessInfo(run.first);
+  const origin = getProcessOrigin(run.first);
   return (
     <Tree.Item node={node}>
       <Tree.ItemIndicator />
@@ -247,7 +248,7 @@ const RunRow = ({ node, run }: { node: TreeNode<ProcessNode>; run: RunNode }) =>
         <StatusIcon state={run.state} lost={false} />
       </Tree.ItemIcon>
       <Tree.ItemText />
-      <span>{traced && <OriginMarker traced={traced} />}</span>
+      <span>{origin && <OriginMarker origin={origin} />}</span>
       <span className='text-end ps-1 text-xs text-fg-muted tabular-nums whitespace-nowrap'>
         <ProcessDuration
           state={run.state}
@@ -281,13 +282,19 @@ const ProcessDuration = ({ state, startedAt, wallTime, lost }: ProcessDurationPr
   return null;
 };
 
-/** Marks a process this client knows only from the trace: an EDGE runtime's, or one with no live handle here. */
-const OriginMarker = ({ traced }: { traced: TracedProcessInfo }) => {
+/** Marks a process that does not run in this client: one on EDGE, or one known only from the trace. */
+const OriginMarker = ({ origin }: { origin: ProcessOrigin }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const remote = isRemoteRuntime(traced);
+  const remote = origin.kind === 'remote';
   return (
     <Tooltip.Trigger
-      content={remote ? t('process-remote.label', { runtime: traced.runtimeName }) : t('process-traced.label')}
+      content={
+        origin.kind === 'traced'
+          ? t('process-traced.label')
+          : origin.runtimeName !== undefined
+            ? t('process-remote.label', { runtime: origin.runtimeName })
+            : t('process-edge.label')
+      }
     >
       <Icon.Icon
         size='sm'

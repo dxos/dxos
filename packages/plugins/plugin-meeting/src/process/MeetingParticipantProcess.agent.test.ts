@@ -27,8 +27,9 @@ import {
 } from '@dxos/compute-runtime';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
+import * as Instructions from '@dxos/compute/Instructions';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import type * as Process from '@dxos/compute/Process';
+import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
@@ -44,6 +45,7 @@ import { Meeting } from '#types';
 import * as Addressing from './Addressing.ts';
 import * as MeetingParticipantProcess from './MeetingParticipantProcess.ts';
 import * as MeetingSession from './MeetingSession.ts';
+import * as ParticipantControl from './ParticipantControl.ts';
 
 const RTK_MEETING = CallsService.MeetingId.make('rtk-meeting');
 const ALICE = IdentityDid.random();
@@ -108,6 +110,8 @@ const fakeAgent = (handoffs: Handoff[], next: { current: Deferred.Deferred<void>
 };
 
 const TYPES = [
+  Agent.Agent,
+  Instructions.Instructions,
   Meeting.Meeting,
   Transcript.Transcript,
   Feed.Feed,
@@ -155,6 +159,20 @@ const createMeeting = Effect.gen(function* () {
   );
   yield* Database.flush();
   return { meeting, feed };
+});
+
+/** An `Agent` in the meeting's space, as plugin-agent makes one: named, with its instructions. */
+const createAgent = Effect.fnUntraced(function* (name: string, enabled?: boolean) {
+  const instructions = yield* Database.add(Instructions.make({ text: `You are ${name}.` }));
+  const agent = yield* Database.add(
+    Obj.make(Agent.Agent, {
+      name,
+      instructions: Ref.make(instructions),
+      ...(enabled !== undefined ? { enabled } : {}),
+    }),
+  );
+  yield* Database.flush();
+  return agent;
 });
 
 const spawn = Effect.fnUntraced(function* (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) {
@@ -269,6 +287,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         const [{ session, prompt, options }] = handoffs;
         expect(Obj.getKeys(session, MeetingSession.SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
         expect(Obj.getParent(session)?.id).toBe(meeting.id);
+        expect(Agent.sessionLocation(session)).toBe('edge');
         const texts = textOf(prompt);
         expect(texts[0]).toMatch(/^\[meeting Standup; you are Kai; meeting echo:.*; call rtk-meeting; line \w+; from/);
         expect(texts.slice(1)).toEqual([`Recent lines in Standup:\n[${BOB}]: Morning all.`, 'Kai, what time is it?']);
@@ -318,6 +337,43 @@ describe('MeetingParticipantProcess and the agent', () => {
         expect(handoffs).toHaveLength(1);
       }).pipe(Effect.provide(makeLayer(calls, fakeAgent(handoffs, next))));
     }),
+  );
+
+  it.live('marks the session to run where the participant process runs', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const handoffs: Handoff[] = [];
+      const next = { current: yield* Deferred.make<void>() };
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        yield* ParticipantControl.start(yield* Process.ManagerService, {
+          roomId: 'local-room',
+          meeting,
+          meetingId: RTK_MEETING,
+          location: 'local',
+        });
+        yield* Queue.offerAll(events, [line(ALICE, 'Kai, are you local?', 0), line(BOB, 'Hm.', 1)]);
+        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        expect(handoffs[0].session.remote).toBe(false);
+        yield* ParticipantControl.stop(yield* Process.ManagerService, { roomId: 'local-room', meeting });
+      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+    }),
+  );
+
+  it.live('fills in an unset remote flag on an existing session and keeps one a reader set', () =>
+    Effect.gen(function* () {
+      const { meeting } = yield* createMeeting;
+      const session = yield* MeetingSession.ensureSession(meeting);
+      expect(session.remote).toBe(true);
+      Obj.update(session, (session) => {
+        session.remote = undefined;
+      });
+      expect((yield* MeetingSession.ensureSession(meeting)).remote).toBe(true);
+      Obj.update(session, (session) => {
+        session.remote = false;
+      });
+      expect((yield* MeetingSession.ensureSession(meeting)).remote).toBe(false);
+    }).pipe(Effect.provide(TestDatabaseLayer({ types: TYPES }))),
   );
 
   it.live("reuses the meeting's one session across turns", () =>
@@ -378,4 +434,96 @@ describe('MeetingParticipantProcess and the agent', () => {
       }).pipe(Effect.provide(makeLayer(fakeCalls(events))));
     }),
   );
+  describe('routing a turn addressed to Kai', () => {
+    /** Runs one addressed turn through the process and answers the hand-off the fake service recorded. */
+    const handOne = (agentNames: readonly string[], disabled: readonly string[] = []) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+        const handoffs: Handoff[] = [];
+        const next = { current: yield* Deferred.make<void>() };
+        return yield* Effect.gen(function* () {
+          const { meeting } = yield* createMeeting;
+          const agents: Agent.Agent[] = [];
+          for (const name of agentNames) {
+            agents.push(yield* createAgent(name, disabled.includes(name) ? false : undefined));
+          }
+          const expected = (yield* Database.query(Filter.type(Agent.Agent)).run).find(
+            (agent) => agent.enabled !== false,
+          );
+          const handle = yield* spawn(meeting);
+          yield* Queue.offerAll(events, [line(ALICE, 'Kai, what is next?', 0), line(BOB, 'Hm.', 1)]);
+          yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+          yield* Queue.end(events);
+          expect(succeeded(yield* untilEnded(handle))).toBe(true);
+          expect(handoffs).toHaveLength(1);
+          const [{ session, prompt, options }] = handoffs;
+          // The prompt, sender and annotations are the same whichever way the turn goes.
+          expect(textOf(prompt).at(-1)).toBe('Kai, what is next?');
+          expect(options?.sender).toEqual({ identityDid: ALICE });
+          expect(
+            Option.getOrUndefined(
+              Annotation.getDictionary(options?.annotations ?? {}, Addressing.PromptSourceAnnotation),
+            ),
+          ).toMatchObject({ meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE });
+          expect(Obj.getKeys(session, MeetingSession.SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
+          // Read while the database is open: the parent is resolved through it.
+          const parent = Obj.getParent(session)?.id;
+          const instructions = session.instructions ? (yield* Database.load(session.instructions)).id : undefined;
+          const agentInstructions = agents[0] ? (yield* Database.load(agents[0].instructions)).id : undefined;
+          return {
+            meeting,
+            agents,
+            expected,
+            parent,
+            instructions,
+            agentInstructions,
+            isAgentSession: Agent.isAgentSession(session),
+          };
+        }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+      });
+
+    it.live("with no agent in the space, the turn goes to the meeting's own session", () =>
+      Effect.gen(function* () {
+        const { meeting, parent, isAgentSession } = yield* handOne([]);
+        expect(parent).toBe(meeting.id);
+        expect(isAgentSession).toBe(false);
+      }),
+    );
+
+    it.live('with one agent, the turn goes to the session that agent keeps for the meeting, through its router', () =>
+      Effect.gen(function* () {
+        const { agents, parent, instructions, agentInstructions, isAgentSession } = yield* handOne(['Ada']);
+        // Parented to the agent, so `Agent.Service` routes its turns through the agent's router.
+        expect(parent).toBe(agents[0].id);
+        expect(isAgentSession).toBe(true);
+        // Steered by the agent's instructions, as the agent's Discord thread sessions are.
+        expect(instructions).toBeDefined();
+        expect(instructions).toBe(agentInstructions);
+      }),
+    );
+
+    it.live('with several agents, the turn goes to the first in the query order', () =>
+      Effect.gen(function* () {
+        const { expected, parent } = yield* handOne(['Ada', 'Grace', 'Linus']);
+        expect(expected).toBeDefined();
+        expect(parent).toBe(expected?.id);
+      }),
+    );
+
+    it.live('a disabled agent is skipped: the turn goes to the first enabled one', () =>
+      Effect.gen(function* () {
+        const { agents, expected, parent } = yield* handOne(['Ada', 'Grace', 'Linus'], ['Ada', 'Linus']);
+        expect(expected?.name).toBe('Grace');
+        expect(parent).toBe(agents[1].id);
+      }),
+    );
+
+    it.live("with every agent disabled, the turn goes to the meeting's own session", () =>
+      Effect.gen(function* () {
+        const { meeting, parent, isAgentSession } = yield* handOne(['Ada'], ['Ada']);
+        expect(parent).toBe(meeting.id);
+        expect(isAgentSession).toBe(false);
+      }),
+    );
+  });
 });

@@ -25,7 +25,7 @@ export type Options<R> = {
 };
 
 /**
- * Serves every catalog model of the EDGE provider over the AI protocol, whoever develops it: EDGE maps each
+ * Serves every model EDGE serves over the AI protocol (`Model.servedOverProtocol`), whoever develops it: EDGE maps each
  * request onto the upstream that serves the model, so this resolver needs no provider SDK.
  */
 export const make = <R = never>(
@@ -39,7 +39,7 @@ export const make = <R = never>(
         if (resolveOptions?.provider !== undefined && resolveOptions.provider !== Provider.edge.id) {
           return Layer.unwrap(Effect.fail(new AiModelNotAvailableError(model)));
         }
-        const info = Model.get(Provider.edge.id, model);
+        const info = Model.servedOverProtocol().find((entry) => entry.id === model);
         if (!info) {
           return Layer.unwrap(Effect.fail(new AiModelNotAvailableError(model)));
         }

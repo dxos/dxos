@@ -37,6 +37,16 @@ describe('Model catalog', () => {
     expect(anthropic.length + deepseek.length + google.length).toBe(edgeModels.length);
   });
 
+  test('protocol-only models are EDGE models on Workers AI, kept out of the catalog pickers list', () => {
+    for (const model of Model.protocolOnly) {
+      expect(model.provider).toBe(Provider.edge.id);
+      expect(model.backend.startsWith('@cf/')).toBe(true);
+      expect(Model.all).not.toContain(model);
+      expect(Model.all.some((entry) => entry.id === model.id)).toBe(false);
+    }
+    expect(Model.servedOverProtocol()).toEqual([...Model.forProvider(Provider.edge.id), ...Model.protocolOnly]);
+  });
+
   test('google edge entries name the Vertex publisher', () => {
     // EDGE's Vertex route rejects any `model` without the `google/` publisher prefix.
     const backends = Model.forProvider(Provider.edge.id)

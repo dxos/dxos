@@ -1,0 +1,361 @@
+---
+id: org.dxos.agent-code-mode
+name: AgentCodeMode
+version: 0.1.0
+---
+
+Code mode runs an agent's turn with one tool, `eval`. The model writes a program against the workspace, the program
+runs in a sandbox, and only what it prints, or the value it returns when it prints nothing, comes back.
+
+A **dialect** says what the model writes: the names in scope, the prose that describes them, and how the code is
+wrapped. A **sandbox** says where the code runs. The **turn producer** joins them: it states the dialect to the model
+and hands each `eval` call to the sandbox. A host that runs a program outside a turn (`dx eval`, MCP's `runScript`)
+uses the same runner.
+
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.assistant: Turns code mode on (F-5.4) and spawns the agent process whose turns the producer runs.
+```
+
+The EDGE deployment of the isolate, and what else EDGE binds into one, is `org.dxos.edge.worker-loader-bindings` in the
+`dxos/edge` repository. That spec refers to this one for the channel's calls.
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Sandboxes
+
+| Sandbox                | Code runs in                                            | Dialects      | Bound on the code                                                   |
+| ---------------------- | ------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
+| `Sandbox.inProcess`    | the host's own thread                                   | both          | none: a timeout abandons the code, which runs on                    |
+| `WorkerSandbox`        | a Node worker thread, on its own ECHO client            | both          | a timeout kills the thread; the code has the host's rights          |
+| `WorkerSandboxBrowser` | a Web Worker, on its own ECHO client                    | both          | a timeout kills the worker; the code has the page's rights          |
+| `WorkerSandboxWorkerd` | a Worker Loader isolate, on its own ECHO client         | both          | a security boundary: no network, no bindings, one space             |
+| `WorkerdSandbox`       | a Worker Loader isolate that holds no database          | plain only    | a security boundary: no network; each binding is a call to the host |
+
+`WorkerSandboxBrowser` and `WorkerSandboxWorkerd` are spawners of `WorkerSandbox`: the runtime inside and the channel
+are the same, and only how the worker starts differs. `inProcess` is the default.
+
+| Host                          | Sandbox                | Dialect |
+| ----------------------------- | ---------------------- | ------- |
+| Composer's agent              | `WorkerSandboxBrowser` | Effect  |
+| `dx eval`                     | `WorkerSandbox`        | either  |
+| `dx mcp serve --code-mode`    | `WorkerSandbox`        | Effect  |
+| EDGE's agent and MCP scripts  | `WorkerSandboxWorkerd` | Effect  |
+
+```mdl
+type SandboxInit
+  fields:
+    code:       string                 # the model's code, as the dialect wrapped it
+    dialect:    string
+    names:      string[]               # the names the dialect binds; workerd compiles the code over them
+    handover:   heads | flush          # how each side's writes reach the other
+    workingSet: boolean                # the worker's database opens over the host's working set
+    feeds:      boolean                # the host serves the feed service
+    space:      { spaceId: string, spaceKey: string, rootUrl: string }
+    types:      SandboxType[]          # the host's registered types, as JSON schema
+    skills?:    string[]               # keys of the skills enabled when the evaluation begins
+    operations: SandboxOperation[]     # what the model was told it can call; no handlers
+```
+
+`SandboxInit` holds what is known before the code runs. What only some programs need is asked for over the channel.
+
+## The sandbox channel
+
+One port joins a `WorkerSandbox` worker to its host (`SandboxRpcs`). It carries the client services a worker's ECHO
+client speaks to any host (`ClientServicesRpcs`: data, query and feeds), and the calls below. Every call goes from the
+worker to the host, and the space is always the evaluation's own. A failure the code must read is a value (`Error` with
+a message), not a failure of the call.
+
+```mdl
+service SandboxChannel
+  desc: What a worker needs from its host beyond ECHO. Declared as `SandboxHostRpcs`, served by `WorkerSandbox`.
+  ops:
+    Sandbox.print(values: string[]) → void                                   # printed forms; a live object cannot cross
+    Sandbox.attach(attachment: Attachment) → void                            # a file or image the code printed
+    Sandbox.invokeOperation(key: string, input: unknown) → Ok | Error        # the plain dialect's `ops`, and MCP tools
+    Sandbox.invokeDefinition(key: string, input: unknown, heads: DocumentHeads) → Ok | Error   # `Operation.invoke`
+    Sandbox.lookupOperation(key: string) → OperationName | null              # an operation of a skill the code enabled
+    Sandbox.enabledSkills() → string[]                                       # the conversation's enabled skills now
+    Sandbox.resolveType(uri: string) → SandboxType | null                    # a type the worker's registry does not hold
+    Registry.list() → Ok(RegistryListing) | Error                            # what `search` and `read` run against
+    Sandbox.services() → ServiceInfo[]                                       # ServiceBroker's listing
+    Sandbox.search(request: ServiceSearch) → SearchResult                    # ServiceBroker's search, not the built-in `search`
+    Sandbox.serviceCall(key: string, method: string, payload: Json) → Ok | Error
+    Sandbox.workingSetGet() → WorkingSetRows
+    Sandbox.workingSetPut(report: WorkingSetReport) → void
+    Sandbox.complete(value?: string, failure?: string, heads: DocumentHeads) → void
+  note: |
+    A worker in an isolate runs untrusted code, so the host decodes what it reports (`WorkingSetReport`, `Attachment`)
+    and `WorkerSandboxWorkerd` limits the client services to the evaluation's space.
+```
+
+```mdl
+type RegistryListing
+  fields:
+    entities: object[]             # skills, the documents they link and operation records, as `Obj.toJSON`
+    types:    TypeDescription[]    # registered types, and those the host publishes without registering
+    plugins:  { listed: DisabledPlugin[], failure?: string }   # plugins not enabled, and why they are unknown
+```
+
+`WorkerdSandbox` has its own channel: one function, `HostCall(binding, args)`, through which the isolate calls every name
+of the plain dialect.
+
+## Built-ins
+
+The names in scope of the model's code. "Sandbox" means the thread or isolate the code runs in, against that sandbox's
+own database; "host" means a channel call. In `inProcess` the two are one place.
+
+### Effect dialect
+
+| Name                                                        | Runs in | Depends on                                                                |
+| ----------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
+| `Effect`, `Context`                                         | sandbox | nothing                                                                   |
+| `Filter`, `Query`, `Order`, `Obj`, `Relation`, `Ref`, `Type`, `DXN` | sandbox | nothing; a live object they are given holds its database           |
+| `Database`, `Feed`                                          | sandbox | the sandbox's ECHO client, over the client services                       |
+| `Database.resolve`                                          | sandbox | the bound operations, the database, then `Sandbox.resolveType` and `Sandbox.lookupOperation` for what they miss |
+| `Operation.invoke`                                          | host    | `Sandbox.invokeDefinition`; the handler and the conversation are there    |
+| `Tools[name]`                                               | host    | `Sandbox.invokeOperation`; tools with no operation, such as an MCP server's |
+| `ServiceBroker`                                             | host    | `Sandbox.services`, `Sandbox.search`, `Sandbox.serviceCall`               |
+| `search`, `read`                                            | sandbox | the sandbox's database, `Registry.list` once, and `Sandbox.enabledSkills` after an operation ran |
+| `print`                                                     | sandbox | the sandbox's database for a card's hints, then `Sandbox.print` and `Sandbox.attach` |
+| `console`                                                   | sandbox | `Sandbox.print`                                                           |
+
+`runEffect` is also bound, for the code the dialect's `wrap` adds; the model is not told of it.
+
+### Plain dialect
+
+| Name                                                        | Runs in | Depends on                                      |
+| ----------------------------------------------------------- | ------- | ----------------------------------------------- |
+| `query`, `make`, `add`, `update`, `remove`, `ref`, `flush`  | sandbox | the sandbox's database                          |
+| `describe`, `relations`, `children`, `referrers`            | sandbox | the sandbox's database                          |
+| `ops[name]`                                                 | host    | `Sandbox.invokeOperation`                       |
+| `print`, `console`                                          | sandbox | `Sandbox.print` and `Sandbox.attach`            |
+
+In `WorkerdSandbox` each of these is a `HostCall`. The plain dialect has no `search` or `read`: its prompt states the
+enabled skills in full, and the Skill Manager's lookups find the rest.
+
+## Features
+
+```mdl
+feat F-1: One tool
+  req F-1.1:
+    when: a code-mode turn calls the model
+    then: the request carries one tool, `eval`, which takes a `title` and `code`
+  req F-1.2:
+    when: a program ends
+    then: the model gets what it printed, or the value it returned when it printed nothing, cut at `maxOutput`
+          characters (8,000 unless set) with a line that says so
+  req F-1.3:
+    when: a program throws
+    then: the call fails with what was printed before the throw, and the error as the last line
+  req F-1.4:
+    when: a program prints a file or an image
+    then: the model gets the file itself after the text
+```
+
+```mdl
+feat F-2: The turn producer
+  req F-2.1:
+    when: an agent process is given `makeCodeModeTurnProducer`
+    then: it replaces only how a turn runs; the process's queue, alarms and hydration are unchanged
+  req F-2.2:
+    when: the producer is about to call the model
+    then: it reads the conversation's skills again, so a skill enabled earlier in the request is stated and callable
+  req F-2.3:
+    when: the producer is given no dialect
+    then: it uses the sandbox's `defaultDialect`, else the Effect dialect
+  req F-2.4:
+    when: the model calls `eval`
+    then: the code runs as a child process of the turn's, and the call's result records which operations it invoked
+  req F-2.5:
+    when: `maxTurns` is set and used up
+    then: the model is called without tools to write its answer
+```
+
+```mdl
+feat F-3: Sandboxes
+  req F-3.1:
+    when: code runs in any `WorkerSandbox` worker
+    then: it runs against the worker's own ECHO client, and reaches the host only over the [SandboxChannel]
+  req F-3.2:
+    when: an operation the code invokes reads what the code wrote, or the code reads what an operation wrote
+    then: the reader sees the writes, by document heads, or by flush where the host's services cannot report heads
+  req F-3.3:
+    when: code outruns its timeout in a worker
+    then: the worker is ended, and what it printed before is kept
+  req F-3.4:
+    when: code runs in `WorkerSandboxWorkerd`
+    then: its isolate is new for each evaluation, has no network and no bindings, and is served its own space only
+  req F-3.5:
+    when: a worker's setup fails before the code starts
+    then: the evaluation fails with that cause, and not with a timeout
+```
+
+```mdl
+feat F-4: Operations from code
+  req F-4.1:
+    when: code resolves an operation
+    then: only an operation of a skill the conversation enabled, or of the Skill Manager, resolves to one it can invoke
+  req F-4.2:
+    when: code enables a skill
+    then: the Effect dialect resolves that skill's operations in the same program, and the plain dialect in the next
+  req F-4.3:
+    when: an operation is marked `Operation.hiddenInCodeMode` and the dialect holds the database
+    then: it is left out of the operations the model is told of
+```
+
+```mdl
+feat F-5: `search` and `read` are sandbox built-ins
+  `search(words)` finds skills, their resources, operations and types. `read(skill, resource?)` gives a skill's
+  instructions or one of its resources. Both belong to the Effect dialect.
+  req F-5.1:
+    when: code calls `search` or `read`
+    then: the lookup runs in the sandbox, against the sandbox's database and a registry there; no operation is invoked,
+          and none is recorded for the call
+  req F-5.2:
+    when: the code uses `search` or `read` for the first time in an evaluation
+    then: the sandbox asks `Registry.list`, builds its registry from the answer, and keeps it until the evaluation
+          ends; a program that uses neither never asks
+  req F-5.3:
+    when: the code is a script with no conversation, such as MCP's `runScript`
+    then: both work from the registry and database the host gives the runner
+  req F-5.4:
+    when: the code has invoked an operation before a lookup
+    then: the lookup asks `Sandbox.enabledSkills`, so a skill enabled in this program is reported as enabled
+  req F-5.5:
+    when: the registry, the database or the channel fails during a lookup
+    then: the failure is logged, and the program fails with a `LookupError` that names the cause and says the answer is
+          unknown
+  req F-5.6:
+    when: a lookup ran to its end and matched nothing
+    then: `search` says that nothing matches; a lookup that failed never gives this answer
+  req F-5.7:
+    when: only the list of plugins that are not enabled could not be read
+    then: `search` still answers from the rest, with a line that names what was not searched and why
+  req F-5.8:
+    when: `Registry.list` failed
+    then: the failure is not kept; the next lookup asks again
+  req F-5.9:
+    when: a skill's instructions are a template whose inputs come from operations
+    then: `read` runs those operations on the host, without input, and only for a skill the host's registry holds; a
+          skill stored in the space, which code can write, gets none
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: Search inside an isolate
+  given: a `WorkerSandboxWorkerd` evaluation whose host registry holds a skill with a resource, and an operation
+  when: the code runs `search` with words from the resource and from the operation
+  then:
+    - the hits name the skill, the resource and the operation with its input
+    - the host asked `Registry.list` once, however many lookups the code made
+    - the evaluation records no operation invocation
+  covers: [F-5.1, F-5.2]
+```
+
+```mdl
+scenario T-2: A failure is not "no results"
+  given: a host whose registry cannot be read
+  when: the code runs `search`
+  then:
+    - the program fails, and the error carries the cause
+    - the output does not say that nothing matched
+    - once the registry can be read, the next lookup in the same program answers
+  covers: [F-5.5, F-5.6, F-5.8]
+```
+
+```mdl
+scenario T-3: A skill enabled in the same program
+  given: a skill that is not enabled in the conversation
+  when: the code enables it, then searches for one of its operations
+  then:
+    - the hit does not say that the skill must be enabled
+  covers: [F-4.2, F-5.4]
+```
+
+```mdl
+scenario T-4: A space skill cannot run host operations through its template
+  given: a skill the code stored in the space, whose template names an operation the conversation did not enable
+  when: the code reads that skill
+  then:
+    - the operation does not run
+  covers: [F-5.9]
+```
+
+## Changelog
+
+```mdl
+decision D-1: `search` runs inside the sandbox as a built-in, not as an operation.
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [F-5.1]
+  why: One less context switch, since `search` can call the registry directly.
+```
+
+```mdl
+decision D-2: `read` runs inside the sandbox too. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  why: It reads the same registry and database as `search`, and code calls it on what `search` found.
+```
+
+```mdl
+decision D-3: The host's registry reaches the sandbox through one read-only call, `Registry.list`, asked on the first lookup and kept for the evaluation. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2, F-5.8, SandboxChannel, RegistryListing]
+  why: The sandbox held the space's database and the registered types, but no skills, resources or operation records. A program that looks nothing up pays nothing.
+  rejected:
+    - Send the listing with `SandboxInit`: every evaluation would carry every skill's text.
+    - Proxy each `search` to the host: that is the context switch [D-1] removes.
+```
+
+```mdl
+decision D-4: The sandbox asks which skills are enabled only after the code invoked an operation; until then it uses the keys in `SandboxInit`. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4, SandboxInit]
+  why: Only an operation enables a skill, so before one runs the first answer is still correct.
+```
+
+```mdl
+decision D-5: A lookup that did not finish fails the program with its cause; it is never reported as no results. Plugins that could not be listed cost one line in the answer. Fills in [D-1].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.5, F-5.6, F-5.7]
+  why: A model told that nothing matched stops looking. The plugin list is an offer beside the hits, so losing it does not make them wrong.
+```
+
+```mdl
+decision D-6: `read` runs a template's operations only for a skill the host's registry holds. Fills in [D-2].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.9]
+  why: Code can write a skill to the space, and its template would otherwise run any operation past the limit of [F-4.1].
+```
+
+```mdl
+decision D-7: The rest of this spec records the sandboxes, the channel, the dialects, the built-ins and the turn producer as the code has them.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1, F-2, F-3, F-4, SandboxChannel, SandboxInit]
+  why: Where a built-in runs, and what it crosses the channel for, is what [D-1] is decided against.
+```

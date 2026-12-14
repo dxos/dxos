@@ -28,9 +28,6 @@
     "@dxos/keys": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
-    "@dxos/nlp": "workspace:*",
-    "@dxos/pipeline": "workspace:*",
-    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
@@ -66,7 +63,6 @@
   },
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
-    "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-canvas": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",

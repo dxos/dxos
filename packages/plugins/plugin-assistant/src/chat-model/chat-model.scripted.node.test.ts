@@ -23,6 +23,7 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
+import { getBlockInfo } from './block-info.ts';
 import { LiveChatModel } from './chat-model.ts';
 import { ChatModelRecorder } from './testing/chat-model-recorder.ts';
 import { makeDecoratedSpaceLayer, makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
@@ -223,6 +224,28 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         // The model is contacted again with the tool's result before the turn ends.
         expect(phases.lastIndexOf('contacting-provider')).toBeGreaterThan(phases.indexOf('calling-tool'));
         expect(recorder.state.thread).toContain('assistant:"Gate released."');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Gate released.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'every block of a turn that ran here resolves to local, with its time',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { release } = yield* makeGate;
+        yield* Deferred.succeed(release, undefined);
+        chatModel.send({ message: 'Use the gate.' });
+        yield* awaitPromise(() => recorder.untilSettled());
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('assistant:"Gate released."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const infos = rows.map((row) => getBlockInfo(row));
+        expect(infos.map((info) => info.length)).toEqual(rows.map((row) => row.blocks.length));
+        expect(infos.flat().map(({ origin }) => origin)).toEqual(infos.flat().map(() => 'local'));
+        expect(infos.at(-1)?.[0].duration).toBeGreaterThanOrEqual(0);
       },
       Effect.provide(testLayer([gateCall, { parts: [text('Gate released.')] }])),
       TestHelpers.provideTestContext,

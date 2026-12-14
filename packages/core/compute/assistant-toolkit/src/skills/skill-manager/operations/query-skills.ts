@@ -13,7 +13,6 @@ import { Filter, Registry } from '@dxos/echo';
 
 import {
   brief,
-  enabledSkills,
   isEnabled,
   knownSkills,
   listedSkill,
@@ -23,6 +22,7 @@ import {
   skillKey,
 } from './catalog.ts';
 import { QuerySkills } from './definitions.ts';
+import { enabledSkills } from './enabled-skills.ts';
 
 export default QuerySkills.pipe(
   Operation.withHandler(

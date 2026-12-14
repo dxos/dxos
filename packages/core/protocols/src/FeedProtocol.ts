@@ -84,6 +84,12 @@ export const parseBlockId = (id: string): { actorId: string; sequence: number } 
 };
 
 /**
+ * Actor id of every block the EDGE worker writes to a feed itself, so a reader can tell work done on EDGE from work
+ * done on a device. The worker's feed store must use this value.
+ */
+export const EDGE_ACTOR_ID = 'feed-space-server';
+
+/**
  * Natural key of a block: the tuple that names the same block in every store, whatever position
  * each store holds it at.
  */
