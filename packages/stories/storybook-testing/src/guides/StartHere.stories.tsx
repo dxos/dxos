@@ -77,24 +77,6 @@ const GUIDES: readonly GuideLink[] = [
   },
 ];
 
-/** What every guide shows, in the order it shows it. */
-const PARTS = [
-  {
-    title: 'Watch first',
-    description: 'A video of the whole flow in Composer, the DXOS app, so you know what the stories build toward.',
-  },
-  {
-    title: 'How it fits together',
-    description: 'A diagram of the parts and how they call each other. Click it to open it full size.',
-  },
-  {
-    title: 'Step by step',
-    description:
-      'A card per story, in viewing order. Its tags say where the data comes from and whether an AI model answers live or from a recording.',
-    tags: ['Sample inbox', 'Live AI'],
-  },
-];
-
 const openGuide = (guide: GuideLink) => window.open(StoryGuide.storyHref(guide.title, guide.variant), '_top');
 
 const GuideCard = ({ guide, index }: { guide: GuideLink; index: number }) => (
@@ -136,7 +118,7 @@ const GuideCard = ({ guide, index }: { guide: GuideLink; index: number }) => (
 const StartHerePage = () => (
   <StoryGuide.Page>
     <StoryGuide.Hero
-      eyebrow='Guides · 3 tours'
+      eyebrow='Guides'
       title='Start here'
       lead='This Storybook has a story for nearly every component and flow in DXOS. Three guides pick out the ones that show what its agents do, in the order to watch and open them.'
     />
@@ -145,35 +127,6 @@ const StartHerePage = () => (
       <Layout.Grid gap='md' classNames='grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]'>
         {GUIDES.map((guide, index) => (
           <GuideCard key={guide.title} guide={guide} index={index} />
-        ))}
-      </Layout.Grid>
-    </StoryGuide.Section>
-
-    <StoryGuide.Section eyebrow='Reading a guide' title='What each guide shows'>
-      <Layout.Grid gap='md' classNames='grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]'>
-        {PARTS.map((part, index) => (
-          <Card.Root key={part.title} classNames='h-full'>
-            <Card.Header>
-              <Layout.Flex column gap='xs' classNames='min-w-0'>
-                <StoryGuide.Eyebrow>{String(index + 1).padStart(2, '0')}</StoryGuide.Eyebrow>
-                <Card.Title>{part.title}</Card.Title>
-              </Layout.Flex>
-            </Card.Header>
-            <Card.Body>
-              <Layout.Flex column gap='sm'>
-                <Card.Description>{part.description}</Card.Description>
-                {part.tags && (
-                  <Layout.Flex gap='xs' wrap>
-                    {part.tags.map((tag) => (
-                      <Tag.Tag key={tag} variant='outline' classNames='font-mono'>
-                        {tag}
-                      </Tag.Tag>
-                    ))}
-                  </Layout.Flex>
-                )}
-              </Layout.Flex>
-            </Card.Body>
-          </Card.Root>
         ))}
       </Layout.Grid>
     </StoryGuide.Section>
