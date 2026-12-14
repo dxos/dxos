@@ -30,8 +30,7 @@ it.
 
 ## Publishing a plugin to EDGE
 
-The same packages inherit `publish-edge-release` (all but `plugin-assistant`, which excludes it until its bundle
-publishes), which runs `check-edge-release` and then uploads `dist/plugin` to the
+The same packages inherit `publish-edge-release`, which runs `check-edge-release` and then uploads `dist/plugin` to the
 EDGE registry at `DX_EDGE_BASE_URL` as a first-party plugin, authenticated with the EDGE admin key in `DX_HUB_API_KEY`:
 
 ```bash
@@ -46,6 +45,7 @@ holds other content on EDGE, and only a version bump publishes it; a warning, no
 nightly Deploy Apps run publishes every plugin that inherits it to preview with
 `DX_PLUGIN_BUILD=main.<sha> moon exec --on-failure continue :publish-edge-release`, so each snapshot of `main` gets a
 version of its own and becomes `latest`, where the bare release version would be `stale` after its first upload.
+A plugin that fails its check has no `dist/plugin` and is not uploaded; the others are, and the job still fails.
 
 Production gets them only when someone dispatches Deploy Apps from `main` with `app: edge-plugins`, which publishes the
 plugins and deploys no app. It reads the production EDGE admin key from the `EDGE_PRODUCTION_ADMIN_KEY` secret:
