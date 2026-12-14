@@ -1015,6 +1015,12 @@
       "path": "packages/sdk/schema/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/service-framework/tsconfig.json"
+    },
+    {
+      "path": "packages/core/compute/service-samples/tsconfig.json"
+    },
+    {
       "path": "tools/session-board/tsconfig.json"
     },
     {

@@ -1,0 +1,560 @@
+---
+id: org.dxos.service-framework
+name: Service framework
+version: 0.1.0
+---
+
+How a service is authored, built, published to the EDGE registry and run, apart from any plugin.
+
+A service is a unit of its own. It is distributed separately from plugins, and it goes into the same
+registry on EDGE. Its project has a `dx.config.ts` whose default export is `Service.config` from
+`@dxos/service-framework`, as a plugin's is `Plugin.config` from `@dxos/app-framework`. The config
+states the service's metadata and the contracts it implements. A contract is the `Contract` of
+`org.dxos.services`, made by `Service.make` in `@dxos/compute`.
+
+A service comes in one of three flavours, which differ in who writes the implementation and who runs
+it:
+
+| Flavour    | Implementation                                     | Built by                           | Runs in                                |
+| ---------- | -------------------------------------------------- | ---------------------------------- | -------------------------------------- |
+| `dxos`     | A module whose default export is `Service.provide` | The framework, with an adapter     | compute-service, under Worker Loader   |
+| `worker`   | A Cloudflare worker module with native entrypoints | Cloudflare tooling                 | compute-service, under Worker Loader   |
+| `external` | A Cloudflare worker the author deploys             | The author                         | The author's account                   |
+
+A `dxos` service can also run in the browser, because its implementation is a provider like any
+other [F-7]. The framework has a local simulator, built on Miniflare, that hosts `dxos` and `worker`
+services as compute-service does [F-6].
+
+Every flavour is called the same way from outside: a caller names the contract and the method, and
+passes the method's payload as JSON; EDGE finds a service that implements the contract, unless the
+caller names one [F-5].
+
+## Dependencies
+
+```mdl
+uses org.dxos.services: Contracts, providers and lifecycles; a service implements contracts made by `Service.make` and, in the `dxos` flavour, provides them with `Service.provide`.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Model
+
+```mdl
+type ServiceMeta
+  desc: What a service states about itself; the registry lists it and keys the service by `key`.
+  fields:
+    key: string            # an NSID; distinct from the keys of the contracts it implements
+    name: string
+    description?: string
+    author?: string
+    source?: string
+    homePage?: string
+    icon?: { key: string, hue?: string }
+    tags?: string[]
+    spec?: string          # a `.mdl` file in the project
+```
+
+```mdl
+type Runtime
+  desc: How a service is implemented and where it runs; one of three flavours [F-2].
+  literals: dxos | worker | external
+```
+
+```mdl
+type DxosRuntime
+  desc: The `dxos` flavour [F-2.1].
+  fields:
+    kind: "dxos"
+    main: string           # a module whose default export is a provider, or an array of providers
+```
+
+```mdl
+type WorkerRuntime
+  desc: The `worker` flavour [F-2.2].
+  fields:
+    kind: "worker"
+    main: string                              # a Cloudflare worker module
+    entrypoints: Record<string, string>       # contract key -> name of the `WorkerEntrypoint` export
+    build?: { command: string, output: string }  # replaces the default build [F-3.3]
+```
+
+```mdl
+type ExternalRuntime
+  desc: The `external` flavour [F-2.3].
+  fields:
+    kind: "external"
+    url: string            # the base URL of the author's worker
+```
+
+```mdl
+type ServiceConfig
+  desc: The default export of a service's `dx.config.ts`, made by `Service.config`.
+  fields:
+    service: ServiceMeta
+    contracts: Contract[]  # at least one
+    runtime: DxosRuntime | WorkerRuntime | ExternalRuntime
+```
+
+```mdl
+type ContractRef
+  desc: A contract as a manifest names it; the registry indexes services by `key`.
+  fields:
+    key: string
+    version: string
+    methods: string[]
+```
+
+```mdl
+type ServiceManifest
+  desc: |
+    What a build emits and the registry stores, as JSON. A hosted service carries the entrypoint of
+    each contract; an external one carries its URL.
+  fields:
+    service: ServiceMeta
+    version: string
+    contracts: ContractRef[]
+    runtime: HostedRuntime | { kind: "external", url: string }
+```
+
+```mdl
+type HostedRuntime
+  desc: The runtime of a `dxos` or `worker` service as the manifest states it [F-3.4].
+  fields:
+    kind: "hosted"
+    source: "dxos" | "worker"
+    main: string                          # the module Worker Loader starts, e.g. `index.mjs`
+    entrypoints: Record<string, string>   # contract key -> entrypoint name
+```
+
+```mdl
+type ServiceCall
+  desc: One call of a service, whatever its flavour [F-5].
+  fields:
+    service?: string       # the service key; absent, EDGE chooses by the contract [F-5.1]
+    contract: string       # the contract key
+    method: string
+    payload: Json          # the method's payload, encoded by the contract's schema
+```
+
+## Sketch
+
+The names are a sketch, not final signatures. One contract, `TextStats`, is implemented three times.
+
+```ts
+// The contract, in a package the services and their callers share.
+export const TextStats = Service.make('org.dxos.contract.textStats', {
+  version: '0.1.0',
+  methods: {
+    count: {
+      payload: Schema.Struct({ text: Schema.String }),
+      success: Schema.Struct({ words: Schema.Number, characters: Schema.Number }),
+    },
+  },
+  properties: {},
+  events: {},
+});
+```
+
+### The `dxos` flavour
+
+```ts
+// dx.config.ts
+export default Service.config({
+  service: { key: 'org.dxos.service.textStats', name: 'Text stats' },
+  contracts: [TextStats],
+  runtime: Service.dxos({ main: './src/service.ts' }),
+});
+
+// src/service.ts: `Service` here is the namespace of `@dxos/compute`.
+export default Service.provide(TextStats, {
+  lifecycle: 'call',
+  make: () => Layer.succeed(TextStats, { count: ({ text }) => Effect.succeed(countText(text)) }),
+});
+```
+
+### The `worker` flavour
+
+```ts
+// dx.config.ts
+export default Service.config({
+  service: { key: 'org.dxos.service.textStatsWorker', name: 'Text stats (worker)' },
+  contracts: [TextStats],
+  runtime: Service.worker({ main: './src/worker.ts', entrypoints: { [TextStats.key]: 'TextStatsEntrypoint' } }),
+});
+
+// src/worker.ts: Cloudflare syntax only.
+export class TextStatsEntrypoint extends WorkerEntrypoint implements Service.Native<typeof TextStats> {
+  async count({ text }: { text: string }) {
+    return countText(text);
+  }
+}
+```
+
+### The `external` flavour
+
+```ts
+// dx.config.ts
+export default Service.config({
+  service: { key: 'org.example.service.textStats', name: 'Text stats (external)' },
+  contracts: [TextStats],
+  runtime: Service.external({ url: 'https://text-stats.example.workers.dev' }),
+});
+```
+
+## Features
+
+```mdl
+feat F-1: Config
+
+  req F-1.1:
+    when: a service project is read
+    then: its `dx.config.ts` default-exports `Service.config` from `@dxos/service-framework`, which
+          returns the config with its contracts as given
+
+  req F-1.2:
+    when: a config is made
+    then: it names at least one contract and exactly one runtime; `Service.config` fails otherwise
+
+  req F-1.3:
+    when: a `worker` config is made
+    then: every contract it names has an entry in `entrypoints`, and `entrypoints` names no other
+          contract
+
+  req F-1.4:
+    when: a contract a config names has a streaming method, a property or an event
+    then: `Service.config` fails, naming the member, because no flavour can carry it yet [D-10]
+```
+
+```mdl
+feat F-2: Flavours
+
+  req F-2.1:
+    when: a service has the `dxos` flavour
+    then: `main` names a module whose default export is a provider made by `Service.provide`, or an
+          array of them, one for each contract the config names
+
+  req F-2.2:
+    when: a service has the `worker` flavour
+    then: `main` names a Cloudflare worker module, and each contract is implemented by the
+          `WorkerEntrypoint` export that `entrypoints` names for it; the module uses Cloudflare
+          syntax only and imports nothing from DXOS
+
+  req F-2.3:
+    when: a service has the `external` flavour
+    then: the config holds no implementation; `url` names a worker its author deployed, under any
+          Cloudflare account, which answers the external wire [F-5.3]
+```
+
+```mdl
+feat F-3: Build
+
+  req F-3.1:
+    when: a `dxos` service is built
+    then: the framework bundles `main` with an adapter into one module, `index.mjs`, whose exports are
+          one `WorkerEntrypoint` per contract, so it answers the hosted wire as a `worker` service
+          does [F-5.2]
+
+  req F-3.2:
+    when: the adapter builds a provider
+    then: it builds it with the `call` lifecycle for each call and disposes it when the call returns;
+          a provider with another lifecycle, or one that requires a tag, fails the build [D-11]
+
+  req F-3.3:
+    when: a `worker` service is built
+    then: `main` is bundled into one ES module, `index.mjs`, with `cloudflare:*` imports left
+          external; a `build` in the runtime replaces this with its command, and its output is
+          published as built
+
+  req F-3.4:
+    when: a build ends
+    then: it writes `manifest.json` beside the modules, as `ServiceManifest`; a hosted manifest names
+          the entrypoint of each contract, and an `external` build writes only the manifest
+```
+
+```mdl
+feat F-4: Registry
+
+  req F-4.1:
+    when: a service is published
+    then: its manifest and modules go to the EDGE registry, apart from plugin bundles: modules under
+          `services/<key>/<version>/` in the bundle store, and the manifest in an index of services
+
+  req F-4.2:
+    when: a version is published
+    then: it is immutable outside dev-like environments, and it moves the `latest` channel unless it
+          is a prerelease, as a plugin version does
+
+  req F-4.3:
+    when: a service key is first published
+    then: its publisher owns the key; a later publish by anyone else is refused
+
+  req F-4.4:
+    when: a service is published that implements a contract another service implements
+    then: both are listed; a contract key is not claimed by its first service [D-12]
+
+  req F-4.5:
+    when: a caller lists services
+    then: the registry lists each service's latest manifest, filtered by contract key when one is given
+```
+
+```mdl
+feat F-5: Calls
+
+  req F-5.1:
+    when: compute-service gets `POST /compute/service/<contract key>/<method>`, with the payload as
+          the JSON body
+    then: it resolves the service named by the `service` query parameter, or, without one, the
+          service that first published an implementation of the contract; it reads that service's
+          manifest on the `latest` channel and calls it by its flavour, and the caller cannot tell
+          the flavours apart
+
+  req F-5.5:
+    when: the `service` query parameter names a service that does not implement the contract
+    then: the call fails with 404, as when no service implements it
+
+  req F-5.2:
+    when: a hosted service is called
+    then: compute-service loads its modules through Worker Loader, under one loader id per bundle
+          hash, gets the entrypoint the manifest names for the contract, and calls the method with
+          the payload as its one argument; the result is the method's success value as JSON, and a
+          thrown error is the call's error
+
+  req F-5.3:
+    when: an external service is called
+    then: compute-service sends `POST <url>/<contract key>/<method>` with the payload as the JSON
+          body; a 2xx response's JSON body is the result, and any other status is the call's error,
+          with the message from a body of the form `{ error: { message } }`
+
+  req F-5.4:
+    when: a hosted service runs
+    then: it has no bindings in its env, and its outbound network is the default
+```
+
+```mdl
+feat F-6: Simulator
+
+  req F-6.1:
+    when: a developer runs the simulator on a `dxos` or `worker` project
+    then: it builds the project and hosts the build in Miniflare under Worker Loader, through the
+          same hosted wire compute-service uses [F-5.2]
+
+  req F-6.2:
+    when: the simulator hosts a service
+    then: it gives a typed client of each contract, whose methods encode and decode with the
+          contract's schemas, and a JSON call by contract key and method
+
+  req F-6.3:
+    when: the simulator is run on an `external` project
+    then: it calls the configured `url` over the external wire, so the author can check a deployed
+          worker against its contracts
+```
+
+```mdl
+feat F-7: In-process
+
+  req F-7.1:
+    when: a `dxos` service is loaded in process, in a browser or in Node
+    then: its providers are installed as any provider is, and a consumer yields the contract with no
+          wire in between
+```
+
+```mdl
+feat F-8: CLI
+
+  req F-8.1:
+    when: `dx registry publish` is run in a directory whose `dx.config.ts` is a service config
+    then: it builds and publishes the service with the same flags it takes for a plugin
+          (`--dir`, `--no-build`, `--dry-run`, `--channel`, `--edge-url`)
+
+  req F-8.2:
+    when: a developer works on a service
+    then: the framework's own CLI has `build`, `dev` (the simulator), `publish`, `list` and `call`
+```
+
+## Spike
+
+The package builds [F-1] to [F-3], [F-5.2] and [F-5.3] on the host side of the simulator, [F-6],
+[F-7] and [F-8.2], with a sample contract implemented in all three flavours and a demo that calls
+each through one client. EDGE builds [F-4] and [F-5] in registry-service and compute-service. EDGE
+keeps its own copy of `ServiceManifest` and of the wire, so it does not depend on this package.
+
+## Not covered yet
+
+- Authentication of the calls compute-service makes to an external service [Q-1].
+- Streams, properties and events [Q-3].
+- Bindings for hosted services: databases, AI, credentials, and the caller's space.
+- Metering and billing of calls.
+
+## Changelog
+
+```mdl
+decision D-1: Services are distributed separately from plugins and are published to the same registry on EDGE; their CLI verbs are the same as a plugin's.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-4, F-8]
+```
+
+```mdl
+decision D-2: A service's `dx.config.ts` default-exports `Service.config` from `@dxos/service-framework`. The config defines the service's metadata and implements one or more service contracts.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-1, ServiceConfig]
+```
+
+```mdl
+decision D-3: A service has one of three flavours. In the `dxos` flavour the config points to a module that default-exports `Service.provide`; deploying builds an adapter around it before publishing, and it runs in compute-service under Worker Loader, as scripts and plugins do.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-2.1, F-3.1]
+```
+
+```mdl
+decision D-4: In the `worker` flavour the config has the metadata and the contracts and maps each contract to the name of the worker entrypoint that implements it; the rest is Cloudflare syntax. The worker is built with the Cloudflare CLI, published to the DXOS registry and run under Worker Loader, so DXOS still hosts it.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-2.2, F-3.3]
+```
+
+```mdl
+decision D-5: In the `external` flavour the config declares only the metadata and the contracts, and points to a Cloudflare service its author deploys by hand, possibly under another account.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-2.3]
+```
+
+```mdl
+decision D-6: A `dxos` service can run in the browser.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-7: The service framework has a local simulator, based on Miniflare, for the `dxos` and `worker` flavours.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-6]
+```
+
+```mdl
+decision D-8: Hosted services have one wire: one `WorkerEntrypoint` per contract, one method per contract method, taking the payload as JSON and returning the result as JSON. The adapter turns a `dxos` service into exactly this. Fills in [D-3] and [D-4].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-5.2, HostedRuntime]
+  why: compute-service and the simulator then call `dxos` and `worker` services with the same code, and the adapter is the only part of the `dxos` flavour EDGE never sees.
+  rejected: A single `invoke(contract, method, payload)` entrypoint for `dxos` services, which would give the host two wires to keep.
+```
+
+```mdl
+decision D-9: An external service is called by `POST <url>/<contract key>/<method>` with a JSON body. Fills in [D-5].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.3]
+  why: A service binding cannot reach a worker under another account, so the call has to be HTTP; one path per method keeps the worker a plain router.
+  rejected: Cloudflare service bindings, which only reach workers in EDGE's own account.
+```
+
+```mdl
+decision D-10: Only methods that do not stream are supported; a contract with a stream, a property or an event is refused by `Service.config`.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4]
+  why: Worker RPC and plain HTTP both carry one request and one response without more design; streams are [Q-3].
+```
+
+```mdl
+decision D-11: The adapter builds a `dxos` service's provider for each call (the `call` lifecycle), and a provider that requires a tag is refused. Fills in [D-3].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2]
+  why: EDGE supports only the `call` lifecycle (org.dxos.services#F-1.3), and a hosted service has no bindings yet to satisfy a requirement with.
+```
+
+```mdl
+decision D-12: The registry keys services by their own key and indexes the contracts each implements; several services may implement one contract, and a call names the service. Fills in [D-1].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3, F-4.4, F-5.1]
+  why: The point of a contract is that more than one author can implement it; a plugin's contract is claimed by its first plugin, which would allow one service per contract.
+```
+
+```mdl
+decision D-13: A `worker` service is bundled into one ES module by default, and a `build` command in its runtime, such as `cf build`, replaces the default. Fills in [D-4].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3, WorkerRuntime]
+  why: Worker Loader takes a module map, and the Cloudflare CLI builds a deployable worker from a `cloudflare.config.ts`; the default keeps a sample to one file while the command keeps the CLI path open.
+```
+
+```mdl
+decision D-14: A hosted service gets no env bindings and the default outbound network.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: The bindings a service may hold, and on whose behalf, are not designed yet; plugin bundles already run with the default network.
+```
+
+```mdl
+question Q-1: How does an external service know that a call comes from EDGE, and for whom?
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.3]
+  options:
+    - Signed request: EDGE signs each call with its key and names the caller's identity; the author verifies with a published key.
+    - Shared secret: the publisher registers a secret that EDGE sends as a bearer token.
+```
+
+```mdl
+question Q-2: When a call names a contract and no service, which service answers?
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  options:
+    - Caller chooses: the call must name a service; a broker query picks one first.
+    - Space default: a space records the service it uses for each contract.
+```
+
+```mdl
+question Q-3: How do streams, properties and events cross the hosted and external wires?
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4]
+  options:
+    - Readable streams: worker RPC returns a `ReadableStream` of JSON lines, and HTTP returns NDJSON.
+    - Not at all: contracts that services implement have methods only.
+```
+
+```mdl
+decision D-15: A call is `POST /compute/service/<contract key>/<method>`: EDGE looks the implementation up by the contract, and a `service` query parameter overrides it with a service key.
+  date: 2026-12-11
+  by: user:dmaretskyi
+  answers: Q-2
+  affects: [F-5.1, ServiceCall]
+```
+
+```mdl
+decision D-16: Without a `service` parameter, the service that first published an implementation of the contract answers; one named that does not implement the contract is a 404. Fills in [D-15].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-5.5]
+  why: A later publisher of the same contract cannot take over the callers of an earlier one by publishing; the first publisher is the stable choice until a space or a broker can choose.
+  rejected: The most recently published service, which lets any publisher redirect every caller of a contract.
+```

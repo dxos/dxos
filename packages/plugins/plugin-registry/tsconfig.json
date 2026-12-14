@@ -49,6 +49,9 @@
       "path": "../../core/compute/link"
     },
     {
+      "path": "../../core/compute/service-framework"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {

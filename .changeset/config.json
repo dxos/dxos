@@ -208,6 +208,8 @@
       "@dxos/rpc-tunnel-e2e",
       "@dxos/scene",
       "@dxos/schema",
+      "@dxos/service-framework",
+      "@dxos/service-samples",
       "@dxos/session-board",
       "@dxos/shell",
       "@dxos/solid-ui",

@@ -1,0 +1,25 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "@cloudflare/workers-types",
+      "@dxos/typings",
+      "node"
+    ]
+  },
+  "include": [
+    "services",
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../common/effect"
+    },
+    {
+      "path": "../compute"
+    },
+    {
+      "path": "../service-framework"
+    }
+  ]
+}
