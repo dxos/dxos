@@ -19,8 +19,8 @@ import {
   printBlock,
 } from './codec.ts';
 import { SOFTWARE_DIALECT, keyedFields, parseDialectHeader, resolveBlockSchemas } from './dialects.ts';
-import { type SourceBlock, parseSourceBlocks } from './source.ts';
-import { applyChanges, offsetMap } from './text.ts';
+import { type SourceBlock, parseSourceBlock, parseSourceBlocks, scanBlocks } from './source.ts';
+import { type Change, applyChanges, offsetMap } from './text.ts';
 import { type BlockSchema } from './types.ts';
 
 const fence = (...lines: string[]) => ['```mdl', ...lines, '```'].join('\n');
@@ -71,14 +71,48 @@ const parse = (text: string) => {
   return result;
 };
 
+/**
+ * The edited block read back from its own fence, which must still hold just that block; a whole-spec
+ * re-parse per edit is quadratic.
+ */
+const reparse = (
+  out: string,
+  block: SourceBlock,
+  changes: readonly Change[],
+  schemas: ReadonlyMap<string, BlockSchema>,
+) => {
+  if (changes.some((change) => change.from < block.fence.from || change.to > block.fence.to)) {
+    throw new Error('an edit reaches outside its block');
+  }
+  const delta = changes.reduce((sum, change) => sum + change.insert.length - (change.to - change.from), 0);
+  const fence = { from: block.fence.from, to: block.fence.to + delta };
+  const ranges = scanBlocks(out.slice(fence.from, fence.to));
+  if (ranges.length !== 1) {
+    throw new Error(`an edit leaves ${ranges.length} blocks in its fence`);
+  }
+  const [range] = ranges;
+  const shift = (r: { from: number; to: number }) => ({ from: r.from + fence.from, to: r.to + fence.from });
+  return {
+    fence,
+    block: parseSourceBlock(
+      out,
+      { ...shift(range), fence: shift(range.fence) },
+      { keyed: (kind) => keyedFields(schemas.get(kind)) },
+    ),
+  };
+};
+
 const edit = (text: string, index: number, change: (value: BlockValue) => BlockValue) => {
   const { schemas, blocks } = parse(text);
   const block = blocks[index];
   const schema = schemas.get(block.kind)!;
   const next = change(decodeBlock(text, block, schema));
-  const out = applyChanges(text, patchBlock(text, block, schema, next));
-  const reread = blocksOf(out, schemas)[index];
-  return { out, next, reread: decodeBlock(out, reread, schema) };
+  const changes = patchBlock(text, block, schema, next);
+  const out = applyChanges(text, changes);
+  const { fence, block: reread } = reparse(out, block, changes, schemas);
+  // Lines outside the fence are unchanged, so the touched lines are those of the fence alone.
+  const lines = touched(text.slice(block.fence.from, block.fence.to), out.slice(fence.from, fence.to));
+  return { out, next, reread: decodeBlock(out, reread, schema), lines };
 };
 
 /** Lines of `after` that are not in `before`, as a multiset difference: what an edit touched. */
@@ -348,11 +382,10 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
         return;
       }
       edits++;
-      const { out, next, reread } = edit(text, index, (current) => ({
+      const { next, reread, lines } = edit(text, index, (current) => ({
         ...current,
         fields: { ...current.fields, [name]: `${current.fields[name]} Edited in the form.` },
       }));
-      const lines = touched(text, out);
       if (reread.fields[name] !== next.fields[name] || lines.length > 3) {
         failures.push(`${name}: ${text.slice(block.from, block.to)}\n---\n${lines.join('\n')}`);
       }
@@ -378,15 +411,12 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
         (rows: Row[]) => rows.map((row, i) => (i === 0 && row.value ? { ...row, value: `${row.value} | null` } : row)),
         (rows: Row[]) => [...rows, { name: 'added', optional: true, value: 'string' }],
       ]) {
-        const { out, next, reread } = edit(text, index, (current) => ({
+        const { next, reread, lines } = edit(text, index, (current) => ({
           ...current,
           fields: { ...current.fields, [name]: change(current.fields[name] as Row[]) },
         }));
-        if (
-          JSON.stringify(reread.fields[name]) !== JSON.stringify(next.fields[name]) ||
-          touched(text, out).length > 1
-        ) {
-          failures.push(`${name}: ${text.slice(block.from, block.to)}\n---\n${touched(text, out).join('\n')}`);
+        if (JSON.stringify(reread.fields[name]) !== JSON.stringify(next.fields[name]) || lines.length > 1) {
+          failures.push(`${name}: ${text.slice(block.from, block.to)}\n---\n${lines.join('\n')}`);
         }
       }
     });
@@ -406,7 +436,7 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
         return;
       }
       edits++;
-      const { out, next, reread } = edit(text, index, (current) => ({
+      const { next, reread, lines } = edit(text, index, (current) => ({
         ...current,
         fields: {
           ...current.fields,
@@ -415,8 +445,8 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
           ),
         },
       }));
-      if (JSON.stringify(reread.fields[name]) !== JSON.stringify(next.fields[name]) || touched(text, out).length > 3) {
-        failures.push(`${name}: ${text.slice(block.from, block.to)}\n---\n${touched(text, out).join('\n')}`);
+      if (JSON.stringify(reread.fields[name]) !== JSON.stringify(next.fields[name]) || lines.length > 3) {
+        failures.push(`${name}: ${text.slice(block.from, block.to)}\n---\n${lines.join('\n')}`);
       }
     });
     expect(edits).toBeGreaterThan(500);
@@ -426,7 +456,7 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
   test('a part maps onto its source and an edit through it reads back', ({ expect }) => {
     let parts = 0;
     const failures: string[] = [];
-    eachBlock((text, block, schema, index, schemas) => {
+    eachBlock((text, block, schema, _index, schemas) => {
       // A fence holding several blocks, against the one-block rule, reads its later headers as prose.
       if (block.indent === 0) {
         return;
@@ -458,8 +488,9 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
         const map = offsetMap(source.value, text.slice(source.from, source.to), source.from);
         const misplaced = [...source.value].findIndex((char, i) => /\S/.test(char) && text[map.toSource(i)] !== char);
         const next = `${source.value} Edited.`;
-        const out = applyChanges(text, patchPart(text, block, schema, part, next));
-        const reread = partSource(out, blocksOf(out, schemas)[index], schema, part);
+        const changes = patchPart(text, block, schema, part, next);
+        const out = applyChanges(text, changes);
+        const reread = partSource(out, reparse(out, block, changes, schemas).block, schema, part);
         if (misplaced !== -1 || reread.value !== next) {
           failures.push(`${JSON.stringify(part)}: ${text.slice(block.from, block.to)}`);
         }
