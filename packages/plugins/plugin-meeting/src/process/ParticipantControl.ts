@@ -8,7 +8,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 
 import * as Process from '@dxos/compute/Process';
-import { Obj } from '@dxos/echo';
+import { Annotation, Obj } from '@dxos/echo';
 import { type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import type * as CallsService from '@dxos/plugin-calls/CallsService';
@@ -97,6 +97,10 @@ const spawnLocal = (manager: Process.Manager, meeting: URI.URI, space: SpaceId |
     // Detached: the listener outlives whatever started it.
     parentProcessId: undefined,
     location: { kind: 'local' },
+    // Marks the session as local, so a client does not mistake it for the one on EDGE.
+    annotations: Annotation.buildDictionary((dictionary) =>
+      Annotation.setDictionary(dictionary, MeetingParticipantProcess.LocalAnnotation, true),
+    ),
   });
 
 const requireEdge = (edge: EdgeListener | undefined) =>

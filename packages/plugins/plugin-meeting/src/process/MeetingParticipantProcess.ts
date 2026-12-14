@@ -46,6 +46,12 @@ const traceHandoff = (statusText: string) =>
 /** One process per room: the app spawns it against the room's `Meeting`, which is also the spawn's target. */
 export const KEY = 'org.dxos.plugin.meeting.process.participant';
 
+/** Set on a process spawned in the app rather than on EDGE, so the agent session it makes is marked to run there too. */
+export const LocalAnnotation = Annotation.make({
+  id: 'org.dxos.plugin.meeting.annotation.local',
+  schema: Schema.Boolean,
+});
+
 /** `listen` starts listening to the RealtimeKit meeting; `stop` closes the stream and ends the process. */
 export const Input = Schema.Union([
   Schema.TaggedStruct('listen', { meetingId: CallsService.MeetingId }),
@@ -201,6 +207,9 @@ export const make = ({
         if (target == null) {
           return yield* Effect.die(new Error('The meeting participant process requires its target set to a Meeting.'));
         }
+        const local = Annotation.getDictionary(ctx.params.annotations, LocalAnnotation).pipe(
+          Option.getOrElse(() => false),
+        );
         const meeting = yield* Database.resolve(target, Meeting.Meeting).pipe(Effect.orDie);
         const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
         const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
@@ -225,7 +234,7 @@ export const make = ({
               return;
             }
             const service = agent.value;
-            const session = yield* MeetingSession.ensureSession(meeting);
+            const session = yield* MeetingSession.ensureSession(meeting, { remote: !local });
             const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
               spaceId: Obj.getDatabase(meeting)?.spaceId,
               meeting: Obj.getURI(meeting),

@@ -8,7 +8,8 @@ Rules for designing in `.mdl` specs: what a good design looks like, independent 
 from a design review of an EDGE spec (`dxos/edge` `docs/WORKER-LOADER-BINDINGS.mdl`, 2026-12-11), in which the
 maintainer's corrections turned an inventory of today's code into a target design. Each `rule` block below is
 discovered by the agentic-review harness, matched against the specs its globs select, and applied by a focused
-subagent. A writer applies them while drafting; a reviewer flags where a spec breaks one.
+subagent. A writer applies them while drafting; a reviewer flags where a spec breaks one. They live in the `mdl`
+skill, not in a repository's `.agents/rules/`, because they hold for a spec in any repository that installs it.
 
 ## Extensions
 
