@@ -133,6 +133,12 @@
       "path": "../../plugins/plugin-animator"
     },
     {
+      "path": "../../plugins/plugin-apify"
+    },
+    {
+      "path": "../../plugins/plugin-apis-guru"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -163,6 +169,9 @@
       "path": "../../plugins/plugin-brain"
     },
     {
+      "path": "../../plugins/plugin-budget"
+    },
+    {
       "path": "../../plugins/plugin-calls"
     },
     {
@@ -182,6 +191,9 @@
     },
     {
       "path": "../../plugins/plugin-cloudflare"
+    },
+    {
+      "path": "../../plugins/plugin-cloudflare-ai"
     },
     {
       "path": "../../plugins/plugin-cloudflare-os"
@@ -338,6 +350,9 @@
     },
     {
       "path": "../../plugins/plugin-mobile"
+    },
+    {
+      "path": "../../plugins/plugin-modelcontextprotocol"
     },
     {
       "path": "../../plugins/plugin-native"
@@ -509,9 +524,6 @@
     },
     {
       "path": "../../sdk/client"
-    },
-    {
-      "path": "../../sdk/client-protocol"
     },
     {
       "path": "../../sdk/client-services"

@@ -66,12 +66,15 @@ through (`Operation.inlineScript(code, { dialect: 'effect' })`). The tool descri
 definition that `Database.resolve(key)` answers; `Operation.invoke` runs it as `invokeOperation` does, through the
 skill gate with the script's `skillTokens`.
 
-`ScriptOptions` takes a code mode `Sandbox` (`Sandbox.inProcess` for `dx mcp serve --code-mode`), or a `runner` the
-request is handed to: EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
+`ScriptOptions` takes a code mode `Sandbox` with the host's process manager, or a `runner` the request is handed to:
+EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
 
-A runner answers with the script's value and fails with `Operation.ScriptFailure`; what the script prints is written
-as `Trace.ScriptPrint` events as it runs. The server runs the script as no process (`ScriptRunner.runCollecting`) and
-puts the answer together from the prints, the value and the failure, as the `eval` tool does. The operation counts of
+With a sandbox, the server calls `evaluate`, which is what the `eval` tool and `dx eval` call: the code is an inline
+script operation (`Operation.makeScript`) spawned through `Process.ManagerService`, with code mode's runner as that
+spawn's backend (`ScriptRunner.withRunner`), and the answer is put together from the process's `Trace.ScriptPrint`
+events, its value and its failure. `dx mcp serve --code-mode` and `dx eval` both pass a `WorkerSandbox` on a worker
+thread served by the CLI's client, as Composer passes one on a Web Worker. A host's own `runner` is run as no process
+(`ScriptRunner.runCollecting`), and its answer is put together the same way. The operation counts of
 the trailer are counted where the operations run here; a host's own runner reports none.
 
 ### 4. An `eval` call is a script process

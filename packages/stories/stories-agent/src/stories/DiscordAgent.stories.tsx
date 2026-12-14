@@ -9,8 +9,9 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { translations as debugTranslations } from '@dxos/react-ui-debug/translations';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as StoryEdge from '@dxos/storybook-testing/StoryEdge';
 
-import { StoryRole, StorySettingsToolbar } from '../modules/index.ts';
+import { StoryRole } from '../modules/index.ts';
 import {
   type DiscordBotArgs,
   type FakeDiscordBot,
@@ -62,7 +63,7 @@ export const Setup: Story = {
   render: (args) => (
     <Panel.Root>
       <Panel.Header>
-        <StorySettingsToolbar />
+        <StoryEdge.Toolbar />
       </Panel.Header>
       {/* `ModuleContainer.Root` pins itself to its nearest positioned ancestor, so the body is that ancestor. */}
       <Panel.Body classNames='relative'>

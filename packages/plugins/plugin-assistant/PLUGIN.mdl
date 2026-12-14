@@ -322,6 +322,14 @@ feat F-7: Execution Trace
 
   req F-7.1: Every AI operation produces a structured span tree captured in the TracePanel.
   req F-7.2: User can toggle between commit-graph and raw JSON views via op:ToggleTracePanelDebug.
+  req F-7.3: The TracePanel's process tree lists every process the space's trace feed reports beside the
+             processes this client runs, including invocations that ran on EDGE; a pid this client runs keeps
+             its live state.
+  req F-7.4: A process known only from the trace is marked: a cloud when its messages name an EDGE runtime, a
+             history glyph otherwise. It offers no terminate, and one that never recorded an end and has been
+             silent past the span timeout shows as terminated and lost.
+  req F-7.5: A running process's row shows how long it has run, counting up each second; an ended one shows its
+             wall time.
 ```
 
 ```mdl
@@ -367,6 +375,15 @@ feat F-10: Read-only Host
   req F-10.3:
     when: the host contributes `ReadOnly`
     then: nothing sends an AI request to EDGE, runs or resumes an agent turn, or provisions a companion chat
+```
+
+```mdl
+feat F-11: Prompt and Tool Call Aspects
+  uses: [Chat, ChatPanel]
+
+  req F-11.1: The prompt renders a `PromptAspect` surface slot above its editor, with the chat as its subject, so another plugin can show an aspect of the conversation (its budget) there.
+  req F-11.2: Each tool call row in the thread, and the header of a run holding a single call, renders a `ToolCallAspect` surface slot after its label, keyed by the call's `toolCallId`, so another plugin can show an aspect of the call (its cost) there.
+  req F-11.3: A slot with no contribution renders nothing and takes no space.
 ```
 
 ## Acceptance
@@ -1153,6 +1170,83 @@ decision D-45: The chip's icon is the one `Obj.getIcon` answers for the object, 
 ```
 
 ---
+
+```mdl
+decision D-46: Each tool call row in the thread shows what the call spent on paid services.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.2]
+```
+
+```mdl
+decision D-47: A budget strip by the prompt shows what the conversation has spent against its budget.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11.1]
+```
+
+```mdl
+decision D-48: Cost and budget are injected into the assistant as surfaces, the way the status bar takes its items: the assistant exposes slots and knows nothing of budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-49: The slots are the generic `AppSurface.PromptAspect` and `AppSurface.ToolCallAspect` roles. The prompt's sits above the editor; the call's sits after the row's label, passed to the package's `ToolWidget` as `renderCallAspect` by a `toolkit` entry the plugin layers over the registry, as it does for `surface` and `lane`. Fills in [D-48].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1, F-11.2, F-11.3]
+  why: react-ui-assistant cannot depend on app-framework, so the Surface is rendered by plugin-assistant and handed down as a render function; roles in app-toolkit let a plugin fill them without depending on plugin-assistant.
+  rejected:
+    - A cost field on `ContentBlock.ToolResult`: the cost comes from the broker's trace, keyed by `toolCallId`, so the transcript needs no new field.
+    - Roles defined in plugin-assistant: the budget plugin would depend on the assistant to fill them.
+```
+
+```mdl
+decision D-50: The TracePanel's process tree shows the processes that run on EDGE, marked as remote where that is useful.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.3, F-7.4, TracePanel]
+```
+
+```mdl
+decision D-51: The process tree joins the live process tree with processes derived from the space's trace feed, by pid, the live entry winning. Fills in [D-50].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.3, TracePanel]
+  why: A remote trigger's invocation is never spawned through this client's process manager and is not an entry in EDGE's process index, so the remote half of the process tree never holds it; its `operation.start` and `operation.end` in the replicated trace feed are the only record this client has, and they are what the routine's runs list already reads.
+  rejected:
+    - Refreshing the remote process tree from EDGE: it lists only spawned processes, not trigger invocations.
+    - Listing only messages that name an EDGE runtime: EDGE omits the runtime name for some function runtimes, so those runs would stay hidden.
+```
+
+```mdl
+decision D-52: A traced process carries its runtime name and liveness in an annotation; it is marked remote only when that runtime is an EDGE one, has no terminate, is lost after the execution graph's span timeout of silence, and only the ten newest finished traced trees are listed. Fills in [D-50].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.4, TracePanel]
+  why: Local trace messages carry no runtime name either, so a process from an earlier session would otherwise read as remote; there is no live handle to terminate; the span timeout is the graph's existing rule for an operation whose end never came; and the trace window holds every earlier invocation, which would bury the live rows.
+```
+
+```mdl
+decision D-53: The process tree's duration counts up live for a running process, from a timer that runs only while something is running and is cleaned up on unmount.
+  date: 2026-12-10
+  by: user:dmaretskyi
+  affects: [F-7.5]
+```
+
+```mdl
+decision D-54: Each running row holds its own one-second timer, counted from the process's start, in whole seconds; a lost traced process shows how long it ran before it went silent. Fills in [D-53].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.5, TracePanel]
+  why: A timer in the row re-renders only that row rather than rebuilding the memoized tree each second. Only RUNNING ticks, since an idle or hibernating agent's age since spawn is not how long it has been working.
+```
 
 ## Appendix: Extension Definitions
 

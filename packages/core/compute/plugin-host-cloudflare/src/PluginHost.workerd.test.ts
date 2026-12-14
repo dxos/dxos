@@ -5,6 +5,7 @@
 import { next as A } from '@automerge/automerge';
 import { generateAutomergeUrl, parseAutomergeUrl } from '@automerge/automerge-repo';
 import { create } from '@bufbuild/protobuf';
+import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
@@ -12,6 +13,7 @@ import * as Layer from 'effect/Layer';
 import * as RpcSerialization from 'effect/rpc/RpcSerialization';
 import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
 import { describe, test } from 'vitest';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -24,6 +26,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Fibonacci, Reply, ReplyHandler } from '@dxos/compute/testing';
 import { Type } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
+import * as HostProcessManager from '@dxos/edge-compute/host-process-manager';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { DXN, EntityId, PublicKey, SpaceId } from '@dxos/keys';
@@ -55,6 +58,7 @@ import {
   InspectEvent,
   MakeSession,
   Nest,
+  NestProbe,
   OtherSkill,
   RecordThenDelegate,
   ResolveRegistry,
@@ -196,6 +200,7 @@ describe('PluginHost', () => {
       expect(messages[0].meta).toMatchObject({ pid: 'minted' });
     });
 
+    // Cancellation is cooperative: the handler sees its signal abort and returns what it did.
     test("aborts the handler's cancellation signal when the caller cancels", async ({ expect }) => {
       const result = await makeHost().invoke(
         { operationKey: String(Inspect.meta.key), input: { waitForCancel: true } },
@@ -216,6 +221,20 @@ describe('PluginHost', () => {
       const [first, second] = [await invoke(), await invoke()];
       expect(first).toMatchObject({ ok: true });
       expect(first).toEqual(second);
+    });
+
+    // The invoked handler gets every service of the invocation; an operation it runs in process gets only what it
+    // declares, as any host runs it.
+    test('an in-process nested operation gets a fresh context of what it declares', async ({ expect }) => {
+      const result = await makeHost().invoke({ operationKey: String(NestProbe.meta.key), input: {} }, {}, {});
+      expect(result).toMatchObject({
+        ok: true,
+        output: {
+          outer: { capabilities: true, trace: true, operations: true, cancellation: true, registry: true },
+          // What a handler reaches without declaring it stays: `Operation.Service` and compute's optional reads.
+          inner: { capabilities: false, trace: false, operations: true, cancellation: true, registry: true },
+        },
+      });
     });
 
     // operation-service derives a nested invocation's seed from the parent's stream, and the parent continues on it.
@@ -260,18 +279,24 @@ describe('PluginHost', () => {
         const receiver = `echo://${spaceId}/01KRECEIVERSESSION000000000`;
         const fake = makeAgentSession({
           currentSession: async () => uri,
+          sessionProcess: async () => processInfo(spaceId, SESSION_PID, 'session'),
           delegate: async () => ({ session: receiver }),
         });
         const result = await host.invoke(
           { operationKey: String(UseAgent.meta.key), spaceId, input: { text: 'Reply in the thread.' } },
           env,
-          { conversation: uri, agent: fake.session },
+          { conversation: uri, agent: fake.session, services: fake.services },
         );
         expect(result).toEqual({ ok: true, output: { session: uri, delegated: receiver, thread: null } });
-        expect(fake.calls).toEqual([
+        // The session's control RPCs reach its live process through the process manager (EDGE spec D-26).
+        expect(fake.calls).toMatchObject([
           ['currentSession', []],
-          ['enqueueMessage', [[{ _tag: 'text', text: 'Reply in the thread.' }]]],
-          ['setAlarm', [new Date(ALARM_AT).toISOString(), 'Reply in the thread.']],
+          ['currentSession', []],
+          ['sessionProcess', [uri]],
+          ['enqueueMessage', [{ _tag: 'text', text: 'Reply in the thread.' }]],
+          ['currentSession', []],
+          ['sessionProcess', [uri]],
+          ['setAlarm', [new Date(ALARM_AT).getTime(), 'Reply in the thread.']],
           ['delegate', [{ target: { kind: 'session' }, purpose: 'Reply in the thread.' }]],
           ['currentThread', []],
         ]);
@@ -293,23 +318,13 @@ describe('PluginHost', () => {
       ).toEqual({ ok: true, output: { session: null } });
     });
 
-    test('a spawned process is driven through the session EDGE passes', { timeout: 20_000 }, async ({ expect }) => {
+    test("a spawned process is driven through EDGE's process manager", { timeout: 20_000 }, async ({ expect }) => {
       const { host, env, spaceId, uri } = await sessionInSpace();
-      const info: ProcessProtocol.ProcessInfo = {
-        pid: '01KSPAWNEDPROCESS0000000000',
-        parentPid: null,
-        key: WorkProcess.key,
-        params: { name: null, annotations: {} },
-        environment: { space: spaceId },
-        state: 'RUNNING',
-        alarmDueAt: null,
-        error: null,
-        startedAt: 1,
-        metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
-      };
+      const info = processInfo(spaceId, '01KSPAWNEDPROCESS0000000000', WorkProcess.key);
       const fake = makeAgentSession(
-        { spawn: async () => info },
+        { currentSession: async () => uri },
         {
+          spawn: async () => info,
           status: async () => ({ ...info, state: 'TERMINATED', completedAt: 2 }),
           terminate: async () => null,
         },
@@ -317,49 +332,48 @@ describe('PluginHost', () => {
       const result = await host.invoke({ operationKey: String(SpawnWork.meta.key), spaceId, input: {} }, env, {
         conversation: uri,
         agent: fake.session,
+        services: fake.services,
       });
       expect(result).toEqual({ ok: true, output: { pid: info.pid, state: 'TERMINATED' } });
-      expect(fake.calls[0]).toEqual([
-        'spawn',
-        [{ key: WorkProcess.key, annotations: { 'org.dxos.process.target': SPAWN_TARGET } }, {}],
+      const processCalls = fake.calls.filter(([name]) => name.startsWith('process.'));
+      // The host stamps the caller's session over the target the spawn named, as EDGE's spawn verb did.
+      expect(processCalls[0]).toMatchObject([
+        'process.spawn',
+        [{ key: WorkProcess.key, annotations: { 'org.dxos.process.target': uri } }],
       ]);
-      expect(fake.calls.slice(1).map(([op]) => op)).toEqual(['terminate', 'status']);
+      expect(processCalls.slice(1)).toEqual([
+        ['process.terminate', [{ spaceId, pid: info.pid }, null]],
+        ['process.status', [{ spaceId, pid: info.pid }]],
+      ]);
+      expect(SPAWN_TARGET).not.toBe(uri);
     });
 
-    test("a spawned process's RPC goes to its host through the session", { timeout: 20_000 }, async ({ expect }) => {
-      const { host, env, spaceId, uri } = await sessionInSpace();
-      const info: ProcessProtocol.ProcessInfo = {
-        pid: '01KECHOPROCESS0000000000000',
-        parentPid: null,
-        key: EchoProcess.key,
-        params: { name: null, annotations: {} },
-        environment: { space: spaceId },
-        state: 'RUNNING',
-        alarmDueAt: null,
-        error: null,
-        startedAt: 1,
-        metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
-      };
-      const served: string[] = [];
-      const fake = makeAgentSession({ spawn: async () => info });
-      const session: PluginProtocol.AgentSession = {
-        ...fake.session,
-        processRpc: (rpcSpaceId, pid, request) => {
-          served.push(`${rpcSpaceId}/${pid}`);
-          return serveEcho(request);
-        },
-      };
-      const result = await host.invoke(
-        { operationKey: String(CallEcho.meta.key), spaceId, input: { text: 'hi' } },
-        env,
-        {
-          conversation: uri,
-          agent: session,
-        },
-      );
-      expect(result).toEqual({ ok: true, output: { echoed: 'HI' } });
-      expect(served).toEqual([`${spaceId}/${info.pid}`]);
-    });
+    test(
+      "a spawned process's RPC goes to its host through EDGE's process manager",
+      { timeout: 20_000 },
+      async ({ expect }) => {
+        const { host, env, spaceId, uri } = await sessionInSpace();
+        const info = processInfo(spaceId, '01KECHOPROCESS0000000000000', EchoProcess.key);
+        const served: unknown[] = [];
+        const fake = makeAgentSession(
+          { currentSession: async () => uri },
+          {
+            spawn: async () => info,
+            rpc: (target, request) => {
+              served.push(target);
+              return serveEcho(request);
+            },
+          },
+        );
+        const result = await host.invoke(
+          { operationKey: String(CallEcho.meta.key), spaceId, input: { text: 'hi' } },
+          env,
+          { conversation: uri, agent: fake.session, services: fake.services },
+        );
+        expect(result).toEqual({ ok: true, output: { echoed: 'HI' } });
+        expect(served).toEqual([{ spaceId, pid: info.pid }]);
+      },
+    );
 
     test(
       'without a session from EDGE, an operation that needs Agent.Service is refused',
@@ -730,7 +744,7 @@ const unserved = async (): Promise<never> => {
 const makeSpaceEnv = (spaceId: SpaceId): PluginProtocol.Env => ({
   DATA_SERVICE: new MemoryDataService(spaceId),
   QUEUE_SERVICE: { queryQueue: unserved, insertIntoQueue: unserved, deleteFromQueue: unserved },
-  FUNCTIONS_AI_SERVICE: { fetch: unserved },
+  AI_SERVICE: { fetch: unserved },
 });
 
 /** An operation whose input schema throws when serialized to JSON Schema, as the host does before running it. */
@@ -808,32 +822,65 @@ const sessionInSpace = async () => {
   return { host, env, spaceId, uri };
 };
 
-/** The handlers and serialization {@link serveEcho} serves with. */
-const EchoServerLayer = Layer.mergeAll(
-  EchoRpcs.toLayer({ echo: ({ text }) => Effect.succeed(text.toUpperCase()) }),
-  RpcSerialization.layerNdjson,
-);
-
-/** Serves {@link EchoRpcs} as a process host does: effect-rpc over HTTP. */
-const serveEcho = (request: Request): Promise<Response> =>
+/** Serves an RPC group's HTTP app as a process host does: effect-rpc over HTTP, the body buffered. */
+const serveApp = (
+  request: Request,
+  app: Effect.Effect<
+    Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest | Scope.Scope>,
+    never,
+    Scope.Scope
+  >,
+): Promise<Response> =>
   EffectEx.runPromise(
     Effect.gen(function* () {
-      const app = yield* RpcServer.toHttpEffect(EchoRpcs);
-      const web = HttpServerResponse.toWeb(yield* app);
+      const web = HttpServerResponse.toWeb(yield* yield* app);
       const body = yield* Effect.promise(() => web.arrayBuffer());
       return new Response(body, { status: web.status, headers: web.headers });
     }).pipe(
-      Effect.provide(EchoServerLayer),
       Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
       Effect.scoped,
     ),
   );
 
-/** The session EDGE passes, answering the verbs given and failing the rest; it records every call. */
-const makeAgentSession = (
-  verbs: Partial<PluginProtocol.AgentVerbHandlers>,
-  processes: Partial<PluginProtocol.AgentProcessHandlers> = {},
-) => {
+const EchoServerLayer = Layer.merge(
+  EchoRpcs.toLayer({ echo: ({ text }) => Effect.succeed(text.toUpperCase()) }),
+  RpcSerialization.layerNdjson,
+);
+
+/** Serves {@link EchoRpcs} as a process host does. */
+const serveEcho = (request: Request): Promise<Response> =>
+  serveApp(request, RpcServer.toHttpEffect(EchoRpcs).pipe(Effect.provide(EchoServerLayer)));
+
+/** A running process of `key` in the space, as EDGE answers one. */
+const processInfo = (spaceId: string, pid: string, key: string): ProcessProtocol.ProcessInfo => ({
+  pid,
+  parentPid: null,
+  key,
+  params: { name: null, annotations: {} },
+  environment: { space: spaceId },
+  state: 'RUNNING',
+  alarmDueAt: null,
+  error: null,
+  startedAt: 1,
+  metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
+});
+
+/** The live process of the test's session. */
+const SESSION_PID = '01KSESSIONPROCESS0000000000';
+
+/** EDGE's process manager as the broker serves it; each method takes and returns plain data. */
+type ProcessManagerFake = {
+  readonly spawn?: (request: unknown) => Promise<unknown>;
+  readonly status?: (target: unknown) => Promise<unknown>;
+  readonly terminate?: (target: unknown, idempotencyKey: unknown) => Promise<unknown>;
+  readonly rpc?: (target: unknown, request: Request) => Promise<Response>;
+};
+
+/**
+ * The session EDGE passes, answering the verbs given and failing the rest, beside the broker's process manager, which
+ * serves the processes a verb names and the session's control RPCs. It records every call.
+ */
+const makeAgentSession = (verbs: Partial<PluginProtocol.AgentVerbHandlers>, processes: ProcessManagerFake = {}) => {
   const calls: [string, unknown][] = [];
   const unserved = (name: string) => async (): Promise<never> => {
     throw new Error(`Not served by this test: ${name}`);
@@ -851,30 +898,91 @@ const makeAgentSession = (
     currentFeed: verbs.currentFeed ?? unserved('currentFeed'),
     currentAgent: verbs.currentAgent ?? (async () => null),
     currentThread: verbs.currentThread ?? (async () => null),
-    enqueueMessage: verbs.enqueueMessage ?? (async () => null),
-    setAlarm: verbs.setAlarm ?? (async () => null),
+    enqueueMessage: unserved('enqueueMessage'),
+    setAlarm: unserved('setAlarm'),
     listSessions: verbs.listSessions ?? (async () => []),
     listAgents: verbs.listAgents ?? (async () => []),
-    spawn: verbs.spawn ?? unserved('spawn'),
+    spawn: unserved('spawn'),
     delegate: verbs.delegate ?? unserved('delegate'),
     waitForThread: verbs.waitForThread ?? unserved('waitForThread'),
   };
-  const processHandlers: PluginProtocol.AgentProcessHandlers = {
-    status: processes.status ?? unserved('status'),
-    submitInput: processes.submitInput ?? unserved('submitInput'),
-    terminate: processes.terminate ?? unserved('terminate'),
-    readEvents: processes.readEvents ?? unserved('readEvents'),
+  const verb =
+    <Verb extends PluginProtocol.AgentSessionVerb>(name: Verb) =>
+    (...args: PluginProtocol.AgentVerbs[Verb]['args']) => {
+      calls.push([name, args]);
+      return PluginProtocol.callAgentVerb(handlers, name, args);
+    };
+  const session: PluginProtocol.AgentService = {
+    open: verb('open'),
+    getContext: verb('getContext'),
+    addContext: verb('addContext'),
+    submitPrompt: verb('submitPrompt'),
+    running: verb('running'),
+    waitForCompletion: verb('waitForCompletion'),
+    terminate: verb('terminate'),
+    sessionProcess: verb('sessionProcess'),
+    currentSession: verb('currentSession'),
+    currentFeed: verb('currentFeed'),
+    currentAgent: verb('currentAgent'),
+    currentThread: verb('currentThread'),
+    listSessions: verb('listSessions'),
+    listAgents: verb('listAgents'),
+    delegate: verb('delegate'),
+    waitForThread: verb('waitForThread'),
   };
-  const session: PluginProtocol.AgentSession = {
-    call: (verb, args) => {
-      calls.push([verb, args]);
-      return PluginProtocol.callAgentVerb(handlers, verb, args);
-    },
-    process: (request) => {
-      calls.push([request.op, request]);
-      return PluginProtocol.callAgentProcess(processHandlers, request);
-    },
-    processRpc: async () => new Response(null, { status: 404 }),
+  // The session's control RPCs, recorded by name as the process serving them would apply them.
+  const serveControl = (request: Request): Promise<Response> =>
+    serveApp(
+      request,
+      RpcServer.toHttpEffect(Agent.SessionControlRpcs).pipe(
+        Effect.provide(
+          Layer.merge(
+            Agent.SessionControlRpcs.toLayer({
+              enqueueMessage: ({ content }) => Effect.sync(() => void calls.push(['enqueueMessage', content])),
+              setAlarm: ({ at, message }) =>
+                Effect.sync(() => void calls.push(['setAlarm', [DateTime.toEpochMillis(at), message]])),
+            }),
+            RpcSerialization.layerNdjson,
+          ),
+        ),
+      ),
+    );
+  const rpc = async (target: unknown, body: unknown, contentType: unknown) => {
+    const response = await (processes.rpc ?? ((_target, request) => serveControl(request)))(
+      target,
+      new Request('https://process.internal/rpc', {
+        method: 'POST',
+        body: String(body),
+        headers: typeof contentType === 'string' ? { 'content-type': contentType } : {},
+      }),
+    );
+    return {
+      status: response.status,
+      contentType: response.headers.get('content-type') ?? undefined,
+      body: await response.text(),
+    };
   };
-  return { session, calls };
+  const methods: Record<string, (...args: readonly unknown[]) => Promise<unknown>> = {
+    spawn: (request) => (processes.spawn ?? unserved('spawn'))(request),
+    status: (target) => (processes.status ?? unserved('status'))(target),
+    terminate: (target, idempotencyKey) => (processes.terminate ?? unserved('terminate'))(target, idempotencyKey),
+    rpc: (target, body, contentType) => rpc(target, body, contentType),
+  };
+  const services: PluginProtocol.HostServices = {
+    descriptors: [{ key: HostProcessManager.PROCESS_MANAGER_HOST_KEY }],
+    host: {
+      call: async (service, method, args) => {
+        if (method !== 'rpc') {
+          calls.push([`process.${method}`, args]);
+        }
+        const serve = service === HostProcessManager.PROCESS_MANAGER_HOST_KEY ? methods[method] : undefined;
+        try {
+          return { ok: true, value: await (serve ?? unserved(`${service}.${method}`))(...args) };
+        } catch (error) {
+          return { ok: false, error: { code: 'failed', message: String(error) } };
+        }
+      },
+    },
+  };
+  return { session, services, calls };
 };

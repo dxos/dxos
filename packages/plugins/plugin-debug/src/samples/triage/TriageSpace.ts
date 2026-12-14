@@ -38,6 +38,9 @@ type EmailSeed = {
 
 const person = (name: string, email: string): Actor.Actor => ({ role: 'user', name, email });
 
+/** The inbox owner's address, which every message is sent to. */
+export const RECIPIENT = 'sam@fieldnote.example';
+
 export const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
   {
     from: person('Dana Ruiz', 'dana@northwind.example'),
@@ -139,7 +142,7 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('tria
           sender: seed.from,
           blocks: [{ _tag: 'text', text: seed.body }],
           threadId,
-          properties: { subject: seed.subject, threadId, to: 'sam@fieldnote.example' },
+          properties: { subject: seed.subject, threadId, to: RECIPIENT },
         });
       });
 

@@ -53,6 +53,8 @@ export type Activation = {
   readonly toolkits: readonly OpaqueToolkit.OpaqueToolkit[];
   /** The primary's operations, the only ones the release serves. */
   readonly operationHandlers: readonly Operation.WithHandler<Operation.Definition.Any>[];
+  /** The primary's durable operations, which EDGE hosts as processes in facets of the bundle. */
+  readonly processes: readonly Operation.Durable.Any[];
   /** The providers of the contracts the primary serves to other plugins. */
   readonly services: readonly Service.AnyProvider[];
   /** What runs a call of each of those contracts, by contract key. */
@@ -132,6 +134,7 @@ export const activate = async (release: Plugins): Promise<Activation> => {
     hooks: dedupeBy(ofPrimary(AppCapabilities.HookDefinition), ({ key }) => key),
     toolkits: manager.capabilities.getAll(AppCapabilities.Toolkit),
     operationHandlers,
+    processes: dedupeBy(ofPrimary(Capabilities.DurableOperation), ({ key }) => key),
     services,
     serviceHandlers,
     failures: manager.getFailed(),

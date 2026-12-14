@@ -1,0 +1,23 @@
+diagram flow=up aspect=4:3
+node App "App" ref="packages/apps/composer-app"
+group browser "Browser only" {
+  node Media "MediaService" ref="packages/plugins/plugin-calls"
+  node Session "SDK session" ref="packages/common/av" above Media
+}
+node Calls "CallsService" ref="packages/plugins/plugin-calls" right-of Session
+node Proc "Participant Process" ref="packages/core/compute/pipeline-transcription" right-of Calls
+node Pipe "Pipeline (Script)" ref="packages/core/compute/pipeline-transcription" right-of Proc
+node Feed "Transcript feed" below Proc
+node RTK "RealtimeKit"
+edge App -> Media "media"
+edge App -> Calls "joinRoom"
+edge App -> Proc "spawn"
+edge App -> Feed "read"
+edge Media -> Session "join / tracks"
+edge Calls -> Session "local: SDK"
+edge Session -> RTK "SDK"
+edge Calls -> RTK "EDGE: agent ws"
+edge Proc -> Calls "listen"
+edge Proc -> Feed "write"
+edge Proc -> Pipe
+edge Pipe -> Feed "read / write"

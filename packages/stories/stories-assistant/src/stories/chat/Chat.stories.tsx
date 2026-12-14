@@ -24,7 +24,7 @@ import { type Space } from '@dxos/react-client/echo';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { Message, Outline, Task, TaskSet } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   Calculate,
   CalculatorSkill,
@@ -401,8 +401,8 @@ export const WithPluginUrlPrompt: Story = {
 
 /**
  * Live twin of the drain: seeded with the same dependent tasks, a real model, and the calculator
- * tool — type a prompt yourself (e.g. "delegate all tasks", "do the first and last", "do all
- * tasks that don't have dependencies"). Live AI, so excluded from CI.
+ * tool — pick the suggestion above the prompt (delegate all tasks), or type one yourself (e.g. "do the first and
+ * last", "do all tasks that don't have dependencies"). Live AI, so excluded from CI.
  */
 export const WithTaskDrain: Story = {
   decorators: createDecorators({
@@ -415,7 +415,10 @@ export const WithTaskDrain: Story = {
     onChatCreated: seedExecutableTasks,
   }),
   args: {
-    layout: [[StoryRole.Chat], [AppSurface.deckCompanion('trace')]],
+    layout: [
+      [{ type: StoryRole.Chat, data: { suggestions: ['delegate all tasks'] } satisfies ChatModuleData }],
+      [AppSurface.deckCompanion('trace')],
+    ],
   },
   tags: ['!test'],
 };

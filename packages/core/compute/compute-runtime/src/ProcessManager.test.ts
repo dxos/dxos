@@ -1187,6 +1187,26 @@ describe('ManagerImpl', () => {
     );
 
     it.effect(
+      'a script that ran and failed reports below error level, one that could not run does not',
+      Effect.fn(function* ({ expect }) {
+        const manager = yield* ProcessManager.Service;
+        const entries = yield* captureLogEntries(() =>
+          Effect.gen(function* () {
+            yield* manager.spawn(failWith('test.script-failure', new Operation.ScriptFailure({ message: 'boom' })));
+            yield* manager.spawn(failWith('test.script-error', new Operation.ScriptError({ message: 'no backend' })));
+          }),
+        );
+        const reports = entries.filter(
+          (entry) => entry.message?.startsWith('lifecycle: ') && entry.level >= LogLevel.INFO,
+        );
+        expect(reports.map((entry) => [entry.message, entry.level])).toEqual([
+          ['lifecycle: script failed', LogLevel.INFO],
+          ['lifecycle: failed', LogLevel.ERROR],
+        ]);
+      }, Effect.provide(TestLayer)),
+    );
+
+    it.effect(
       'an aborted ceremony reports below error level, other DOMExceptions do not (DX-1281)',
       Effect.fn(function* ({ expect }) {
         const manager = yield* ProcessManager.Service;
@@ -1859,6 +1879,24 @@ describe('ProcessOperationInvoker invocations', () => {
         }),
       );
     }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'stamps the tool call the invoking fiber runs code for on the process it spawns',
+    Effect.fn(function* ({ expect }) {
+      capturedTraceMessages.length = 0;
+      const invoker = yield* ProcessOperationInvoker.Service;
+      expect(
+        yield* invoker.invoke(Double, { value: 2 }).pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1')),
+      ).toBe(4);
+      const stamped = capturedTraceMessages.filter((message) => message.meta.toolCallId === 'tc-1');
+      expect(stamped.length).toBeGreaterThan(0);
+      // An explicit `tracing` names the call itself.
+      yield* invoker
+        .invoke(Double, { value: 1 }, { tracing: { toolCallId: 'tc-2' } })
+        .pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1'));
+      expect(capturedTraceMessages.some((message) => message.meta.toolCallId === 'tc-2')).toBe(true);
+    }, Effect.provide(CapturingTraceTestLayer)),
   );
 
   it.effect(

@@ -507,6 +507,7 @@ const convertAssistantMessagePart: (
           name: block.name,
           params,
           providerExecuted: block.providerExecuted,
+          ...(block.providerMetadata ? { options: block.providerMetadata } : {}),
         });
       }
       case 'toolResult':

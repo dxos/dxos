@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import * as GraphNode from '@dxos/graph/GraphNode';
 
@@ -99,13 +99,11 @@ afterAll(() => {
 });
 
 describe('app-graph re-offer', { tags: ['manual'], timeout: 120_000 }, () => {
-  bench(
-    `re-run ${OBJECTS} objects × ${ACTIONS} unchanged actions`,
-    async () => {
+  test(`re-run ${OBJECTS} objects × ${ACTIONS} unchanged actions`, async ({ bench }) => {
+    await bench(`re-run ${OBJECTS} objects × ${ACTIONS} unchanged actions`, async () => {
       registry.set(revision, registry.get(revision) + 1);
       await GraphBuilder.flush(builder);
       reruns++;
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

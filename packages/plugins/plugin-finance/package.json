@@ -72,6 +72,11 @@
       "types": "./dist/types/src/types/CompanyOperation.d.ts",
       "import": "./dist/lib/CompanyOperation.mjs"
     },
+    "./PriceSource": {
+      "source": "./src/types/PriceSource.ts",
+      "types": "./dist/types/src/types/PriceSource.d.ts",
+      "import": "./dist/lib/PriceSource.mjs"
+    },
     "./FinanceOperation": {
       "source": "./src/types/FinanceOperation.ts",
       "types": "./dist/types/src/types/FinanceOperation.d.ts",

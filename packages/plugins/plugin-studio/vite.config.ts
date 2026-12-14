@@ -28,6 +28,7 @@ export default defineConfig({
     'StudioEvents': 'src/types/StudioEvents.ts',
     'StudioOperation': 'src/types/StudioOperation.ts',
     'Variant': 'src/types/Variant.ts',
+    'VideoGenerator': 'src/types/VideoGenerator.ts',
     'types': 'src/types/index.ts',
   },
   jsx: 'react',

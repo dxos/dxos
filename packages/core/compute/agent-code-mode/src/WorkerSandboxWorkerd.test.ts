@@ -14,6 +14,7 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import { Database, Feed, Filter, Obj, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -22,6 +23,7 @@ import { DXN, SpaceId } from '@dxos/keys';
 import { EffectDialect } from './dialect-effect.ts';
 import { type SandboxOperation } from './Dialect.ts';
 import { evaluate } from './eval-tool.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 import * as WorkerSandboxWorkerd from './WorkerSandboxWorkerd.ts';
 import { serve } from './WorkerSandboxWorkerdEntry.ts';
@@ -155,7 +157,12 @@ const setup = async () => {
       },
     }),
   });
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
+  const { manager, dispose } = await makeProcessManager();
+  onTestFinished(dispose);
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations(db)),
+    Context.add(Process.ManagerService, manager),
+  );
 
   /** What the code printed, or its failure, as the model would read either. */
   const run = (code: string) =>

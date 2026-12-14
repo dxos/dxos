@@ -10,6 +10,7 @@ export default defineConfig({
     'ns/ModuleContainer': 'src/ModuleContainer.ts',
     'ns/ModuleSurfacesPlugin': 'src/ModuleSurfacesPlugin.ts',
     'ns/StoryAiPlugin': 'src/StoryAiPlugin.ts',
+    'ns/StoryEdge': 'src/StoryEdge.ts',
     'ns/StoryEmbed': 'src/StoryEmbed.tsx',
     'ns/StoryHarness': 'src/StoryHarness.ts',
     'ns/StoryLayout': 'src/StoryLayout.ts',

@@ -11,7 +11,7 @@ import { DXN } from '@dxos/keys';
 import { type ContentBlock } from '@dxos/types';
 
 import type { SandboxOperation } from './Dialect.ts';
-import { EVAL_TOOL_NAME, labelEvalCall } from './eval-tool.ts';
+import { EVAL_TOOL_NAME, labelEvalCall, labelEvaluation } from './eval-tool.ts';
 
 const makeOperation = (name: string, key: string, title: string, icon?: string): SandboxOperation => ({
   name,
@@ -30,11 +30,11 @@ const OPERATIONS = [
   makeOperation('update-task', 'com.example.operation.updateTask', 'Update task'),
 ];
 
-const evalCall = (code: string): ContentBlock.ToolCall => ({
+const evalCall = (code: string, title?: string): ContentBlock.ToolCall => ({
   _tag: 'toolCall',
   toolCallId: 'call-1',
   name: EVAL_TOOL_NAME,
-  input: JSON.stringify({ code }),
+  input: JSON.stringify(title === undefined ? { code } : { title, code }),
   providerExecuted: false,
 });
 
@@ -71,5 +71,35 @@ describe('labelEvalCall', () => {
 
   test('leaves a call that invokes no operation unnamed', ({ expect }) => {
     expect(labelCall(evalCall(`print(await query('com.example.type.task'))`))).toBeUndefined();
+  });
+
+  test('names a call that invokes no operation after its title', ({ expect }) => {
+    const label = labelCall(evalCall(`print(await query('com.example.type.mail'))`, 'Count mail per company'));
+    expect(label).toEqual({ displayName: 'Count mail per company' });
+  });
+
+  test('prefers the title to the operation, keeping a lone operation icon', ({ expect }) => {
+    const label = labelCall(evalCall(`await ops["create-task"]({ title: 'x' })`, 'Add the release task'));
+    expect(label).toEqual({ displayName: 'Add the release task', displayIcon: 'ph--plus--regular' });
+  });
+
+  test('falls back to the operations when the title is empty', ({ expect }) => {
+    expect(labelCall(evalCall('await ops.updateTask({})', '  '))?.displayName).toBe('Update task');
+  });
+});
+
+describe('labelEvaluation', () => {
+  const labelRun = labelEvaluation(OPERATIONS);
+  const services = [{ key: 'com.example.service.video', method: 'generate', name: 'Video' }];
+
+  test('names a titled evaluation after its title, as its call is', ({ expect }) => {
+    const label = labelRun({ title: 'Make a clip', code: 'await ops.updateTask({})', invocations: [], services });
+    expect(label).toEqual({ displayName: 'Make a clip' });
+  });
+
+  test('names an untitled evaluation after its services, then its operations', ({ expect }) => {
+    expect(labelRun({ code: 'await ops.updateTask({})', invocations: [], services })).toEqual({
+      displayName: 'Video, Update task',
+    });
   });
 });

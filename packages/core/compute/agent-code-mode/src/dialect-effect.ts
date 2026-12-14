@@ -98,7 +98,7 @@ export const EffectDialect: Dialect = {
       Type,
       DXN,
       Operation,
-      // A service no operation exposes, named by its tag: `yield* ServiceBroker.get(Context.Service('<key>'))`.
+      // A service no operation exposes: found by key with `ServiceBroker.query`, or named by a `Context` tag in-process.
       Context,
       ServiceBroker,
       // A tool with no operation behind it, such as an MCP server's, is called by its name instead.
@@ -132,8 +132,14 @@ export const EffectDialect: Dialect = {
             ),
 
       /** Supplied by `wrap`, not by the model: runs its program against the turn's services. */
+      // Scoped, so a service the program resolves through the broker is released when the program ends.
       runEffect: <A, E>(effect: Effect.Effect<A, E>) =>
-        run(effect.pipe(Effect.ensuring(Effect.suspend(() => Effect.forEach([...unyielded], (left) => left))))),
+        run(
+          effect.pipe(
+            Effect.ensuring(Effect.suspend(() => Effect.forEach([...unyielded], (left) => left))),
+            Effect.scoped,
+          ),
+        ),
     };
   },
 

@@ -3,7 +3,6 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import React, { type ReactNode, useCallback, useContext, useMemo } from 'react';
@@ -12,13 +11,10 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
-import * as EffectEx from '@dxos/effect/EffectEx';
-import { Source } from '@dxos/pipeline';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -32,6 +28,7 @@ import { PipelineItems, PipelinePanel, PipelineSummary, RoutineForm, RoutineForm
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
+import { wireTriggers } from '../../util/index.ts';
 import { usePipeline } from './usePipeline.ts';
 import { RoutineTab, routineViewAspect } from './view-state.ts';
 
@@ -43,7 +40,7 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * action is a script gets a Script tab holding that script's own article.
  *
  * A routine marked as a pipeline gets a Pipeline tab with the stages of its last run, an Items tab with how each item
- * went through them, and a last form section with
+ * went through them (hidden while that view is broken, see `ITEMS_TAB`), and a last form section with
  * its state and totals whose Details switches to that tab; its toolbar's Run reads Run now and gains Enable and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
@@ -59,7 +56,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const db = Obj.getDatabase(subject);
 
   const pipeline = routine.pipeline === true;
-  // MVP enforces at most one trigger, so it alone says whether the routine is deployed.
+  // The first trigger says whether the routine is deployed, as Run and Enable act on it.
   const [trigger] = useObject(routine.triggers.at(0));
   const deployed = trigger?.enabled === true;
 
@@ -82,7 +79,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const setTab = useCallback((tab: RoutineTab) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // A tab whose content went away (no longer a pipeline, an action that is no longer a script) reads as Overview.
   const tab: RoutineTab =
-    ((storedTab === 'pipeline' || storedTab === 'items') && !pipeline) || (storedTab === 'script' && !script)
+    ((storedTab === 'pipeline' || storedTab === 'items') && !pipeline) ||
+    (storedTab === 'items' && !ITEMS_TAB) ||
+    (storedTab === 'script' && !script)
       ? 'overview'
       : storedTab;
 
@@ -117,18 +116,10 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     ).finally(() => registry.set(runningAtom, false));
   }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
-  const handleDeploy = useCallback(async () => {
-    // A remote trigger runs on EDGE, which invokes only a deployed function: publish the action first, and stay
-    // paused if that fails.
-    if (!deployed && db && routine.triggers.some((ref) => ref.target?.remote === true)) {
-      const result = await invokePromise(
-        RoutineOperation.PublishRoutine,
-        { routine: Ref.make(subject) },
-        { spaceId: db.spaceId, notify: { error: ['publish-error.message', { ns: RoutineNamespace.key }] } },
-      );
-      if (result?.error) {
-        return;
-      }
+  const handleDeploy = useCallback(() => {
+    // A trigger an earlier deploy left on a published function goes back to the Script, which EDGE reads on every run.
+    if (!deployed && subject.spec) {
+      wireTriggers(subject);
     }
     for (const ref of routine.triggers) {
       const target = ref.target;
@@ -138,22 +129,21 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         });
       }
     }
-  }, [invokePromise, db, subject, routine.triggers, deployed]);
+  }, [subject, routine.triggers, deployed]);
 
   // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
   const resettable = trigger?.spec?.kind === 'feed';
   const handleReset = useCallback(() => {
-    const target = routine.triggers.at(0)?.target;
-    if (!target) {
+    if (!db) {
       return;
     }
-    resetFeedCursor(target);
-    // A script that reads through `Source.feed` keeps its own position on the feed, which the trigger's cursor does not move.
-    const feed = target.spec?.kind === 'feed' ? target.spec.feed?.target : undefined;
-    if (feed && db) {
-      void Source.reset(feed).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
-    }
-  }, [routine.triggers, db]);
+    // Through the trigger manager: a remote trigger's position is held by EDGE, which only it can rewind.
+    void invokePromise(
+      RoutineOperation.ResetRoutine,
+      { routine: Ref.make(subject) },
+      { spaceId: db.spaceId, notify: { error: ['reset-error.message', { ns: RoutineNamespace.key }] } },
+    );
+  }, [invokePromise, db, subject]);
 
   const menuActions = useArticleMenuActions({
     tabs,
@@ -277,6 +267,9 @@ const RoutineItems = ({ db, routine }: { db: Database.Database; routine: Routine
 // Hooks
 //
 
+/** Whether the Items tab shows; off while its per-item view is broken, so a stored Items tab reads as Overview. */
+const ITEMS_TAB = false;
+
 /** The view tabs: Overview always, Pipeline and Items for a pipeline, Script for a routine whose action is a script. */
 const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boolean }) => {
   const { t } = UiHooks.useTranslation(RoutineNamespace.key);
@@ -291,7 +284,7 @@ const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boole
             {t('tab.pipeline.label')}
           </Tabs.Trigger>
         )}
-        {pipeline && (
+        {pipeline && ITEMS_TAB && (
           <Tabs.Trigger value='items' data-testid='routine.tab.items'>
             {t('tab.items.label')}
           </Tabs.Trigger>
@@ -315,7 +308,7 @@ type ArticleMenuActionsOptions = {
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
   /** Set for a pipeline: Run reads Run now, Reset rewinds it to its feed's start, and the Enable switch turns its trigger on. */
-  pipeline?: { deployed: boolean; handleDeploy: () => Promise<void>; handleReset?: () => void };
+  pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
 const useArticleMenuActions = ({
@@ -378,7 +371,7 @@ const useArticleMenuActions = ({
             disabled: !deployed && !canRun,
             testId: 'routine.toolbar.deploy',
           },
-          () => void handleDeploy(),
+          () => handleDeploy(),
         )
         .build();
     },

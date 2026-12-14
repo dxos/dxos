@@ -476,6 +476,7 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--width`          | `1728`          | CSS viewport (with `--height 1080`); sets the layout, not sharpness — `1280`/`800` for a small-laptop look                        |
 | `--crf`            | `28`            | VP9 quality, lower is better and larger                                                                                           |
 | `--fps`            | `25`            | cap on frames kept during motion; still stretches cost one frame whatever this is                                                 |
+| `--capture`        | `screencast`    | `x11` runs Chromium headed on its own Xvfb screen and grabs it with ffmpeg at a steady `--fps` (Linux; see below)                 |
 | `--quality`        | `92`            | JPEG quality of the screencast frames                                                                                             |
 | `--theme`          | `dark`          | emulated `prefers-color-scheme`; `light` for a light recording                                                                    |
 | `--action-timeout` | `5000`          | ms a gesture (or a flow script's raw locator) waits for its target; a wrong selector fails fast                                   |
@@ -485,6 +486,19 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--persist`        | `off`           | `on` records from `--profile`, signed in during a manual session, instead of a fresh browser                                      |
 | `--headed`         | `off`           | `on` shows a recording's window, so a person can watch the take as it is recorded                                                 |
 | `--idle-timeout`   | `300000`        | ms with no op in flight before the recorder holds its last frame; `0` never holds                                                 |
+
+**For smooth motion, capture the screen, not the screencast.** Chromium's screencast sends a frame only after the
+previous one is acknowledged, and each is a JPEG encoded on the browser's own threads, so its rate falls as the frame
+grows: on a 4-core cloud sandbox it measured 34 fps at 1x and 8 fps at 2x, whatever `--fps` asks for. `--capture x11`
+runs Chromium headed on an Xvfb screen, finds the page's rectangle below the window's chrome, and has ffmpeg grab it at
+`--fps` into a fast H.264 file that `stop` transcodes to VP9. Rendering is in software there too, so the frame size
+still sets the rate: `--capture x11 --scale 1 --fps 60` measured 50–60 distinct frames a second through a Composer take
+at 1920x1080, where 2x managed about 3. Trim it with the same `--fps 60`, since `trim-static.mjs` resamples to its own
+`--fps` (15 by default), and check the result with
+`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`. That reports the encoded rate,
+repeated frames included; count distinct frames (`ffmpeg -i <video> -vf mpdecimate -f null -`) to judge smoothness.
+It needs Xvfb (`apt-get install -y xvfb`) and an ffmpeg with `x11grab` and `libx264`; the driver refuses
+`--capture x11` without them. Without `libvpx-vp9` it warns and records at 1x through Playwright instead.
 
 **`deviceScaleFactor` alone does not make the video 2x.** The page renders at 2x (`devicePixelRatio`
 reads 2, screenshots are sharp), but Chromium's screencast still captures at CSS size, so the frames
@@ -530,7 +544,9 @@ C '{"op":"caption","value":"Step 2 — Play 1. e4: drag the e2 pawn to e4","subt
 ```
 
 `"position"` (`top`, `middle` or `bottom`) on a caption moves it, and the captions after it, off whatever the
-step shows: `--caption-position` is only where they start.
+step shows: `--caption-position` is only where they start. `"quiet": true` paints nothing and clears the banner,
+but still records the line, with its `hold`, in the timeline: the subtitles and the trimmer's reading windows keep it,
+so a spoken line can pace a take without being shown.
 
 When running a `.mdl` test, the caption is the step's `do:` text verbatim and the subtitle is where it
 came from. A viewer then sees the spec and the app agreeing, which is the whole point of the artifact.

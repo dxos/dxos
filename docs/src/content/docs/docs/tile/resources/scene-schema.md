@@ -833,11 +833,12 @@ A style is the look an element takes, by name or as its own overrides.
 
 A link's style.
 
-| Field       | Type             |
-| ----------- | ---------------- |
-| `color?`    | string           |
-| `stroke?`   | [Stroke](#enums) |
-| `fontSize?` | number           |
+| Field        | Type             |
+| ------------ | ---------------- |
+| `color?`     | string           |
+| `stroke?`    | [Stroke](#enums) |
+| `lineWidth?` | number           |
+| `fontSize?`  | number           |
 
 ### Style2D
 
@@ -922,6 +923,7 @@ One style of a catalog: the 2D and 3D fields in one struct.
 | `metalness?` | number                  |        |
 | `roughness?` | number                  |        |
 | `emissive?`  | number                  |        |
+| `lineWidth?` | number                  |        |
 | `weight?`    | [Weight](#enums)        |        |
 | `guide?`     | boolean                 |        |
 | `font?`      | [Font](#font)           |        |

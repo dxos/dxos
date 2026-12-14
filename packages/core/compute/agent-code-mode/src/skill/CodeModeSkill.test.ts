@@ -114,7 +114,7 @@ const run = Effect.fnUntraced(function* (code: string) {
     _tag: 'toolCall',
     toolCallId: 'docs',
     name: EVAL_TOOL_NAME,
-    input: JSON.stringify({ code }),
+    input: JSON.stringify({ title: 'Run the program', code }),
     providerExecuted: false,
   });
   expect(result.error).toBeUndefined();

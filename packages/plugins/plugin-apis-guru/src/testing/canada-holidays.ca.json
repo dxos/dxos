@@ -1,0 +1,91 @@
+{
+  "openapi": "3.0.0",
+  "servers": [
+    {
+      "url": "https://canada-holidays.ca"
+    }
+  ],
+  "info": {
+    "contact": {
+      "email": "paul@pcraig3.ca",
+      "name": "Paul Craig",
+      "url": "https://canada-holidays.ca/api"
+    },
+    "description": "This API lists all 31 public holidays for all 13 provinces and territories in Canada, including federal holidays.",
+    "license": {
+      "name": "MIT",
+      "url": "https://github.com/pcraig3/hols/blob/main/LICENSE"
+    },
+    "title": "Canada Holidays API",
+    "version": "1.8.0",
+    "x-apisguru-categories": ["open_data"],
+    "x-providerName": "canada-holidays.ca"
+  },
+  "tags": [
+    {
+      "description": "Get welcome message and links",
+      "name": "info"
+    },
+    {
+      "description": "Get holiday(s) with associated provinces",
+      "name": "holidays"
+    },
+    {
+      "description": "Get province(s) with associated holidays",
+      "name": "provinces"
+    }
+  ],
+  "paths": {
+    "/api/v1/provinces/{provinceId}": {
+      "get": {
+        "description": "Returns a Canadian province or territory with its associated holidays. Returns a 404 response for invalid abbreviations.",
+        "operationId": "Province",
+        "parameters": [
+          {
+            "allowEmptyValue": true,
+            "description": "A calendar year",
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": 2023,
+              "maximum": 2029,
+              "minimum": 2016,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "description": "A boolean parameter (AB and BC only). If false or 0 (default), will return only legislated holidays. If true or 1, will return optional holidays from Alberta and BC.",
+            "in": "query",
+            "name": "optional",
+            "schema": {
+              "default": "false",
+              "enum": ["1", "0", "true", "false"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get a province or territory by abbreviation",
+        "tags": ["provinces"]
+      },
+      "parameters": [
+        {
+          "description": "A Canadian province abbreviation",
+          "in": "path",
+          "name": "provinceId",
+          "required": true,
+          "schema": {
+            "enum": ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"],
+            "example": "MB",
+            "type": "string"
+          }
+        }
+      ]
+    }
+  }
+}

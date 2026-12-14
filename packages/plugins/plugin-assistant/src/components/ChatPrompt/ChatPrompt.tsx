@@ -19,6 +19,8 @@ import React, {
 } from 'react';
 
 import * as AppHooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
 import { type AiContext } from '@dxos/assistant';
@@ -390,6 +392,8 @@ export const ChatPrompt = ({
         onPasteCapture={handlePaste}
       >
         {chatModel && <ChatMcpErrors chatModel={chatModel} />}
+        {/* Aspects of the conversation other plugins add (its budget, say), above the editor. */}
+        {chat && <Surface.Surface type={AppSurface.PromptAspect} data={{ subject: chat }} />}
         <ChatAttachments
           pending={pending}
           failed={failed}

@@ -249,6 +249,13 @@ feat F-6: Read-only Host
   req F-6.3: When the host contributes `ReadOnly`, the plugin offers no quick journal entry action or dialog and no "Start today" button, and a remote session's card falls back to the generic card.
 ```
 
+```mdl
+feat F-7: Row Aspects
+
+  req F-7.1: Each task row renders an `ItemAspect` surface slot on its second line, beside its tags, with the task as its subject, so another plugin can show an aspect of the task (its budget) without plugin-tasks knowing about it.
+  req F-7.2: A row whose slot has no contribution and no tags keeps a single line.
+```
+
 ## Acceptance
 
 ```mdl
@@ -465,6 +472,24 @@ decision D-5: Updating a task returns the task ref, the fields that changed and 
   why: Over MCP the full task with its history was 2.6 KB for one status change, the largest result in a typical workflow, and it filled an agent's context.
   rejected:
     - Returning the whole task and trimming the history: the caller still pays for fields it just sent.
+```
+
+```mdl
+decision D-6: Task budgets are an aspect: plugin-tasks shows one on a task row without the task type or the row knowing about budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-7: The row exposes the aspect as an `ItemAspect` surface slot on its second line, through `TaskList`'s `renderAspect`. Fills in [D-6].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2]
+  why: The second line already holds the row's chips and collapses when empty, so an aspect costs no height on rows without one.
+  rejected:
+    - A column on the title line: every row would reserve its width, budgeted or not.
 ```
 
 ## Appendix: Extension Definitions

@@ -6,7 +6,8 @@ import * as Option from 'effect/Option';
 
 import { makeTestProcess } from '@dxos/compute-runtime/testing';
 import * as Process from '@dxos/compute/Process';
-import { Annotation } from '@dxos/echo';
+import * as Trace from '@dxos/compute/Trace';
+import { Annotation, Obj } from '@dxos/echo';
 
 export const makeProcess = (
   overrides: Partial<Process.Data> & Pick<Process.Data, 'pid' | 'state'> & { name: string },
@@ -21,4 +22,29 @@ export const makeProcess = (
     completedAt: Option.none(),
     metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
     ...overrides,
+  });
+
+/** A durable trace message holding one operation event, as a runtime writes it to the space's trace feed. */
+export const makeOperationMessage = ({
+  meta,
+  timestamp,
+  end,
+}: {
+  meta: Trace.Meta;
+  timestamp: number;
+  /** Writes an `operation.end` with this outcome; an `operation.start` when absent. */
+  end?: { outcome: 'success' | 'failure'; error?: string; errorCode?: string };
+}): Trace.Message =>
+  Obj.make(Trace.Message, {
+    meta,
+    isEphemeral: false,
+    events: [
+      end === undefined
+        ? {
+            type: Trace.OperationStart.key,
+            timestamp,
+            data: { key: meta.processName ?? 'test', name: meta.processName },
+          }
+        : { type: Trace.OperationEnd.key, timestamp, data: { key: meta.processName ?? 'test', ...end } },
+    ],
   });

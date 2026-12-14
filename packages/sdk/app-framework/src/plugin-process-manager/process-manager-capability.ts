@@ -54,6 +54,8 @@ import { layerIdb } from './idb-key-value-store.ts';
 // 2. Collects all contributed {@link Service.AnyProvider}s and builds a
 //    {@link LayerStack} whose {@link ServiceBroker} drives process-scoped
 //    service resolution; specs contributed later are added to the live stack.
+//    The broker also searches and resolves through every contributed
+//    {@link Capabilities.ServiceRegistry}, read live.
 // 3. Wires a reactive {@link OperationHandlerSet} that tracks
 //    {@link Capabilities.OperationHandler} contributions and invalidates its
 //    cached merge when new handlers register.
@@ -182,6 +184,7 @@ export default Capability.makeModule(
     const traceSinkContributions = yield* Capabilities.TraceSink;
     const operationHandlerContributions = yield* Capabilities.OperationHandler;
     const remoteTraceMonitorContributions = yield* Capabilities.RemoteTraceMonitor;
+    const registryContributions = yield* Capabilities.ServiceRegistry;
     // Startup soft-ordering makes same-pass providers visible here; specs contributed later (a
     // plugin enabled after boot) join the live stack through the subscription below.
     const providers = providerContributions.get();
@@ -249,7 +252,11 @@ export default Capability.makeModule(
       layers: [processManagerProvider, ProcessManagerSpec, MachineServiceSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
-    const serviceBroker = layerStack.getServiceBroker();
+    // Registries are read per request, so one a plugin contributes after boot is searched without a rebuild.
+    const serviceBroker = ServiceBroker.compose(
+      layerStack.getServiceBroker(),
+      ServiceBroker.fromRegistries(() => registryContributions.get()),
+    );
 
     // The stack extends built slices in place, so admitting a late spec costs no live service.
     const rejectedProviders = new WeakSet<Service.AnyProvider>();

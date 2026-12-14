@@ -42,6 +42,15 @@ export const CurrentThread: Context.Reference<string | undefined> = Context.Refe
 );
 
 /**
+ * The tool call the current fiber runs code for, stamped as {@link Meta.toolCallId} on the processes it spawns: an
+ * operation that code invokes runs as a process of the turn, and is attributed to the call only through this.
+ */
+export const CurrentToolCall: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentToolCall',
+  { defaultValue: () => undefined },
+);
+
+/**
  * Service that writes events to the trace.
  * Exposed to processes and operations to record events to the trace.
  */
@@ -132,6 +141,13 @@ export const Meta = Schema.Struct({
    * Absent on the first invocation, whose own `pid` is the run's id.
    */
   runId: Schema.optional(Schema.String),
+
+  /**
+   * Another invocation carries on this one's run after it ends in success: set by a dispatcher that has more of the
+   * run to deliver, such as the next batch of a feed trigger's catch-up. A run-again request says the same by its
+   * `operation.end`'s error code.
+   */
+  continues: Schema.optional(Schema.Boolean),
 
   processName: Schema.optional(Schema.String),
 
@@ -346,6 +362,7 @@ const encodeMetaForWire = (meta: Meta): Meta => ({
   pid: meta.pid,
   parentPid: meta.parentPid,
   runId: meta.runId,
+  continues: meta.continues,
   processName: meta.processName,
   space: meta.space,
   toolCallId: meta.toolCallId,
@@ -545,6 +562,23 @@ export const PipelineStage = EventType('pipeline.stage', {
     downstream: Schema.optional(Schema.Number),
     /** The artifacts the stage said it created. */
     created: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * How far a script's run moved the Cursor its routine binds: where it stood as the run began and as it ended. Written
+ * by the script's host as the run ends, failed or not. A run that began at `Feed.START` (the first run, or the first
+ * after a reset) begins a pass over the whole feed.
+ */
+export const PipelineSource = EventType('pipeline.source', {
+  schema: Schema.Struct({
+    /** The id of the Cursor. */
+    cursor: Schema.String,
+    /** Where the Cursor stood as the run began; the empty string is the start of the feed. */
+    from: Schema.String,
+    /** Where it stood as the run ended. */
+    to: Schema.String,
   }),
   isEphemeral: false,
 });
@@ -828,6 +862,28 @@ export const ModelCall = EventType('ai.modelCall', {
     outputTokens: Schema.Number,
     cacheReadTokens: Schema.Number,
     cacheWriteTokens: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * One call a script or agent made to a paid service through the broker, priced at the listing's rate. Durable so a
+ * run's spend can be read back from its trace, as {@link ModelCall} is for tokens.
+ */
+export const ServiceCall = EventType('service.call', {
+  schema: Schema.Struct({
+    /** The listing key the broker resolved (e.g. `cloudflare-ai/video`). */
+    service: Schema.String,
+    method: Schema.String,
+    /** The tool call whose code made the call, so the cost lands on that row. */
+    toolCallId: Schema.optional(Schema.String),
+    /** URI of the session the call's run works for, so the cost counts against that session's budget. */
+    subject: Schema.optional(Schema.String),
+    /** USD the call reported, else at the listing's price; zero for a free call. */
+    costUsd: Schema.Number,
     /** Epoch milliseconds. */
     start: Schema.Number,
     end: Schema.Number,

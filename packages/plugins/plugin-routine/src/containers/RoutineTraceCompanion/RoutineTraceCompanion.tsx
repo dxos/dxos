@@ -6,6 +6,7 @@ import React from 'react';
 
 import * as Routine from '@dxos/compute/Routine';
 import { Obj } from '@dxos/echo';
+import { useNow } from '@dxos/react-hooks';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import * as Accordion from '@dxos/react-ui/Accordion';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -24,6 +25,7 @@ const STATUS_ICONS: Record<RunStatus, string> = {
   failure: 'ph--x-circle--regular',
   incomplete: 'ph--arrows-clockwise--regular',
   pending: 'ph--clock--regular',
+  lost: 'ph--link-break--regular',
 };
 
 const STATUS_ICON_PROPS: Record<RunStatus, Pick<Icon.IconProps, 'valence' | 'tone'>> = {
@@ -31,6 +33,7 @@ const STATUS_ICON_PROPS: Record<RunStatus, Pick<Icon.IconProps, 'valence' | 'ton
   failure: { valence: 'error' },
   incomplete: { valence: 'warning' },
   pending: { tone: 'muted' },
+  lost: { valence: 'warning' },
 };
 
 export type RoutineTraceCompanionProps = {
@@ -62,8 +65,8 @@ export const RoutineTraceCompanion = ({ role, subject }: RoutineTraceCompanionPr
                       <span className='flex items-center gap-2 min-w-0'>
                         <Icon.Icon icon={STATUS_ICONS[run.status]} {...STATUS_ICON_PROPS[run.status]} />
                         <span className='tabular-nums'>{formatTimestamp(run.startedAt)}</span>
-                        <span className='truncate text-fg-muted'>
-                          {`${t(`history.status.${run.status}.label`)} · ${formatDuration(run.duration)}`}
+                        <span className='truncate text-fg-muted' data-testid='routine.run.status'>
+                          {t(`history.status.${run.status}.label`)} · <RunDuration run={run} />
                         </span>
                       </span>
                     </Accordion.ItemTrigger>
@@ -80,6 +83,20 @@ export const RoutineTraceCompanion = ({ role, subject }: RoutineTraceCompanionPr
     </Panel.Root>
   );
 };
+
+/** A running run's duration counts up each second from its start; an ended one's is fixed. */
+const RunDuration = ({ run }: { run: RoutineRun }) => {
+  const running = run.status === 'pending';
+  const now = useNow(running);
+  return (
+    <span className='tabular-nums' data-testid='routine.run.duration'>
+      {running ? formatElapsed(Math.max(run.duration, now - run.startedAt)) : formatDuration(run.duration)}
+    </span>
+  );
+};
+
+/** Whole seconds, since a value that ticks once a second would otherwise show a fraction it never updates. */
+const formatElapsed = (ms: number): string => (ms < 60_000 ? `${Math.floor(ms / 1000)}s` : formatDuration(ms));
 
 const formatDuration = (ms: number): string => {
   if (ms < 1000) {
@@ -111,6 +128,7 @@ const toJsonData = (run: RoutineRun) => ({
   duration: run.duration,
   status: run.status,
   ...(run.conversation && { conversation: run.conversation.uri }),
+  ...(run.stages && { stages: run.stages }),
   events: run.events.map((evt) => ({
     type: evt.type,
     timestamp: new Date(evt.timestamp).toISOString(),

@@ -36,6 +36,7 @@ const description = 'Query and enable skills, their operations, types and MCP se
 const tools = Skill.toolDefinitions({
   operations: [
     QuerySkills,
+    ReadSkill,
     EnableSkills,
     QueryOperations,
     QueryTypes,
@@ -74,6 +75,9 @@ export const make = () =>
         [query-operations] with a \`query\` describing what it does (e.g. "link task to feature"). Each
         operation it returns names the skill that provides it; enable that skill. [query-types] lists
         the registered types, and with \`typenames\` their fields.
+
+        A skill may link documents (resources) with more detail than its instructions; its instructions say when to
+        read one. [read-skill] with the skill's \`key\` and the \`resource\` name reads it.
 
         To create a skill, e.g. when the user asks you to remember their preferences or a way of
         working, call [create-skill] with a name, a one-sentence description and the instructions as

@@ -56,8 +56,9 @@ export const TldrawArticle = ({
 
   const content = (
     <CanvasComponent
-      // Force instance per canvas object. Otherwise, sketches share the same instance.
-      key={id}
+      // Force instance per canvas object. Otherwise, sketches share the same instance. Keyed by id, not URI, which
+      // changes when an in-memory drawing is added to a space.
+      key={drawing.id}
       classNames='dx-attention-surface'
       canvas={canvas}
       settings={settings}

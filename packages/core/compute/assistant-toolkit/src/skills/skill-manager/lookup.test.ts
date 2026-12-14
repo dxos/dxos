@@ -413,6 +413,15 @@ describe('Skill Manager lookups', () => {
           kind: 'operation',
           key: 'com.example.operation.addNote',
         });
+        // A query that names a type finds the type, with its fields, before operations that mention it.
+        const [type] = yield* Operation.invoke(Search, { query: 'ticket' }, { conversation });
+        expect(type).toEqual(
+          expect.objectContaining({
+            kind: 'type',
+            name: 'com.example.type.ticket',
+            fields: 'title: string, priority?: number',
+          }),
+        );
         // A hidden skill's operations are not offered, so search does not show them.
         const archive = yield* Operation.invoke(Search, { query: 'archives everything' }, { conversation });
         expect(archive.filter(({ kind }) => kind === 'operation')).toEqual([]);
