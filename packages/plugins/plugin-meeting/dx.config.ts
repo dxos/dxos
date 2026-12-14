@@ -38,6 +38,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     icon: { key: 'ph--handshake--regular', hue: 'yellow' },
     spec: 'PLUGIN.mdl',
     tags: ['labs'],
+    // The call, the transcript it creates and the notes and summary editors come from these plugins.
+    dependsOn: ['org.dxos.plugin.calls', 'org.dxos.plugin.transcription', 'org.dxos.plugin.markdown'],
     // TODO(wittjosiah): Needs new screenshots.
     screenshots: [{ dark: 'https://media.dxos.network/plugin-details-calls-dark.png' }],
   },
