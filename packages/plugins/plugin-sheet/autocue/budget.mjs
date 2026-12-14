@@ -165,11 +165,11 @@ export const steps = [
           .isVisible()
           .catch(() => false))
       ) {
-        await demo.click({ selector: 'role=button[name="Open companion"] >> nth=0', label: 'Open companion' });
+        await demo.click({ selector: 'button[aria-label="Open companion side-by-side"] >> nth=0', label: 'Companion' });
       }
       await demo.click({ selector: tab, label: 'Charts' });
       await demo.click({
-        selector: '[data-testid="deck.companion"] role=button[name="Add chart"]',
+        selector: '[data-testid="deck.companion"] button[aria-label="Add chart"]',
         label: 'Add chart',
       });
       await waitForBars(page);
