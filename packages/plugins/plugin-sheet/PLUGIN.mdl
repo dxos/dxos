@@ -794,6 +794,16 @@ decision D-18: The custom-function demo (QA-7, `autocue/custom-function.mjs`) la
   affects: [F-2.5]
 ```
 
+```mdl
+decision D-19: A cell whose formula waits on a function call's first result shows a muted `…`, not a value; a call that fails replaces it with an error.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5]
+  why: A call with no cached result answered as empty, so a formula built on it computed with zero, and changing a call's arguments (QA-7's switch to yen) flashed 0 in every dependent cell. The pending state is an error the engine carries through every formula built on the call. A failed call never recalculated the sheet, which the old zero hid and a pending mark would have left showing for good.
+  rejected: [keeping the cell's previous value while the new call runs — it shows euro amounts under a yen header]
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl
