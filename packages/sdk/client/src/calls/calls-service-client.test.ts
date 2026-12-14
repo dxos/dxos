@@ -198,4 +198,32 @@ describe('CallsServiceClient', () => {
     });
     expect(await client.countMeetingParticipants(ctx, 'meeting-1')).toBeUndefined();
   });
+  test('starts a meeting listener with the Meeting object, and stops it with the object in the query', async ({
+    expect,
+  }) => {
+    const meeting = 'echo://SPACE/01JMEETING';
+    const { client, requests } = fakeEdge({
+      'POST /meetings/meeting-1/listener': { pid: 'pid-1' },
+      [`DELETE /meetings/meeting-1/listener?meeting=${encodeURIComponent(meeting)}`]: { stopped: ['pid-1'] },
+    });
+
+    expect(await client.startMeetingListener(ctx, { meetingId: 'meeting-1', meeting })).toEqual({ pid: 'pid-1' });
+    expect(await client.stopMeetingListener(ctx, { meetingId: 'meeting-1', meeting })).toEqual({ stopped: ['pid-1'] });
+    expect(requests).toEqual([
+      { route: 'POST /meetings/meeting-1/listener', body: { meeting } },
+      { route: `DELETE /meetings/meeting-1/listener?meeting=${encodeURIComponent(meeting)}`, body: undefined },
+    ]);
+  });
+
+  test('a refused listener start surfaces the failure', async ({ expect }) => {
+    const { client } = fakeEdge({
+      'POST /meetings/meeting-1/listener': new EdgeCallFailedError({
+        message: 'Not a member of the space.',
+        status: 403,
+      }),
+    });
+    await expect(
+      client.startMeetingListener(ctx, { meetingId: 'meeting-1', meeting: 'echo://S/01J' }),
+    ).rejects.toThrow();
+  });
 });
