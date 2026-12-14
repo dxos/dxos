@@ -593,7 +593,7 @@ test QA-6: An agent turns what its memory says into sheets with charts, a deck a
 
 ```mdl
 test QA-7: Call a script from a sheet by its name
-  desc: The custom-function demo — name a script from the Forex template FX, with no deploy, and convert a column of dollar costs to euros with it.
+  desc: The custom-function demo — name a script from the Forex template FX, with no deploy, convert a column of dollar costs with it, taking both currencies from the header row, then change the target currency and watch the column reconvert.
   actors: human
   covers: [F-2.5]
   status: unverified
@@ -611,11 +611,14 @@ test QA-7: Call a script from a sheet by its name
       do: |
         Click "Add to space" and choose Sheet. From A1 type "Lot", "USD", "EUR" with Tab between cells and Enter at
         the end, then three rows: Ethiopia Guji 1840, Colombia Huila 2260, Sumatra Mandheling 1525.
-      expect: the values fill A1:B4
+      expect: the values fill A1:B4, with EUR in C1
     - name: Convert them with FX
-      do: In C2, C3 and C4 type `=ROUND(B2*FX("USD","EUR"),2)`, with the row's own cell.
+      do: In C2, C3 and C4 type `=ROUND(B2*FX($B$1,$C$1),2)`, with the row's own cost cell.
       expect: each shows the cost in euros, a number, once the script has answered
-  note: The script fetches the day's rate from Frankfurter, so the euro amounts change from take to take.
+    - name: Switch the column to yen
+      do: Change C1 from EUR to JPY.
+      expect: C2:C4 reconvert to yen, each far larger than its dollar cost, with no formula edited
+  note: The script fetches the day's rate from Frankfurter, so the amounts change from take to take.
 ```
 
 ## Changelog

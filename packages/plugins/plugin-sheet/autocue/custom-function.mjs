@@ -4,7 +4,8 @@
 
 /**
  * Give a script a name and call it from a sheet: the Forex template becomes `FX`, with no deploy step, and a sheet
- * of green-coffee costs in dollars converts them to euros with `=ROUND(B2*FX("USD","EUR"),2)`.
+ * of green-coffee costs in dollars converts them with `=ROUND(B2*FX($B$1,$C$1),2)`, the currencies read from the
+ * header row. Changing the header from EUR to JPY reconverts the whole column.
  *
  * @title Custom functions in a sheet
  * @mdl packages/plugins/plugin-sheet/PLUGIN.mdl test QA-7
@@ -27,14 +28,17 @@ const BINDING = `${COMPANION} input[placeholder^="Name a sheet formula"]`;
 /** The name the sheet calls the script by. */
 const NAME = 'FX';
 
-/** Green-coffee lots and what each cost in dollars; the third column converts it. */
+/** Green-coffee lots and what each cost in dollars; the third column converts it to the currency in its header. */
 const ROWS = [
   ['Lot', 'USD', 'EUR'],
   ['Ethiopia Guji', '1840'],
   ['Colombia Huila', '2260'],
   ['Sumatra Mandheling', '1525'],
 ];
-const CONVERT = (row) => `=ROUND(B${row + 1}*${NAME}("USD","EUR"),2)`;
+const CONVERT = (row) => `=ROUND(B${row + 1}*${NAME}($B$1,$C$1),2)`;
+
+/** The currency the column switches to once it has converted. */
+const SWITCH_TO = 'JPY';
 
 /** A sheet cell, by zero-based column and row. */
 const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex="${col}"][aria-rowindex="${row}"]`;
@@ -42,12 +46,14 @@ const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex=
 const EDITOR = '[data-testid="grid.cell-editor"]';
 
 /**
- * Types into the focused cell. Enter opens an empty editor first: typing straight into the grid opens it with the
- * first key as its content, and that key is sometimes lost while the editor mounts.
+ * Replaces the focused cell's content. Enter opens the editor on the cell's content, which is selected and typed over:
+ * typing straight into the grid opens it with the first key as its content, and that key is sometimes lost while
+ * the editor mounts.
  */
 const editCell = async (page, value, commit) => {
   await page.keyboard.press('Enter');
   await page.waitForFunction((editor) => document.activeElement?.closest(editor), EDITOR, { timeout: 5_000 });
+  await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type(value, { delay: 45 });
   await page.waitForTimeout(400);
   await page.keyboard.press(commit);
@@ -62,6 +68,18 @@ const enterRow = async (demo, page, row, values) => {
     await editCell(page, value, col < values.length - 1 ? 'Tab' : 'Enter');
   }
 };
+
+/** The converted costs, as numbers, or undefined while any cell is not yet a number. */
+const converted = (page) =>
+  page.evaluate(
+    (selectors) => {
+      const values = selectors.map((selector) => document.querySelector(selector)?.textContent?.trim() ?? '');
+      return values.every((value) => /^\d[\d,.]*$/.test(value))
+        ? values.map((value) => Number(value.replaceAll(',', '')))
+        : undefined;
+    },
+    ROWS.slice(1).map((_, index) => CELL(2, index + 1)),
+  );
 
 export const steps = [
   prep(['script', 'sheet']),
@@ -113,7 +131,7 @@ export const steps = [
   },
   {
     name: `Convert them with ${NAME}`,
-    narration: `${NAME} works like any built-in function, even inside ROUND, and each call runs the script.`,
+    narration: `${NAME} works like any built-in function, even inside ROUND, and takes its currencies from the header.`,
     run: async ({ demo, page }) => {
       for (let row = 1; row < ROWS.length; row++) {
         await demo.click({ selector: `${CELL(2, row)} >> nth=0`, hud: false });
@@ -126,6 +144,26 @@ export const steps = [
             /^\d[\d,.]*$/.test(document.querySelector(selector)?.textContent?.trim() ?? ''),
           ),
         ROWS.slice(1).map((_, index) => CELL(2, index + 1)),
+        { timeout: 60_000 },
+      );
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Switch the column to yen',
+    narration: 'Change the header to yen and every cell that reads it calls the script again.',
+    run: async ({ demo, page }) => {
+      const before = await converted(page);
+      await demo.click({ selector: `${CELL(2, 0)} >> nth=0`, label: 'EUR' });
+      await editCell(page, SWITCH_TO, 'Enter');
+      // A yen amount is far larger than the dollar cost it converts, where a euro amount is close to it.
+      await page.waitForFunction(
+        ({ selectors, costs }) =>
+          selectors.every((selector, index) => {
+            const value = Number(document.querySelector(selector)?.textContent?.trim().replaceAll(',', '') ?? NaN);
+            return value > costs[index] * 10;
+          }),
+        { selectors: ROWS.slice(1).map((_, index) => CELL(2, index + 1)), costs: before ?? [] },
         { timeout: 60_000 },
       );
       await page.waitForTimeout(BEAT);
