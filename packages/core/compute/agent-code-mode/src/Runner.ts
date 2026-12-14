@@ -22,6 +22,7 @@ import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { DEFAULT_MAX_OUTPUT, makePrinter } from './printer.ts';
 import type * as Sandbox from './Sandbox.ts';
+import * as SandboxDocumentation from './SandboxDocumentation.ts';
 import type { ServiceCall } from './service-calls.ts';
 
 /** The dialects code mode serves, keyed by the name a `ScriptRunner.Request` names them by. */
@@ -61,6 +62,8 @@ export type Options = {
   readonly dialects?: Partial<Record<Operation.ScriptDialect, Dialect>>;
   /** Keys of the skills the conversation has bound; see `BindingsContext.skills`. */
   readonly skills?: readonly string[];
+  /** Reads `skills` again, for a search after the code itself enabled one; absent where they cannot change. */
+  readonly enabledSkills?: Effect.Effect<readonly string[]>;
   readonly maxOutput?: number;
   readonly timeout?: Duration.Input;
   /**
@@ -127,6 +130,13 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => {
             operations: recordInvocations(options.operations, recorder),
             ...(options.lookupOperation !== undefined ? { lookupOperation: options.lookupOperation } : {}),
             ...(options.skills !== undefined ? { skills: options.skills } : {}),
+            // Over the services as they are: what a lookup runs is not an operation the code invoked.
+            documentation: Effect.succeed(
+              SandboxDocumentation.fromServices(
+                services,
+                options.enabledSkills ?? Effect.succeed(options.skills ?? []),
+              ),
+            ),
             print: printer.print,
             attach: emit,
           },

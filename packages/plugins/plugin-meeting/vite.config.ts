@@ -11,6 +11,7 @@ export default defineConfig({
     containers: 'src/containers/index.ts',
     operations: 'src/operations/index.ts',
     translations: 'src/translations.ts',
+    ExtractionRoutine: 'src/extraction/ExtractionRoutine.ts',
     Meeting: 'src/types/Meeting.ts',
     MeetingActivity: 'src/types/MeetingActivity.ts',
     MeetingCapabilities: 'src/types/MeetingCapabilities.ts',

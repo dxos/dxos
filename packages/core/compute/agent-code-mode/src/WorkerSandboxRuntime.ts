@@ -6,6 +6,7 @@ import * as BrowserWorker from '@effect/platform-browser/BrowserWorker';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
@@ -28,6 +29,7 @@ import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import { type Dialect, type SandboxOperation } from './Dialect.ts';
 import { formatPrinted } from './format.ts';
+import * as SandboxDocumentation from './SandboxDocumentation.ts';
 import * as Wire from './Wire.ts';
 import { type SandboxInit, SandboxRpcs, type SandboxType } from './WorkerSandboxProtocol.ts';
 
@@ -130,13 +132,17 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
         ? (heads: Wire.Heads) => Wire.catchUp(db, heads)
         : () => Effect.promise(() => db.absorbWorkingSet());
 
-    const invokeOperation = (key: string, input: unknown) =>
-      client['Sandbox.invokeOperation']({ key, input }).pipe(
+    // Only an operation enables a skill, so until the code runs one the keys it started with are current.
+    let invoked = false;
+    const invokeOperation = (key: string, input: unknown) => {
+      invoked = true;
+      return client['Sandbox.invokeOperation']({ key, input }).pipe(
         Effect.flatMap((outcome) =>
           outcome._tag === 'Ok' ? Effect.succeed(outcome.value) : Effect.die(new Error(outcome.message)),
         ),
         Effect.orDie,
       );
+    };
 
     // The definition here is a stand-in carrying only the key: the real one is code that stays on
     // the host with its handler. It exists so the Effect dialect's `Database.resolve` can answer the
@@ -151,8 +157,9 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
     }));
 
     // Heads travel both ways so neither side reads the other's writes before they arrive.
-    const invokeDefinition = (key: string, input: unknown) =>
-      settle().pipe(
+    const invokeDefinition = (key: string, input: unknown) => {
+      invoked = true;
+      return settle().pipe(
         Effect.flatMap((heads) => client['Sandbox.invokeDefinition']({ key, input: Wire.encode(input, db), heads })),
         Effect.flatMap((outcome): Effect.Effect<unknown, OperationFailed | Wire.WireError> =>
           outcome._tag === 'Ok'
@@ -161,10 +168,30 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
         ),
         Effect.orDie,
       );
+    };
 
     const runtime = Context.make(Database.Service, { db }).pipe(
       Context.add(Operation.Service, forwardOperations(invokeDefinition)),
       Context.add(ServiceBroker.ServiceBroker, forwardServices(client)),
+    );
+
+    // Kept for the evaluation, so a program of many searches lists the registry once; a failure is asked again.
+    const [documentation, forget] = yield* Effect.cachedInvalidateWithTTL(
+      client['Registry.list']().pipe(
+        Effect.mapError(({ message }) => new SandboxDocumentation.UnavailableError({ message })),
+        Effect.flatMap((outcome) =>
+          outcome._tag === 'Ok'
+            ? SandboxDocumentation.fromListing(
+                outcome.listing,
+                runtime,
+                Effect.suspend(() =>
+                  invoked ? client['Sandbox.enabledSkills']().pipe(Effect.orDie) : Effect.succeed(init.skills ?? []),
+                ),
+              )
+            : Effect.fail(new SandboxDocumentation.UnavailableError({ message: outcome.message })),
+        ),
+      ),
+      Duration.infinity,
     );
 
     const dialect = DIALECTS[init.dialect];
@@ -179,6 +206,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       runtime,
       operations,
       skills: init.skills,
+      documentation: documentation.pipe(Effect.tapCause(() => forget)),
       // Asked of the host, which re-reads the conversation's skills; the definition is a stand-in like the bound ones.
       lookupOperation: (key: string) =>
         client['Sandbox.lookupOperation']({ key }).pipe(

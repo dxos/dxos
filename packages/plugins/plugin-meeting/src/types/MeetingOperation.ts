@@ -8,6 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
+import * as Routine from '@dxos/compute/Routine';
 import { Database, Ref, Type } from '@dxos/echo';
 import { DXN, EntityId } from '@dxos/keys';
 import { Channel, Event } from '@dxos/types';
@@ -79,6 +80,29 @@ export const SetTranscription = Operation.make({
     roomId: Schema.optional(Schema.String),
   }),
   output: Schema.Void,
+});
+
+/**
+ * Makes the meeting's entity extraction routine when it has none and the transcription settings allow entity
+ * extraction: a routine that annotates each new line of the meeting's transcript, which op:SetTranscription asks for
+ * when it turns transcription on.
+ */
+export const EnsureExtraction = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.meeting.ensureExtraction'),
+    name: 'Ensure Meeting Entity Extraction',
+    icon: 'ph--tag--regular',
+  },
+  services: [Capability.Service, Database.Service],
+  input: Schema.Struct({
+    meeting: Ref.Ref(Meeting.Meeting),
+  }),
+  output: Schema.Struct({
+    /** The meeting's routine; none when entity extraction is turned off. */
+    routine: Schema.optional(Ref.Ref(Routine.Routine)),
+    /** Whether this call made the routine. */
+    created: Schema.Boolean,
+  }),
 });
 
 export const Summarize = Operation.make({

@@ -5032,6 +5032,9 @@ importers:
       '@dxos/mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../../sdk/schema
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
@@ -6235,9 +6238,6 @@ importers:
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../agent-code-mode
-      '@dxos/assistant-toolkit':
-        specifier: workspace:*
-        version: link:../assistant-toolkit
       '@dxos/compute':
         specifier: workspace:*
         version: link:../compute
@@ -16513,6 +16513,9 @@ importers:
 
   packages/plugins/plugin-meeting:
     dependencies:
+      '@dxos/ai':
+        specifier: workspace:*
+        version: link:../../core/compute/ai
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
@@ -16531,9 +16534,15 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/context':
+        specifier: workspace:*
+        version: link:../../common/context
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react
@@ -16546,15 +16555,30 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/nlp':
+        specifier: workspace:*
+        version: link:../../core/compute/nlp
+      '@dxos/pipeline':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline
+      '@dxos/pipeline-rdf':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-rdf
       '@dxos/plugin-calls':
         specifier: workspace:*
         version: link:../plugin-calls
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-routine':
+        specifier: workspace:*
+        version: link:../plugin-routine
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -16604,6 +16628,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
+      '@dxos/echo-memory-sqlite':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory-sqlite
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
@@ -16619,9 +16646,6 @@ importers:
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
-      '@dxos/plugin-routine':
-        specifier: workspace:*
-        version: link:../plugin-routine
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -25446,15 +25470,6 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
-      '@dxos/nlp':
-        specifier: workspace:*
-        version: link:../../core/compute/nlp
-      '@dxos/pipeline':
-        specifier: workspace:*
-        version: link:../../core/compute/pipeline
-      '@dxos/pipeline-rdf':
-        specifier: workspace:*
-        version: link:../../core/compute/pipeline-rdf
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../../plugins/plugin-assistant
@@ -25594,9 +25609,6 @@ importers:
       '@dxos/compute-runtime':
         specifier: workspace:*
         version: link:../../core/compute/compute-runtime
-      '@dxos/echo-memory-sqlite':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory-sqlite
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)

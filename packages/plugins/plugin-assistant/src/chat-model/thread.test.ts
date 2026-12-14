@@ -51,6 +51,25 @@ describe('projectThread', () => {
     expect(text(messages)).toEqual(['persisted', 'pending']);
   });
 
+  test('a streamed message the feed never records stays where it was written', ({ expect }) => {
+    const before = message('before');
+    const abandoned = message('abandoned');
+    const after = message('after', 'assistant');
+    const streaming = message('streaming');
+    const { messages } = projectThread({
+      feedMessages: [before, after],
+      pendingMessages: [abandoned, streaming],
+    });
+    expect(text(messages)).toEqual(['before', 'abandoned', 'after', 'streaming']);
+  });
+
+  test('a streamed message follows a prompt typed after it', ({ expect }) => {
+    const streaming = message('streaming');
+    const prompt = message('prompt', 'user');
+    const { messages } = projectThread({ feedMessages: [prompt], pendingMessages: [streaming] });
+    expect(text(messages)).toEqual(['prompt', 'streaming']);
+  });
+
   test('lineage hides the turns a fork abandoned', ({ expect }) => {
     const first = message('first');
     const answer = message('answer');

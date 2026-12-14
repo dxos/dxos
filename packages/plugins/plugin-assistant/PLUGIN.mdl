@@ -31,7 +31,7 @@ type ModelProvider
 
 ```mdl
 type ChatView
-  literals: normal | summary | thinking | debug
+  literals: normal | summary | thinking | verbose | debug
 ```
 
 ```mdl
@@ -1246,6 +1246,54 @@ decision D-54: Each running row holds its own one-second timer, counted from the
   for: user:dmaretskyi
   affects: [F-7.5, TracePanel]
   why: A timer in the row re-renders only that row rather than rebuilding the memoized tree each second. Only RUNNING ticks, since an idle or hibernating agent's age since spawn is not how long it has been working.
+```
+
+```mdl
+decision D-55: The chat has a Verbose view. It renders like Normal, but every block starts open, and each block shows its token count, its timing and where it was produced, local or EDGE. Full turns are set apart from one another and carry the same facts.
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-56: Where a block was produced is read from the actor of the feed block that holds it: the EDGE worker's actor is EDGE, any other is local, and a block with no feed block yet shows no origin. A duration is shown only for a block alone in its message, since the results of a batch of tool calls are written together. Verbose also shows reasoning. Fills in [D-55].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: The actor is recorded with every block, so the origin is a fact of the conversation rather than of where the chat is set to run now; a guessed origin or time would mislead a reader who is debugging one.
+```
+
+```mdl
+decision D-57: In the Verbose view a separator marks where each turn begins and another where it ends. Where the turn ran, local or EDGE, is shown only on those two, and what the turn took is shown on the second. Supersedes the per-block origin of [D-55].
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-58: Turns are those the trajectory records, so a turn that took up several prompts is one turn, one started by an alarm stands apart, and its time counts from when the agent began rather than from when the prompt was typed. Where none is recorded, as in older chats and forks, each prompt starts a turn. A turn still running has no end separator. Fills in [D-57].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: Splitting at prompts counted the wait in the queue as work and cut one turn in several.
+```
+
+```mdl
+decision D-59: In the Verbose view a tool call shows the time the model took to write it apart from the time the call ran.
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-60: The model's time counts from the block written before the call, so it includes the request, and the execution's from the call to its result. Where several calls are answered together only the model's time is shown. Fills in [D-59].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: The feed records when each block was written and nothing finer, and the results of a batch carry one time.
 ```
 
 ## Appendix: Extension Definitions

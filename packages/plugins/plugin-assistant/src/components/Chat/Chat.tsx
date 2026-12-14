@@ -57,7 +57,9 @@ import { AssistantOperation, AssistantSurface } from '#types';
 import {
   AiUsageQuotaError,
   type ChatRequestContext,
+  getBlockInfo,
   getChatModelState,
+  getTurn,
   resolveRewind,
 } from '../../chat-model/index.ts';
 import { AssistantNamespace } from '../../namespace.ts';
@@ -803,6 +805,8 @@ const ChatThread = ({
         // Forking needs the trajectory the Composer harness writes; an external agent keeps its own.
         fork={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
         getForks={getForks}
+        getBlockInfo={getBlockInfo}
+        getTurn={getTurn}
         showTokens={showTokens}
         onEvent={handleEvent}
         onRangeChange={setVisibleRange}
