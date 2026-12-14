@@ -49,6 +49,11 @@
       "types": "./dist/types/src/StoryEmbed.d.ts",
       "import": "./dist/lib/ns/StoryEmbed.mjs"
     },
+    "./StoryGuide": {
+      "source": "./src/StoryGuide.tsx",
+      "types": "./dist/types/src/StoryGuide.d.ts",
+      "import": "./dist/lib/ns/StoryGuide.mjs"
+    },
     "./StoryHarness": {
       "source": "./src/StoryHarness.ts",
       "types": "./dist/types/src/StoryHarness.d.ts",
@@ -99,6 +104,7 @@
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/config": "workspace:*",
     "@dxos/devtools": "workspace:*",
+    "@dxos/diagram": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/echo-query": "workspace:*",
     "@dxos/effect": "workspace:*",

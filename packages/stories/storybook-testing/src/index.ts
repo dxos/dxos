@@ -8,6 +8,7 @@ export * as ModuleSurfacesPlugin from './ModuleSurfacesPlugin.ts';
 export * as StoryAiPlugin from './StoryAiPlugin.ts';
 export * as StoryEdge from './StoryEdge.ts';
 export * as StoryEmbed from './StoryEmbed.tsx';
+export * as StoryGuide from './StoryGuide.tsx';
 export * as StoryHarness from './StoryHarness.ts';
 export * as StoryLayout from './StoryLayout.ts';
 export * as StoryModules from './StoryModules.ts';

@@ -87,11 +87,18 @@ export const preview: Preview = {
       // https://storybook.js.org/docs/api/parameters#optionsstorysort
       // https://storybook.js.org/docs/writing-stories/naming-components-and-hierarchy#sorting-stories
       // @ts-ignore
-      // Within a folder, subfolders come before components, then each group sorts by name; a component's stories keep
-      // their order in the file, its docs first.
+      // The guides come first, in the order a newcomer reads them. Within a folder, subfolders come before components,
+      // then each group sorts by name; a component's stories keep their order in the file, its docs first.
       storySort: (a, b) => {
         if (a.title === b.title) {
           return a.type === 'docs' && b.type !== 'docs' ? -1 : b.type === 'docs' && a.type !== 'docs' ? 1 : 0;
+        }
+        const guides = ['guides/Emails', 'guides/Discord', 'guides/Meetings', 'guides/Running locally'];
+        const guideRank = (title) => (title.startsWith('guides/') ? guides.indexOf(title) + 1 || guides.length + 1 : 0);
+        const leftGuide = guideRank(a.title);
+        const rightGuide = guideRank(b.title);
+        if (leftGuide !== rightGuide) {
+          return !leftGuide ? 1 : !rightGuide ? -1 : leftGuide - rightGuide;
         }
         const left = a.title.split('/');
         const right = b.title.split('/');
