@@ -12,10 +12,9 @@
  *   moon run composer-app:bundle
  *   pnpm exec vite preview --configLoader native --port 4173 --strictPort
  *
- * Record on a fresh profile; produce the cut with the Composer intro and a narrated voice-over:
+ * Record on a fresh profile and run it with `"countdown": false`; trim with no ident, as the website shows it:
  *
- *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out table.webm \
- *     --ident composer --voiceover steps --mp4 --screenshot
+ *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out table.webm --mp4
  */
 
 /** A beat for the viewer after a visible change. */
@@ -80,7 +79,10 @@ const columnIndex = (page, label) =>
   page.evaluate(
     ({ grid, label }) => {
       const headers = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="frozenRowsStart"] [aria-colindex]`)];
-      const index = headers.find((header) => header.textContent?.trim() === label)?.getAttribute('aria-colindex');
+      // A header also holds its resize handle's label, so match its first line.
+      const index = headers
+        .find((header) => header.textContent?.trim().split('\n')[0].trim() === label)
+        ?.getAttribute('aria-colindex');
       return index == null ? -1 : Number(index);
     },
     { grid: GRID, label },
