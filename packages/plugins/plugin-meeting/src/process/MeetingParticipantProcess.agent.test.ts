@@ -26,6 +26,7 @@ import {
 } from '@dxos/compute-runtime';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
+import * as Instructions from '@dxos/compute/Instructions';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
@@ -97,6 +98,8 @@ const fakeAgent = (handoffs: Handoff[], next: { current: Deferred.Deferred<void>
 };
 
 const TYPES = [
+  Agent.Agent,
+  Instructions.Instructions,
   Meeting.Meeting,
   Transcript.Transcript,
   Feed.Feed,
@@ -144,6 +147,14 @@ const createMeeting = Effect.gen(function* () {
   );
   yield* Database.flush();
   return { meeting, feed };
+});
+
+/** An `Agent` in the meeting's space, as plugin-agent makes one: named, with its instructions. */
+const createAgent = Effect.fnUntraced(function* (name: string) {
+  const instructions = yield* Database.add(Instructions.make({ text: `You are ${name}.` }));
+  const agent = yield* Database.add(Obj.make(Agent.Agent, { name, instructions: Ref.make(instructions) }));
+  yield* Database.flush();
+  return agent;
 });
 
 const spawn = Effect.fnUntraced(function* (meeting: Meeting.Meeting, options?: MeetingParticipantProcess.Options) {
@@ -391,4 +402,78 @@ describe('MeetingParticipantProcess and the agent', () => {
       }).pipe(Effect.provide(makeLayer(fakeCalls(events))));
     }),
   );
+  describe('routing a turn addressed to Kai', () => {
+    /** Runs one addressed turn through the process and answers the hand-off the fake service recorded. */
+    const handOne = (agentNames: readonly string[]) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+        const handoffs: Handoff[] = [];
+        const next = { current: yield* Deferred.make<void>() };
+        return yield* Effect.gen(function* () {
+          const { meeting } = yield* createMeeting;
+          const agents: Agent.Agent[] = [];
+          for (const name of agentNames) {
+            agents.push(yield* createAgent(name));
+          }
+          const expected = (yield* Database.query(Filter.type(Agent.Agent)).run).at(0);
+          const handle = yield* spawn(meeting);
+          yield* Queue.offerAll(events, [line(ALICE, 'Kai, what is next?', 0), line(BOB, 'Hm.', 1)]);
+          yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+          yield* Queue.end(events);
+          expect(succeeded(yield* untilEnded(handle))).toBe(true);
+          expect(handoffs).toHaveLength(1);
+          const [{ session, prompt, options }] = handoffs;
+          // The prompt, sender and annotations are the same whichever way the turn goes.
+          expect(textOf(prompt).at(-1)).toBe('Kai, what is next?');
+          expect(options?.sender).toEqual({ identityDid: ALICE });
+          expect(
+            Option.getOrUndefined(
+              Annotation.getDictionary(options?.annotations ?? {}, Addressing.PromptSourceAnnotation),
+            ),
+          ).toMatchObject({ meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE });
+          expect(Obj.getKeys(session, MeetingSession.SESSION_KEY_SOURCE).map((key) => key.id)).toEqual([meeting.id]);
+          // Read while the database is open: the parent is resolved through it.
+          const parent = Obj.getParent(session)?.id;
+          const instructions = session.instructions ? (yield* Database.load(session.instructions)).id : undefined;
+          const agentInstructions = agents[0] ? (yield* Database.load(agents[0].instructions)).id : undefined;
+          return {
+            meeting,
+            agents,
+            expected,
+            parent,
+            instructions,
+            agentInstructions,
+            isAgentSession: Agent.isAgentSession(session),
+          };
+        }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+      });
+
+    it.live("with no agent in the space, the turn goes to the meeting's own session", () =>
+      Effect.gen(function* () {
+        const { meeting, parent, isAgentSession } = yield* handOne([]);
+        expect(parent).toBe(meeting.id);
+        expect(isAgentSession).toBe(false);
+      }),
+    );
+
+    it.live('with one agent, the turn goes to the session that agent keeps for the meeting, through its router', () =>
+      Effect.gen(function* () {
+        const { agents, parent, instructions, agentInstructions, isAgentSession } = yield* handOne(['Ada']);
+        // Parented to the agent, so `Agent.Service` routes its turns through the agent's router.
+        expect(parent).toBe(agents[0].id);
+        expect(isAgentSession).toBe(true);
+        // Steered by the agent's instructions, as the agent's Discord thread sessions are.
+        expect(instructions).toBeDefined();
+        expect(instructions).toBe(agentInstructions);
+      }),
+    );
+
+    it.live('with several agents, the turn goes to the first in the query order', () =>
+      Effect.gen(function* () {
+        const { expected, parent } = yield* handOne(['Ada', 'Grace', 'Linus']);
+        expect(expected).toBeDefined();
+        expect(parent).toBe(expected?.id);
+      }),
+    );
+  });
 });

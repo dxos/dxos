@@ -73,6 +73,7 @@
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/mcp-client": "workspace:*",
+    "@dxos/schema": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"
   },

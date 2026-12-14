@@ -35,7 +35,6 @@
   ],
   "dependencies": {
     "@dxos/agent-code-mode": "workspace:*",
-    "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo": "workspace:*",

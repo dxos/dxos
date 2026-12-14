@@ -385,6 +385,20 @@ feat F-8: Contributed Tabs
     then: its tab no longer receives it
 ```
 
+```mdl
+feat F-9: Routing a Turn to the Space's Agent
+  uses: [Meeting, MeetingSession]
+
+  req F-9.1:
+    when: the Meeting Participant Process hands off a turn addressed to Kai, on a host that serves `Agent.Service`
+    then: it reads the meeting's space for `Agent` objects and takes the first in the query's own order; with one, the
+      turn goes to the session that agent keeps for the meeting (made on its first turn, parented to the agent, steered
+      by its instructions, with the Meeting skill and the meeting bound), so `Agent.Service` routes it through the
+      agent's router (on EDGE its `Agent` object, which queues the turn and delivers it to the session's process); with
+      none, it goes to the meeting's own session; either way it carries the same prompt, sender and annotations, and
+      the process's trace says which agent and session it went to
+```
+
 ## Acceptance
 
 ```mdl
@@ -1475,14 +1489,34 @@ decision D-56: The product demo's stories that QA-6 to QA-15 walk, and the autoc
 ```
 
 ```mdl
-decision D-57: Turning transcription on for a meeting also makes the meeting's entity extraction routine when it has none, so new transcript lines are annotated as [F-6] describes, and the routine runs on EDGE as the mailbox pipeline routines do. Turning it on twice, or on two devices, makes one routine, and an entityExtraction setting of false makes none.
+decision D-57: A turn addressed to Kai goes to the first `Agent` in the meeting's space, in the query's own order, through the agent's router (on EDGE and through its local analogue in the app), carrying the same prompt, sender and annotations; a space with no agent keeps the meeting's own session [F-9.1].
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-9.1]
+```
+
+```mdl
+decision D-58: The turn reaches the agent's router through `Agent.Service` as it is: the process makes the session the agent keeps for the meeting, parented to the agent and keyed by the meeting as its own session is, and opens and prompts it; EDGE's `Agent.Service` sends a turn for an agent's session to that agent's `Agent` object (`wake`), and the app's runs it in the session's process. The meeting's watchers follow an agent's session before the meeting's own. Fills in [D-57].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-9.1, MeetingSession]
+  why: An agent's session is what its router already routes, the same queue a Discord thread's message goes through, so no new verb crosses the process boundary and the process stays host-agnostic. One session per meeting under the agent mirrors the one per Discord thread, and keeps the meeting skill and the meeting bound for the reply.
+  rejected:
+    - A new `Agent.Service` verb carrying the turn to `AgentEntrypoint` as a Discord-like event: a protocol change in dxos and edge for what an agent's session already gets.
+    - Delegating with `Agent.delegate` to the agent: it needs a calling session, which the process is not, and runs in the agent's primary session with the caller's agent as sender.
+    - The agent's primary session: every meeting's turns would mix into one conversation, without the meeting skill.
+```
+
+```mdl
+decision D-59: Turning transcription on for a meeting also makes the meeting's entity extraction routine when it has none, so new transcript lines are annotated as [F-6] describes, and the routine runs on EDGE as the mailbox pipeline routines do. Turning it on twice, or on two devices, makes one routine, and an entityExtraction setting of false makes none.
   date: 2026-12-14
   by: user:mykola-vrmchk
   affects: [F-6, F-6.4, SetTranscription]
 ```
 
 ```mdl
-decision D-58: op:SetTranscription asks op:EnsureExtraction for the routine once the room's meeting and call are known, before the participant process starts, and a failure only logs. The routine is the noun routine of [D-53]: its script, `ExtractionRoutine` in this plugin, now holds the source the demo stories seed, and its one trigger is a feed trigger on the transcript's feed (`remote`, batches of up to the largest feed batch, one run at a time) with the routine's position Cursor bound as for any pipeline. It carries the foreign key `org.dxos.plugin.meeting.extraction` with the meeting's id, as the meeting's agent session does, and of several the oldest is kept and the others' triggers are turned off. Fills in [D-57]; amends [D-56].
+decision D-60: op:SetTranscription asks op:EnsureExtraction for the routine once the room's meeting and call are known, before the participant process starts, and a failure only logs. The routine is the noun routine of [D-53]: its script, `ExtractionRoutine` in this plugin, now holds the source the demo stories seed, and its one trigger is a feed trigger on the transcript's feed (`remote`, batches of up to the largest feed batch, one run at a time) with the routine's position Cursor bound as for any pipeline. It carries the foreign key `org.dxos.plugin.meeting.extraction` with the meeting's id, as the meeting's agent session does, and of several the oldest is kept and the others' triggers are turned off. Fills in [D-59]; amends [D-56].
   date: 2026-12-14
   by: agent:claude-code
   for: user:mykola-vrmchk
