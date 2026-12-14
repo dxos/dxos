@@ -94,7 +94,7 @@ export const preview: Preview = {
           return a.type === 'docs' && b.type !== 'docs' ? -1 : b.type === 'docs' && a.type !== 'docs' ? 1 : 0;
         }
         const guides = [
-          'guides/Start here',
+          'guides/Starting point',
           'guides/Emails',
           'guides/Discord',
           'guides/Meetings',
