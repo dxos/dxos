@@ -99,7 +99,6 @@
     "@dxos/util": "workspace:*"
   },
   "devDependencies": {
-    "@dxos/echo-react": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui-mosaic": "workspace:*",
