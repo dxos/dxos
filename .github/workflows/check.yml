@@ -83,7 +83,9 @@ concurrency:
 
 # https://moonrepo.dev/docs/guides/ci
 jobs:
-  check:
+  # The static checks and the compile gate. The checks that need the builds run after it in their own jobs,
+  # `check-structure`, `check-edge` and `check-plugin-set`, and `check` reports all four as one required check.
+  check-compile:
     # `inputs.only` is empty outside a dispatch, so every job-group condition passes there.
     if: >-
       ${{ inputs.only != 'test' && inputs.only != 'e2e' &&
@@ -93,8 +95,7 @@ jobs:
       contents: read
       packages: read
     runs-on: ubuntu-24.04
-    # The scheduled run bypasses the cache: the compile gate takes about 24 minutes, then module structure
-    # rebuilds every package again (another 12), before knip and the docs bundle.
+    # The scheduled run bypasses the cache, and the compile gate takes 10 to 24 minutes.
     # A warm PR or merge-queue run of this job has taken up to 27 minutes (merge queue), so a hung runner dies at 40
     # rather than holding the queue; the forced or cold builds keep the long cap.
     timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork || github.actor == 'dependabot[bot]') && 75 || 40 }}
@@ -219,47 +220,11 @@ jobs:
           git diff --exit-code -- '**/package.json'
 
       # ─── Stage 2: the compile gate ──────────────────────────────────────────────────────────────
-      # ~15 s warm, minutes cold, and the floor under everything below it. Lint runs in its own `lint`
-      # job: it needs only generated code, not builds, so here it would only wait behind them.
+      # ~15 s warm, minutes cold, and the floor under every job that `needs` this one. Lint runs in its own
+      # `lint` job: it needs only generated code, not builds, so here it would only wait behind them.
       - name: Check
         id: compile
         run: moon run :build :test-types
-
-      # `check-module-structure` traces the built artifacts (`deps: [build]`), so it cannot move ahead
-      # of the gate however cheap it looks — its 5 s is a post-build number.
-      - name: Check module structure
-        run: moon run :check-module-structure
-
-      # Each plugin tagged `edge-release` is bundled as an EDGE release and loaded through Worker Loader;
-      # it fails when the release is not self-contained or a module fails to activate in workerd.
-      - name: Check EDGE plugin releases
-        run: moon run :check-edge-release
-
-      # ─── Stage 3: the slow checks ───────────────────────────────────────────────────────────────
-      # Each runs once the compile gate passed, whatever the other did, so one run reports both.
-      #
-      # The second is one moon invocation: `check-plugin-set` and `docs:bundle` overlap in `^:build`, so
-      # moon schedules that graph once. Only `moon exec` has `--on-failure`. `env -u` because both checks
-      # catch a property of an import edge, whose offending commit lands in a package neither project's
-      # inputs name, so scoped they no-op on the PRs they exist to catch. Unset them, do not set
-      # `MOON_AFFECTED=''`. Empty is not "off", moon reads it as an empty base and still filters.
-      # Nightly and dispatch only: knip is never cached, so it costs ~3.5 minutes on every PR run.
-      - name: Check dependencies
-        if: >-
-          ${{ !cancelled() && steps.compile.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        run: pnpm run knip
-
-      # `docs:bundle` IS the docs link check: `starlight-links-validator` runs as the last phase of
-      # `astro build`. Twoslash is off because it re-type-checks every snippet, which the compile gate
-      # already does, at a cost of ~11 minutes.
-      - name: Check production plugin set and docs links
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
-        env:
-          DOCS_TWOSLASH: '0'
-        run: >-
-          env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD
-          moon exec composer-app:check-plugin-set docs:bundle --on-failure continue
 
       # The merge queue drops a PR once `test` fails, and `test` waits on every cell: cancelling turns one
       # failure into that verdict now instead of after the slowest cell (or a hung one) finishes.
@@ -270,6 +235,220 @@ jobs:
         run: >-
           curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  # `check-structure` and `check-edge` run once `check-compile` passed, in parallel, and take its builds from
+  # the remote cache. They pass `force: 'false'`: a forced job rebuilds every dependency, which `check-compile`
+  # already did, and it was this rebuild in each step that made the nightly `check` take ~43 minutes. Their
+  # tasks list `$DX_CHECK_RUN_ID` instead, so the scheduled run still executes the checks.
+  #
+  # `check-module-structure` traces the built artifacts (`deps: [build]`) of every `composer-plugin` project.
+  check-structure:
+    needs: check-compile
+    permissions:
+      actions: write
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    # A fork PR reads no remote cache, so it builds every dependency itself.
+    timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 30 }}
+    env:
+      DX_CHECK_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+    steps:
+      # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
+      - name: Checkout the snapshot actions
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions/workspace-snapshot
+          persist-credentials: false
+
+      - name: Mount workspace snapshot
+        id: snapshot
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: ./.github/actions/workspace-snapshot/mount
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # The snapshot's node_modules would go to checkout's `git clean -ffdx`.
+          clean: false
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          prebuilt: ${{ steps.snapshot.outputs.mounted == 'true' && 'true' || 'false' }}
+
+      - name: Resolve affected scope
+        uses: ./.github/actions/affected
+        with:
+          force: 'false'
+
+      - name: Check module structure
+        run: moon run :check-module-structure
+
+      - name: Cancel run on failure
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  # Each plugin tagged `edge-release` is bundled as an EDGE release and loaded through Worker Loader;
+  # it fails when the release is not self-contained or a module fails to activate in workerd.
+  check-edge:
+    needs: check-compile
+    permissions:
+      actions: write
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    # A fork PR reads no remote cache, so it builds every dependency itself.
+    timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 30 }}
+    env:
+      DX_CHECK_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+    steps:
+      # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
+      - name: Checkout the snapshot actions
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions/workspace-snapshot
+          persist-credentials: false
+
+      - name: Mount workspace snapshot
+        id: snapshot
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: ./.github/actions/workspace-snapshot/mount
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # The snapshot's node_modules would go to checkout's `git clean -ffdx`.
+          clean: false
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          prebuilt: ${{ steps.snapshot.outputs.mounted == 'true' && 'true' || 'false' }}
+
+      - name: Resolve affected scope
+        uses: ./.github/actions/affected
+        with:
+          force: 'false'
+
+      - name: Check EDGE plugin releases
+        run: moon run :check-edge-release
+
+      - name: Cancel run on failure
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  # knip, and the production plugin set and docs links. Unlike the two jobs above it keeps the forced
+  # scheduled run: no other job builds `composer-app:bundle` with the production set or `docs:bundle`, so
+  # the nightly is their only uncached build.
+  check-plugin-set:
+    needs: check-compile
+    permissions:
+      actions: write
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    # Forced, the scheduled run rebuilds both bundles' dependencies: about 11 minutes.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork) && 60 || 30 }}
+    steps:
+      # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
+      - name: Checkout the snapshot actions
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions/workspace-snapshot
+          persist-credentials: false
+
+      - name: Mount workspace snapshot
+        id: snapshot
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: ./.github/actions/workspace-snapshot/mount
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # The snapshot's node_modules would go to checkout's `git clean -ffdx`.
+          clean: false
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          prebuilt: ${{ steps.snapshot.outputs.mounted == 'true' && 'true' || 'false' }}
+
+      - name: Resolve affected scope
+        id: affected
+        uses: ./.github/actions/affected
+
+      # Nightly and dispatch only: knip is never cached, so it costs ~3.5 minutes on every PR run.
+      - name: Check dependencies
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: pnpm run knip
+
+      # One moon invocation: `check-plugin-set` and `docs:bundle` overlap in `^:build`, so moon schedules
+      # that graph once. Only `moon exec` has `--on-failure`. `env -u` because both checks catch a property
+      # of an import edge, whose offending commit lands in a package neither project's inputs name, so
+      # scoped they no-op on the PRs they exist to catch. Unset them, do not set `MOON_AFFECTED=''`. Empty
+      # is not "off", moon reads it as an empty base and still filters.
+      #
+      # `docs:bundle` IS the docs link check: `starlight-links-validator` runs as the last phase of
+      # `astro build`. Twoslash is off because it re-type-checks every snippet, which the compile gate
+      # already does, at a cost of ~11 minutes.
+      - name: Check production plugin set and docs links
+        if: ${{ !cancelled() && steps.affected.outcome == 'success' }}
+        env:
+          DOCS_TWOSLASH: '0'
+        run: >-
+          env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD
+          moon exec composer-app:check-plugin-set docs:bundle --on-failure continue
+
+      - name: Cancel run on failure
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  # The check branch protection requires, whatever jobs it spans: it fails if any of them failed or was
+  # cancelled. A job skipped because `check-compile` failed reads as skipped, but the failure still fails it.
+  check:
+    needs: [check-compile, check-structure, check-edge, check-plugin-set]
+    if: >-
+      ${{ always() && inputs.only != 'test' && inputs.only != 'e2e' &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Gate
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          result=$(echo "$RESULTS" | jq -r '[.[].result] |
+            if any(. == "failure") then "failure" elif any(. == "cancelled") then "cancelled" else "success" end')
+          [ "$result" = success ]
 
   # Type-aware lint as one repo-wide oxlint run, in parallel with `check`. It needs the generated
   # sources (protobuf, lezer parsers, icons), not the builds: oxlint resolves workspace packages through
