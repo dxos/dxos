@@ -334,7 +334,6 @@
     "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-error-boundary": "catalog:",
     "typedoc": "catalog:",
     "vite": "catalog:"
   },

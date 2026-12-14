@@ -4,9 +4,9 @@
 
 import ErrorStackParser from 'error-stack-parser';
 import React, { type PropsWithChildren } from 'react';
-import { type FallbackProps } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 
+import { type FallbackProps } from '@dxos/react-error-boundary';
 import { mx } from '@dxos/ui-theme';
 import { type ThemedClassName } from '@dxos/ui-types';
 import { safeStringify } from '@dxos/util';

@@ -105,6 +105,7 @@
     "debounce": "catalog:",
     "effect": "catalog:",
     "idb-keyval": "catalog:",
+    "interface-blockstore": "catalog:",
     "it-all": "catalog:",
     "multiformats": "catalog:",
     "uint8arrays": "catalog:",
@@ -115,7 +116,6 @@
     "@dxos/ui-theme": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "interface-blockstore": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"
