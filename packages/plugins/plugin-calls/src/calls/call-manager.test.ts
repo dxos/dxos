@@ -5,21 +5,25 @@
 // @vitest-environment happy-dom
 
 import * as Option from 'effect/Option';
+import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, test, vi } from 'vitest';
 
 import { Trigger, waitForCondition } from '@dxos/async';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 import { type JoinCallRoomRequest, type LiveMeetingParticipant } from '@dxos/client/calls';
+import { type SpaceMember } from '@dxos/client/echo';
 import { generateName } from '@dxos/display-name';
 import { type Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
 import { IdentityDid, PublicKey } from '@dxos/keys';
+import { createBuf } from '@dxos/protocols/buf';
+import { IdentitySchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { type ContentBlock } from '@dxos/types';
 import { arrayToHex } from '@dxos/util';
 
 import { FakeMeeting } from '../testing/fake-meeting.ts';
-import { CallManager, type GlobalState } from './call-manager.ts';
+import { CallManager, type CallManagerOptions, type GlobalState } from './call-manager.ts';
 import { type SimulatedCall, mergeSimulation } from './call-simulation.ts';
 import { MediaServiceImpl, SESSION_STORE, activityKey, presenceKey } from './media-service.ts';
 import { type UserState } from './types.ts';
@@ -417,6 +421,41 @@ describe('CallManager', () => {
 
     await manager.close();
   });
+
+  test("a join names the lobby's roster by the display names of the room's space members", async ({ expect }) => {
+    const remoteDid = IdentityDid.random();
+    const connectGate = new Trigger();
+    const members = Atom.make<readonly Pick<SpaceMember, 'identity'>[]>([]);
+    const { manager, registry, joins } = await setup({
+      roomMeeting: 'meeting-room',
+      roster: [{ deviceKey: REMOTE_DEVICE, name: remoteDid }],
+      connectGate,
+      members: (roomId) => (roomId === ROOM_ID ? members : Atom.make([])),
+    });
+    const users = () => registry.get(manager.usersAtom);
+    const remoteName = () => users().find(({ id }) => id === REMOTE_DEVICE)?.name;
+
+    await manager.peek(ROOM_ID);
+    manager.setRoomId(ROOM_ID);
+    const joined = manager.join();
+    await waitForCondition({ condition: () => users().length === 2, timeout: 3_000 });
+    // Until the space's members load, the name is generated from the DID.
+    expect(remoteName()).toBe(generateName(arrayToHex(IdentityDid.decode(remoteDid).buffer)));
+    registry.set(members, [
+      { identity: createBuf(IdentitySchema, { did: remoteDid, profile: { displayName: 'test+d' } }) },
+    ]);
+    expect(remoteName()).toBe('test+d');
+
+    connectGate.wake();
+    await joined;
+    // RealtimeKit's roster, before the participant's presence arrives, keeps the member's name.
+    meetingOf(joins[joins.length - 1]).setRemoteParticipants([
+      { id: 'remote-peer', customParticipantId: REMOTE_DEVICE, name: remoteDid },
+    ]);
+    expect(remoteName()).toBe('test+d');
+
+    await manager.close();
+  });
 });
 
 describe('mergeSimulation', () => {
@@ -489,9 +528,19 @@ type SetupOptions = {
   listGate?: Trigger;
   /** Holds the SDK's connect until it is opened, so a test sees the call before RealtimeKit's roster arrives. */
   connectGate?: Trigger;
+  /** The members of each room's space. */
+  members?: CallManagerOptions['members'];
 };
 
-const setup = async ({ roomMeeting, unreachable, failConnect, roster, listGate, connectGate }: SetupOptions = {}) => {
+const setup = async ({
+  roomMeeting,
+  unreachable,
+  failConnect,
+  roster,
+  listGate,
+  connectGate,
+  members,
+}: SetupOptions = {}) => {
   // What calls-service answers for the room's meeting; a test changes it to stand in for a racer's late listing.
   const room = { meeting: roomMeeting };
   const registry = AtomRegistry.make();
@@ -532,6 +581,7 @@ const setup = async ({ roomMeeting, unreachable, failConnect, roster, listGate, 
       await listGate?.wait();
       return roster;
     },
+    members,
   });
   await manager.open();
   return { manager, media, joins, registry, found, counted, room };

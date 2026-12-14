@@ -109,6 +109,26 @@ describe('toCallUsers', () => {
     expect(agent.did).toBeUndefined();
   });
 
+  test('names a participant that shares no name by the display name of the space member with its DID', ({ expect }) => {
+    const identity = IdentityDid.random();
+    const members = [
+      { identity: createBuf(IdentitySchema, { did: identity, profile: { displayName: 'Bob Lee' } }) },
+      { identity: createBuf(IdentitySchema, { did: IdentityDid.random(), profile: { displayName: 'Carol' } }) },
+    ];
+    const users = toCallUsers({
+      participants: [
+        participant('bob', { identity }),
+        participant('bob-laptop', { identity }),
+        participant('guest-astrid', { identity: `${identity}/Astrid Holm` }),
+        participant('dxos-agent-transcription', { identity: 'Kai' }),
+      ],
+      presence: { 'bob-laptop': { name: 'Bobby' } },
+      members,
+    });
+
+    expect(users.map(({ name }) => name)).toEqual(['Bob Lee', 'Bobby', 'Astrid Holm', AGENT_NAME]);
+  });
+
   test('names a guest that shares no name by the label its identity gave it', ({ expect }) => {
     const identity = IdentityDid.random();
     const users = toCallUsers({

@@ -59,6 +59,10 @@ export const findMemberIdentityKey = (
 ): string | undefined =>
   toPublicKey(members.find(({ identity }) => identity?.did === did)?.identity?.identityKey)?.toHex();
 
+/** The display name of the space member whose DID the call verified. */
+const findMemberName = (members: readonly Pick<SpaceMember, 'identity'>[], did: string): string | undefined =>
+  members.find(({ identity }) => identity?.did === did)?.identity?.profile?.displayName || undefined;
+
 export type ToCallUsersProps = {
   /** RealtimeKit's roster: who is in the call and what each publishes. */
   participants: readonly CallsService.Participant[];
@@ -68,13 +72,22 @@ export type ToCallUsersProps = {
   activeSpeaker?: string;
   /** This device, from local state; omitted while it is not in the call. */
   self?: UserState;
+  /** The members of the call's space, which name a participant that shares no presence (yet). */
+  members?: readonly Pick<SpaceMember, 'identity'>[];
 };
 
 /**
  * The call's tiles: each RealtimeKit participant with its shared presence, then self. The agent shares no presence
- * and is named Kai.
+ * and is named Kai. A participant with no presence yet, such as a tile from the lobby's roster before the call
+ * connects, is named by its space member's display name.
  */
-export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToCallUsersProps): UserState[] => {
+export const toCallUsers = ({
+  participants,
+  presence,
+  activeSpeaker,
+  self,
+  members = [],
+}: ToCallUsersProps): UserState[] => {
   const users = new Map<string, UserState>();
   for (const participant of participants) {
     const { device } = participant;
@@ -86,7 +99,9 @@ export const toCallUsers = ({ participants, presence, activeSpeaker, self }: ToC
     const did = !agent && IdentityDid.isValid(participant.identity) ? participant.identity : undefined;
     users.set(device, {
       id: device,
-      name: agent ? AGENT_NAME : (shared?.name ?? nameFromParticipant(participant.identity)),
+      name: agent
+        ? AGENT_NAME
+        : (shared?.name ?? (did && findMemberName(members, did)) ?? nameFromParticipant(participant.identity)),
       ...(did && { did }),
       raisedHand: shared?.raisedHand ?? false,
       // RealtimeKit keeps the last speaker active after they mute; a muted tile is not speaking.

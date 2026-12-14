@@ -9,6 +9,7 @@ import type * as Registry from 'effect/reactivity/AtomRegistry';
 import { Event, scheduleTask, synchronized } from '@dxos/async';
 import { type RealtimeKitSessionApi } from '@dxos/av';
 import { type JoinCallResponse, type JoinCallRoomRequest, type LiveMeetingParticipant } from '@dxos/client/calls';
+import { type SpaceMember } from '@dxos/client/echo';
 import { Context, Resource } from '@dxos/context';
 import { generateName } from '@dxos/display-name';
 import * as AtomEx from '@dxos/effect/AtomEx';
@@ -81,6 +82,8 @@ export type CallManagerOptions = {
   media: MediaService.Service;
   /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
+  /** The members of the room's space, which name a participant before its presence arrives (see `toCallUsers`). */
+  members?: (roomId: string) => Atom.Atom<readonly Pick<SpaceMember, 'identity'>[]>;
 };
 
 /** When a device still alone in its meeting asks calls-service for the room's meeting again, after joining. */
@@ -141,6 +144,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
           presence: get(this._media.presence),
           activeSpeaker: get(this._media.activeSpeaker),
           self,
+          members: own.roomId !== undefined && this._members ? get(this._members(own.roomId)) : undefined,
         }),
         activities: get(this._media.activities),
       },
@@ -199,6 +203,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
   private readonly _joinRoom: JoinCallRoom;
   private readonly _findRoomMeeting: CallManagerOptions['findRoomMeeting'];
   private readonly _listMeetingParticipants: CallManagerOptions['listMeetingParticipants'];
+  private readonly _members: CallManagerOptions['members'];
   /** The room's meeting the lobby last counted, so each count is two calls-service requests rather than three. */
   #peekMeeting?: { roomId: string; meetingId: string; resolved: number };
 
@@ -365,6 +370,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
     joinRoom,
     findRoomMeeting,
     listMeetingParticipants,
+    members,
   }: CallManagerOptions) {
     super();
     this._registry = registry;
@@ -380,6 +386,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
     this._joinRoom = joinRoom;
     this._findRoomMeeting = findRoomMeeting;
     this._listMeetingParticipants = listMeetingParticipants;
+    this._members = members;
   }
 
   protected override async _open(): Promise<void> {
