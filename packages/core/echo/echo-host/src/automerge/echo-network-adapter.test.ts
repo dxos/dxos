@@ -229,7 +229,6 @@ describe('EchoNetworkAdapter', () => {
       }
     });
 
-    // One edge batch: every frame is enqueued in the same task, as `EchoEdgeSubductionReplicator` does.
     const message: ReplicatorConnectionMessage = {
       type: 'sync',
       senderId: ANOTHER_PEER_ID,
