@@ -22,22 +22,36 @@
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_200;
 
-/** The header row and four rows of quarterly costs. */
+/** The header row and four rows of quarterly costs, each with its half-year total. */
 const BUDGET = [
-  ['Item', 'Q1', 'Q2'],
-  ['Hosting', '120', '140'],
-  ['Design', '80', '95'],
-  ['Marketing', '60', '75'],
-  ['Support', '40', '45'],
+  ['Item', 'Q1', 'Q2', 'Half year'],
+  ['Hosting', '120', '140', '=B2+C2'],
+  ['Design', '80', '95', '=B3+C3'],
+  ['Marketing', '60', '75', '=B4+C4'],
+  ['Support', '40', '45', '=B5+C5'],
 ];
 
 /** The totals row, under the budget. */
-const TOTALS = ['Total', '=SUM(B2:B5)', '=SUM(C2:C5)'];
+const TOTALS = ['Total', '=SUM(B2:B5)', '=SUM(C2:C5)', '=SUM(D2:D5)'];
 const TOTALS_ROW = BUDGET.length;
 
-/** What the edited cell becomes, and the Q1 total that follows from it. */
+/** The budget, and what remains of it once the half year is spent: the last hop of the chain. */
+const LIMIT = ['Budget', '700'];
+const LIMIT_ROW = TOTALS_ROW + 2;
+const REMAINING = ['Remaining', '=B8-D6'];
+const REMAINING_ROW = LIMIT_ROW + 1;
+
+/**
+ * What the edited cell becomes, and what follows from it down the chain: the row's half year, the totals, and what
+ * remains, which goes over budget.
+ */
 const EDIT = { col: 1, row: 1, value: '200' };
-const EDITED_TOTAL = '380';
+const EDITED = [
+  { col: 3, row: 1, text: '340' },
+  { col: 1, row: TOTALS_ROW, text: '380' },
+  { col: 3, row: TOTALS_ROW, text: '735' },
+  { col: 1, row: REMAINING_ROW, text: '-35' },
+];
 
 /** A sheet cell, by zero-based column and row. */
 const CELL = (col, row) => `.dx-grid [data-dx-grid-plane="grid"] [aria-colindex="${col}"][aria-rowindex="${row}"]`;
@@ -129,12 +143,12 @@ export const steps = [
   },
   {
     name: 'Enter a header row and four rows of costs',
-    narration: 'Type straight into the grid. Tab moves across and Enter moves down.',
+    narration: 'Type straight into the grid. Tab moves across and Enter moves down. Each row adds up its half year.',
     run: async ({ demo, page }) => {
       for (const [row, values] of BUDGET.entries()) {
         await enterRow(demo, page, row, values);
       }
-      await waitForCell(page, 2, BUDGET.length - 1, BUDGET.at(-1).at(-1));
+      await waitForCell(page, 3, BUDGET.length - 1, '85');
       await page.waitForTimeout(BEAT);
     },
   },
@@ -145,6 +159,17 @@ export const steps = [
       await enterRow(demo, page, TOTALS_ROW, TOTALS);
       await waitForCell(page, 1, TOTALS_ROW, '300');
       await waitForCell(page, 2, TOTALS_ROW, '355');
+      await waitForCell(page, 3, TOTALS_ROW, '655');
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'Set a budget and work out what remains',
+    narration: 'A formula can read other formulas: what remains is the budget less the half-year total.',
+    run: async ({ demo, page }) => {
+      await enterRow(demo, page, LIMIT_ROW, LIMIT);
+      await enterRow(demo, page, REMAINING_ROW, REMAINING);
+      await waitForCell(page, 1, REMAINING_ROW, '45');
       await page.waitForTimeout(BEAT * 2);
     },
   },
@@ -153,9 +178,9 @@ export const steps = [
     narration: 'Select the costs and add a chart of them from the Charts companion.',
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${CELL(0, 0)} >> nth=0`, label: 'Item' });
-      // Shift extends the selection from Item to the last cost.
+      // Shift extends the selection from Item to the last Q2 cost; the chart compares the quarters.
       await page.keyboard.down('Shift');
-      await demo.click({ selector: `${CELL(BUDGET[0].length - 1, BUDGET.length - 1)} >> nth=0`, label: 'Support Q2' });
+      await demo.click({ selector: `${CELL(2, BUDGET.length - 1)} >> nth=0`, label: 'Support Q2' });
       await page.keyboard.up('Shift');
       await page.waitForTimeout(BEAT / 2);
       const tab = '[data-testid="deck.companion.tab.charts"]';
@@ -177,13 +202,16 @@ export const steps = [
     },
   },
   {
-    name: 'Change a cost and watch the total update',
-    narration: 'Change any value and every formula and chart that depends on it updates instantly.',
+    name: 'Change a cost and watch everything that depends on it update',
+    narration:
+      'Change one cost and the change runs down the chain: its row, the totals, what remains of the budget, and the chart.',
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${CELL(EDIT.col, EDIT.row)} >> nth=0`, label: 'Hosting Q1' });
       await page.waitForTimeout(BEAT / 2);
       await editCell(page, EDIT.value, 'Enter', 120);
-      await waitForCell(page, EDIT.col, TOTALS_ROW, EDITED_TOTAL);
+      for (const { col, row, text } of EDITED) {
+        await waitForCell(page, col, row, text);
+      }
       await page.waitForTimeout(BEAT * 2);
     },
   },
