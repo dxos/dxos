@@ -131,12 +131,17 @@ export const startProfiling = (outputDir: string): ProfileSession => {
     await Promise.all(enrolling);
     const files: string[] = [];
     const cpu: RealmCpu[] = [];
+    // Two workers from one script share a name; only the later ones are numbered, so a realm lines up across runs.
+    const seen = new Map<string, number>();
     for (const target of started) {
       const result = await target.cdp.trySend<{ profile: CpuProfile }>('Profiler.stop');
       if (!result?.profile) {
         continue;
       }
-      const file = path.join(outputDir, `${label}-${target.name.replace(/[^a-z0-9]+/gi, '_')}.cpuprofile`);
+      const realm = target.name.replace(/[^a-z0-9]+/gi, '_');
+      const count = (seen.get(realm) ?? 0) + 1;
+      seen.set(realm, count);
+      const file = path.join(outputDir, `${label}-${count === 1 ? realm : `${realm}_${count}`}.cpuprofile`);
       writeFileSync(file, JSON.stringify(result.profile));
       files.push(file);
       cpu.push({ kind: target.kind, name: target.name, ...sampledCpuMs(result.profile) });
