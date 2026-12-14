@@ -391,9 +391,9 @@ feat F-9: Routing a Turn to the Space's Agent
 
   req F-9.1:
     when: the Meeting Participant Process hands off a turn addressed to Kai, on a host that serves `Agent.Service`
-    then: it reads the meeting's space for `Agent` objects and takes the first in the query's own order; with one, the
-      turn goes to the session that agent keeps for the meeting (made on its first turn, parented to the agent, steered
-      by its instructions, with the Meeting skill and the meeting bound), so `Agent.Service` routes it through the
+    then: it reads the meeting's space for `Agent` objects and takes the first enabled one (`enabled` not false) in the
+      query's own order; with one, the turn goes to the session that agent keeps for the meeting (made on its first
+      turn, parented to the agent, steered by its instructions, with the Meeting skill and the meeting bound), so `Agent.Service` routes it through the
       agent's router (on EDGE its `Agent` object, which queues the turn and delivers it to the session's process); with
       none, it goes to the meeting's own session; either way it carries the same prompt, sender and annotations, and
       the process's trace says which agent and session it went to
@@ -1527,6 +1527,13 @@ decision D-60: op:SetTranscription asks op:EnsureExtraction for the routine once
     - A subscription trigger on the transcript's messages, as the demo stories use: EDGE does not run subscription triggers on a feed query.
     - A routine template in the routine catalog: nothing asks to make this routine by hand, and the meeting would still need a way to find its own.
     - Removing a routine already made when the setting turns false: the setting decides whether one is made; the user turns off or deletes a routine in the routine's own view.
+```
+
+```mdl
+decision D-61: The agent a turn addressed to Kai goes to is the first enabled one in the query's order: an agent whose `enabled` is false is skipped, and a space whose agents are all disabled keeps the meeting's own session. Amends [D-57].
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-9.1]
 ```
 
 ## Appendix: Extension Definitions

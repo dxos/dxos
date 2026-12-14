@@ -150,9 +150,15 @@ const createMeeting = Effect.gen(function* () {
 });
 
 /** An `Agent` in the meeting's space, as plugin-agent makes one: named, with its instructions. */
-const createAgent = Effect.fnUntraced(function* (name: string) {
+const createAgent = Effect.fnUntraced(function* (name: string, enabled?: boolean) {
   const instructions = yield* Database.add(Instructions.make({ text: `You are ${name}.` }));
-  const agent = yield* Database.add(Obj.make(Agent.Agent, { name, instructions: Ref.make(instructions) }));
+  const agent = yield* Database.add(
+    Obj.make(Agent.Agent, {
+      name,
+      instructions: Ref.make(instructions),
+      ...(enabled !== undefined ? { enabled } : {}),
+    }),
+  );
   yield* Database.flush();
   return agent;
 });
@@ -404,7 +410,7 @@ describe('MeetingParticipantProcess and the agent', () => {
   );
   describe('routing a turn addressed to Kai', () => {
     /** Runs one addressed turn through the process and answers the hand-off the fake service recorded. */
-    const handOne = (agentNames: readonly string[]) =>
+    const handOne = (agentNames: readonly string[], disabled: readonly string[] = []) =>
       Effect.gen(function* () {
         const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
         const handoffs: Handoff[] = [];
@@ -413,9 +419,11 @@ describe('MeetingParticipantProcess and the agent', () => {
           const { meeting } = yield* createMeeting;
           const agents: Agent.Agent[] = [];
           for (const name of agentNames) {
-            agents.push(yield* createAgent(name));
+            agents.push(yield* createAgent(name, disabled.includes(name) ? false : undefined));
           }
-          const expected = (yield* Database.query(Filter.type(Agent.Agent)).run).at(0);
+          const expected = (yield* Database.query(Filter.type(Agent.Agent)).run).find(
+            (agent) => agent.enabled !== false,
+          );
           const handle = yield* spawn(meeting);
           yield* Queue.offerAll(events, [line(ALICE, 'Kai, what is next?', 0), line(BOB, 'Hm.', 1)]);
           yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
@@ -473,6 +481,22 @@ describe('MeetingParticipantProcess and the agent', () => {
         const { expected, parent } = yield* handOne(['Ada', 'Grace', 'Linus']);
         expect(expected).toBeDefined();
         expect(parent).toBe(expected?.id);
+      }),
+    );
+
+    it.live('a disabled agent is skipped: the turn goes to the first enabled one', () =>
+      Effect.gen(function* () {
+        const { agents, expected, parent } = yield* handOne(['Ada', 'Grace', 'Linus'], ['Ada', 'Linus']);
+        expect(expected?.name).toBe('Grace');
+        expect(parent).toBe(agents[1].id);
+      }),
+    );
+
+    it.live("with every agent disabled, the turn goes to the meeting's own session", () =>
+      Effect.gen(function* () {
+        const { meeting, parent, isAgentSession } = yield* handOne(['Ada'], ['Ada']);
+        expect(parent).toBe(meeting.id);
+        expect(isAgentSession).toBe(false);
       }),
     );
   });

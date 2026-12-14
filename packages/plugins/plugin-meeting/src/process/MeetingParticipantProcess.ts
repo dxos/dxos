@@ -155,11 +155,11 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
       });
 
 /**
- * The agent a turn addressed to Kai goes to: the first `Agent` the meeting's space holds, in the query's own order;
- * none when the space has no agent.
+ * The agent a turn addressed to Kai goes to: the first enabled `Agent` the meeting's space holds, in the query's own
+ * order; none when the space has no enabled agent. An agent counts as enabled unless `enabled` is explicitly false.
  */
 export const firstAgent = Database.query(Filter.type(Agent.Agent)).run.pipe(
-  Effect.map((agents) => agents.at(0)),
+  Effect.map((agents) => agents.find((agent) => agent.enabled !== false)),
   Effect.orDie,
 );
 
