@@ -12,7 +12,6 @@
  * @driver `--theme dark --caption-background 0.45`; `run` with `"countdown": false`, so the take opens on the inbox
  */
 
-const SUBTITLE = 'plugin-inbox/docs/TRIAGE.mdl · QA-2';
 const TEMPLATE = 'org.dxos.plugin-debug.template.triage';
 const PLUGINS = ['org.dxos.plugin.debug'];
 const AGENT_TIMEOUT = 300_000;
@@ -26,9 +25,12 @@ const REQUEST = `${COMPANION} [data-testid="assistant.request"]`;
 /** A navtree entry by its exact label (`has-text` would let "Inbox" match "Inbox tasks"). */
 const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
 
-const caption = async (demo, value) => {
-  await demo.caption({ value, subtitle: SUBTITLE });
-  await demo.sleep({ ms: 1_800 });
+/**
+ * A beat where the step's caption used to be. The site shows each step's name in its chapter strip, so the take
+ * carries no captions of its own.
+ */
+const caption = async (demo, _value) => {
+  await demo.sleep({ ms: 600 });
 };
 
 /** Clicks a navtree item, expanding its parent first when it is not yet visible. */
@@ -156,11 +158,27 @@ export const steps = [
       await openTreeItem(demo, page, 'Mailboxes', 'Inbox');
       const urgent = `${SECTION}[data-section="priority-urgent"]`;
       await page.locator(urgent).first().waitFor({ timeout: 30_000 });
-      await demo.click({
-        selector: `${PLANK} [data-testid="inbox.mailbox"] :text("Renewal — need your written OK today") >> nth=0`,
-        label: 'Renewal',
-      });
-      await page.locator(TASK).first().waitFor({ timeout: 30_000 });
+      // The extraction model decides which emails get a task; take the most urgent one that got one.
+      const ROW = `${PLANK} [data-testid="inbox.mailbox"] [data-testid="inbox.conversation.row"]`;
+      const tiles = page.locator(ROW);
+      const count = await tiles.count();
+      let opened = false;
+      for (let index = 0; index < Math.max(count, 1) && !opened; index++) {
+        const selector =
+          count > 0
+            ? `${ROW} >> nth=${index}`
+            : `${PLANK} [data-testid="inbox.mailbox"] :text("Renewal — need your written OK today") >> nth=0`;
+        await demo.click({ selector, label: 'Email' });
+        opened = await page
+          .locator(TASK)
+          .first()
+          .waitFor({ timeout: index === 0 ? 20_000 : 4_000 })
+          .then(
+            () => true,
+            () => false,
+          );
+      }
+      await page.locator(TASK).first().waitFor({ timeout: 10_000 });
       await caption(demo, 'The task extracted from it sits underneath');
       await page.waitForTimeout(BEAT * 2);
     },
@@ -226,9 +244,10 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, 'The reply is threaded under the original email');
       // The conversation's tile lists both messages; open the original so the reply reads beneath it.
+      // The conversation the agent answered is the one with a message from "Me" in it.
       await demo.click({
-        selector: `${PLANK} [data-testid="inbox.mailbox"] :text-is("Dana Ruiz") >> nth=0`,
-        label: 'Dana Ruiz',
+        selector: `${PLANK} [data-testid="inbox.mailbox"] [data-testid="inbox.conversation.row"]:has(:text-is("Me")) >> nth=0`,
+        label: 'Conversation',
       });
       await page.waitForFunction(
         (selector) => document.querySelectorAll(selector).length >= 2,
