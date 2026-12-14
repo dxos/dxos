@@ -55,9 +55,7 @@ export const recordStarts = (
 const isTimed = (message: Message.Message): boolean => {
   // Results of a batch of calls land in one message, so its time is the slowest call's rather than any one's.
   const [block, ...rest] = message.blocks;
-  return (
-    block !== undefined && rest.length === 0 && (message.sender.role !== 'user' || block._tag === 'toolResult')
-  );
+  return block !== undefined && rest.length === 0 && (message.sender.role !== 'user' || block._tag === 'toolResult');
 };
 
 const infoOf = (message: Message.Message): BlockInfo => {

@@ -47,7 +47,9 @@ export const createRenderer = (
     const infos = verbose && !isPrompt(message) && !isLaneRow(message) ? getBlockInfo?.(message) : undefined;
     const infoOf = (index: number): BlockInfo => infos?.[index] ?? { created: message.created };
     // Indexed before filtering, since the info lines up with every block of the message.
-    const blocks = message.blocks.flatMap((block, index) => (isBlockVisible(viewType, block) ? [{ block, index }] : []));
+    const blocks = message.blocks.flatMap((block, index) =>
+      isBlockVisible(viewType, block) ? [{ block, index }] : [],
+    );
     const segments: string[] = [];
     let run: ToolkitBlock[] = [];
 
@@ -419,9 +421,7 @@ const TOOL_LINE_HEIGHT = 16;
 const TOOL_MAX_LINES = 40;
 
 const textHeight = (text: string): number =>
-  text
-    .split('\n')
-    .reduce((height, line) => height + Math.max(1, Math.ceil(line.length / LINE_CHARS)) * LINE_HEIGHT, 0);
+  text.split('\n').reduce((height, line) => height + Math.max(1, Math.ceil(line.length / LINE_CHARS)) * LINE_HEIGHT, 0);
 
 const payloadHeight = (payload: unknown): number => {
   const value = typeof payload === 'string' ? (safeParseJson(payload) ?? payload) : payload;

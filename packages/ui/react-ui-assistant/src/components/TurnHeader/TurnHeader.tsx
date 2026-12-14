@@ -41,7 +41,7 @@ export const TurnHeader = (props: TurnHeaderProps) => {
       {origins.map((origin) => (
         <OriginTag key={origin} origin={origin} />
       ))}
-      <span className='flex items-center gap-1 min-w-0 overflow-hidden'>
+      <span className='flex items-center gap-1 overflow-hidden'>
         <InfoParts
           parts={[
             ...(models.length > 0 ? [{ key: 'model', node: models.map(modelName).join(', ') }] : []),

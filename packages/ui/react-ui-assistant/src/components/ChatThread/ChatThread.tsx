@@ -150,7 +150,8 @@ const ChatThreadRoot = ({
             model,
             getBlockInfo,
             isTurnStart: (message: Message.Message, index: number) =>
-              isPrompt(message) || model.messages.slice(0, index).every((earlier) => !model.textOf(earlier.id, renderer)),
+              isPrompt(message) ||
+              model.messages.slice(0, index).every((earlier) => !model.textOf(earlier.id, renderer)),
           }
         : undefined,
     [viewType, model, getBlockInfo, renderer],

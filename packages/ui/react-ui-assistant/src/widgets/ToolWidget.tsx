@@ -451,11 +451,8 @@ const ToolCallList = ({ entries, expanded, renderCallAspect, onOpen }: ToolCallL
 };
 
 /** The ids of the rows to show open: those the reader has not toggled when rows start open, else those they have. */
-export const openEntries = (
-  entries: readonly ToolEntry[],
-  toggled: ReadonlySet<string>,
-  expanded: boolean,
-): string[] => entries.flatMap(({ id }) => (toggled.has(id) === expanded ? [] : [id]));
+export const openEntries = (entries: readonly ToolEntry[], toggled: ReadonlySet<string>, expanded: boolean): string[] =>
+  entries.flatMap(({ id }) => (toggled.has(id) === expanded ? [] : [id]));
 
 /** What a row carries, in the order it happened. */
 const ToolCallDetail = ({ entry, classNames }: { entry: ToolEntry; classNames?: string }) => {

@@ -59,7 +59,7 @@ export const BlockInfoLine = ({ classNames, origins = [], tokens, duration, crea
   return (
     <span
       className={mx(
-        'inline-flex items-center gap-1 min-w-0 overflow-hidden text-xs text-fg-subtle tabular-nums whitespace-nowrap',
+        'inline-flex items-center gap-1 overflow-hidden text-xs text-fg-subtle tabular-nums whitespace-nowrap',
         classNames,
       )}
       data-testid='assistant.block-info'
