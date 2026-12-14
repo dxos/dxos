@@ -9,7 +9,7 @@
  * @mdl packages/plugins/plugin-inbox/docs/TRIAGE.mdl test QA-2
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
  *   (EDGE preview, which serves the keyless decision and extraction models through the assistant).
- * @driver `--theme dark --caption-background 0.45`
+ * @driver `--theme dark --caption-background 0.45`; `run` with `"countdown": false`, so the take opens on the inbox
  */
 
 const SUBTITLE = 'plugin-inbox/docs/TRIAGE.mdl · QA-2';
@@ -108,11 +108,6 @@ export const steps = [
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
-      await demo.title({
-        value: 'Inbox triage',
-        subtitle: 'Decision and extraction models, then an agent',
-        hold: 3_600,
-      });
       await caption(demo, 'Start with an unsorted inbox');
       await page.waitForTimeout(BEAT * 2);
     },
