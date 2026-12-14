@@ -1264,6 +1264,22 @@ decision D-56: Where a block was produced is read from the actor of the feed blo
   why: The actor is recorded with every block, so the origin is a fact of the conversation rather than of where the chat is set to run now; a guessed origin or time would mislead a reader who is debugging one.
 ```
 
+```mdl
+decision D-57: In the Verbose view a separator marks where each turn begins and another where it ends. Where the turn ran, local or EDGE, is shown only on those two, and what the turn took is shown on the second. Supersedes the per-block origin of [D-55].
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [ChatView]
+```
+
+```mdl
+decision D-58: Turns are those the trajectory records, so a turn that took up several prompts is one turn, one started by an alarm stands apart, and its time counts from when the agent began rather than from when the prompt was typed. Where none is recorded, as in older chats and forks, each prompt starts a turn. A turn still running has no end separator. Fills in [D-57].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ChatView]
+  why: Splitting at prompts counted the wait in the queue as work and cut one turn in several.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

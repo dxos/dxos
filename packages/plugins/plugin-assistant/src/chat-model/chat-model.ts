@@ -921,7 +921,7 @@ export class LiveChatModel implements ChatModel {
               if (this.#isStale(event.timestamp, event.data.messageId)) {
                 continue;
               }
-              this.#handleEphemeralMessage(event.data, current);
+              this.#handleEphemeralMessage(event.data, event.timestamp, current);
             } else if (Trace.isOfType(Trace.RequestPhase, event)) {
               if (this.#isStale(event.timestamp)) {
                 continue;
@@ -1037,7 +1037,7 @@ export class LiveChatModel implements ChatModel {
    * against messages already written to the feed queue to handle the race between
    * ephemeral delivery and feed replication.
    */
-  #handleEphemeralMessage(event: Trace.PayloadType<typeof Trace.PartialBlock>, current = true) {
+  #handleEphemeralMessage(event: Trace.PayloadType<typeof Trace.PartialBlock>, timestamp: number, current: boolean) {
     // Content arriving is what "generating" means, and deriving it here keeps it out of the agent's
     // streaming pipeline, where the extra yield a trace write costs is observable to the turn's
     // tools. A tool call the agent reports supersedes it for as long as the tool runs.
@@ -1048,7 +1048,8 @@ export class LiveChatModel implements ChatModel {
     const isPending = event.block.pending;
     const message = Obj.make(Message.Message, {
       id: event.messageId,
-      created: new Date().toISOString(),
+      // The agent's time, not the arrival time: the relay can deliver blocks out of order.
+      created: new Date(timestamp).toISOString(),
       sender: { role: event.role },
       blocks: [event.block],
     });

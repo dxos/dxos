@@ -59,6 +59,7 @@ import {
   type ChatRequestContext,
   getBlockInfo,
   getChatModelState,
+  getTurn,
   resolveRewind,
 } from '../../chat-model/index.ts';
 import { AssistantNamespace } from '../../namespace.ts';
@@ -805,6 +806,7 @@ const ChatThread = ({
         fork={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
         getForks={getForks}
         getBlockInfo={getBlockInfo}
+        getTurn={getTurn}
         showTokens={showTokens}
         onEvent={handleEvent}
         onRangeChange={setVisibleRange}

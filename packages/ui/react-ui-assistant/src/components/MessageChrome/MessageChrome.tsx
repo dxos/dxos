@@ -5,7 +5,7 @@
 import React, { type PropsWithChildren, memo } from 'react';
 
 import { TogglePanel } from '@dxos/react-ui-components';
-import { type FeedModel, type MessageChromeProps, isPrompt } from '@dxos/react-ui-feed';
+import { type MessageChromeProps, isPrompt } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -30,7 +30,7 @@ import {
 } from '../../types.ts';
 import { BlockInfoLine, TOKENS_GUTTER } from '../../widgets/index.ts';
 import { LaneHeader } from '../ThreadCard/index.ts';
-import { TurnHeader } from '../TurnHeader/index.ts';
+import { TurnSeparator, type TurnSource } from '../TurnSeparator/index.ts';
 
 //
 // Context
@@ -65,13 +65,8 @@ type MessageChromeContextValue = {
   getLane?: (message: Message.Message) => ThreadLane | undefined;
   /** Reserve a gutter beside each block for its estimated token count. */
   showTokens?: boolean;
-  /** The verbose view: context panels start open, prompts show their info, and each turn is headed by its summary. */
-  verbose?: {
-    model: FeedModel;
-    getBlockInfo?: GetBlockInfo;
-    /** Whether a turn starts at the row: it is a prompt, or nothing is shown before it. */
-    isTurnStart: (message: Message.Message, index: number) => boolean;
-  };
+  /** The verbose view: context panels start open, prompts show their info, and turns are set apart by separators. */
+  verbose?: TurnSource;
 };
 
 /** How a prompt's author is shown. */
@@ -411,7 +406,7 @@ const hasToolbar = (message: Message.Message): boolean =>
  * the chat convention that makes whose-turn legible at a glance — with its toolbar following the
  * bubble's edge.
  */
-export const MessageChrome = ({ message, index, selected, children }: MessageChromeProps) => {
+export const MessageChrome = ({ message, selected, children }: MessageChromeProps) => {
   const { streaming, userHue, showAuthors, getLane, getForks, onOpenFork, showTokens, verbose } =
     useMessageChromeContext(MESSAGE_CHROME_NAME);
   const forks = getForks?.(message);
@@ -432,9 +427,7 @@ export const MessageChrome = ({ message, index, selected, children }: MessageChr
       streaming={streaming}
       lane={lane?.id}
     >
-      {verbose?.isTurnStart(message, index) && (
-        <TurnHeader model={verbose.model} id={message.id} getBlockInfo={verbose.getBlockInfo} getLane={getLane} />
-      )}
+      {verbose && <TurnSeparator {...verbose} edge='begin' id={message.id} getLane={getLane} />}
       {lane?.first === message.id && <LaneHeader lane={lane} classNames='pb-2' />}
       {prompt ? (
         <div className={mx('relative min-w-0 flex flex-col items-end', showTokens && TOKENS_GUTTER)}>
@@ -500,22 +493,19 @@ export const MessageChrome = ({ message, index, selected, children }: MessageChr
           ))}
         </div>
       )}
+      {verbose && <TurnSeparator {...verbose} edge='end' id={message.id} getLane={getLane} />}
     </Row>
   );
 };
 
 MessageChrome.displayName = MESSAGE_CHROME_NAME;
 
-/** A prompt's own line of the verbose view: where and when it was written, and its estimated tokens. */
+/** A prompt's own line of the verbose view: when it was written, and its estimated tokens. */
 const PromptInfo = ({ message, getBlockInfo }: { message: Message.Message; getBlockInfo?: GetBlockInfo }) => {
   const info = getBlockInfo?.(message)[0];
   return (
     <div className='flex items-center justify-end h-6'>
-      <BlockInfoLine
-        origins={info?.origin ? [info.origin] : []}
-        tokens={estimateTokens(message.blocks)}
-        created={info?.created ?? message.created}
-      />
+      <BlockInfoLine tokens={estimateTokens(message.blocks)} created={info?.created ?? message.created} />
     </div>
   );
 };

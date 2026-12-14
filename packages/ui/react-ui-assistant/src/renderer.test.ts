@@ -266,8 +266,8 @@ describe('verbose', () => {
     );
     expect(text).toMatch(
       new RegExp(
-        `^<blockinfo tokens="\\d+" duration="1200" created="${created}" origin="edge"/>\n\nFirst\n\n` +
-          `<blockinfo tokens="\\d+" created="${created}" origin="local"/>\n\nSecond$`,
+        `^<blockinfo tokens="\\d+" duration="1200" created="${created}"/>\n\nFirst\n\n` +
+          `<blockinfo tokens="\\d+" created="${created}"/>\n\nSecond$`,
       ),
     );
     expect(text).not.toContain('<tokens>');
@@ -290,8 +290,8 @@ describe('verbose', () => {
 
   test('info lines up with the message even where a block renders nothing', ({ expect }) => {
     const infos: BlockInfo[] = [
-      { created, origin: 'local' },
-      { created, origin: 'edge' },
+      { created, duration: 1 },
+      { created, duration: 2 },
     ];
     const text = render(
       message([
@@ -300,14 +300,13 @@ describe('verbose', () => {
       ]),
       () => infos,
     );
-    expect(text).toContain('origin="edge"');
-    expect(text).not.toContain('origin="local"');
+    expect(text).toContain('duration="2"');
+    expect(text).not.toContain('duration="1"');
   });
 
-  test('without a source of info a block shows when its message was written, and no origin', ({ expect }) => {
+  test('without a source of info a block shows when its message was written', ({ expect }) => {
     const text = render(message([{ _tag: 'text', text: 'Hi' }]));
     expect(text).toContain(`created="${created}"`);
-    expect(text).not.toContain('origin=');
   });
 
   test('the line above a streaming block does not change while the block grows', ({ expect }) => {

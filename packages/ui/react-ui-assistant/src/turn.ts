@@ -5,9 +5,60 @@
 import { isPrompt } from '@dxos/react-ui-feed';
 import { type Message } from '@dxos/types';
 
-import { type BlockOrigin, type GetBlockInfo, isLaneRow } from './types.ts';
+import { type BlockOrigin, type GetBlockInfo, type GetTurn, type TurnInfo, getDelivery, isLaneRow } from './types.ts';
 
-/** What one turn took, from its prompt to its last answer. */
+/** The rows of one turn, in thread order; those of turns running side by side interleave. */
+export type Turn = {
+  readonly rows: readonly Message.Message[];
+  /** What the agent recorded of it; absent in a chat with no such record, where a prompt starts each turn. */
+  readonly info?: TurnInfo;
+};
+
+export type FindTurnsOptions = {
+  getTurn?: GetTurn;
+  laneOf?: (message: Message.Message) => string | undefined;
+};
+
+/**
+ * The turns of a thread. A row with no recorded turn (one still streaming, or of an older chat) joins the turn before it
+ * in its lane, unless it is a prompt or that turn is over. A prompt the agent has not taken up is in no turn yet.
+ */
+export const findTurns = (
+  messages: readonly Message.Message[],
+  { getTurn, laneOf }: FindTurnsOptions = {},
+): readonly Turn[] => {
+  type Open = { rows: Message.Message[]; info?: TurnInfo };
+  const turns: Open[] = [];
+  const recorded = new Map<string, Open>();
+  const latest = new Map<string | undefined, Open>();
+  const open = (info?: TurnInfo): Open => {
+    const turn = { rows: [], info };
+    turns.push(turn);
+    return turn;
+  };
+  for (const message of messages) {
+    const delivery = getDelivery(message);
+    if (isLaneRow(message) || (delivery !== undefined && delivery !== 'read')) {
+      continue;
+    }
+    const lane = laneOf?.(message);
+    const info = getTurn?.(message);
+    const previous = latest.get(lane);
+    let turn: Open;
+    if (info) {
+      turn = recorded.get(info.id) ?? open(info);
+      recorded.set(info.id, turn);
+    } else {
+      const over = previous?.info !== undefined && previous.info.status !== 'running';
+      turn = previous === undefined || over || isPrompt(message) ? open() : previous;
+    }
+    turn.rows.push(message);
+    latest.set(lane, turn);
+  }
+  return turns;
+};
+
+/** What one turn took. */
 export type TurnSummary = {
   /** Where the turn's answers were produced, `local` first; empty while none of them says. */
   readonly origins: readonly BlockOrigin[];
@@ -18,51 +69,27 @@ export type TurnSummary = {
   readonly outputTokens: number;
   /** ISO time the turn began. */
   readonly started: string;
-  /** Milliseconds from then to the last answer; absent until there is one. */
-  readonly duration?: number;
+  /** ISO time of its last answer; absent until there is one. */
+  readonly ended?: string;
 };
 
 const ORIGINS: readonly BlockOrigin[] = ['local', 'edge'];
 
-/**
- * Sums the turn whose first row is `messages[index]`: every row up to the next prompt. In a chat running several
- * requests at once their rows interleave, so only rows of the first one's lane count.
- */
-export const summarizeTurn = (
-  messages: readonly Message.Message[],
-  index: number,
-  {
-    getBlockInfo,
-    laneOf = () => undefined,
-  }: { getBlockInfo?: GetBlockInfo; laneOf?: (message: Message.Message) => string | undefined } = {},
-): TurnSummary | undefined => {
-  const first = messages[index];
-  if (!first) {
-    return undefined;
-  }
-
-  const lane = laneOf(first);
+export const summarizeTurn = ({ rows, info }: Turn, getBlockInfo?: GetBlockInfo): TurnSummary => {
   const origins = new Set<BlockOrigin>();
   const models = new Set<string>();
   let requests = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let ended: number | undefined;
-  for (let position = index; position < messages.length; position++) {
-    const message = messages[position];
-    if (isLaneRow(message) || laneOf(message) !== lane) {
-      continue;
-    }
+  for (const message of rows) {
+    // A prompt is the reader's: where and when it was typed says nothing about the work on it.
     if (isPrompt(message)) {
-      if (position > index) {
-        break;
-      }
       continue;
     }
-
     const infos = getBlockInfo?.(message);
-    message.blocks.forEach((block, blockIndex) => {
-      const info = infos?.[blockIndex];
+    message.blocks.forEach((block, index) => {
+      const info = infos?.[index];
       if (info?.origin) {
         origins.add(info.origin);
       }
@@ -78,14 +105,13 @@ export const summarizeTurn = (
     });
   }
 
-  const started = getBlockInfo?.(first)[0]?.created ?? first.created;
   return {
     origins: ORIGINS.filter((origin) => origins.has(origin)),
     models: [...models],
     requests,
     inputTokens,
     outputTokens,
-    started,
-    ...(ended !== undefined ? { duration: Math.max(0, ended - Date.parse(started)) } : {}),
+    started: info?.started ?? rows[0].created,
+    ...(ended !== undefined ? { ended: new Date(ended).toISOString() } : {}),
   };
 };

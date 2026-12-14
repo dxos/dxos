@@ -47,6 +47,17 @@ export type BlockInfo = {
 /** The info of each block of a row, in the order of `message.blocks`. */
 export type GetBlockInfo = (message: Message.Message) => readonly BlockInfo[];
 
+/** A turn as the agent recorded it. */
+export type TurnInfo = {
+  readonly id: string;
+  /** ISO time the agent began it, which is later than its prompt's when that waited. */
+  readonly started: string;
+  readonly status: 'running' | 'done' | 'failed';
+};
+
+/** The turn a row belongs to; `undefined` when none is recorded, and the rows around it tell. */
+export type GetTurn = (message: Message.Message) => TurnInfo | undefined;
+
 /** A fork shown at the answer it forks at. */
 export type ForkMarker = {
   readonly id: string;

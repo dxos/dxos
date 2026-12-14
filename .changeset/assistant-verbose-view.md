@@ -3,4 +3,4 @@
 '@dxos/plugin-assistant': minor
 ---
 
-Add a Verbose chat view: every block starts open and shows its token count, how long it took, when it was produced and whether that was on this device or on EDGE, and each turn is headed by a rule with its totals. `ChatThread` takes the block info from a `getBlockInfo` prop.
+Add a Verbose chat view: every block starts open and shows its token count, how long it took and when it was produced. Separators mark where each turn begins and ends and whether it ran on this device or on EDGE, with the turn's totals at its end. `ChatThread` takes the info from its `getBlockInfo` and `getTurn` props. A streamed block the feed never records no longer sits below every later message until a reload.

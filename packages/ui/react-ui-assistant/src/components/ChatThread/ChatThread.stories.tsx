@@ -480,22 +480,26 @@ const VerboseStory = ({ viewType = 'verbose' }: StoryArgs) => {
   );
 };
 
-/** Every block open with what it took and where it was produced, each turn headed by its totals. */
+/** Every block open with what it took; each turn set apart by where it ran, with its totals at the end. */
 export const Verbose: Story = {
   render: VerboseStory,
   args: { viewType: 'verbose', debug: false },
   play: async ({ canvasElement }) => {
     await waitFor(async () => {
-      const turns = [...canvasElement.querySelectorAll('[data-testid="assistant.turn"]')];
+      const separators = (edge: 'begin' | 'end') => [
+        ...canvasElement.querySelectorAll(`[data-testid="assistant.turn-${edge}"]`),
+      ];
       const originsOf = (element: Element) =>
         [...element.querySelectorAll('[data-origin]')].map((tag) => tag.getAttribute('data-origin'));
-      await expect(turns.map(originsOf)).toEqual([['local', 'edge'], []]);
+      await expect(separators('begin').map(originsOf)).toEqual([['local', 'edge'], []]);
+      await expect(separators('end').map(originsOf)).toEqual([['local', 'edge'], []]);
+      await expect(separators('begin')[0].textContent).not.toContain('requests');
+      await expect(separators('end')[0].textContent).toContain('2 requests');
+      // Where a turn ran is said on its separators alone.
+      await expect(canvasElement.querySelectorAll('[data-origin]')).toHaveLength(4);
       // The payload of a call is in the page without a click.
       await expect(canvasElement.textContent).toContain('Launch plan');
       await expect(canvasElement.textContent).toContain('I should look for the latest edits first.');
-      await expect(
-        canvasElement.querySelector('[data-testid="assistant.tool-call"] [data-origin="edge"]'),
-      ).toBeTruthy();
     });
   },
 };

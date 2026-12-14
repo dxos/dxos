@@ -17,7 +17,6 @@ import {
   MessageList,
   type MessageListController,
   type MessageRange,
-  isPrompt,
   useMessageList,
 } from '@dxos/react-ui-feed';
 import * as Button from '@dxos/react-ui/Button';
@@ -34,7 +33,7 @@ import {
 import { assistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, type ForkMarker, type ThreadLane } from '../../types.ts';
+import { type ChatThreadEvent, type ChatView, type ForkMarker, type GetTurn, type ThreadLane } from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -87,6 +86,8 @@ type ChatThreadRootProps = PropsWithChildren<
     getAuthor?: (sender: Actor.Actor) => MessageAuthor | undefined;
     /** The lane each message belongs to, in a chat that ran several requests at once (light threads). */
     getLane?: (message: Message.Message) => ThreadLane | undefined;
+    /** The recorded turn of each row, which the verbose view separates turns by; without it a prompt starts each. */
+    getTurn?: GetTurn;
     /** The forks that start at each message; their markers open them. */
     getForks?: (message: Message.Message) => readonly ForkMarker[] | undefined;
     /** Blank lines kept below the tail at rest — breathing room above the host's composer. */
@@ -125,6 +126,7 @@ const ChatThreadRoot = ({
   getObjectLabel,
   getObjectIcon,
   getBlockInfo,
+  getTurn,
   userHue,
   userDid,
   getAuthor,
@@ -148,13 +150,12 @@ const ChatThreadRoot = ({
       viewType === 'verbose'
         ? {
             model,
+            renderer,
             getBlockInfo,
-            isTurnStart: (message: Message.Message, index: number) =>
-              isPrompt(message) ||
-              model.messages.slice(0, index).every((earlier) => !model.textOf(earlier.id, renderer)),
+            getTurn,
           }
         : undefined,
-    [viewType, model, getBlockInfo, renderer],
+    [viewType, model, getBlockInfo, getTurn, renderer],
   );
   // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
   // the text they are, but still highlighted as tags.

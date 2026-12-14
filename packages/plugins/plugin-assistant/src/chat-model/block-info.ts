@@ -3,7 +3,7 @@
 //
 
 import { FeedProtocol } from '@dxos/protocols';
-import { type BlockInfo, type BlockOrigin } from '@dxos/react-ui-assistant/types';
+import { type BlockInfo, type BlockOrigin, type TurnInfo } from '@dxos/react-ui-assistant/types';
 import { type Message } from '@dxos/types';
 
 /**
@@ -12,6 +12,7 @@ import { type Message } from '@dxos/types';
  */
 const origins = new WeakMap<Message.Message, BlockOrigin>();
 const starts = new WeakMap<Message.Message, number>();
+const turns = new WeakMap<Message.Message, TurnInfo>();
 const sources = new WeakMap<Message.Message, readonly Message.Message[]>();
 
 /** Which side wrote a feed block; `undefined` when there is no block id to tell from. */
@@ -26,6 +27,17 @@ export const recordBlock = (message: Message.Message, block: string | undefined)
   if (origin !== undefined) {
     origins.set(message, origin);
   }
+};
+
+/** Records the turn `message` belongs to, replacing what was known of it before. */
+export const recordTurn = (message: Message.Message, turn: TurnInfo): void => {
+  turns.set(message, turn);
+};
+
+/** The turn a row belongs to, as the agent recorded it. */
+export const getTurn = (row: Message.Message): TurnInfo | undefined => {
+  const [source = row] = sources.get(row) ?? [];
+  return turns.get(source);
 };
 
 /** Records the messages a row stands for, whose blocks in order are the row's. */

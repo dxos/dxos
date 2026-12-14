@@ -46,11 +46,10 @@ describe('entry info', () => {
       { ...result('a', 'Scraper'), ...info(3, 'edge', 2_000) },
     ]);
     const [unanswered] = toEntries([{ ...call('a'), ...info(1, 'local', 500) }]);
-    expect(unanswered.info).toMatchObject({ duration: 500, origins: ['local'] });
+    expect(unanswered.info).toMatchObject({ duration: 500 });
     expect(entry.info).toMatchObject({
       created: new Date(1_000).toISOString(),
       duration: 2_000,
-      origins: ['local', 'edge'],
     });
     expect(entry.info?.tokens).toBeGreaterThan(unanswered.info?.tokens ?? 0);
   });

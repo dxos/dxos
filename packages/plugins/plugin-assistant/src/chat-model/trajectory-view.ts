@@ -11,9 +11,10 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, type Database, Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
+import { type TurnInfo } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
-import { recordBlock } from './block-info.ts';
+import { recordBlock, recordTurn } from './block-info.ts';
 
 /**
  * What the chat renders from its feed: messages as the thread shows them, the alarms still waiting, and how many
@@ -196,9 +197,16 @@ const viewOf = (source: (get: Atom.AtomContext) => Source | undefined): Atom.Ato
     }
     last = fold(next, last);
     const blockOf = blocksOf(last);
+    const turns = new Map<string, TurnInfo>(
+      last.thread.state.lanes.flatMap((lane) => (lane.kind === 'turn' ? [[lane.id, toTurn(lane)]] : [])),
+    );
     return {
       messages: last.thread.state.items.flatMap((item) => {
         const view = item.status === 'rewound' ? undefined : toView(item, blockOf(item), views);
+        const turn = item.lane === undefined ? undefined : turns.get(item.lane);
+        if (view && turn) {
+          recordTurn(view, turn);
+        }
         return view ? [view] : [];
       }),
       discarded: last.thread.state.items.flatMap((item) => {
@@ -284,6 +292,12 @@ const toView = (
   views.set(key, view);
   return view;
 };
+
+const toTurn = ({ id, created, status }: Reducer.Lane): TurnInfo => ({
+  id,
+  started: created,
+  status: status === 'done' || status === 'failed' ? status : 'running',
+});
 
 const alarmView = (alarm: Reducer.Alarm, views: Map<string, Alarm.Alarm>): Alarm.Alarm => {
   const cached = views.get(alarm.id);

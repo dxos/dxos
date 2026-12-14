@@ -17,7 +17,6 @@ import { parsePartialJson, safeParseJson } from '@dxos/util';
 import { BACKGROUND_TOOL, type ToolkitBlock } from '../renderer.ts';
 import { estimateBlockTokens } from '../tokens.ts';
 import { translationKey } from '../translations.ts';
-import { type BlockOrigin } from '../types.ts';
 import { BlockInfoLine } from './BlockInfoWidget.tsx';
 import { PANEL_FRAME, WidgetPanel, WidgetPanelRow } from './WidgetPanel.tsx';
 
@@ -96,7 +95,7 @@ export type ToolEntry = {
   error?: unknown;
   input?: unknown;
   result?: unknown;
-  /** What the row's blocks took and where they were produced, in the verbose view. */
+  /** What the row's blocks took, in the verbose view. */
   info?: ToolEntryInfo;
 };
 
@@ -107,8 +106,6 @@ export type ToolEntryInfo = {
   created: string;
   /** How long the latest block took: the model writing the call, then the tool answering it. */
   duration?: number;
-  /** Where the blocks were produced; two when a call and its result came from different sides. */
-  origins: readonly BlockOrigin[];
 };
 
 /** `info` with `block` added to it; unchanged for a block that carries none. */
@@ -116,14 +113,12 @@ const addInfo = (info: ToolEntryInfo | undefined, block: ToolkitBlock): Pick<Too
   if (!block.info) {
     return info ? { info } : {};
   }
-  const { created, duration, origin } = block.info;
-  const origins = info?.origins ?? [];
+  const { created, duration } = block.info;
   return {
     info: {
       tokens: (info?.tokens ?? 0) + estimateBlockTokens(block),
       created: info?.created ?? created,
       ...(duration !== undefined ? { duration } : {}),
-      origins: origin === undefined || origins.includes(origin) ? origins : [...origins, origin],
     },
   };
 };
@@ -382,13 +377,7 @@ const ToolPanel = ({ entries, expanded, renderCallAspect, renderRunAspect, onCha
 
 const EntryInfo = ({ entry: { info } }: { entry: ToolEntry }) =>
   info ? (
-    <BlockInfoLine
-      classNames='shrink-0'
-      origins={info.origins}
-      tokens={info.tokens}
-      duration={info.duration}
-      created={info.created}
-    />
+    <BlockInfoLine classNames='shrink-0' tokens={info.tokens} duration={info.duration} created={info.created} />
   ) : null;
 
 type ToolCallListProps = {

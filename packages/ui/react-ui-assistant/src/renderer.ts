@@ -17,7 +17,7 @@ export type CreateRendererOptions = {
   getObjectIcon?: (uri: URI.URI) => string | undefined;
   /** Precedes each answer block with a `<tokens>` tag carrying its estimated token count. */
   showTokens?: boolean;
-  /** When, for how long and where each block was produced, for the verbose view; the message's time alone without it. */
+  /** When and for how long each block was produced, for the verbose view; the message's time alone without it. */
   getBlockInfo?: GetBlockInfo;
 };
 
@@ -281,11 +281,11 @@ const EXPANDED = ' expanded="true"';
  * The line above an answer block. A block still streaming gets an empty one that stays the same until it ends: a tag
  * rewritten per chunk is an edit above the text, which would land each chunk at once instead of typing it.
  */
-const blockInfoTag = (block: ContentBlock.Any, { created, duration, origin }: BlockInfo): string => {
+const blockInfoTag = (block: ContentBlock.Any, { created, duration }: BlockInfo): string => {
   if (block.pending) {
     return '<blockinfo/>';
   }
-  const attributes = Object.entries({ tokens: estimateBlockTokens(block), duration, created, origin }).flatMap(
+  const attributes = Object.entries({ tokens: estimateBlockTokens(block), duration, created }).flatMap(
     ([name, value]) => (value === undefined ? [] : [`${name}="${escapeAttribute(String(value))}"`]),
   );
   return `<blockinfo ${attributes.join(' ')}/>`;
@@ -412,8 +412,9 @@ export const estimateRow = (message: Message.Message): number => {
   return height;
 };
 
-/** A line of the verbose view: above a block, or at the head of a turn. */
+/** The line above a block in the verbose view, and the separator where a turn begins. */
 const INFO_HEIGHT = 24;
+const TURN_HEIGHT = 32;
 /** A row of an open tool run, the caption of a payload in it, a line of the payload, and the lines it is taken to have at most. */
 const TOOL_ROW_HEIGHT = 34;
 const TOOL_CAPTION_HEIGHT = 28;
@@ -432,7 +433,7 @@ const payloadHeight = (payload: unknown): number => {
 /** What {@link estimateRow} leaves out: in the verbose view every panel is open and blocks and turns carry a line. */
 export const estimateVerboseRow = (message: Message.Message): number => {
   const prompt = isPrompt(message);
-  let height = estimateRow(message) + (prompt ? 2 * INFO_HEIGHT : 0);
+  let height = estimateRow(message) + (prompt ? INFO_HEIGHT + TURN_HEIGHT : 0);
   if (isLaneRow(message)) {
     return height;
   }

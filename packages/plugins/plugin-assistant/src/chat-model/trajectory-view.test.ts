@@ -13,7 +13,7 @@ import { Obj } from '@dxos/echo';
 import { FeedProtocol } from '@dxos/protocols';
 import { Message } from '@dxos/types';
 
-import { getBlockInfo } from './block-info.ts';
+import { getBlockInfo, getTurn } from './block-info.ts';
 import { type ViewBase, makeCachedTrajectoryView, makeTrajectoryView, selectThread } from './trajectory-view.ts';
 
 const say = (text: string, role: Trajectory.Role = 'assistant', thread?: Trajectory.ThreadId) =>
@@ -68,6 +68,22 @@ describe('makeTrajectoryView', () => {
     const [after] = read().messages;
     expect(getBlockInfo(after)[0].origin).toBe('local');
     expect(after).not.toBe(before);
+  });
+
+  test('a row names its turn, from when the agent began it until it ended', ({ expect }) => {
+    const { read, set } = setup();
+    const turn = Trajectory.ThreadId.make('turn');
+    const inTurn = (payload: Trajectory.Payload) =>
+      Trajectory.make({ payload, sender: { role: 'assistant' }, thread: turn });
+    const begin = inTurn({ _tag: 'turnBegin' });
+    const answer = inTurn({ _tag: 'message', blocks: [{ _tag: 'text', text: 'answer' }] });
+    set([begin, answer]);
+    const [row] = read().messages;
+    expect(getTurn(row)).toEqual({ id: turn, started: begin.created, status: 'running' });
+
+    set([begin, answer, inTurn({ _tag: 'turnEnd', finishReason: 'stop' })]);
+    expect(read().messages[0]).toBe(row);
+    expect(getTurn(row)?.status).toBe('done');
   });
 
   test('a cancelled prompt leaves the thread', ({ expect }) => {

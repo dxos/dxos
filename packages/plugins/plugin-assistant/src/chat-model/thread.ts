@@ -207,13 +207,30 @@ const projectHistory = (
     // Once a recorded message continues from the rewind head the fork is lineage, whether or not the
     // pointer has been cleared yet.
     if (index > 0 && !sorted.slice(index + 1).some((message) => Feed.getParent(message) === sorted[index - 1].id)) {
-      return collapse([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded]);
+      return collapse(interleave(Feed.history(sorted, { head: sorted[index - 1].id }).items, unrecorded));
     }
     // Not present — a stale pointer (e.g. the message never replicated) — or already continued; fall
     // through to the feed's own lineage rather than blanking the thread.
   }
 
-  return collapse([...Feed.history(sorted).items, ...unrecorded]);
+  return collapse(interleave(Feed.history(sorted).items, unrecorded));
+};
+
+/**
+ * `history` with each message the feed has not recorded before the first agent message written after it. An interrupted
+ * request leaves blocks the feed never records, which at the end would sit below every later turn. Prompts are passed
+ * over: they carry the time they were typed, on another clock, not the time the agent took them up.
+ */
+const interleave = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+): readonly Message.Message[] => {
+  const merged = [...history];
+  for (const message of unrecorded) {
+    const index = merged.findIndex((other) => other.sender.role !== 'user' && other.created > message.created);
+    merged.splice(index === -1 ? merged.length : index, 0, message);
+  }
+  return merged;
 };
 
 /**

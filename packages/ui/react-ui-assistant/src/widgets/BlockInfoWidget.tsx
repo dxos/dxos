@@ -18,7 +18,7 @@ import { type BlockOrigin } from '../types.ts';
 /** Height of the line above a block, reserved before its widget paints. */
 export const BLOCK_INFO_HEIGHT = 24;
 
-/** Where something was produced: the one fact of the line that is set apart from the rest. */
+/** Where a turn ran: the one fact of its separator that is set apart from the rest. */
 export const OriginTag = ({ origin }: { origin: BlockOrigin }) => {
   const { t } = Hooks.useTranslation(translationKey);
   return (
@@ -47,14 +47,13 @@ export const InfoParts = ({ parts }: { parts: readonly { key: string; node: Reac
   ));
 
 export type BlockInfoLineProps = Util.ThemedClassName<{
-  origins?: readonly BlockOrigin[];
   tokens?: number;
   duration?: number;
   created?: string;
 }>;
 
-/** A block's origin, estimated tokens, how long it took and when it was produced, on one line. */
-export const BlockInfoLine = ({ classNames, origins = [], tokens, duration, created }: BlockInfoLineProps) => {
+/** A block's estimated tokens, how long it took and when it was produced, on one line. */
+export const BlockInfoLine = ({ classNames, tokens, duration, created }: BlockInfoLineProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   return (
     <span
@@ -64,9 +63,6 @@ export const BlockInfoLine = ({ classNames, origins = [], tokens, duration, crea
       )}
       data-testid='assistant.block-info'
     >
-      {origins.map((origin) => (
-        <OriginTag key={origin} origin={origin} />
-      ))}
       <InfoParts
         parts={[
           ...(tokens ? [{ key: 'tokens', node: t('tokens.label', { tokens: formatTokens(tokens) }) }] : []),
@@ -79,11 +75,10 @@ export const BlockInfoLine = ({ classNames, origins = [], tokens, duration, crea
 };
 
 /** The `<blockinfo>` tag above an answer block. One still streaming carries nothing yet, and holds the line for it. */
-export const BlockInfoWidget = ({ origin, tokens, duration, created }: WidgetProps) => (
+export const BlockInfoWidget = ({ tokens, duration, created }: WidgetProps) => (
   <div className='flex items-center h-6'>
     {typeof created === 'string' && (
       <BlockInfoLine
-        origins={origin === 'local' || origin === 'edge' ? [origin] : []}
         tokens={typeof tokens === 'string' ? Number(tokens) : undefined}
         duration={typeof duration === 'string' ? Number(duration) : undefined}
         created={created}
