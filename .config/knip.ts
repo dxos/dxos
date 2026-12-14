@@ -313,7 +313,11 @@ const isTypeOnlyClause = (clause: string): boolean => {
     return true;
   }
   const named = /^\{([^}]*)\}$/.exec(trimmed);
-  const specifiers = named?.[1].split(',').map((specifier) => specifier.trim()).filter(Boolean) ?? [];
+  const specifiers =
+    named?.[1]
+      .split(',')
+      .map((specifier) => specifier.trim())
+      .filter(Boolean) ?? [];
   return specifiers.length > 0 && specifiers.every((specifier) => specifier.startsWith('type '));
 };
 
