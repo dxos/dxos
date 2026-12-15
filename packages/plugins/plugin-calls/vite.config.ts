@@ -6,7 +6,10 @@ import { defineConfig } from '../../../vite.base.config.ts';
 
 export default defineConfig({
   entry: {
+    'ns/Call': 'src/Call.ts',
+    'ns/CallGuest': 'src/CallGuest.ts',
     'ns/CallManager': 'src/CallManager.ts',
+    'ns/CallsWire': 'src/CallsWire.ts',
     'ns/EdgeCallsService': 'src/EdgeCallsService.ts',
     'index': 'src/index.ts',
     'components': 'src/components/index.ts',

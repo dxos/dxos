@@ -30,7 +30,7 @@ import { Message, Transcript } from '@dxos/types';
 import { Meeting } from '#types';
 
 import * as Addressing from './Addressing.ts';
-import { ensureSession } from './meeting-session.ts';
+import * as MeetingSession from './MeetingSession.ts';
 
 /**
  * Records what the process did with a turn addressed to the agent as a status line in its trace, which the trace panel
@@ -45,6 +45,12 @@ const traceHandoff = (statusText: string) =>
 
 /** One process per room: the app spawns it against the room's `Meeting`, which is also the spawn's target. */
 export const KEY = 'org.dxos.plugin.meeting.process.participant';
+
+/** Set on a process spawned in the app rather than on EDGE, so the agent session it makes is marked to run there too. */
+export const LocalAnnotation = Annotation.make({
+  id: 'org.dxos.plugin.meeting.annotation.local',
+  schema: Schema.Boolean,
+});
 
 /** `listen` starts listening to the RealtimeKit meeting; `stop` closes the stream and ends the process. */
 export const Input = Schema.Union([
@@ -115,6 +121,18 @@ export const dedupeKey = (event: CallsService.TranscriptEvent): string =>
     ? ['gap', event.from, event.to].join('\u0000')
     : [event.speaker, event.started, event.text].join('\u0000');
 
+/**
+ * Who a segment's speaker is, from the participant name calls-service gave it: a guest by the label its identity
+ * presents it under, an identity by its verified DID, anyone else by the name RealtimeKit has.
+ */
+export const toSender = (speaker: string): { identityDid: string } | { name: string } => {
+  const { identity, label } = CallsService.parseParticipantName(speaker);
+  if (label !== undefined) {
+    return { name: label };
+  }
+  return IdentityDid.isValid(identity) ? { identityDid: identity } : { name: identity };
+};
+
 /** The feed message for an event: a transcript line from its speaker, or a status marker for a gap. */
 export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Message.Message =>
   CallsService.isTranscriptGap(event)
@@ -132,10 +150,48 @@ export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Me
     : Obj.make(Message.Message, {
         id,
         created: event.started,
-        // calls-service names each participant by its verified DID; anyone else keeps the name RealtimeKit has.
-        sender: IdentityDid.isValid(event.speaker) ? { identityDid: event.speaker } : { name: event.speaker },
+        sender: toSender(event.speaker),
         blocks: [{ _tag: 'transcript', started: event.started, text: event.text }],
       });
+
+/**
+ * The agent a turn addressed to Kai goes to: the first enabled `Agent` the meeting's space holds, in the query's own
+ * order; none when the space has no enabled agent. An agent counts as enabled unless `enabled` is explicitly false.
+ */
+export const firstAgent = Database.query(Filter.type(Agent.Agent)).run.pipe(
+  Effect.map((agents) => agents.find((agent) => agent.enabled !== false)),
+  Effect.orDie,
+);
+
+/**
+ * Hands a turn addressed to Kai to an agent, as the Discord intake hands a thread's message to the agent bound to it.
+ * With an agent in the space, the turn goes to the session that agent keeps for the meeting, parented to it, so
+ * `Agent.Service` routes it through the agent's router: on EDGE the agent's `Agent` object queues it as a wake and
+ * delivers it to the session's process, and in the app the local `Agent.Service` runs it. In a space with no agent, the
+ * turn goes to the meeting's own session. Either way the prompt carries the turn, its speaker as sender and where it
+ * came from as annotations, so the meeting skill answers it in the meeting.
+ */
+export const routeTurn = Effect.fnUntraced(function* (
+  service: Agent.ServiceApi,
+  meeting: Meeting.Meeting,
+  turn: Addressing.Turn,
+  { callMeetingId, local }: { callMeetingId: CallsService.MeetingId; local: boolean },
+) {
+  const target = yield* firstAgent;
+  const session = target
+    ? yield* MeetingSession.ensureAgentSession(meeting, target, { remote: !local })
+    : yield* MeetingSession.ensureSession(meeting, { remote: !local });
+  const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
+    spaceId: Obj.getDatabase(meeting)?.spaceId,
+    meeting: Obj.getURI(meeting),
+    name: meeting.name,
+    callMeetingId,
+    agentName: Addressing.AGENT_NAME,
+  });
+  yield* service.open(session);
+  yield* service.submitPrompt(session, prompt, { sender, annotations });
+  return { agent: target, session };
+});
 
 /**
  * The Meeting Participant Process: listens to a meeting through `CallsService.transcript` and appends each segment,
@@ -168,18 +224,19 @@ export const make = ({
     name: 'Meeting participant',
     input: Input,
     output: Schema.Void,
-    // The agent session and its bindings are written when a line first addresses the agent.
+    // The agent session and its bindings are written when a line first addresses the agent; the space's agents are read.
     types: [
       Meeting.Meeting,
       Transcript.Transcript,
       Feed.Feed,
       Message.Message,
+      Agent.Agent,
       Agent.Session,
       Skill.Skill,
       ...TrajectoryStore.types,
     ],
     services: [Database.Service, CallsService.Contract],
-    // Lines that address the agent go to its session where the host serves agents; elsewhere the process only transcribes.
+    // Lines that address the agent go to the space's agent where the host serves agents; elsewhere they are only transcribed.
     optionalServices: [Agent.Service],
   }).pipe(
     Operation.withDurableHandler((ctx) =>
@@ -190,6 +247,9 @@ export const make = ({
         if (target == null) {
           return yield* Effect.die(new Error('The meeting participant process requires its target set to a Meeting.'));
         }
+        const local = Annotation.getDictionary(ctx.params.annotations, LocalAnnotation).pipe(
+          Option.getOrElse(() => false),
+        );
         const meeting = yield* Database.resolve(target, Meeting.Meeting).pipe(Effect.orDie);
         const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
         const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
@@ -204,7 +264,10 @@ export const make = ({
         /** The RealtimeKit meeting the current window listens to, which the agent's header names. */
         let callMeetingId: CallsService.MeetingId | undefined;
 
-        /** Hands an addressed turn to the meeting's agent session, as the Discord intake hands a message to its chat. */
+        /**
+         * Hands an addressed turn to the space's agent through its router, or, in a space with no agent, to the meeting's
+         * own session (see {@link routeTurn}).
+         */
         const handOff = Effect.fnUntraced(
           function* (turn: Addressing.Turn) {
             const said = `${Addressing.AGENT_NAME} addressed by ${turn.speaker}: "${turn.lines.map((line) => line.text).join(' ')}"`;
@@ -213,18 +276,12 @@ export const make = ({
               yield* traceHandoff(`${said}; this host serves no agent, so it is only transcribed.`);
               return;
             }
-            const service = agent.value;
-            const session = yield* ensureSession(meeting);
-            const { prompt, sender, annotations } = Addressing.toAgentPrompt(turn, {
-              spaceId: Obj.getDatabase(meeting)?.spaceId,
-              meeting: Obj.getURI(meeting),
-              name: meeting.name,
-              callMeetingId,
-              agentName: Addressing.AGENT_NAME,
-            });
-            yield* service.open(session);
-            yield* service.submitPrompt(session, prompt, { sender, annotations });
-            yield* traceHandoff(`${said}; handed to session ${Obj.getURI(session)}.`);
+            const routed = yield* routeTurn(agent.value, meeting, turn, { callMeetingId, local });
+            yield* traceHandoff(
+              routed.agent
+                ? `${said}; routed to agent ${routed.agent.name ?? routed.agent.id} (${Obj.getURI(routed.agent)}) through its router, in session ${Obj.getURI(routed.session)}.`
+                : `${said}; the space has no agent, so it was handed to the meeting's session ${Obj.getURI(routed.session)}.`,
+            );
           },
           (effect, turn) =>
             effect.pipe(
@@ -358,6 +415,8 @@ export const make = ({
           }
         });
 
+        // TODO(dmaretskyi): Mark the line that addresses the agent on its own feed message, so devices play the cue and show
+        //  Working as it arrives ("Kai heard you", not "Kai started"), not after the quiet wait and the session's start (D-49).
         /** Accepts an event once: stores it, then appends it. */
         const accept = (event: CallsService.TranscriptEvent) =>
           Effect.gen(function* () {
@@ -374,7 +433,15 @@ export const make = ({
               // Speech may be missing, so whatever the speaker said to the agent so far goes now.
               yield* flushTurn;
             } else {
-              yield* observe({ id: accepted.id, speaker: event.speaker, text: event.text, started: event.started });
+              // A guest addresses the agent under its label: its identity's DID would name whoever added it.
+              const { identity, label } = CallsService.parseParticipantName(event.speaker);
+              yield* observe({
+                id: accepted.id,
+                speaker: label ?? identity,
+                text: event.text,
+                started: event.started,
+                ...(label !== undefined ? { guest: true } : {}),
+              });
             }
           });
 

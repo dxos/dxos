@@ -172,4 +172,12 @@ describe('toAgentPrompt', () => {
     expect(prompt.map((block) => block.disposition)).toEqual(['synthetic', undefined]);
     expect(sender).toEqual({ name: 'Guest' });
   });
+
+  test('a guest whose label reads as a DID is named, not given that identity', () => {
+    const { sender } = Addressing.toAgentPrompt(
+      { speaker: BOB, lines: [{ ...line(BOB, 'Kai?'), guest: true }], context: [] },
+      source,
+    );
+    expect(sender).toEqual({ name: BOB });
+  });
 });

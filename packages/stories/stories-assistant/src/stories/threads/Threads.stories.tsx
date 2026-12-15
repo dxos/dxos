@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -172,13 +172,14 @@ export const Scripted: Story = {
     await canvas.findByText(/Computing 5!/, {}, { timeout: 30_000 });
     await submitPrompt(canvasElement, PROMPTS.quick);
     await sleep(400);
-    await submitPrompt(canvasElement, PROMPTS.capital);
-    await sleep(400);
     await submitPrompt(canvasElement, PROMPTS.dependent);
+    await sleep(400);
+    await submitPrompt(canvasElement, PROMPTS.capital);
 
-    // The research went to the background as soon as the next prompt arrived.
-    const [card] = await canvas.findAllByTestId('chat.lane-card', {}, { timeout: 30_000 });
-    await expect(card).toBeVisible();
+    // The capital prompt sends the translation to the background, where it waits on the research as a card; the quick
+    // lanes are cards only for the second they run. Queried afresh on each try, since the card row re-mounts whenever
+    // its text or position changes.
+    await waitFor(() => expect(canvas.getAllByTestId('chat.lane-card')[0]).toBeVisible(), { timeout: 30_000 });
     // An answer can show twice (in its lane and where it lands), so any match counts.
     await canvas.findAllByText(/17 × 23 = 391/, {}, { timeout: 30_000 });
     // The translation waits for the research, then answers from it.

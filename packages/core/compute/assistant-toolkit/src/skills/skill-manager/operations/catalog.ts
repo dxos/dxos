@@ -2,44 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import { AiContext } from '@dxos/assistant';
 import { describeInput } from '@dxos/assistant/Describe';
-import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
-import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, type Entity, Filter, Obj, Query, Registry } from '@dxos/echo';
+import { log } from '@dxos/log';
 
 import type { ListedOperation, ListedSkill } from './definitions.ts';
-
-/** The skills enabled in this conversation, or none where it has no binder. */
-export const enabledSkills: Effect.Effect<
-  Skill.Skill[],
-  never,
-  Agent.Service | Process.ManagerService | Database.Service
-> = AiContext.useCurrentBinder((binder) =>
-  Effect.promise(() => binder.sync()).pipe(Effect.map(() => binder.getSkills())),
-).pipe(Effect.orElseSucceed((): Skill.Skill[] => []));
-
-/**
- * {@link enabledSkills} where an agent's conversation is bound, and none elsewhere: an MCP script reads skills with
- * no conversation behind it.
- */
-export const enabledSkillsIfBound: Effect.Effect<Skill.Skill[], never, Database.Service> = Effect.gen(function* () {
-  const agent = yield* Effect.serviceOption(Agent.Service);
-  const manager = yield* Effect.serviceOption(Process.ManagerService);
-  if (Option.isNone(agent) || Option.isNone(manager)) {
-    return [];
-  }
-  return yield* enabledSkills.pipe(
-    Effect.provideService(Agent.Service, agent.value),
-    Effect.provideService(Process.ManagerService, manager.value),
-  );
-});
 
 /** A skill's key, or for a space-authored skill with none its URI. */
 export const skillKey = (skill: Skill.Skill): string => Obj.getMeta(skill).key ?? String(Obj.getURI(skill));
@@ -208,7 +181,8 @@ export const registered = Effect.fnUntraced(function* <T extends Entity.Unknown>
  */
 const QUERY_DISABLED_PLUGINS = 'dxn:org.dxos.operation.registry.queryDisabledPlugins';
 
-const DisabledPlugin = Schema.Struct({
+/** The record {@link listDisabledPlugins} decodes. */
+export const DisabledPlugin = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
@@ -223,13 +197,9 @@ const DisabledPlugins = Schema.Struct({ plugins: Schema.Array(DisabledPlugin) })
 
 /**
  * The plugins installed on this host but not enabled, or none where the host has no plugin registry (an agent running
- * outside the app window): a missing catalogue only narrows the search, so it never fails it.
+ * outside the app window). Fails when the registry cannot be asked.
  */
-export const disabledPlugins: Effect.Effect<
-  readonly DisabledPlugin[],
-  never,
-  Registry.Service | Database.Service | Operation.Service
-> = Effect.gen(function* () {
+export const listDisabledPlugins = Effect.gen(function* () {
   const [record] = yield* registered(
     Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(QUERY_DISABLED_PLUGINS))),
   );
@@ -239,4 +209,14 @@ export const disabledPlugins: Effect.Effect<
   const { plugins } = yield* Schema.decodeUnknownEffect(DisabledPlugins)(yield* Operation.invoke(record, {}));
   // A core plugin is always on; one listed off is mid-startup, not something to offer.
   return plugins.filter((plugin) => !plugin.core);
-}).pipe(Effect.catchCause(() => Effect.succeed([])));
+});
+
+/** {@link listDisabledPlugins} for a caller the plugins only narrow: a failure is logged and lists none. */
+export const disabledPlugins = listDisabledPlugins.pipe(
+  Effect.catchCause((cause) =>
+    Effect.sync((): readonly DisabledPlugin[] => {
+      log.warn('disabled plugins not listed', { cause: Cause.pretty(cause) });
+      return [];
+    }),
+  ),
+);

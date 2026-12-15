@@ -12,7 +12,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 
 import {
   ProcessManager,
@@ -29,7 +29,7 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
-import { IdentityDid } from '@dxos/keys';
+import { EntityId, IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
 import { Message, Transcript } from '@dxos/types';
@@ -239,7 +239,22 @@ describe('MeetingParticipantProcess', () => {
     }),
   );
 
-  it('dedupes on speaker, start and text', () => {
+  test('attributes a line to the identity calls-service verified, and a guest to its label', () => {
+    expect(MeetingParticipantProcess.toSender(ALICE)).toEqual({ identityDid: ALICE });
+    expect(MeetingParticipantProcess.toSender(`${ALICE}/Astrid Holm`)).toEqual({ name: 'Astrid Holm' });
+    expect(MeetingParticipantProcess.toSender('Astrid Holm')).toEqual({ name: 'Astrid Holm' });
+
+    const started = '2026-12-09T12:00:00Z';
+    const guest = MeetingParticipantProcess.toMessage(
+      EntityId.random(),
+      segment(`${ALICE}/Astrid Holm`, 'hi', started),
+    );
+    expect(guest.sender).toEqual({ name: 'Astrid Holm' });
+    const member = MeetingParticipantProcess.toMessage(EntityId.random(), segment(ALICE, 'hi', started));
+    expect(member.sender).toEqual({ identityDid: ALICE });
+  });
+
+  test('dedupes on speaker, start and text', () => {
     const line = segment('did:halo:alice', 'hello', '2026-12-09T12:00:00Z');
     expect(MeetingParticipantProcess.dedupeKey(line)).toBe(MeetingParticipantProcess.dedupeKey({ ...line }));
     expect(MeetingParticipantProcess.dedupeKey(line)).not.toBe(
@@ -257,14 +272,14 @@ describe('ParticipantControl', () => {
       manager.list({ key: MeetingParticipantProcess.KEY, target: Obj.getURI(meeting) }),
     );
 
-  it.live('a start on EDGE without EDGE process control dies and starts nothing in this host', () =>
+  it.live('a start on EDGE without calls-service dies and starts nothing in this host', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
       const calls = fakeCalls(events);
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const manager = yield* Process.ManagerService;
-        // The test host has no EDGE process control, as a client without EDGE has none.
+        // No `edge`: a host that cannot reach calls-service.
         const exit = yield* Effect.exit(
           ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING }),
         );
@@ -366,6 +381,87 @@ describe('ParticipantControl', () => {
         expect(calls.record.meetingIds).toEqual([]);
         const running = (yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state));
         expect(running).toHaveLength(0);
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+  /** calls-service's listener, as `ParticipantControl` reaches it: one process per meeting until a stop. */
+  const fakeEdgeListener = () => {
+    const requests: Array<{ call: 'start' | 'stop'; meeting: string; meetingId?: string }> = [];
+    let running: string | undefined;
+    let next = 0;
+    const edge: ParticipantControl.EdgeListener = {
+      start: ({ meeting, meetingId }) =>
+        Effect.sync(() => {
+          requests.push({ call: 'start', meeting, meetingId });
+          running ??= `pid-${++next}`;
+          return { pid: running };
+        }),
+      stop: ({ meeting, meetingId }) =>
+        Effect.sync(() => {
+          requests.push({ call: 'stop', meeting, ...(meetingId ? { meetingId } : {}) });
+          running = undefined;
+        }),
+    };
+    return { edge, requests };
+  };
+
+  it.live('a start on EDGE asks calls-service for the listener and spawns nothing in this host', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        const { edge, requests } = fakeEdgeListener();
+        const uri = Obj.getURI(meeting);
+
+        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, edge })).toBe(
+          true,
+        );
+        expect(yield* ParticipantControl.start(manager, { roomId: ROOM, meeting, meetingId: RTK_MEETING, edge })).toBe(
+          true,
+        );
+        expect(requests).toEqual([
+          { call: 'start', meeting: uri, meetingId: RTK_MEETING },
+          { call: 'start', meeting: uri, meetingId: RTK_MEETING },
+        ]);
+        expect(yield* processesOf(meeting)).toHaveLength(0);
+
+        // The stop names the call the listener was started for.
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting, edge });
+        expect(requests.at(-1)).toEqual({ call: 'stop', meeting: uri, meetingId: RTK_MEETING });
+
+        // With no listener of this app's for the room, the stop still reaches calls-service: another device's listener.
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting, edge });
+        expect(requests.at(-1)).toEqual({ call: 'stop', meeting: uri });
+        expect(calls.record.meetingIds).toEqual([]);
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+
+  it.live('a stop on EDGE while the start is on its way undoes the start', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        const { edge, requests } = fakeEdgeListener();
+        const slowEdge: ParticipantControl.EdgeListener = {
+          ...edge,
+          start: (request) => Effect.sleep('50 millis').pipe(Effect.andThen(edge.start(request))),
+        };
+        const starting = yield* ParticipantControl.start(manager, {
+          roomId: ROOM,
+          meeting,
+          meetingId: RTK_MEETING,
+          edge: slowEdge,
+        }).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting, edge: slowEdge });
+
+        expect(yield* Fiber.join(starting)).toBe(false);
+        expect(requests.map(({ call }) => call)).toEqual(['stop', 'start', 'stop']);
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),
   );

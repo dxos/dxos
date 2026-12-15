@@ -103,6 +103,13 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   /** What the session currently publishes, so only changes reach it. */
   #publishedAudio?: MediaStreamTrack;
   #publishedVideo?: MediaStreamTrack;
+  /** Tracks handed to the SDK and not yet unpublished, including one whose publish is still in flight. */
+  readonly #sdkTracks = new Set<MediaStreamTrack>();
+  /**
+   * Tracks turned off or replaced while the SDK still holds them. They are stopped only once unpublished: the SDK
+   * skips a disable whose track has ended, so a track stopped first stays published and peers keep its last frame.
+   */
+  readonly #retired = new Set<MediaStreamTrack>();
 
   constructor(private readonly _options: MediaServiceOptions) {
     super();
@@ -122,6 +129,8 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     audioTrack?.stop();
     videoTrack?.stop();
     screenshareTrack?.stop();
+    this.#retired.forEach((track) => track.stop());
+    this.#retired.clear();
     this._publishTask = undefined;
   }
 
@@ -173,6 +182,9 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   #clearMeetingState(state: Pick<MediaService.MediaState, 'roomId' | 'connection'>): void {
     this.#publishedAudio = undefined;
     this.#publishedVideo = undefined;
+    // Leaving the meeting unpublished everything, so retired tracks can be released.
+    this.#sdkTracks.clear();
+    this.#stopRetired();
     this.#store = undefined;
     const { registry } = this._options;
     Atom.batch(() => {
@@ -303,7 +315,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   private async _turnVideoOn(): Promise<void> {
     // Acquired before any state changes, so a busy or denied camera leaves the previous self-view and state intact.
     const nextTrack = await getUserMediaTrack('videoinput', { width: VIDEO_WIDTH, height: VIDEO_HEIGHT });
-    this.#get(this.tracks).videoTrack?.stop();
+    this.#retire(this.#get(this.tracks).videoTrack);
     // A new `MediaStream` reference makes the self-view rebind to the new track.
     this.#update({
       state: { video: true },
@@ -313,7 +325,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   }
 
   private async _turnVideoOff(): Promise<void> {
-    this.#get(this.tracks).videoTrack?.stop();
+    this.#retire(this.#get(this.tracks).videoTrack);
     // Dropping the stream blanks the tile rather than freezing it on the last frame.
     this.#update({ state: { video: false }, tracks: { videoTrack: undefined, videoStream: undefined } });
     this.#schedulePublish();
@@ -329,7 +341,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
       sampleRate: 16_000,
     });
     // A second turn-on replaces the capture, so the previous one is released rather than left live.
-    this.#get(this.tracks).audioTrack?.stop();
+    this.#retire(this.#get(this.tracks).audioTrack);
     this.#update({ state: { audio: true, speaking: false }, tracks: { audioTrack } });
     this.#schedulePublish();
     this._speakingMonitor = new SpeakingMonitor(audioTrack);
@@ -342,7 +354,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   private async _turnAudioOff(): Promise<void> {
     void this._speakingMonitor?.close();
     this._speakingMonitor = undefined;
-    this.#get(this.tracks).audioTrack?.stop();
+    this.#retire(this.#get(this.tracks).audioTrack);
     this.#update({ state: { audio: false, speaking: false }, tracks: { audioTrack: undefined } });
     this.#schedulePublish();
   }
@@ -355,12 +367,24 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
     // The SDK captures the display itself; its local track is the sharer's own self-view.
     await self.enableScreenShare();
     const localTrack = self.screenShareTracks?.video;
+    // The SDK swallows a cancelled picker and resolves with nothing shared; marking the share on would show this
+    // device an empty screen-share tile of its own.
+    if (!localTrack || localTrack.readyState === 'ended') {
+      return;
+    }
+    // The browser's own "Stop sharing" control ends the track; the SDK unpublishes it, and the share must follow.
+    localTrack.addEventListener(
+      'ended',
+      () => {
+        if (this.#get(this.tracks).screenshareTrack === localTrack) {
+          void this._turnScreenshareOff().catch((err) => log.warn('failed to end screen share', { err }));
+        }
+      },
+      { once: true },
+    );
     this.#update({
       state: { screenshare: true },
-      tracks: {
-        screenshareTrack: localTrack,
-        screenshareVideoStream: localTrack ? new MediaStream([localTrack]) : undefined,
-      },
+      tracks: { screenshareTrack: localTrack, screenshareVideoStream: new MediaStream([localTrack]) },
     });
   }
 
@@ -515,6 +539,7 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
           }
         }),
     ]).catch((err) => log.warn('failed to publish tracks', { err }));
+    this.#stopRetired();
   }
 
   async #publish(
@@ -525,10 +550,38 @@ export class MediaServiceImpl extends Resource implements MediaService.Service {
   ): Promise<void> {
     if (track && published) {
       await set(undefined);
+      this.#sdkTracks.delete(published);
     }
     // A leave or rejoin swapped the meeting meanwhile; the new one publishes for itself on join.
     if (this.#meeting === meeting) {
+      if (track) {
+        this.#sdkTracks.add(track);
+      }
       await set(track);
+      if (!track && published) {
+        this.#sdkTracks.delete(published);
+      }
+    }
+  }
+
+  /** Releases a capture now, or once the SDK has unpublished it (see `#retired`). */
+  #retire(track: MediaStreamTrack | undefined): void {
+    if (!track) {
+      return;
+    }
+    if (this.#sdkTracks.has(track)) {
+      this.#retired.add(track);
+    } else {
+      track.stop();
+    }
+  }
+
+  #stopRetired(): void {
+    for (const track of this.#retired) {
+      if (!this.#sdkTracks.has(track)) {
+        track.stop();
+        this.#retired.delete(track);
+      }
     }
   }
 }

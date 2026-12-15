@@ -63,6 +63,16 @@
       "types": "./dist/types/src/types/CallOperation.d.ts",
       "import": "./dist/lib/CallOperation.mjs"
     },
+    "./Call": {
+      "source": "./src/Call.ts",
+      "types": "./dist/types/src/Call.d.ts",
+      "import": "./dist/lib/ns/Call.mjs"
+    },
+    "./CallGuest": {
+      "source": "./src/CallGuest.ts",
+      "types": "./dist/types/src/CallGuest.d.ts",
+      "import": "./dist/lib/ns/CallGuest.mjs"
+    },
     "./CallManager": {
       "source": "./src/CallManager.ts",
       "types": "./dist/types/src/CallManager.d.ts",
@@ -82,6 +92,11 @@
       "source": "./src/types/CallsService.ts",
       "types": "./dist/types/src/types/CallsService.d.ts",
       "import": "./dist/lib/CallsService.mjs"
+    },
+    "./CallsWire": {
+      "source": "./src/CallsWire.ts",
+      "types": "./dist/types/src/CallsWire.d.ts",
+      "import": "./dist/lib/ns/CallsWire.mjs"
     },
     "./EdgeCallsService": {
       "source": "./src/EdgeCallsService.ts",
@@ -153,6 +168,7 @@
     "@dxos/plugin-graph": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-components": "workspace:*",
@@ -168,11 +184,11 @@
   "devDependencies": {
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
-    "@dxos/react-client": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"

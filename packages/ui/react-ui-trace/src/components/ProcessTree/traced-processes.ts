@@ -39,6 +39,27 @@ export const getTracedProcessInfo = (process: Pick<Process.Data, 'params'>): Tra
 export const isRemoteRuntime = (info: TracedProcessInfo | undefined): boolean =>
   info?.runtimeName !== undefined && Trace.isEdgeRuntime(Trace.RuntimeName.make(info.runtimeName));
 
+/** Where a row's process runs, as this client knows it: on EDGE, or elsewhere and known only from the trace. */
+export type ProcessOrigin = { kind: 'remote'; runtimeName?: string } | { kind: 'traced' };
+
+/**
+ * The process's origin; absent for this client's own. A process EDGE hosts is remote whether it reaches the tree from
+ * the trace or listed by the EDGE process manager, whose live entry shadows its trace.
+ */
+export const getProcessOrigin = (process: Pick<Process.Data, 'params'>): ProcessOrigin | undefined => {
+  const traced = getTracedProcessInfo(process);
+  if (isRemoteRuntime(traced)) {
+    return { kind: 'remote', runtimeName: traced?.runtimeName };
+  }
+  const location = Annotation.getDictionary(process.params.annotations, Process.LocationAnnotation).pipe(
+    Option.getOrUndefined,
+  );
+  if (location?.kind === 'edge') {
+    return { kind: 'remote' };
+  }
+  return traced ? { kind: 'traced' } : undefined;
+};
+
 /**
  * Finished traced roots kept: the trace window holds every earlier invocation, and listing each one would
  * bury the processes that are live.

@@ -258,6 +258,7 @@
     "@effect/atom-react": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "vite": "catalog:"
   },

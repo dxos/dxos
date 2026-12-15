@@ -59,6 +59,11 @@
       "import": "./dist/lib/translations.mjs"
     },
     "./package.json": "./package.json",
+    "./ExtractionRoutine": {
+      "source": "./src/extraction/ExtractionRoutine.ts",
+      "types": "./dist/types/src/extraction/ExtractionRoutine.d.ts",
+      "import": "./dist/lib/ExtractionRoutine.mjs"
+    },
     "./Meeting": {
       "source": "./src/types/Meeting.ts",
       "types": "./dist/types/src/types/Meeting.d.ts",
@@ -96,10 +101,20 @@
       "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
     },
+    "./MeetingSession": {
+      "source": "./src/process/MeetingSession.ts",
+      "types": "./dist/types/src/process/MeetingSession.d.ts",
+      "import": "./dist/lib/MeetingSession.mjs"
+    },
     "./MeetingView": {
       "source": "./src/types/MeetingView.ts",
       "types": "./dist/types/src/types/MeetingView.d.ts",
       "import": "./dist/lib/MeetingView.mjs"
+    },
+    "./ParticipantControl": {
+      "source": "./src/process/ParticipantControl.ts",
+      "types": "./dist/types/src/process/ParticipantControl.d.ts",
+      "import": "./dist/lib/ParticipantControl.mjs"
     },
     "./Settings": {
       "source": "./src/types/Settings.ts",
@@ -110,6 +125,9 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "ExtractionRoutine": [
+        "dist/types/src/extraction/ExtractionRoutine.d.ts"
+      ],
       "Meeting": [
         "dist/types/src/types/Meeting.d.ts"
       ],
@@ -125,8 +143,14 @@
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
       ],
+      "MeetingSession": [
+        "dist/types/src/process/MeetingSession.d.ts"
+      ],
       "MeetingView": [
         "dist/types/src/types/MeetingView.d.ts"
+      ],
+      "ParticipantControl": [
+        "dist/types/src/process/ParticipantControl.d.ts"
       ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
@@ -140,25 +164,34 @@
     "PLUGIN.mdl"
   ],
   "dependencies": {
+    "@dxos/ai": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
+    "@dxos/context": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-memory": "workspace:*",
     "@dxos/echo-react": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/nlp": "workspace:*",
+    "@dxos/pipeline": "workspace:*",
+    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
+    "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/schema": "workspace:*",
@@ -171,12 +204,12 @@
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
-    "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui-trace": "workspace:*",

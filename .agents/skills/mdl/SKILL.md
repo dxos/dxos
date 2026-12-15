@@ -48,6 +48,20 @@ invent fields.
    which must equal `dx.config.ts`'s. Never list one id in both. Check with
    `pnpm deus lint --only mdl/ref <file.mdl>` and `--only mdl/uses`.
 
+## Designing a spec
+
+[`rules/spec-design.mdl`](rules/spec-design.mdl) holds the rules for what a good design looks like, whatever the
+spec is about. Apply them while you draft, not only when a reviewer runs them: read the file before you write a
+spec's body, and check each new block against it before you commit. The `agentic-review` harness applies the same
+blocks to every `.mdl` file.
+
+| Group       | Rules                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| Structure   | `spec-states-the-target`, `one-list-per-boundary`, `target-names-first`, `apis-in-structured-blocks`      |
+| Each API    | `spec-what-is-served`, `declared-equals-served`, `one-op-per-method`, `name-for-the-role`, `naming-convention-signals-kind` |
+| Across APIs | `one-home-per-capability`, `transport-is-not-an-api`, `reuse-domain-identifiers`, `check-the-platform-first`, `place-by-lifetime`, `scope-of-every-op-is-explicit` |
+| Process     | `usage-shapes-the-api`, `deferred-concern-is-a-decision`, `attribute-every-decision`                      |
+
 ## The changelog
 
 A spec's `## Changelog` is an append-only log of every decision that changed it. Its purpose is to

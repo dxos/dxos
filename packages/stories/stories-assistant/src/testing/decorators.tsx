@@ -48,6 +48,7 @@ import type * as Assistant from '@dxos/plugin-assistant/Assistant';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
+import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import { translations as assistantTranslations } from '@dxos/plugin-assistant/translations';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
@@ -231,20 +232,27 @@ const withoutStorySettings = ({
 // Stable, since the applier re-applies whenever its settings change identity.
 const NO_STORY_SETTINGS: StorySettings = {};
 
-/** The operation every chat's system prompt runs (the skill manager's), the last one to reach the registry as a story boots. */
+/** The operation every chat's system prompt runs (the skill manager's). */
 const QUERY_SKILLS_URI = 'dxn:org.dxos.operation.assistantToolkit.querySkills';
 
-/** Longest wait for {@link QUERY_SKILLS_URI}; past it the story renders anyway and shows whatever error follows. */
+/** A default chat skill, registered with the others in one batch once plugin-assistant's skill definitions activate. */
+const ASSISTANT_SKILL_URI = Skill.registryURI(AssistantSkill.key);
+
+/** What an agent's first turn resolves from the registry. */
+const REQUIRED_URIS = [QUERY_SKILLS_URI, ASSISTANT_SKILL_URI];
+
+/** Longest wait for {@link REQUIRED_URIS}; past it the story renders anyway and shows whatever error follows. */
 const REGISTRY_TIMEOUT = 30_000;
 
 /**
- * Renders its children once the operations an agent's first turn needs are registered: a prompt sent earlier (a play
- * function's first click, a story that prompts on mount) fails its turn with `FunctionNotFound` building the system
- * prompt.
+ * Renders its children once what an agent's first turn needs is registered. A prompt sent earlier fails its turn with
+ * `FunctionNotFound`, or starts without the default skills, which then arrive mid-turn as a "Skills enabled" message
+ * that a scripted model takes for the request.
  */
 const OperationsReady = ({ children }: { children: ReactNode }) => {
   const registry = useRegistry();
-  const [ready, setReady] = useState(() => registry.getByURI(QUERY_SKILLS_URI) !== undefined);
+  const registered = () => REQUIRED_URIS.every((uri) => registry.getByURI(uri) !== undefined);
+  const [ready, setReady] = useState(registered);
   useEffect(() => {
     if (ready) {
       return;
@@ -252,12 +260,12 @@ const OperationsReady = ({ children }: { children: ReactNode }) => {
     const finish = () => setReady(true);
     const timer = setTimeout(finish, REGISTRY_TIMEOUT);
     const check = () => {
-      if (registry.getByURI(QUERY_SKILLS_URI) !== undefined) {
+      if (registered()) {
         finish();
       }
     };
     const unsubscribe = registry.changed.on(check);
-    // The operation can register between the first render's check and this subscription, which no event reports.
+    // An entry can register between the first render's check and this subscription, which no event reports.
     check();
     return () => {
       clearTimeout(timer);

@@ -13,7 +13,11 @@ import { type ContentBlock, Message } from '@dxos/types';
 export const markupAnnotations = (text: string, annotations: readonly ContentBlock.Annotation[]): string => {
   const spans = [...annotations]
     .filter((annotation) => text.slice(annotation.start, annotation.end) === annotation.quote)
-    .sort((left, right) => left.start - right.start);
+    // Two annotators may mark the same place; the span that names an object wins, then the longer one.
+    .sort(
+      (left, right) =>
+        left.start - right.start || Number(!!right.reference) - Number(!!left.reference) || right.end - left.end,
+    );
   let result = '';
   let position = 0;
   for (const span of spans) {

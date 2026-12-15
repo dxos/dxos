@@ -7,10 +7,12 @@ import { describe, test } from 'vitest';
 
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
+import { Annotation } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 
 import { makeOperationMessage, makeProcess } from '../../testing/index.ts';
 import {
+  getProcessOrigin,
   getTracedProcessInfo,
   isRemoteRuntime,
   mergeTracedProcesses,
@@ -169,6 +171,47 @@ describe('mergeTracedProcesses', () => {
   test('returns the live tree itself when the trace adds nothing', ({ expect }) => {
     const live = [makeProcess({ pid: Process.ID.make('p1'), name: 'Local', state: Process.State.RUNNING })];
     expect(mergeTracedProcesses(live, [])).toBe(live);
+  });
+});
+
+describe('getProcessOrigin', () => {
+  // EDGE's process host lists the participant process, so the live tree holds it and its trace is dropped.
+  const listedFromEdge = (pid: string) =>
+    makeProcess({
+      pid: Process.ID.make(pid),
+      name: 'Meeting participant',
+      state: Process.State.RUNNING,
+      params: {
+        name: 'Meeting participant',
+        annotations: Annotation.buildDictionary((dictionary) =>
+          Annotation.setDictionary(dictionary, Process.LocationAnnotation, { kind: 'edge', space: SPACE }),
+        ),
+      },
+    });
+
+  test('a live process the EDGE manager lists is remote, though the live tree shadows its trace', ({ expect }) => {
+    const traced = processesFromTrace([makeOperationMessage({ meta: { pid: 'p1', ...edge }, timestamp: NOW })], {
+      now: NOW,
+    });
+    const [process] = mergeTracedProcesses([listedFromEdge('p1')], traced);
+    expect(getTracedProcessInfo(process)).toBeUndefined();
+    expect(getProcessOrigin(process)).toEqual({ kind: 'remote' });
+  });
+
+  test('a traced EDGE process is remote and names its runtime', ({ expect }) => {
+    const [process] = processesFromTrace([makeOperationMessage({ meta: { pid: 'p1', ...edge }, timestamp: NOW })], {
+      now: NOW,
+    });
+    expect(getProcessOrigin(process)).toEqual({ kind: 'remote', runtimeName: edge.runtimeName });
+  });
+
+  test('a traced process with no runtime name is traced; a local one has no origin', ({ expect }) => {
+    const [traced] = processesFromTrace([makeOperationMessage({ meta: { pid: 'p1', space: SPACE }, timestamp: NOW })], {
+      now: NOW,
+    });
+    expect(getProcessOrigin(traced)).toEqual({ kind: 'traced' });
+    const local = makeProcess({ pid: Process.ID.make('p2'), name: 'Local', state: Process.State.RUNNING });
+    expect(getProcessOrigin(local)).toBeUndefined();
   });
 });
 

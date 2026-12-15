@@ -22,14 +22,15 @@ export type HeadlessPluginSummary = {
   readonly operationKeys: readonly string[];
   readonly skillKeys: readonly string[];
   readonly typenames: readonly string[];
+  readonly processKeys: readonly string[];
 };
 
 /**
  * Activates plugins the way a headless host does — Startup, Idle and AssistantStart, with no React
- * tree — and reports the operation keys, skill keys and schema typenames they contribute.
+ * tree — and reports the operation keys, skill keys, schema typenames and durable operation keys they contribute.
  *
  * Mirrors the EDGE operation-service registry so a workerd smoke test catches a plugin that stops
- * loading, or stops contributing operations, skills or types, outside Composer.
+ * loading, or stops contributing operations, skills, types or processes, outside Composer.
  */
 export const activateHeadlessPlugins = async (plugins: readonly Plugin.Plugin[]): Promise<HeadlessPluginSummary> => {
   const manager = PluginManager.make({
@@ -64,6 +65,7 @@ export const activateHeadlessPlugins = async (plugins: readonly Plugin.Plugin[])
         .getAll(AppCapabilities.Schema)
         .flat()
         .map((type) => Type.getTypename(type)),
+      processKeys: manager.capabilities.getAll(Capabilities.DurableOperation).map(({ key }) => key),
     };
   } finally {
     await EffectEx.runAndForwardErrors(manager.shutdown());
