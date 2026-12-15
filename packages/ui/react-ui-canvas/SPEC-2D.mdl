@@ -858,7 +858,8 @@ feat F-11: 2D tools, geometry and camera
   req F-11.6: A resize handle dragged with Shift keeps the frame's aspect ratio, and with Alt keeps its centre; both
     together scale about the centre ([D-94]).
   req F-11.7: A freehand stroke lands as the fewest cubics that stay within a screen tolerance of its samples, one
-    bend per segment, so it is smooth and has few vertices to edit ([D-96]).
+    bend per segment, so it is smooth and has few vertices to edit ([D-96]). It lands selected, and the tool stays in
+    hand for the next stroke ([D-98]).
 ```
 
 ```mdl
@@ -2032,6 +2033,13 @@ decision D-97: `fitCurve` fits the samples within the freehand tolerance (1.5 sc
   rejected:
     - Pressure-width outlines (perfect-freehand): the stroke becomes a filled outline with no editable line.
     - Centripetal Catmull-Rom through the simplified samples: it stops overshoot but keeps a vertex for every kept sample.
+```
+
+```mdl
+decision D-98: A shape drawn with a stroke tool (freehand, or a sketch read as a shape or a path) is selected once it lands; the tool stays in hand, and the next stroke clears the selection as it starts.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.7]
 ```
 
 ## Appendix: Extension Definitions

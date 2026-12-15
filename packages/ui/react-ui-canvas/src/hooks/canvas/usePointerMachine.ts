@@ -356,8 +356,8 @@ export const usePointerMachine = ({
 
   /**
    * Lands a line drawn through `points` as a node of the tool's `kind`, framed by them; fewer than two make nothing.
-   * A line placed vertex by vertex is selected and the tool put down. A `stroke` drawn freehand is one of several, so
-   * the tool stays in hand and nothing is selected, whose handles would sit over the next stroke.
+   * The line is selected. One placed vertex by vertex puts the tool down; a `stroke` drawn freehand is one of several,
+   * so the tool stays in hand, and the next stroke clears the selection as it starts.
    */
   const landPoints = useCallback(
     (kind: NodeKind, points: readonly Point[], closed: boolean, stroke = false, bends?: readonly PolylineBend[]) => {
@@ -390,8 +390,8 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      select([node.id]);
       if (!stroke) {
-        select([node.id]);
         setTool({ kind: 'select' });
       }
     },
@@ -445,9 +445,10 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      select([node.id]);
       return true;
     },
-    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade],
+    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade, select],
   );
 
   /**
@@ -479,9 +480,10 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      select([node.id]);
       return true;
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select],
   );
 
   /** The kind the tool in hand draws in one stroke (`NodeDef.freehand`), where it is such a tool and may draw. */
