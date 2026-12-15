@@ -78,13 +78,14 @@ export const useElementHandlers = ({
   const onLinkHover = useCallback(
     (id: LinkId | undefined) => {
       clearTimeout(linkHoverTimer.current);
-      if (id) {
+      // A create tool draws over links rather than picking them up.
+      if (id && registry.get(atoms.tool).kind !== 'node') {
         registry.set(atoms.linkHover, id);
       } else {
         linkHoverTimer.current = setTimeout(() => registry.set(atoms.linkHover, undefined), LINK_HOVER_GRACE_MS);
       }
     },
-    [registry, atoms.linkHover],
+    [registry, atoms.linkHover, atoms.tool],
   );
   useEffect(() => () => clearTimeout(linkHoverTimer.current), []);
 

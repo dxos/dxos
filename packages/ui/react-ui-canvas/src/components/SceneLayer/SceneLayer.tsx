@@ -1450,7 +1450,9 @@ const Silhouette = ({ outline, filled, fill = true, node, border, radius, dash: 
         `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' viewBox='0 0 ${width} ${height}'>${body}</svg>`,
       )}")`;
     return {
-      fill: image(`<path d='${path}' fill='white'/>`),
+      // Out to the stroke's outer edge, as a box's background runs under its border: a fill ending on the stroke's
+      // centre line would show a translucent border in two tones.
+      fill: image(`<path d='${path}' fill='white' stroke='white' stroke-width='${border}'/>`),
       stroke: image(
         `<path d='${path}' fill='none' stroke='white' stroke-width='${border}'${dash ? ` stroke-dasharray='${dash}' stroke-linecap='round'` : ''}/>`,
       ),

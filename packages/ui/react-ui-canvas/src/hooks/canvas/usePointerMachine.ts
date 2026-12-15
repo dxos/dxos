@@ -542,6 +542,29 @@ export const usePointerMachine = ({
     [registry, atoms.camera, finishVertices, snap, startDrag],
   );
 
+  /** A press with a create tool armed: draws a stroke, starts a vertex line, or drags out a new shape. */
+  const createPress = useCallback(
+    (tool: Tool, event: PointerEvent) => {
+      const stroke = strokeKind(tool);
+      if (stroke !== undefined) {
+        startStroke(stroke, event);
+        return;
+      }
+      if (tool.kind !== 'node' || !capabilities.create) {
+        return;
+      }
+      const point = toScene(event);
+      const from = { x: snap(point.x), y: snap(point.y) };
+      if (nodeRegistry[tool.node]?.createFromPoints) {
+        select([]);
+        startDrag({ kind: 'vertices', node: tool.node, points: [from], to: from }, event);
+      } else {
+        startDrag({ kind: 'create', node: tool.node, from, to: from }, event);
+      }
+    },
+    [strokeKind, startStroke, capabilities.create, toScene, snap, nodeRegistry, select, startDrag],
+  );
+
   const onBackgroundPointerDown = useCallback(
     (event: PointerEvent) => {
       const currentTool = registry.get(atoms.tool);
@@ -558,22 +581,12 @@ export const usePointerMachine = ({
       if (event.target !== event.currentTarget) {
         return;
       }
-      const stroke = strokeKind(currentTool);
       if (event.button === 1 || currentTool.kind === 'hand' || isHandDrag(event)) {
         startDrag({ kind: 'pan', last: { x: event.clientX, y: event.clientY } }, event);
       } else if (event.button !== 0) {
         return;
-      } else if (stroke !== undefined) {
-        startStroke(stroke, event);
       } else if (currentTool.kind === 'node') {
-        if (capabilities.create && nodeRegistry[currentTool.node]?.createFromPoints) {
-          select([]);
-          const vertex = { x: snap(point.x), y: snap(point.y) };
-          startDrag({ kind: 'vertices', node: currentTool.node, points: [vertex], to: vertex }, event);
-        } else if (capabilities.create) {
-          const from = { x: snap(point.x), y: snap(point.y) };
-          startDrag({ kind: 'create', node: currentTool.node, from, to: from }, event);
-        }
+        createPress(currentTool, event);
       } else if (currentTool.kind === 'link') {
         // A link tool on empty canvas draws a free-ended link (decision 3); dropping on a node attaches that end.
         // The free end starts on the grid, as it lands on it, so the line is drawn from where it will be.
@@ -604,16 +617,11 @@ export const usePointerMachine = ({
       atoms.drag,
       toScene,
       startDrag,
-      select,
-      capabilities.create,
       capabilities.link,
       snap,
-      snap,
-      nodeRegistry,
       onDrawingPointerDown,
       setDrag,
-      strokeKind,
-      startStroke,
+      createPress,
     ],
   );
 
@@ -649,17 +657,16 @@ export const usePointerMachine = ({
       const currentTool = registry.get(atoms.tool);
       // A drawing in progress (a polyline's vertices) takes the press where the canvas does.
       if (
-        (!pressSelects(currentTool) && currentTool.kind !== 'link') ||
+        (!pressSelects(currentTool) && currentTool.kind !== 'link' && currentTool.kind !== 'node') ||
         event.button !== 0 ||
         registry.get(atoms.drag)?.kind === 'vertices'
       ) {
         return;
       }
       event.stopPropagation();
-      // A stroke is drawn over whatever is there, as on paper: the shape under the press is not picked up.
-      const stroke = strokeKind(currentTool);
-      if (stroke !== undefined) {
-        startStroke(stroke, event);
+      // A create tool draws over whatever is there, as on paper: the shape under the press is not picked up.
+      if (currentTool.kind === 'node') {
+        createPress(currentTool, event);
         return;
       }
       exitEdit(node.id);
@@ -721,8 +728,7 @@ export const usePointerMachine = ({
       scene.nodes,
       toScene,
       startDrag,
-      strokeKind,
-      startStroke,
+      createPress,
     ],
   );
 
@@ -733,10 +739,14 @@ export const usePointerMachine = ({
         return;
       }
       event.stopPropagation();
+      if (currentTool.kind === 'node') {
+        createPress(currentTool, event);
+        return;
+      }
       exitEdit();
       clickSelect(link.id, event);
     },
-    [registry, atoms.tool, clickSelect, exitEdit],
+    [registry, atoms.tool, clickSelect, exitEdit, createPress],
   );
 
   const onHandlePointerDown = useCallback(
@@ -1102,12 +1112,14 @@ export const usePointerMachine = ({
   const updateHover = useCallback(
     (point: Point | undefined) => {
       const zoom = registry.get(atoms.camera).zoom;
-      const next = point ? hitTest(scene, point, PORT_SNAP_PX / zoom)?.id : undefined;
+      // A create tool draws over shapes rather than picking them up, so none reads as under the pointer.
+      const creating = registry.get(atoms.tool).kind === 'node';
+      const next = point && !creating ? hitTest(scene, point, PORT_SNAP_PX / zoom)?.id : undefined;
       if (registry.get(atoms.hover) !== next) {
         registry.set(atoms.hover, next);
       }
     },
-    [registry, atoms.camera, atoms.hover, scene],
+    [registry, atoms.camera, atoms.hover, atoms.tool, scene],
   );
 
   const onPointerMove = useCallback(
