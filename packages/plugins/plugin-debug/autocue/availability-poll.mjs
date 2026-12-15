@@ -1215,6 +1215,74 @@ const showPoll = async (demo, page, milestone) => {
   }
 };
 
+/** How many times the agent may be asked to repair a build before the take fails. */
+const REPAIRS = 3;
+
+/**
+ * What is wrong with the served build, or nothing: T-1 against its API, then T-1's poll page loaded in a tab the
+ * recorder does not see, which fails on an uncaught error or a page that renders nothing.
+ */
+const buildProblem = async (page) => {
+  const { id, passed, lines } = await checkT1();
+  if (!passed) {
+    return `scenario T-1 fails against it: ${JSON.stringify(lines.filter((line) => line.ok === false))}`;
+  }
+  const probe = await page.context().newPage();
+  try {
+    const errors = [];
+    probe.on('pageerror', (error) => errors.push(String(error.message ?? error).slice(0, 300)));
+    await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 });
+    await probe.waitForTimeout(3_000);
+    const text = await probe.evaluate(() => document.body.innerText.trim().length);
+    if (errors.length > 0) {
+      return `the poll page at /p/<id> throws on load: ${errors[0]}`;
+    }
+    if (text === 0) {
+      return 'the poll page at /p/<id> renders nothing';
+    }
+    return undefined;
+  } finally {
+    await probe.close().catch(() => {});
+  }
+};
+
+/**
+ * Pulls and serves the agent's build for `milestone` and returns its directory once it passes {@link buildProblem}.
+ * A failing build goes back to the agent in a fresh chat, left out of the cut, and is pulled again once the agent has
+ * fixed and redeployed it.
+ */
+const servePassingBuild = async (demo, page, milestone) => {
+  for (let attempt = 0; ; attempt++) {
+    const dir = await pullBuild(page, milestone);
+    await serveBuild(dir);
+    const problem = await buildProblem(page);
+    if (!problem) {
+      return dir;
+    }
+    if (attempt === REPAIRS) {
+      throw new Error(`${milestone}'s build still fails after ${REPAIRS} repairs: ${problem}`);
+    }
+    await demo.speed({ factor: 0 });
+    await stopServing();
+    await freshChat(page);
+    await ask(
+      demo,
+      page,
+      `The poll Worker in /workspace/poll fails: ${problem}. Fix it, check the poll page renders in a browser, ` +
+        'run scenario T-1 again and redeploy.',
+    );
+    // The agent works while the prompt's send button reads "Stop processing"; its fix is in the sandbox after.
+    const busy = page.locator(DECK_COMPANION).getByRole('button', { name: 'Stop processing' });
+    await page.waitForTimeout(30_000);
+    const deadline = Date.now() + 45 * 60_000;
+    while (Date.now() < deadline && (await visible(busy, 1_000))) {
+      await page.waitForTimeout(15_000);
+    }
+    await closeCompanion(page);
+    await demo.speed({ factor: FAST });
+  }
+};
+
 /**
  * Pulls the milestone's build from the sandbox and serves it here, fast-forwarded; then runs T-1 against it in a
  * terminal and opens the T-1 poll as Ben in a browser, after the new poll page unless `newPage` is false. `poll` walks
@@ -1234,8 +1302,11 @@ const tryLocally = async (
   });
   await demo.speed({ factor: FAST });
   // `DX_POLL_BUILD` re-serves a build pulled earlier, to re-record this step without building again.
-  const dir = process.env.DX_POLL_BUILD ?? (await pullBuild(page, milestone));
-  await serveBuild(dir);
+  if (process.env.DX_POLL_BUILD) {
+    await serveBuild(process.env.DX_POLL_BUILD);
+  } else {
+    await servePassingBuild(demo, page, milestone);
+  }
   await demo.speed({ factor: 1 });
   await openWindow(page, { title: `Terminal — ${milestone} on wrangler dev, ${LOCAL}` });
   await demo.caption({

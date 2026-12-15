@@ -600,6 +600,9 @@ Motion with no content in it, such as an agent's spinner and scrolling tool call
 the cap cannot remove it. Wrap it in `await demo.speed({ factor: 10 })` … `await demo.speed({ factor: 1 })`:
 the trimmer keeps every tenth frame of that stretch, and a `⏩ 10×` badge is shown while it plays, so
 the viewer knows time was skipped.
+`demo.speed({ factor: 0 })` drops what follows from the cut entirely, with no badge, until the next
+`speed`: use it for a retry that is not part of the story, such as sending a broken build back to the
+agent, so the take carries on instead of being recorded again from the start.
 
 ### Tuning the motion metric
 

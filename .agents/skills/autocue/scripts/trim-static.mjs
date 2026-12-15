@@ -492,7 +492,7 @@ let read = 0;
 let kept = 0;
 let longestRun = 0;
 
-// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives.
+// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives, and none at 0.
 const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
   from: Math.round((change.ms / 1000) * options.fps),
   to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
@@ -514,7 +514,8 @@ for await (const frame of framesOf(decoder.stdout)) {
   // Inclusive: `--report` prices a run at `min(length, cap)`, and an exclusive test would keep one
   // frame fewer than it promised, so the estimate could never be trusted for tuning.
   const range = speedAt(index);
-  const skipped = range !== undefined && range.factor > 1 && (index - range.from) % range.factor !== 0;
+  const skipped =
+    range !== undefined && (range.factor === 0 || (range.factor > 1 && (index - range.from) % range.factor !== 0));
   if (staticRun <= cap && !skipped) {
     // An encoder that exits never drains, so its exit ends the wait too.
     if (!encoder.stdin.write(frame)) {
