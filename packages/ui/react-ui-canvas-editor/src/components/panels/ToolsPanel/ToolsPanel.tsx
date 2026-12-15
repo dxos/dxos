@@ -308,9 +308,11 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
     }
   }, [active]);
   const shown = active ?? lastUsed;
-  // A flyout of one tool would only repeat the button beside it.
-  if (group.entries.length <= 1) {
-    return <ToolButton entry={shown} active={active !== undefined} {...button} onToolChange={onToolChange} />;
+  // A flyout of one tool would only repeat the button beside it; the group's own entry, as the last used may be gone.
+  if (group.entries.length === 1) {
+    return (
+      <ToolButton entry={group.entries[0]} active={active !== undefined} {...button} onToolChange={onToolChange} />
+    );
   }
   return (
     <Popover.Root

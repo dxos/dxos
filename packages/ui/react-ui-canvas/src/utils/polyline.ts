@@ -90,6 +90,13 @@ const placeBend = ({ segment, control, second }: PolylineBend, place: (point: Po
 });
 
 /**
+ * Whether a line through `points` can close into a shape: three vertices enclose one, and two do where a bend holds the
+ * two runs apart (a fitted loop of two cubics, a lens).
+ */
+export const canClose = (points: readonly Point[], bends: readonly PolylineBend[] = []): boolean =>
+  points.length >= 3 || (points.length === 2 && bends.length > 0);
+
+/**
  * The frame of a polyline drawn through scene `points` and those points in its unit space (0..1 of the frame, origin
  * top-left). Each side is at least `minimum`, so a straight line still has a frame to scale. A bent segment bulges
  * past its ends, so the frame covers where each of `bends` reaches; their controls come back in unit space too.

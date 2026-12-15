@@ -46,13 +46,20 @@ describe('resizeBounds', () => {
     expect(clamped).toEqual({ x: 168, y: 100, width: 64, height: 100 });
   });
 
-  test('proportional resize keeps the aspect ratio, following the axis moved further', ({ expect }) => {
+  test('proportional resize keeps the aspect ratio, following the axis scaled further', ({ expect }) => {
     // The corner moved further across than down: both sides grow by the width's scale, the top-left stays put.
     expect(resizeBounds(start, 'se', { x: 100, y: 10 }, { minSize, proportional: true })).toEqual({
       x: 100,
       y: 100,
       width: 300,
       height: 150,
+    });
+    // A corner follows the larger change of scale, not the longer move: 80 across is 1.4×, 60 down is 1.6×.
+    expect(resizeBounds(start, 'se', { x: 80, y: 60 }, { minSize, proportional: true })).toEqual({
+      x: 100,
+      y: 100,
+      width: 320,
+      height: 160,
     });
     // An edge scales the other axis about its centre.
     expect(resizeBounds(start, 's', { x: 0, y: 100 }, { minSize, proportional: true })).toEqual({

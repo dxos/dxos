@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 import { type Point } from '@dxos/scene';
 
 import { fitCurve } from './fit-curve.ts';
-import { cubicPoint } from './polyline.ts';
+import { canClose, cubicPoint } from './polyline.ts';
 
 /** Samples every 2 units along a circle of `radius`, as a pointer drawing it would leave. */
 const circle = (radius: number, turns = 1): Point[] => {
@@ -70,5 +70,17 @@ describe('fitCurve', () => {
       1.5,
     );
     expect(fitted.points).toHaveLength(2);
+  });
+
+  test('a small loop fitted as two cubics still closes', ({ expect }) => {
+    const loop = [
+      { x: 2, y: 0 },
+      { x: 0, y: 2 },
+      { x: -2, y: 0 },
+      { x: 0, y: -2 },
+      { x: 2, y: 0 },
+    ];
+    const fitted = fitCurve(loop, 1.5, true);
+    expect(canClose(fitted.points, fitted.bends)).toBe(true);
   });
 });

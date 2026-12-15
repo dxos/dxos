@@ -2063,6 +2063,17 @@ decision D-100: The pointer machine remembers the last node and link each tool m
     - Remembering in the document: a look is a habit of the session, not part of the drawing.
 ```
 
+```mdl
+decision D-101: A proportional corner resize follows the axis whose scale changes more, not the axis the pointer moved further: a 200×100 frame dragged 80 across and 60 down grows to 320×160. Amends [D-95].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.6, resize]
+  why: The larger scale keeps the frame's corner at or past the pointer on both axes, as Figma and Illustrator do; following the longer move would leave the pointer outside a shorter side.
+  rejected:
+    - The axis the pointer moved further, as [D-95] read: on a frame that is not square it lags the pointer on the shorter side.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

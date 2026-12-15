@@ -72,6 +72,7 @@ import {
   between,
   boundsCenter,
   boundsFromPoints,
+  canClose,
   chainEdits,
   cloneShape,
   createId,
@@ -360,7 +361,7 @@ export const usePointerMachine = ({
 
   /**
    * The last node and link each tool made, by `lookKey`, whose style the tool's next one takes; read back from the
-   * scene, so a restyle made after it landed carries over too.
+   * stored scene, hidden layers included, so a restyle made after it landed carries over too.
    */
   const lastNodesRef = useRef<Record<string, Node>>({});
   const lastLinksRef = useRef<Record<string, Link>>({});
@@ -373,16 +374,16 @@ export const usePointerMachine = ({
   const lastNode = useCallback(
     (key: string): Node | undefined => {
       const made = lastNodesRef.current[key];
-      return made && (scene.nodes[made.id] ?? made);
+      return made && (registry.get(draw.scene).nodes[made.id] ?? made);
     },
-    [scene.nodes],
+    [registry, draw.scene],
   );
   const lastLink = useCallback(
     (key: string): Link | undefined => {
       const made = lastLinksRef.current[key];
-      return made && (scene.links[made.id] ?? made);
+      return made && (registry.get(draw.scene).links[made.id] ?? made);
     },
-    [scene.links],
+    [registry, draw.scene],
   );
 
   /**
@@ -394,7 +395,7 @@ export const usePointerMachine = ({
     (kind: NodeKind, points: readonly Point[], closed: boolean, stroke = false, bends?: readonly PolylineBend[]) => {
       const def = nodeRegistry[kind];
       // The frame needs some extent on each axis to scale the line by, so a straight run gets a minor cell.
-      const shut = closed && points.length >= 3;
+      const shut = closed && canClose(points, bends);
       // A tool that draws a curve bends every segment, so the line runs through its points as one.
       const frame =
         points.length >= 2

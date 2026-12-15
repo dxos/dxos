@@ -10,6 +10,7 @@ import {
   bendsAfterDelete,
   bendsAfterInsert,
   bendsWithVertex,
+  canClose,
   cubicPoint,
   polylineBends,
   polylineFrame,
@@ -75,6 +76,19 @@ describe('polylineFrame', () => {
 
   test('has no frame without points', () => {
     expect(polylineFrame([])).toBeUndefined();
+  });
+});
+
+describe('canClose', () => {
+  test('three vertices close; two close only where a bend holds the runs apart', () => {
+    const two = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+    ];
+    expect(canClose([...two, { x: 0, y: 1 }])).toBe(true);
+    expect(canClose(two)).toBe(false);
+    expect(canClose(two, [{ segment: 1, control: { x: 0.5, y: 1 } }])).toBe(true);
+    expect(canClose(two.slice(0, 1), [{ segment: 0, control: { x: 0.5, y: 1 } }])).toBe(false);
   });
 });
 

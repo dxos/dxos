@@ -50,9 +50,9 @@ const second = ([p0, p1, p2, p3]: Cubic, t: number): Point =>
 
 /** Each sample's share of the way along the polyline through them, by chord length. */
 const chordParameters = (points: readonly Point[]): number[] => {
-  const lengths = points.reduce<number[]>(
-    (acc, point, index) => [...acc, index === 0 ? 0 : acc[index - 1] + distance(points[index - 1], point)],
-    [],
+  const lengths: number[] = [];
+  points.forEach((point, index) =>
+    lengths.push(index === 0 ? 0 : lengths[index - 1] + distance(points[index - 1], point)),
   );
   const total = lengths[lengths.length - 1];
   return lengths.map((value) => (total > 0 ? value / total : 0));

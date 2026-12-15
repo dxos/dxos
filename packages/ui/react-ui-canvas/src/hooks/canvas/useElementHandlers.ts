@@ -88,6 +88,17 @@ export const useElementHandlers = ({
     [registry, atoms.linkHover, atoms.tool],
   );
   useEffect(() => () => clearTimeout(linkHoverTimer.current), []);
+  // A create tool picked while a link is hovered would otherwise leave its end handles live under the pointer.
+  useEffect(
+    () =>
+      registry.subscribe(atoms.tool, (tool) => {
+        if (tool.kind === 'node') {
+          clearTimeout(linkHoverTimer.current);
+          registry.set(atoms.linkHover, undefined);
+        }
+      }),
+    [registry, atoms.tool, atoms.linkHover],
+  );
 
   const handlers = useMemo<ElementHandlers>(
     () => ({
