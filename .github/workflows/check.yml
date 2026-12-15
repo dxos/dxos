@@ -8,7 +8,7 @@ name: Check
 # and the jobs behind the required `test` gate (`lint` and the test cells). A push to main runs only e2e, which reports without gating:
 # main moves to the exact commit the queue tested, so the queue's results are the ones GitHub shows on it,
 # and e2e there covers whatever landed since the last run. `boot-budget` runs only nightly and on dispatch:
-# it does not gate a merge, and on a PR it costs ~4 minutes. `knip` runs on PRs too, in its own job that
+# it does not gate a merge, and on a PR it costs ~4 minutes. `check-knip` runs on PRs too, in its own job that
 # no required check waits on. No `labeled` trigger: its
 # run would post skipped check runs over the PR's real results, and branch protection reads skipped as
 # passing.
@@ -432,7 +432,7 @@ jobs:
   # already reported it. knip needs every package built: with no `dist` or generated sources it did not finish
   # within an hour. A PR builds only the packages it affects, so this job builds them all unscoped, from the
   # remote cache.
-  knip:
+  check-knip:
     needs: check-compile
     if: >-
       ${{ inputs.only != 'test' && inputs.only != 'e2e' && github.event_name != 'merge_group' &&

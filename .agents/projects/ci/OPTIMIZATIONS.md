@@ -170,7 +170,7 @@ cells (~90 runner-min). With e2e moving to nightly in `TESTING.md` this no longe
 
 knip is never cached and took ~3.5 min of every PR's `check`. It first moved to nightly and dispatch
 only, together with the boot budget (~4 min per PR). With no check before merge, unused dependencies
-reached main and failed the next nightly, so knip came back to PRs as its own `knip` job: it runs
+reached main and failed the next nightly, so knip came back to PRs as its own `check-knip` job: it runs
 beside the node test shards (10–15 min), and no required check waits on it.
 
 ## 14. Warm peer-deps check
