@@ -53,6 +53,44 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
     .scroll-right {
       animation: scroll-right 30s linear infinite;
     }
+    .plugins-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .plugins-grid > .title-card,
+    .plugins-grid > .composer-cta,
+    .plugins-grid > .more {
+      grid-column: span 2;
+    }
+    .plugins-grid > .plugin {
+      justify-content: flex-start;
+      min-height: 0;
+      padding: 1.5rem;
+    }
+    .plugins-grid > .plugin .card-text-wrapper {
+      flex: 1;
+    }
+    .plugins-grid > .plugin .watch-link {
+      margin-top: auto;
+    }
+    .plugins-grid > .plugin .plugin-icon {
+      width: 2.5rem;
+      height: 2.5rem;
+    }
+    @media screen and (max-width: 991px) {
+      .plugins-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media screen and (max-width: 479px) {
+      .plugins-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .plugins-grid > .title-card,
+      .plugins-grid > .composer-cta,
+      .plugins-grid > .more {
+        grid-column: auto;
+      }
+    }
     .dxos_stack-card.has-demos {
       transition: background-color 0.2s;
     }
@@ -118,7 +156,7 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
   <div class="section-plugins">
     <div class="padding-global padding-section-large">
       <div class="container-large">
-        <div class="w-layout-grid grid-2">
+        <div class="w-layout-grid grid-2 plugins-grid">
           <div id="w-node-c6b286e2-1c48-8fa6-080e-01f8b5c899ee-plugins" class="title-card">
             <div class="all-caps is-blue">Open Source + Extensible</div>
             <div class="heading-style-h2">Plugins in Composer</div>
@@ -158,6 +196,18 @@ const bottomRowIcons = [14,1,17,24,22,10,3,9,4,20,5,21,6,18,13].map(
               </Card>
             );
           })}
+          <a href="/composer" class="dxos_stack-card plugin more has-demos w-inline-block">
+            <img src="/webflow/images/plugins/more-icon.svg" loading="lazy" alt="" class="plugin-icon" />
+            <div class="spacer-large"></div>
+            <div class="card-text-wrapper">
+              <div class="heading-style-h5">More in Composer</div>
+              <div class="text-style-muted">Composer has many more plugins: useful ones like maps and trip plans, fun ones like chess and a music sequencer, and experimental ones like a 3D voxel editor.</div>
+              <div class="watch-link">
+                Request early access
+                <span class="icon-embed-xsmall w-embed"><IconExternalLink /></span>
+              </div>
+            </div>
+          </a>
         </div>
       </div>
     </div>

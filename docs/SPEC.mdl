@@ -3785,6 +3785,16 @@ feat F-7: Relationship to dxos.org
     when: a reader opens `/echo`
     then: the first demo shows its content on every peer within 5 s on a local production build; the second
           peer may show it after the first
+
+  req F-7.13:
+    when: a dxos.org Webflow page renders and the reader's system prefers light
+    then: the page and the canvas past its edges, where it overscrolls, stay dark [D-398]
+
+  req F-7.14:
+    when: a reader is on `/plugins`
+    then: the plugin cards sit four to a row on a wide window, two on a tablet and one on a phone; the title and
+          the Request Early Access card above them each take the width of two cards; after the last plugin, a More
+          in Composer card two cards wide links to early access [D-398]
 ```
 
 ```mdl
@@ -7583,6 +7593,12 @@ decision D-397: Under Projects, Plan a project is followed by Availability Poll,
   by: user:wittjosiah
   affects: [F-23]
   why: Kai shows a project being made from a Discord thread; the Availability Poll take shows what the Projects plugin does with one, from the spec to a deployed Worker.
+
+decision D-398: Webflow pages paint the root canvas dark, and `/plugins` lays the plugin cards on a four-column grid where the title and the Request Early Access card span two columns each. A More in Composer card two columns wide after the last plugin links to early access.
+  date: 2026-12-15
+  by: user:wittjosiah
+  affects: [F-7]
+  why: In light mode the overscroll showed a white canvas past the dark page. Two cards to a row left each card mostly empty; four to a row reads as a collection, like the plugin registry. The page lists ten plugins; the last card says Composer has more and where to get them.
 ```
 
 ## Appendix: Extension Definitions
