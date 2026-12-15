@@ -10803,9 +10803,6 @@ importers:
       '@dxos/av':
         specifier: workspace:*
         version: link:../../common/av
-      '@dxos/brand':
-        specifier: workspace:*
-        version: link:../../ui/brand
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
@@ -24936,9 +24933,6 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
