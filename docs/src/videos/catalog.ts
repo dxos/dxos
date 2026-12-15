@@ -132,12 +132,12 @@ export const VIDEOS: readonly DemoVideo[] = [
     featured: true,
   },
   {
-    slug: '2026-12-14-availability-poll',
+    slug: '2026-12-14-availability-poll-full',
     demo: 'plugin-debug-availability-poll-from-a-spec-to-a-',
     title: 'Build an availability poll',
     summary:
-      'Plan two milestones of a spec with the project agent, hand it the tasks and watch the Gantt chart fill in. Each milestone is built, deployed, reviewed and tried on this machine before a person signs it off.',
-    seconds: 424,
+      'Plan two milestones of a spec with the project agent and watch the Gantt chart fill in as it builds, deploys and checks each one. Then change a requirement: the feature fails, the agent fixes it, and the fix is tried on this machine.',
+    seconds: 584,
     plugins: ['projects'],
   },
   {
