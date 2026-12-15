@@ -771,9 +771,9 @@ The trimmer's `<name>.html` viewer is for reviewing a take locally before you pa
 
 ### Takes the website shows
 
-dxos.org plays a take in a dialog next to its title and summary, with every chapter in a strip under the video
-(`docs/src/videos/catalog.ts` picks them). The page already says what the take is, so an intro or outro only takes
-up seconds and chapters. A take the site links meets all of these:
+dxos.org plays a take in a dialog under its title, with a seek bar cut into its chapters and the summary below
+(`docs/src/videos/catalog.ts` picks them; `docs/SPEC.mdl` F-23 is the contract). The page already says what the take
+is, so an intro or outro only takes up seconds and chapters. A take the site links meets all of these:
 
 - **Recorded in Composer**, never in Storybook (§1). The site sells the app.
 - **Dark.** Keep the driver's default `--theme dark` and the default caption colours.
