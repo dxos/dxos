@@ -23,7 +23,7 @@ Measurements come from the GitHub Actions data collected for `TESTING.md` (dxos 
 | 10  | Bake tool installs into the snapshot or image             | `Install sandbox tools` ~3 runner-min per PR run; edge Setup 87 s per job | ~3 min per dxos PR run, ~10 per edge run                                                     | Small      | Proposed     |
 | 11  | Affected scoping in edge                                  | Every edge PR runs every package                                          | Most of a leaf-package edge PR                                                               | Medium     | Proposed     |
 | 12  | Stop plugin changes re-triggering all Composer e2e        | Any plugin change runs all 8 Composer e2e cells (~90 runner-min)          | Moot once e2e is nightly                                                                     | —          | Superseded   |
-| 13  | knip off PRs                                              | ~3.5 min on every PR run, never cached                                    | 3.5 min per PR                                                                               | Small      | **Done**     |
+| 13  | knip off the PR critical path                             | ~3.5 min on every PR run, never cached                                    | 3.5 min per PR                                                                               | Small      | **Done**     |
 | 14  | Investigate warm peer-deps check                          | 66 s on a warm PR vs 20 s cold                                            | ~45 s per PR                                                                                 | Small      | Proposed     |
 
 ## 1. Call binaries directly (done)
@@ -166,10 +166,12 @@ shrink a leaf-package PR to that package and its dependents.
 Every Composer plugin is bundled into `composer-app`, so any plugin change re-runs all 8 Composer e2e
 cells (~90 runner-min). With e2e moving to nightly in `TESTING.md` this no longer costs PRs.
 
-## 13. knip off PRs (done)
+## 13. knip off the PR critical path (done)
 
-knip is never cached and took ~3.5 min of every PR's `check`. It now runs nightly and on dispatch
-only (`check.yml`), together with the boot budget (~4 min per PR).
+knip is never cached and took ~3.5 min of every PR's `check`. It first moved to nightly and dispatch
+only, together with the boot budget (~4 min per PR). With no check before merge, unused dependencies
+reached main and failed the next nightly, so knip came back to PRs as its own `knip` job: it runs
+beside the node test shards (10–15 min), and no required check waits on it.
 
 ## 14. Warm peer-deps check
 
