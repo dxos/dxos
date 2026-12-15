@@ -37,22 +37,22 @@ export const duration = (seconds: number) =>
 export const VIDEOS: readonly DemoVideo[] = [
   // Featured, in the order `/composer` shows them.
   {
-    slug: '2026-12-14-inbox-triage',
+    slug: '2026-12-14-inbox-triage-captioned',
     demo: 'composer-app-inbox-triage',
     title: 'Triage an inbox',
     summary:
       'Sort an inbox by priority, file each request as a task, then hand the most urgent one to an agent that drafts the reply and asks before it sends.',
-    seconds: 53,
+    seconds: 68,
     plugins: ['inbox'],
     featured: true,
   },
   {
-    slug: '2026-12-14-meeting-four-person-call',
+    slug: '2026-12-14-meeting-captioned',
     demo: 'plugin-meeting-from-a-calendar-event-to-a-four-p',
     title: 'Run a meeting from a calendar event',
     summary:
       'Create a meeting from a calendar event, join a four-person call with a live transcript, follow a colleague to the whiteboard he is sketching on, and write the action items.',
-    seconds: 91,
+    seconds: 87,
     plugins: ['meetings'],
     featured: true,
   },
@@ -104,12 +104,12 @@ export const VIDEOS: readonly DemoVideo[] = [
     featured: true,
   },
   {
-    slug: '2026-12-14-support-pipeline-composer',
+    slug: '2026-12-14-support-pipeline-captioned',
     demo: 'composer-app-grow-a-support-pipeline-in-composer',
     title: 'Grow a support pipeline',
     summary:
       'Start with a pipeline that matches senders to people and companies, then ask for facts, then triage. Each message shows the stages it went through.',
-    seconds: 60,
+    seconds: 61,
     plugins: ['agents'],
   },
   {
@@ -229,12 +229,12 @@ export const VIDEOS: readonly DemoVideo[] = [
     plugins: ['sheets'],
   },
   {
-    slug: '2026-12-14-sender-tally-pipeline',
+    slug: '2026-12-14-sender-tally-captioned',
     demo: 'plugin-script-pipelines-count-the-inbox-into-a-s',
     title: 'Count the inbox into a sheet',
     summary:
       "Asked in the sales inbox's chat, the agent builds a pipeline that counts each sender's email into a sheet, and the sheet fills as new mail arrives.",
-    seconds: 83,
+    seconds: 77,
     plugins: ['inbox', 'sheets'],
   },
   {
