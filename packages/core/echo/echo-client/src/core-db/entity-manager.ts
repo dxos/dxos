@@ -256,6 +256,8 @@ export class EntityManager implements IDatabaseBinding {
   readonly #unindexedWrites = new Map<string, number>();
   /** Objects of the working set the database opened from; see {@link noteWorkingSetObjects}. */
   #workingSetObjects: ReadonlySet<string> = new Set();
+  /** Objects written locally since the database opened, with the sequence of their last write; no flush clears it. */
+  readonly #writtenObjects = new Map<string, number>();
   #writeSequence = 0;
   private _objectsForNextUpdate = new Set<string>();
   private _updateScheduler!: UpdateScheduler;
@@ -498,6 +500,7 @@ export class EntityManager implements IDatabaseBinding {
     this._objectsForNextDbUpdate.clear();
     this.#objectsForLocalCommit.clear();
     this.#unindexedWrites.clear();
+    this.#writtenObjects.clear();
     this.#workingSetObjects = new Set();
     this._objectsForNextUpdate.clear();
     await this._repoProxy.close(ctx);
@@ -678,6 +681,37 @@ export class EntityManager implements IDatabaseBinding {
       const handle = core.handle;
       const documentId = handle?.documentId;
       if (!handle || !documentId || exported.has(documentId)) {
+        continue;
+      }
+      const row = this.#workingSetRow(core, handle, documentId);
+      if (!row || total + row.bytes.length > maxBytes) {
+        continue;
+      }
+      exported.add(documentId);
+      total += row.bytes.length;
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
+   * A row for each document this database wrote an object in, most recently written first, leaving out the space root,
+   * what does not fit `maxBytes` and any document with a change the host has not taken.
+   */
+  exportWrites({ maxBytes }: ExportWorkingSetOptions): WorkingSetRow[] {
+    const root = this._spaceRootDocHandle;
+    const rows: WorkingSetRow[] = [];
+    let total = 0;
+    const exported = new Set<string>();
+    const written = [...this.#writtenObjects].sort(([, left], [, right]) => right - left);
+    for (const [id] of written) {
+      const core = this._objects.get(id);
+      const handle = core?.handle;
+      const documentId = handle?.documentId;
+      if (!core || !handle || !documentId || handle === root || exported.has(documentId)) {
+        continue;
+      }
+      if (this.getCurrentBranch(id) !== 'main') {
         continue;
       }
       const row = this.#workingSetRow(core, handle, documentId);
@@ -2673,6 +2707,7 @@ export class EntityManager implements IDatabaseBinding {
       for (const id of documentChanges.updatedObjectIds) {
         this.#objectsForLocalCommit.add(id);
         this.#unindexedWrites.set(id, ++this.#writeSequence);
+        this.#writtenObjects.set(id, this.#writeSequence);
       }
       afterCommit(this.#flushLocalCommit);
     } else {
