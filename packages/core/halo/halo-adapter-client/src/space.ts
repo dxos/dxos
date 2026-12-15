@@ -125,9 +125,12 @@ export const makeSpaceService = (client: Client): Context.Service.Shape<typeof H
         if (options?.membershipPolicy !== undefined) {
           createOptions.membershipPolicy = toMembershipPolicy(options.membershipPolicy);
         }
-        return toSpaceInfo(
-          await client.spaces.create(options?.name !== undefined ? { name: options.name } : {}, createOptions),
-        );
+        const properties = {
+          ...(options?.name !== undefined ? { name: options.name } : {}),
+          ...(options?.hue !== undefined ? { hue: options.hue } : {}),
+          ...(options?.icon !== undefined ? { icon: options.icon } : {}),
+        };
+        return toSpaceInfo(await client.spaces.create(properties, createOptions));
       },
       catch: (error) => new SpaceError({ context: { error } }),
     }),

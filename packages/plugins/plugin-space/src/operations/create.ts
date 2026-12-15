@@ -49,6 +49,8 @@ const handler: Operation.WithHandler<typeof SpaceOperation.Create> = SpaceOperat
         }
         const info = yield* Space.create({
           ...(name === undefined ? {} : { name }),
+          ...(hue_ === undefined ? {} : { hue: hue_ }),
+          ...(icon_ === undefined ? {} : { icon: icon_ }),
           membershipPolicy: isPrivate ? 'locked' : 'invite',
         });
         return { id: info.id, subject: [] };

@@ -32,7 +32,7 @@ export const Create = Operation.make({
   services: [Capability.Service, Plugin.Service, Space.Service],
   input: SpaceSchemaModule.SpaceForm,
   output: Schema.Struct({
-    id: Schema.String,
+    id: Key.SpaceId,
     subject: Schema.Array(Schema.String),
     /** The open space; absent on EDGE, which has no client to open it in. */
     space: Schema.optional(SpaceSchema),

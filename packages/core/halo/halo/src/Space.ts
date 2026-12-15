@@ -83,6 +83,10 @@ export type Archive = {
 
 export type CreateOptions = {
   readonly name?: string;
+  /** Color of the space in Composer, a hue name (e.g. `amber`). */
+  readonly hue?: string;
+  /** Icon of the space in Composer, a Phosphor icon id (e.g. `ph--house--regular`). */
+  readonly icon?: string;
   /** Tags applied to the new space. */
   readonly tags?: readonly string[];
   /** Who may join the space (defaults to `invite`). */

@@ -112,7 +112,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     void (async () => {
       try {
         const created = await invokePromise(SpaceOperation.Create, { template: demo.templateId });
-        const space = created.data && client.spaces.get(created.data.space.id);
+        const space = created.data && client.spaces.get(created.data.id);
         if (!space) {
           throw created.error ?? new Error('The demo space was not created.');
         }
