@@ -95,6 +95,19 @@ const previousRows = () => {
   return rows;
 };
 
+/** The Bundles rows the current DEMOS.md has, by slug, so a bundle whose manifest fails to load keeps its row. */
+const previousBundles = () => {
+  const rows = new Map();
+  if (!existsSync(OUT)) {
+    return rows;
+  }
+  for (const line of readFileSync(OUT, 'utf8').split('\n')) {
+    const slug = line.match(/^\| \[.*\]\(https:\/\/dx\.pub\/demo\/([^/)]+)\/\) `/)?.[1];
+    slug && rows.set(slug, line);
+  }
+  return rows;
+};
+
 const committedFlows = () =>
   spawnSync('git', ['ls-files', 'packages/**/autocue/*.mjs'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n')
@@ -142,25 +155,41 @@ const fetchManifest = async (slug) => {
   }
 };
 
+/** Newest first by when the bundle was packed: two takes uploaded the same day sort by time, not by slug. */
+const newestFirst = (a, b) => b.created.localeCompare(a.created) || b.slug.localeCompare(a.slug);
+
 const fetchAll = async (slugs, concurrency = 8) => {
-  const results = [];
+  const bundles = [];
+  const failed = new Set();
   const queue = [...slugs];
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       while (queue.length > 0) {
-        const manifest = await fetchManifest(queue.shift());
-        manifest && results.push(manifest);
+        const slug = queue.shift();
+        const manifest = await fetchManifest(slug);
+        manifest ? bundles.push(manifest) : failed.add(slug);
       }
     }),
   );
-  return results.sort((a, b) => b.slug.localeCompare(a.slug));
+  return { bundles: bundles.sort(newestFirst), failed };
 };
 
 const main = async () => {
   const flows = committedFlows();
   const previous = previousRows();
+  const previousBundleRows = previousBundles();
   const { slugs, source } = listSlugs();
-  const bundles = await fetchAll(slugs);
+  const { bundles, failed } = await fetchAll(slugs);
+  // A slug whose manifest did not load (offline, or a transient error) keeps what DEMOS.md already says about it.
+  const kept = [...failed].filter((slug) => previousBundleRows.has(slug));
+  failed.size > 0 && console.warn(`index: ${failed.size} manifests did not load; keeping their rows`);
+  /** The newest slug a video cell links that failed to load, if any. */
+  const failedLink = (video) =>
+    [...(video ?? '').matchAll(/dx\.pub\/demo\/([^/)#\s]+)/g)]
+      .map(([, slug]) => slug)
+      .filter((slug) => failed.has(slug))
+      .sort()
+      .at(-1);
 
   // Newest bundle first, so each flow's first entry is its latest take.
   const takes = new Map();
@@ -179,8 +208,10 @@ const main = async () => {
     const shows = before?.shows && before.shows !== '—' ? before.shows : cell(firstSentence(doc.prose)) || '—';
     const test = doc.mdl.length > 0 ? testLabel(doc.mdl) : before?.test || '—';
     const [latest, ...older] = takes.get(file) ?? [];
-    let video = before?.video && !before.video.includes('dx.pub/demo/') ? before.video : '—';
-    if (latest) {
+    const unloaded = failedLink(before?.video);
+    let video = before?.video && (!before.video.includes('dx.pub/demo/') || unloaded) ? before.video : '—';
+    // A take that loaded replaces the old link unless the link's bundle, which did not load, may be newer.
+    if (latest && (!unloaded || latest.bundle.created.slice(0, 10) > unloaded.slice(0, 10))) {
       const anchor = latest.bundle.demos.length > 1 ? `#${latest.demo.id}` : '';
       video = `[${latest.bundle.slug.slice(0, 10)} · ${duration(latest.demo.duration)}](${DEMOS}${latest.bundle.slug}/${anchor})`;
       older.length > 0 && (video += ` +${older.length}`);
@@ -196,7 +227,7 @@ const main = async () => {
     'after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one',
     "is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.",
     '',
-    `${flows.length} flows, ${bundles.length} bundles (listed from the ${source === 'bucket' ? '`agent-artifacts` bucket' : 'links already here'}).`,
+    `${flows.length} flows, ${bundles.length + kept.length} bundles (listed from the ${source === 'bucket' ? '`agent-artifacts` bucket' : 'links already here'}).`,
   ];
   const remaining = new Set(flows);
   for (const group of GROUPS) {
@@ -218,7 +249,7 @@ const main = async () => {
     '| Bundle | Demos | Length |',
     '| --- | --- | --- |',
   );
-  for (const bundle of bundles) {
+  const bundleRows = bundles.map((bundle) => {
     const demos = bundle.demos
       .map((demo) =>
         flows.includes(demo.flow)
@@ -227,13 +258,19 @@ const main = async () => {
       )
       .join('; ');
     const length = duration(bundle.demos.reduce((sum, demo) => sum + demo.duration, 0));
-    lines.push(
-      `| [${cell(bundle.title ?? bundle.slug)}](${DEMOS}${bundle.slug}/) \`${bundle.slug}\` | ${cell(demos)} | ${length} |`,
-    );
+    return {
+      slug: bundle.slug,
+      created: bundle.created,
+      line: `| [${cell(bundle.title ?? bundle.slug)}](${DEMOS}${bundle.slug}/) \`${bundle.slug}\` | ${cell(demos)} | ${length} |`,
+    };
+  });
+  for (const slug of kept) {
+    bundleRows.push({ slug, created: slug.slice(0, 10), line: previousBundleRows.get(slug) });
   }
+  lines.push(...bundleRows.sort(newestFirst).map(({ line }) => line));
 
   writeFileSync(OUT, `${lines.join('\n')}\n`);
-  console.log(`index: ${path.relative(ROOT, OUT)}: ${flows.length} flows, ${bundles.length} bundles`);
+  console.log(`index: ${path.relative(ROOT, OUT)}: ${flows.length} flows, ${bundleRows.length} bundles`);
 };
 
 await main();

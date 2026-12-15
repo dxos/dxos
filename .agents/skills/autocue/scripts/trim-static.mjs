@@ -488,6 +488,7 @@ const openFrames = options.open ? await bookend(options.open) : 0;
 
 let previous;
 let staticRun = 0;
+let inCut = false;
 let read = 0;
 let kept = 0;
 let longestRun = 0;
@@ -506,16 +507,19 @@ const outputFrameOf = new Map();
 for await (const frame of framesOf(decoder.stdout)) {
   const index = read++;
 
-  staticRun = !previous || moved(frame, previous) ? 0 : staticRun + 1;
+  const range = speedAt(index);
+  const cut = range?.factor === 0;
+  // A screen that settled inside a cut is new to the viewer: its still run starts where the cut ends, so the hold
+  // after the cut is kept rather than spent on frames nobody saw.
+  staticRun = !previous || moved(frame, previous) || (inCut && !cut) ? 0 : staticRun + 1;
+  inCut = cut;
   longestRun = Math.max(longestRun, staticRun);
 
   // A caption's reading pause is never held for less than any other pause.
   const cap = Math.max(readingWindow.get(index) ?? 0, holdFrames);
   // Inclusive: `--report` prices a run at `min(length, cap)`, and an exclusive test would keep one
   // frame fewer than it promised, so the estimate could never be trusted for tuning.
-  const range = speedAt(index);
-  const skipped =
-    range !== undefined && (range.factor === 0 || (range.factor > 1 && (index - range.from) % range.factor !== 0));
+  const skipped = range !== undefined && (cut || (range.factor > 1 && (index - range.from) % range.factor !== 0));
   if (staticRun <= cap && !skipped) {
     // An encoder that exits never drains, so its exit ends the wait too.
     if (!encoder.stdin.write(frame)) {
