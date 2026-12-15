@@ -181,6 +181,7 @@ export const makeTestSpaceLayer = (
     get: (id) => Effect.succeed(Option.some({ id, state: 'ready' as const })),
     spaces: Stream.empty,
     create: unsupported,
+    delete: unsupported,
     waitReady: () => Effect.void,
     setEdgeReplication: unsupported,
     updateMemberRole: unsupported,

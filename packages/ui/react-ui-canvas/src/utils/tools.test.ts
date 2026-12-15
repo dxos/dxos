@@ -112,9 +112,9 @@ describe('toolGroups', () => {
     );
   });
 
-  test('a press on an element selects it with Select and with a create tool; the hand only moves the view', () => {
+  test('a press on an element selects it only with Select; a create tool draws over it and the hand moves the view', () => {
     expect(pressSelects({ kind: 'select' })).toBe(true);
-    expect(pressSelects({ kind: 'node', node: 'rect' })).toBe(true);
+    expect(pressSelects({ kind: 'node', node: 'rect' })).toBe(false);
     expect(pressSelects({ kind: 'hand' })).toBe(false);
   });
 });

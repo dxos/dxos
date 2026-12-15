@@ -32,6 +32,7 @@ export class TestAdapter extends NetworkAdapter {
         }
       };
       let previousRoundTrip = Promise.resolve();
+      const inFlight: Message[] = [];
       return (message: Message) => {
         onMessage?.(message);
         if (connectionStateProvider() !== 'on') {
@@ -39,7 +40,15 @@ export class TestAdapter extends NetworkAdapter {
         }
         const roundTripMs = transport.serialRoundTripMs;
         if (roundTripMs === undefined) {
-          void sleep(10).then(() => deliver(message));
+          // Each timer delivers the oldest message, since a per-message `sleep` can wake out of order and a
+          // handshake reply overtaken by the first sync frame fails the handshake.
+          inFlight.push(message);
+          setTimeout(() => {
+            const next = inFlight.shift();
+            if (next) {
+              deliver(next);
+            }
+          }, 10);
           return;
         }
         previousRoundTrip = previousRoundTrip.then(async () => {

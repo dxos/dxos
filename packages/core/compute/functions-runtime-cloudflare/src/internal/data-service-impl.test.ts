@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
 import { describe, test } from 'vitest';
 
@@ -121,6 +122,43 @@ describe('DataServiceImpl', () => {
       impl['DataService.updateSubscription']({ subscriptionId, add: [{ id: 'root', heads: [], passive: true }] }),
     );
     expect(requested).toEqual([['root'], ['root']]);
+  });
+
+  test('a refresh does not wait on a subscription that closes while its documents load', async ({ expect }) => {
+    const subscriptionId = 'test-subscription';
+    const loading = new Trigger();
+    const loaded = new Trigger();
+    const impl = new DataServiceImpl({} as EdgeFunctionEnv.TraceContext, {
+      ...emptyDataService(),
+      getDocuments: async (_ctx, _spaceId, documentIds) => {
+        loading.wake();
+        await loaded.wait();
+        const documents = documentIds.map((documentId) => ({ documentId, data: new Uint8Array([1]) }));
+        return Object.assign(documents, { [Symbol.dispose]: () => {} });
+      },
+    });
+    const registered = new Trigger();
+    const subscriber = await EffectEx.runPromise(
+      Effect.forkDetach(
+        Stream.runForEach(impl['DataService.subscribe']({ subscriptionId, spaceId: SpaceId.random() }), () =>
+          Effect.sync(() => registered.wake()),
+        ),
+      ),
+    );
+    await registered.wait({ timeout: 1000 });
+    await EffectEx.runPromise(
+      impl['DataService.updateSubscription']({
+        subscriptionId,
+        add: [{ id: 'held', heads: ['head-1'], passive: true }],
+      }),
+    );
+
+    const refreshed = impl.refreshWorkingSet();
+    await loading.wait({ timeout: 1000 });
+    await EffectEx.runPromise(Fiber.interrupt(subscriber));
+    loaded.wake();
+
+    await expect(refreshed).resolves.toBeUndefined();
   });
 
   test('a document created from bytes is created empty, then takes the bytes as its first change', async ({

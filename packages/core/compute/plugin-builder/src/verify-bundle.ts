@@ -100,15 +100,21 @@ export const verifyBundle = async (
   const activationStart = performance.now();
   const catalog = await bundle.describe();
   const activationMs = Math.round(performance.now() - activationStart);
-  const contributions = catalog.operations.length + catalog.skills.length + catalog.types.length;
+  const processes = catalog.processes?.length ?? 0;
+  const contributions = catalog.operations.length + catalog.skills.length + catalog.types.length + processes;
   return {
     problems: [
       ...catalog.failures.map(({ id, phase, message }) => ({ path: id, message: `failed to ${phase}: ${message}` })),
       ...(contributions === 0
-        ? [{ path: PluginBundle.MANIFEST_FILE, message: 'contributes no operations, skills or types on EDGE' }]
+        ? [
+            {
+              path: PluginBundle.MANIFEST_FILE,
+              message: 'contributes no operations, skills, types or processes on EDGE',
+            },
+          ]
         : []),
       ...overTime('loads and activates', activationMs),
     ],
-    summary: `${roots.length} workerd modules imported (${formatBytes(bundle.moduleBytes)}, activated in ${activationMs} ms); ${catalog.operations.length} operations, ${catalog.skills.length} skills, ${catalog.types.length} types`,
+    summary: `${roots.length} workerd modules imported (${formatBytes(bundle.moduleBytes)}, activated in ${activationMs} ms); ${catalog.operations.length} operations, ${catalog.skills.length} skills, ${catalog.types.length} types, ${processes} processes`,
   };
 };
