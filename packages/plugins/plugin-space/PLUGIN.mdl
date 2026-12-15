@@ -742,7 +742,7 @@ test QA-1: Create a space, add and remove an object
   after:
     - name: Delete the space
       do: Right-click "QA Space" in the sidebar and choose Delete Space.
-      invoke: org.dxos.operation.space.delete { space: $created.space }
+      invoke: org.dxos.operation.space.delete { spaceId: $created.space.id }
       expect: "QA Space" no longer appears in the sidebar
 ```
 
