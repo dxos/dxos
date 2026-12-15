@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Array from 'effect/Array';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Function from 'effect/Function';
 
@@ -139,7 +140,10 @@ class ObservabilityImpl implements Observability {
     return Effect.gen({ self: this }, function* () {
       for (const extension of this._extensions) {
         if (extension.disable) {
-          yield* extension.disable();
+          // One extension failing to shut down must not leave a later one exporting.
+          yield* extension
+            .disable()
+            .pipe(Effect.catchCause((cause) => Effect.sync(() => log.catch(Cause.squash(cause)))));
         }
       }
     });
