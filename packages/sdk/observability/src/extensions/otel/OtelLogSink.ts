@@ -24,10 +24,7 @@ export type Init = {
   tags: Record<string, string>;
 };
 
-/** Sent when the user opts out: every sink closes and drops whatever arrives after. */
-export type Stop = { type: 'otel-stop' };
-
-export type Message = Init | { type: 'otel-tags'; tags: Record<string, string> } | { type: 'otel-flush' } | Stop;
+export type Message = Init | { type: 'otel-tags'; tags: Record<string, string> } | { type: 'otel-flush' };
 
 const levelFromShortName = new Map<string, LogLevel>(
   [LogLevel.TRACE, LogLevel.DEBUG, LogLevel.VERBOSE, LogLevel.INFO, LogLevel.WARN, LogLevel.ERROR].map((level) => [
@@ -116,10 +113,6 @@ export class Sink {
       }
       case 'otel-flush': {
         void this.flush().catch((err) => log.catch(err));
-        break;
-      }
-      case 'otel-stop': {
-        void this.close().catch((err) => log.catch(err));
         break;
       }
     }

@@ -69,11 +69,6 @@ export const storeObservabilityDisabled = async (configDir: string, value: boole
   await writeFile(join(configDir, 'observability.yml'), yaml.dump(observabilityState), 'utf-8');
 };
 
-/** No-op in node: one process holds the only extension, and it changes the flag itself. */
-export const subscribeObservabilityDisabled =
-  (_configDir: string, _onChange: (disabled: boolean) => void): (() => void) =>
-  () => {};
-
 /**
  * The identity this installation has already been aliased to, so the transition from the
  * installation id is recorded once rather than on every run.

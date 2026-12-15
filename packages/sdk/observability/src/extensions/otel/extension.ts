@@ -15,12 +15,7 @@ import { isNode, isNonNullable } from '@dxos/util';
 
 import buildSecrets from '../../cli-observability-secrets.json';
 import * as ObservabilityExtension from '../../ObservabilityExtension.ts';
-import {
-  getOtelLogLevel,
-  isObservabilityDisabled,
-  storeObservabilityDisabled,
-  subscribeObservabilityDisabled,
-} from '../../storage/index.ts';
+import { getOtelLogLevel, isObservabilityDisabled, storeObservabilityDisabled } from '../../storage/index.ts';
 import { stubExtension } from '../stub.ts';
 import { type OtelMetrics } from './metrics.ts';
 import { type OtelDestination } from './otel.ts';
@@ -193,39 +188,6 @@ export const extensions: (options: ExtensionsOptions) => Effect.Effect<Observabi
           })
         : undefined;
 
-    // Stops every exporter of this context. The sink worker is told first: logs reach it through a
-    // processor this extension does not own, so detaching nothing here would leave them exporting.
-    let stopped = false;
-    const stop = Effect.fn(function* () {
-      if (stopped) {
-        return;
-      }
-      stopped = true;
-      if (remoteLogs || remoteMetrics || (traces && observabilityWorker)) {
-        observabilityWorker?.post({ type: 'otel-stop' });
-      }
-      // TODO(wittjosiah): `close` drains by design, so revoking still ships what is queued;
-      //   discarding it means shutting each exporter down before its provider.
-      yield* extension.close();
-    });
-    const detachLogs = () => {
-      if (logs) {
-        const index = log.runtimeConfig.processors.indexOf(logs.logProcessor);
-        if (index >= 0) {
-          log.runtimeConfig.processors.splice(index, 1);
-        }
-      }
-    };
-
-    // An opt-out written in another context (the tab, for this dedicated worker) stops this one too.
-    const unsubscribeDisabled = subscribeObservabilityDisabled(namespace, (nowDisabled) => {
-      if (nowDisabled) {
-        Ref.set(enabledRef, false).pipe(Effect.runSync);
-        detachLogs();
-        stop().pipe(Effect.runFork);
-      }
-    });
-
     const extension: OtelExtension = {
       initialize: () =>
         Effect.sync(() => {
@@ -268,13 +230,19 @@ export const extensions: (options: ExtensionsOptions) => Effect.Effect<Observabi
       // `enabledRef`, and the store is awaited before a shutdown that may throw.
       disable: Effect.fn(function* () {
         yield* Ref.update(enabledRef, () => false);
-        detachLogs();
+        if (logs) {
+          const index = log.runtimeConfig.processors.indexOf(logs.logProcessor);
+          if (index >= 0) {
+            log.runtimeConfig.processors.splice(index, 1);
+          }
+        }
         yield* Effect.promise(() => storeObservabilityDisabled(namespace, true));
-        yield* stop();
+        // TODO(wittjosiah): `close` drains by design, so revoking still ships what is queued;
+        //   discarding it means shutting each exporter down before its provider.
+        yield* extension.close();
       }),
       close: () =>
         Effect.promise(async () => {
-          unsubscribeDisabled();
           remoteMetrics?.flush();
           remoteLogs?.post({ type: 'otel-flush' });
           // Run logs/metrics close concurrently and swallow their failures so the

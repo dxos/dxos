@@ -17,15 +17,9 @@ const MAX_BUFFERED_RECORDS = 5_000;
 
 type Control = Exclude<OtelLogSink.Message, OtelLogSink.Init>;
 type Flush = Extract<Control, { type: 'otel-flush' }>;
-type Stop = OtelLogSink.Stop;
 
 type Consume<TMessage> = (message: TMessage) => void;
-type Pipeline<TInit, TMessage> = {
-  init: (init: TInit) => void;
-  deliver: Consume<TMessage>;
-  /** Hands `message` to a loaded sink, then drops everything after, including a later init. */
-  stop: (message: TMessage) => void;
-};
+type Pipeline<TInit, TMessage> = { init: (init: TInit) => void; deliver: Consume<TMessage> };
 
 const lazySink = <TInit, TMessage>(
   load: (init: TInit) => Promise<Consume<TMessage>>,
@@ -34,19 +28,15 @@ const lazySink = <TInit, TMessage>(
   let deliver: ((message: TMessage) => void) | undefined;
   let pending: TMessage[] | undefined;
   let pendingRecords = 0;
-  let stopped = false;
   return {
     init: (init) => {
-      if (stopped || deliver !== undefined || pending !== undefined) {
+      if (deliver !== undefined || pending !== undefined) {
         return;
       }
       pending = [];
       pendingRecords = 0;
       load(init)
         .then((loaded) => {
-          if (stopped) {
-            return;
-          }
           deliver = loaded;
           pending?.forEach(loaded);
           pending = undefined;
@@ -56,9 +46,6 @@ const lazySink = <TInit, TMessage>(
         });
     },
     deliver: (message) => {
-      if (stopped) {
-        return;
-      }
       if (deliver !== undefined) {
         deliver(message);
       } else if (pending !== undefined && (!isRecord(message) || pendingRecords < MAX_BUFFERED_RECORDS)) {
@@ -67,15 +54,6 @@ const lazySink = <TInit, TMessage>(
           pendingRecords++;
         }
       }
-    },
-    stop: (message) => {
-      if (stopped) {
-        return;
-      }
-      stopped = true;
-      deliver?.(message);
-      deliver = undefined;
-      pending = undefined;
     },
   };
 };
@@ -106,28 +84,17 @@ const createMessageHandler = (): ((event: MessageEvent<ObservabilityWorkerMessag
               return sink.setTags(message.tags);
             case 'otel-flush':
               return fireFlush(sink.flush());
-            case 'otel-stop':
-              return fireFlush(sink.close());
           }
         };
       }),
     (message) => message.type === 'otel-metric-batch',
   );
-  const spans = lazySink<OtelSpanSink.Init, OtelSpanSink.Span | Flush | Stop>(
+  const spans = lazySink<OtelSpanSink.Init, OtelSpanSink.Span | Flush>(
     (init) =>
       import('@dxos/observability/OtelSpanSink').then(({ Sink }) => {
         const sink = new Sink(init);
         spanSink = sink;
-        return (message) => {
-          switch (message.type) {
-            case 'otel-span':
-              return sink.append(message);
-            case 'otel-flush':
-              return fireFlush(sink.flush());
-            case 'otel-stop':
-              return fireFlush(sink.close());
-          }
-        };
+        return (message) => (message.type === 'otel-span' ? sink.append(message) : fireFlush(sink.flush()));
       }),
     (message) => message.type === 'otel-span',
   );
@@ -172,12 +139,6 @@ const createMessageHandler = (): ((event: MessageEvent<ObservabilityWorkerMessag
         logs.deliver(data);
         metrics.deliver(data);
         spans.deliver(data);
-        break;
-      // The local store keeps every line: only the export stops.
-      case 'otel-stop':
-        logs.stop(data);
-        metrics.stop(data);
-        spans.stop(data);
         break;
     }
   };

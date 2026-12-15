@@ -55,39 +55,7 @@ export const storeObservabilityDisabled = async (namespace: string, value: boole
   } catch {
     // localStorage not available (e.g., in workers).
   }
-  try {
-    const channel = new BroadcastChannel(disabledChannelName(namespace));
-    channel.postMessage(value);
-    channel.close();
-  } catch (err) {
-    log.catch('Failed to broadcast observability disabled', err);
-  }
 };
-
-/**
- * Calls `onChange` whenever {@link storeObservabilityDisabled} writes the flag in another context of this origin,
- * so a dedicated worker stops exporting when the tab opts out.
- *
- * @param namespace - localForage key prefix used to scope the observability state in browser storage.
- * @returns A function that stops listening.
- */
-export const subscribeObservabilityDisabled = (
-  namespace: string,
-  onChange: (disabled: boolean) => void,
-): (() => void) => {
-  if (typeof BroadcastChannel === 'undefined') {
-    return () => {};
-  }
-  const channel = new BroadcastChannel(disabledChannelName(namespace));
-  channel.onmessage = (event: MessageEvent<unknown>) => {
-    if (typeof event.data === 'boolean') {
-      onChange(event.data);
-    }
-  };
-  return () => channel.close();
-};
-
-const disabledChannelName = (namespace: string) => compositeKey(namespace, OBSERVABILITY_DISABLED_KEY);
 
 /**
  * @param namespace - localForage key prefix used to scope the observability state in browser storage.

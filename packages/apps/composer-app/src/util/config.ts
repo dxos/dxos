@@ -14,7 +14,7 @@ import * as ObservabilityExtension from '@dxos/observability/ObservabilityExtens
 import * as ObservabilityProvider from '@dxos/observability/ObservabilityProvider';
 import { getHostPlatform } from '@dxos/util';
 
-import { APP_DOMAIN, FEEDBACK_LOGS_PATH, LOG_STORE_MAX_BYTES, OBSERVABILITY_SERVICE_NAME } from './constants.ts';
+import { APP_DOMAIN, FEEDBACK_LOGS_PATH, LOG_STORE_MAX_BYTES } from './constants.ts';
 
 export const PARAM_PROFILER = 'profiler';
 export const PARAM_SAFE_MODE = 'safe';
@@ -120,7 +120,7 @@ export const initializeObservability = async (
     Observability.addExtension(
       ObservabilityExtension.Otel.extensions({
         // TODO(wittjosiah): Make APP_KEY "composer"?
-        serviceName: OBSERVABILITY_SERVICE_NAME,
+        serviceName: 'composer',
         serviceVersion: DXOS_VERSION,
         environment: getEnvString(config, 'DX_ENVIRONMENT') ?? 'unknown',
         config,
@@ -135,7 +135,7 @@ export const initializeObservability = async (
         config,
         release: composerBuildVersion(config),
         environment: getEnvString(config, 'DX_ENVIRONMENT') ?? 'unknown',
-        serviceName: OBSERVABILITY_SERVICE_NAME,
+        serviceName: 'composer',
         logStore,
         feedbackLogMaxSize: LOG_STORE_MAX_BYTES,
         feedbackLogsEndpoint: feedbackLogsEndpoint(config, isTauri),

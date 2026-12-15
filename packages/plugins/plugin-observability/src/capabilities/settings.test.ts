@@ -14,7 +14,7 @@ import * as Observability from '@dxos/observability/Observability';
 
 import { type Settings } from '#types';
 
-import { followSetting } from './apply-setting.ts';
+import { followSetting } from './settings.ts';
 
 /** Stands in for the exporters: `enabled` is what they would report. */
 const makeObservability = (enabled = true) => {
@@ -40,14 +40,14 @@ const makeObservability = (enabled = true) => {
 describe('followSetting', () => {
   let namespace: string;
   beforeEach(() => {
-    namespace = mkdtempSync(join(tmpdir(), 'apply-setting-test-'));
+    namespace = mkdtempSync(join(tmpdir(), 'settings-test-'));
   });
   afterEach(() => rmSync(namespace, { recursive: true, force: true }));
 
   const setup = (settings: Settings.Settings, observability = makeObservability()) => {
     const registry = Registry.make();
     const atom = Atom.make<Settings.Settings>(settings).pipe(Atom.keepAlive);
-    const follower = followSetting({ registry, settings: atom, observability, namespace });
+    const follower = followSetting({ registry, settings: atom, observability: async () => observability, namespace });
     return { registry, atom, observability, ...follower };
   };
 
