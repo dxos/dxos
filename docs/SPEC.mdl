@@ -4218,8 +4218,9 @@ feat F-23: Composer demo videos
 
   req F-23.8:
     when: a reader reaches the plugin cards on `/plugins`
-    then: every card has two to nine demos: Kanban, Canvas, Agents, Tables, Sheets, Projects, Meetings,
-          Markdown, Presenter and Inbox [D-391]
+    then: every card has two to nine demos: Kanban, Canvas, Agents, Tables, Sheets, Projects, Markdown,
+          Presenter and Inbox; Meetings has one, its four-person call, until a second Composer take is
+          recorded [D-391] [D-400]
 ```
 
 ## Acceptance
@@ -7545,7 +7546,9 @@ decision D-390: `/composer` shows six featured demo videos and links `/plugins#d
     - A `/composer/demos` page: it sits under Composer yet is reached from Composer, so its way back reads as a loop.
     - Linking straight to dx.pub: it takes the reader off the site for a 60-second video.
     - Embedding the dx.pub player in an iframe: its side panel and keyboard map are for reviewers, not visitors.
+```
 
+```mdl
 decision D-391: Every demo the site links is a Composer take in dark mode with no countdown, intro or outro, and every plugin card on `/plugins` has demos. Canvas replaces Sketch, Agents takes in Scripts, Meetings takes in transcription, and Projects and Inbox join the list. `/composer` features email, meetings, Canvas, service discovery, Discord and Projects.
   date: 2026-12-14
   by: agent:claude-code
@@ -7555,7 +7558,9 @@ decision D-391: Every demo the site links is a Composer take in dark mode with n
   rejected:
     - Keeping Transcription as its own card: it is part of a call, and its takes are the meeting's.
     - A More demos section for takes of no listed plugin: each take sits under the plugin a reader would look for it in.
+```
 
+```mdl
 decision D-392: The demo dialog's chapter strip wraps to more rows instead of scrolling sideways, and its chapters sit flush with the strip's edge.
   date: 2026-12-14
   by: agent:claude-code
@@ -7564,18 +7569,24 @@ decision D-392: The demo dialog's chapter strip wraps to more rows instead of sc
   why: A strip that scrolls hides chapters past the edge, and the reader cannot tell how many there are; the site's global list indent left a gap that read as a stray column.
   rejected:
     - One scrolling row that follows the playhead: it was confusing to the reader.
+```
 
+```mdl
 decision D-393: SAGE, PLEX and TILE each have a Storybook page in Resources, after the Glossary, that links to the Storybook at storybook.dxos.network.
   date: 2026-12-14
   by: user:wittjosiah
   affects: [sage-storybook, plex-storybook, tile-storybook]
   why: The Storybook shows every component, plugin surface and agent story live, and nothing on the site linked to it. It sits after the Glossary because it is a site of its own, not a page of the docs.
+```
 
+```mdl
 decision D-394: The /plugins page lists its plugins, cards and demo sections alike, in this order: Projects, Canvas, Inbox, Agents, Tables, Kanban, Sheets, Meetings, Markdown, Presenter.
   date: 2026-12-14
   by: user:wittjosiah
   affects: [F-23]
+```
 
+```mdl
 decision D-395: The Agents section on /plugins shows six demos in this order: Routines from a chat, Findings from memory, Service discovery, Grow a support pipeline, Back-index a Discord server, Kai on Discord. Count the inbox into a sheet shows under Inbox and Sheets only, and under Sheets it follows the budget. Under Tables, Build a table comes before Move leads through a pipeline, and under Kanban, Turn tasks into a board does.
   date: 2026-12-14
   by: user:wittjosiah
@@ -7597,13 +7608,17 @@ decision D-397: Under Projects, Plan a project is followed by Availability Poll,
   by: user:wittjosiah
   affects: [F-23]
   why: Kai shows a project being made from a Discord thread; the Availability Poll take shows what the Projects plugin does with one, from the spec to a deployed Worker.
+```
 
+```mdl
 decision D-398: Webflow pages paint the root canvas dark, and `/plugins` lays the plugin cards on a four-column grid where the title and the Request Early Access card span two columns each. A More in Composer card two columns wide after the last plugin links to early access.
   date: 2026-12-15
   by: user:wittjosiah
   affects: [F-7]
   why: In light mode the overscroll showed a white canvas past the dark page. Two cards to a row left each card mostly empty; four to a row reads as a collection, like the plugin registry. The page lists ten plugins; the last card says Composer has more and where to get them.
+```
 
+```mdl
 decision D-399: The demo dialog plays with the dx.pub player's controls, its own seek bar cut into chapter segments and its transport row, in place of the browser's video controls and the wrapping chapter strip of D-392; the dialog does not scroll.
   date: 2026-12-15
   by: user:wittjosiah
@@ -7612,6 +7627,17 @@ decision D-399: The demo dialog plays with the dx.pub player's controls, its own
   why: A long take has dozens of chapters, and the wrapping strip grew rows until the dialog scrolled. A timeline holds any number of chapters in one row, shows where each sits in the video and how long it runs, and reads the same as on dx.pub. With the browser's controls kept too, the dialog had two seek bars.
   rejected:
     - Keeping the wrapping strip and capping its rows: a capped strip still hides chapters, which is what D-392 set out to avoid.
+```
+
+```mdl
+decision D-400: The Meetings card has one demo, the four-person call, until a second Composer take is recorded; every other card keeps two to nine.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-23.8]
+  why: The site shows only captioned Composer takes. Meetings has one: its other recordings are Storybook stories or preview-EDGE clips, which F-23 leaves off the site. F-23.8 said two, and the catalog had one.
+  rejected:
+    - Adding a Storybook meeting clip to reach two: it is not Composer, and it would be the only story on the page.
 ```
 
 ## Appendix: Extension Definitions
