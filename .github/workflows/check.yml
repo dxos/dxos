@@ -253,7 +253,7 @@ jobs:
     # A fork PR reads no remote cache, so it builds every dependency itself.
     timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 30 }}
     env:
-      DX_CHECK_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      DX_CHECK_RUN_ID: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
       - name: Checkout the snapshot actions
@@ -311,7 +311,7 @@ jobs:
     # A fork PR reads no remote cache, so it builds every dependency itself.
     timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 30 }}
     env:
-      DX_CHECK_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      DX_CHECK_RUN_ID: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
       - name: Checkout the snapshot actions
@@ -763,7 +763,7 @@ jobs:
       - name: Resolve affected scope
         uses: ./.github/actions/affected
         with:
-          all: ${{ github.event_name == 'workflow_dispatch' }}
+          all: false
 
       - id: plan
         env:
@@ -812,7 +812,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       # One target per core.
       MOON_CONCURRENCY: 4
-      DX_TEST_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      DX_TEST_RUN_ID: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
       - name: Checkout the snapshot actions
@@ -935,7 +935,7 @@ jobs:
       MOON_CONCURRENCY: 1
       CELL_SHARD: ${{ fromJSON(needs.plan.outputs.browser-config)[matrix.cell].shard }}
       CELL_TARGETS: ${{ fromJSON(needs.plan.outputs.browser-config)[matrix.cell].targets }}
-      DX_TEST_RUN_ID: ${{ github.event_name == 'schedule' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      DX_TEST_RUN_ID: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
       NODE_VERSION: '24.11.1'
       # Opt the test job in to flaky-tagged suites (Trunk pass-on-rerun keeps signal),
       # while still excluding the heavier opt-in tag families.
@@ -1099,7 +1099,7 @@ jobs:
       - name: Resolve affected scope
         uses: ./.github/actions/affected
         with:
-          all: ${{ github.event_name == 'workflow_dispatch' }}
+          all: false
           force: 'false'
 
       # Only this cell's browser — the other two engines' downloads are dead weight here.
@@ -1217,7 +1217,7 @@ jobs:
       - name: Resolve affected scope
         uses: ./.github/actions/affected
         with:
-          all: ${{ github.event_name == 'workflow_dispatch' }}
+          all: false
           force: 'false'
 
       # Only this cell's browser — the other two engines' downloads are dead weight here.

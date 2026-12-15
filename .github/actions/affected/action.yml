@@ -26,4 +26,4 @@ runs:
       env:
         CI_AFFECTED_ALL: ${{ inputs.all }}
         CI_AFFECTED_FORCE: ${{ inputs.force }}
-      run: node ./.github/actions/affected/resolve-affected.mjs
+      run: node ./.github/actions/affected/resolve-affected.mjs --event schedule
