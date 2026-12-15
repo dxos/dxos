@@ -904,6 +904,8 @@ const createNodeProject = ({
       // (e.g. `createComposerTestApp` plugin-activation tests) whose cold-start exceeds 5s under CI
       // load, causing flaky timeouts in a different plugin each run. Per-package `timeout` overrides.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
+      // A `beforeEach` that opens a client pays the same cold start; vitest's 10s hook default is tighter than the test's.
+      hookTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: [
         '**/src/**/*.test.{ts,tsx}',
         '**/test/**/*.test.{ts,tsx}',
