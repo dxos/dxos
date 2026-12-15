@@ -860,6 +860,8 @@ feat F-11: 2D tools, geometry and camera
   req F-11.7: A freehand stroke lands as the fewest cubics that stay within a screen tolerance of its samples, one
     bend per segment, so it is smooth and has few vertices to edit ([D-96]). It lands selected, and the tool stays in
     hand for the next stroke ([D-98]).
+  req F-11.8: Each tool's next shape or link takes the look of the last one it made, as that one stands now: its style,
+    its overrides (colour, line width, font) and, for a polygon, its sides ([D-99]).
 ```
 
 ```mdl
@@ -2040,6 +2042,25 @@ decision D-98: A shape drawn with a stroke tool (freehand, or a sketch read as a
   date: 2026-12-14
   by: user:richburdon
   affects: [F-11.7]
+```
+
+```mdl
+decision D-99: After a shape or stroke is drawn, its settings are remembered and used for the next shape of that type (polygon, freehand, line and so on).
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.8]
+```
+
+```mdl
+decision D-100: The pointer machine remembers the last node and link each tool made, keyed by the tool and the kind it landed as, and reads it back from the scene when the next one is made, which takes its `style` and `overrides` and, for a polygon or a parametric shape of the same recipe, its `params`. Geometry, text and a sketched polygon's read sides stay the new element's own. Fills in [D-99].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.8]
+  why: Read back from the scene, a restyle made after the shape landed carries over; keyed by kind as well as tool, a sketch that lands as a rect does not pass its fill to one that lands as a path.
+  rejected:
+    - A per-tool default style edited in the toolbar: a second place to set the same look.
+    - Remembering in the document: a look is a habit of the session, not part of the drawing.
 ```
 
 ## Appendix: Extension Definitions

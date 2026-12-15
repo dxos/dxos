@@ -91,6 +91,8 @@ import {
   joinHull,
   linkEndAt,
   linkGeometry,
+  linkWithLook,
+  lookKey,
   marqueeMode,
   marqueeSelection,
   minPolylineVertices,
@@ -100,6 +102,7 @@ import {
   nodeBounds,
   nodePorts,
   nodesIntersecting,
+  nodeWithLook,
   nominalSize,
   panBy,
   polylineBends,
@@ -278,7 +281,8 @@ export type PointerMachine = {
 
   /** The node a create drag would make; the ghost, the frame and the drop all read it. */
   createdNode: (drag: Extract<Drag, { kind: 'create' }>, id: NodeId) => Node | undefined;
-  commitCreated: (node: Node) => void;
+  /** Lands a node `tool` made, which the tool's next one takes its look from. */
+  commitCreated: (tool: NodeKind, node: Node) => void;
 
   menu: ContextMenu | undefined;
   closeMenu: () => void;
@@ -355,6 +359,33 @@ export const usePointerMachine = ({
   );
 
   /**
+   * The last node and link each tool made, by `lookKey`, whose style the tool's next one takes; read back from the
+   * scene, so a restyle made after it landed carries over too.
+   */
+  const lastNodesRef = useRef<Record<string, Node>>({});
+  const lastLinksRef = useRef<Record<string, Link>>({});
+  const remember = useCallback((key: string, node: Node) => {
+    lastNodesRef.current[key] = node;
+  }, []);
+  const rememberLink = useCallback((key: string, link: Link) => {
+    lastLinksRef.current[key] = link;
+  }, []);
+  const lastNode = useCallback(
+    (key: string): Node | undefined => {
+      const made = lastNodesRef.current[key];
+      return made && (scene.nodes[made.id] ?? made);
+    },
+    [scene.nodes],
+  );
+  const lastLink = useCallback(
+    (key: string): Link | undefined => {
+      const made = lastLinksRef.current[key];
+      return made && (scene.links[made.id] ?? made);
+    },
+    [scene.links],
+  );
+
+  /**
    * Lands a line drawn through `points` as a node of the tool's `kind`, framed by them; fewer than two make nothing.
    * The line is selected. One placed vertex by vertex puts the tool down; a `stroke` drawn freehand is one of several,
    * so the tool stays in hand, and the next stroke clears the selection as it starts.
@@ -373,7 +404,7 @@ export const usePointerMachine = ({
         return;
       }
       const { bounds } = frame;
-      const node = def.createFromPoints(
+      const made = def.createFromPoints(
         {
           id: createId(kind),
           z: topOfView(scene),
@@ -383,6 +414,8 @@ export const usePointerMachine = ({
         frame.points,
         shut,
       );
+      const key = lookKey(kind, made.kind);
+      const node = nodeWithLook(made, lastNode(key));
       draw.apply(
         insertMade({
           ...node,
@@ -390,12 +423,13 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      remember(key, node);
       select([node.id]);
       if (!stroke) {
         setTool({ kind: 'select' });
       }
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, setTool],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, setTool, lastNode, remember],
   );
 
   /** The size of the last shape of each kind a gesture made, which a shape drawn nearly that size takes. */
@@ -407,7 +441,7 @@ export const usePointerMachine = ({
    * grid where one is near, and a minor one otherwise. False where the registry has no such kind.
    */
   const landShape = useCallback(
-    ({ shape, bounds, rotation }: RecognizedShape): boolean => {
+    (tool: NodeKind, { shape, bounds, rotation }: RecognizedShape): boolean => {
       const kind = shape === 'rect' || shape === 'ellipse' ? shape : 'polygon';
       const def = nodeRegistry[kind];
       if (!def) {
@@ -430,13 +464,16 @@ export const usePointerMachine = ({
       const box = sideways ? turned(size) : size;
       const middle = boundsCenter(bounds);
       const [left, top] = [onGrid(middle.x - box.width / 2), onGrid(middle.y - box.height / 2)];
-      const node = def.create({
+      const key = lookKey(tool, kind);
+      const made = def.create({
         id: createId(kind),
         z: topOfView(scene),
         center: { x: left + box.width / 2, y: top + box.height / 2 },
         size,
       });
       lastSizeRef.current = { ...lastSizeRef.current, [kind]: size };
+      // The shape read sets the sides after the look, which would otherwise carry the last polygon's.
+      const node = nodeWithLook(made, lastNode(key));
       draw.apply(
         insertMade({
           ...node,
@@ -445,10 +482,11 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      remember(key, node);
       select([node.id]);
       return true;
     },
-    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade, select],
+    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade, select, lastNode, remember],
   );
 
   /**
@@ -456,14 +494,15 @@ export const usePointerMachine = ({
    * bows is one of its bends. False where the registry has no polyline to draw it.
    */
   const landPath = useCallback(
-    ({ points, bends, closed }: RecognizedPath): boolean => {
+    (tool: NodeKind, { points, bends, closed }: RecognizedPath): boolean => {
       const def = nodeRegistry.polyline;
       const frame = polylineFrame(points, minor, bends);
       if (!def?.createFromPoints || !frame) {
         return false;
       }
       const { bounds } = frame;
-      const node = def.createFromPoints(
+      const key = lookKey(tool, 'polyline');
+      const made = def.createFromPoints(
         {
           id: createId('polyline'),
           z: topOfView(scene),
@@ -473,6 +512,7 @@ export const usePointerMachine = ({
         frame.points,
         closed,
       );
+      const node = nodeWithLook(made, lastNode(key));
       draw.apply(
         insertMade({
           ...node,
@@ -480,10 +520,11 @@ export const usePointerMachine = ({
           layer: activeLayer(scene, registry.get(atoms.layer)),
         }),
       );
+      remember(key, node);
       select([node.id]);
       return true;
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, lastNode, remember],
   );
 
   /** The kind the tool in hand draws in one stroke (`NodeDef.freehand`), where it is such a tool and may draw. */
@@ -1350,8 +1391,9 @@ export const usePointerMachine = ({
       const reused = pending?.kind === drag.node ? { ...pending.node, ...props } : undefined;
       // A frame's scene is minted from its id, so it follows the id the node lands with; kept from the ghost, every frame
       // drawn would open onto the ghost's one scene.
+      const withLook = (made: Node) => nodeWithLook(made, lastNode(lookKey(drag.node, made.kind)));
       const node: Node = !reused
-        ? def.create(props)
+        ? withLook(def.create(props))
         : isViewNode(reused) && pending && isViewNode(pending.node) && pending.node.scene === pending.node.id
           ? { ...reused, scene: id }
           : reused;
@@ -1359,7 +1401,7 @@ export const usePointerMachine = ({
       return node;
     },
     // `topOfView` reads the links too, so a link added since would otherwise leave a stale key behind.
-    [nodeRegistry, scene.nodes, scene.links, cell],
+    [nodeRegistry, scene.nodes, scene.links, cell, lastNode],
   );
 
   /**
@@ -1397,13 +1439,14 @@ export const usePointerMachine = ({
 
   /** The node the gesture made, committed: the next gesture starts from a fresh `create`. */
   const commitCreated = useCallback(
-    (node: Node) => {
+    (tool: NodeKind, node: Node) => {
       pendingRef.current = undefined;
       lastSizeRef.current = { ...lastSizeRef.current, [node.kind]: node.size };
       addNode(node);
+      remember(lookKey(tool, node.kind), node);
       select([node.id]);
     },
-    [addNode, select],
+    [addNode, select, remember],
   );
 
   /** A gesture abandoned (Escape, a drag leaving the canvas): its pending node is dropped with it. */
@@ -1503,7 +1546,7 @@ export const usePointerMachine = ({
               target = { node: node.id };
             }
             if (target) {
-              const link = createLink({
+              const made = createLink({
                 path: current.path,
                 id: createId(current.path),
                 z: created ? nextZ() : z,
@@ -1516,6 +1559,9 @@ export const usePointerMachine = ({
                   isDirected(scene, nodeRegistry, current.source, target, grid),
                 ),
               });
+              const key = lookKey(current.path, 'link');
+              const link = linkWithLook(made, lastLink(key));
+              rememberLink(key, link);
               edits.push(insertLink({ ...link, layer: activeLayer(scene, registry.get(atoms.layer)) }));
               draw.apply(edits.length === 1 ? edits[0] : chainEdits(edits));
               // What the user just made is what they act on next (style, delete): the link, and the node
@@ -1530,7 +1576,7 @@ export const usePointerMachine = ({
           if (!node) {
             break;
           }
-          commitCreated(node);
+          commitCreated(current.node, node);
           setTool({ kind: 'select' });
           break;
         }
@@ -1544,7 +1590,10 @@ export const usePointerMachine = ({
             nodeRegistry[current.node]?.freehand === 'shape'
               ? readStroke(current.points, current.times, { minimum: 2 * minor, minor, major })
               : undefined;
-          const landed = read?.kind === 'shape' ? landShape(read.shape) : read?.kind === 'path' && landPath(read.path);
+          const landed =
+            read?.kind === 'shape'
+              ? landShape(current.node, read.shape)
+              : read?.kind === 'path' && landPath(current.node, read.path);
           if (!landed) {
             // Fitted with a few cubics rather than a spline through every kept sample, so the curve is smooth and
             // has few vertices to edit.
@@ -1630,6 +1679,8 @@ export const usePointerMachine = ({
       landShape,
       landPath,
       atoms.camera,
+      lastLink,
+      rememberLink,
     ],
   );
 
