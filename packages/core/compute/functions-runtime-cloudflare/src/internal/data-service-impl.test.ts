@@ -161,6 +161,48 @@ describe('DataServiceImpl', () => {
     await expect(refreshed).resolves.toBeUndefined();
   });
 
+  test('a refresh resolves for a subscriber that reads the stream directly, not through makeClient', async ({
+    expect,
+  }) => {
+    // Code mode on EDGE hands these handlers to its isolate over its own bridge, so nothing counts its batches but
+    // the stream itself; a refresh that waited on `makeClient`'s count alone never resolved.
+    const subscriptionId = 'test-subscription';
+    const impl = new DataServiceImpl({} as EdgeFunctionEnv.TraceContext, {
+      ...emptyDataService(),
+      getDocuments: async (_ctx, _spaceId, documentIds) =>
+        Object.assign(
+          documentIds.map((documentId) => ({ documentId, data: new Uint8Array([1]) })),
+          { [Symbol.dispose]: () => {} },
+        ),
+    });
+    const batches: DataService.BatchedDocumentUpdates[] = [];
+    const registered = new Trigger();
+    const loaded = new Trigger();
+    const subscriber = await EffectEx.runPromise(
+      Effect.forkDetach(
+        Stream.runForEach(impl['DataService.subscribe']({ subscriptionId, spaceId: SpaceId.random() }), (batch) =>
+          Effect.sync(() => {
+            batches.push(batch);
+            (batch.updates?.length ? loaded : registered).wake();
+          }),
+        ),
+      ),
+    );
+    await registered.wait({ timeout: 1000 });
+    await EffectEx.runPromise(impl['DataService.updateSubscription']({ subscriptionId, add: [{ id: 'doc' }] }));
+    await loaded.wait({ timeout: 1000 });
+
+    await expect(
+      Promise.race([
+        impl.refreshWorkingSet().then(() => 'refreshed'),
+        new Promise((resolve) => setTimeout(() => resolve('timed out'), 1000)),
+      ]),
+    ).resolves.toBe('refreshed');
+    // The refresh re-sent the working set, and the subscriber's callback ran for it before the refresh resolved.
+    expect(batches.filter((batch) => batch.updates?.length)).toHaveLength(2);
+    await EffectEx.runPromise(Fiber.interrupt(subscriber));
+  });
+
   test('a document created from bytes is created empty, then takes the bytes as its first change', async ({
     expect,
   }) => {
