@@ -23,7 +23,7 @@
  * invitation, his presence and his drawing travel through the dev EDGE. `README.md` beside this file covers making the
  * tracks, recording this take (light, autoplay allowed, `MEETING_TRACKS` naming the tracks) and laying the sound under
  * it.
- * @driver `--captions on --theme dark`, so the spoken lines and the follow are captioned; `run` with `"countdown": false`, so the take opens straight on the space
+ * @driver `--captions on --theme dark`, so the steps, the spoken lines and the follow are captioned; `run` with `"countdown": false`, so the take opens straight on the space
  */
 
 import { readFileSync } from 'node:fs';
@@ -86,11 +86,7 @@ const BEAT = 1_500;
 /** How long the finished task list stays on screen. */
 const LINGER = 8_000;
 
-/**
- * A beat where a step's banner used to be. The site shows each step's name in its chapter strip, so only the spoken
- * lines and the follow are captioned.
- */
-const caption = (demo, _value, _subtitle) => demo.sleep({ ms: 600 });
+const caption = (demo, value, subtitle = 'plugin-meeting/PLUGIN.mdl · QA-2') => demo.caption({ value, subtitle });
 
 /** Waits for `predicate` to hold in the page, polling. */
 const waitForPage = (page, predicate, arg, timeout = 60_000) =>
@@ -715,7 +711,7 @@ export const steps = [
         10_000,
       );
       // A held caption keeps the trimmer from cutting the pause on the finished list.
-      await demo.caption({ value: 'Action items', quiet: true, hold: LINGER });
+      await demo.caption({ value: 'Action items', subtitle: 'QA-2 step 5', hold: LINGER });
     },
   },
   {

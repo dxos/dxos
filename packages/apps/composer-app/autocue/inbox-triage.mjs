@@ -12,6 +12,7 @@
  * @driver `--theme dark --caption-background 0.45`; `run` with `"countdown": false`, so the take opens on the inbox
  */
 
+const SUBTITLE = 'plugin-inbox/docs/TRIAGE.mdl · QA-2';
 const TEMPLATE = 'org.dxos.plugin-debug.template.triage';
 const PLUGINS = ['org.dxos.plugin.debug'];
 const AGENT_TIMEOUT = 300_000;
@@ -25,12 +26,9 @@ const REQUEST = `${COMPANION} [data-testid="assistant.request"]`;
 /** A navtree entry by its exact label (`has-text` would let "Inbox" match "Inbox tasks"). */
 const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
 
-/**
- * A beat where the step's caption used to be. The site shows each step's name in its chapter strip, so the take
- * carries no captions of its own.
- */
-const caption = async (demo, _value) => {
-  await demo.sleep({ ms: 600 });
+const caption = async (demo, value) => {
+  await demo.caption({ value, subtitle: SUBTITLE });
+  await demo.sleep({ ms: 1_800 });
 };
 
 /** Clicks a navtree item, expanding its parent first when it is not yet visible. */
