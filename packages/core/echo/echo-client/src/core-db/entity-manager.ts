@@ -132,6 +132,9 @@ export type EntityManagerProps = {
 
   /** Mints the caller-facing proxy for a core, injected because the proxy layer is built on this one. */
   createEntity: (core: ObjectCore) => Entity.Unknown;
+
+  /** Records the objects written locally, for {@link EntityManager.exportWrites}; set for a database with a working set. */
+  recordWrites?: boolean;
 };
 
 /**
@@ -256,8 +259,12 @@ export class EntityManager implements IDatabaseBinding {
   readonly #unindexedWrites = new Map<string, number>();
   /** Objects of the working set the database opened from; see {@link noteWorkingSetObjects}. */
   #workingSetObjects: ReadonlySet<string> = new Set();
-  /** Objects written locally since the database opened, with the sequence of their last write; no flush clears it. */
+  /**
+   * Objects written locally since the database opened, with the sequence of their last write; no flush clears it.
+   * Recorded only with `recordWrites`, for a database with a working set, which lives for one invocation.
+   */
   readonly #writtenObjects = new Map<string, number>();
+  readonly #recordWrites: boolean;
   #writeSequence = 0;
   private _objectsForNextUpdate = new Set<string>();
   private _updateScheduler!: UpdateScheduler;
@@ -312,6 +319,7 @@ export class EntityManager implements IDatabaseBinding {
     this._runtime = options.runtime;
     this._branchStore = options.branchStore;
     this._documentRetention = { ...DOCUMENT_RETENTION, ...options.documentRetention };
+    this.#recordWrites = options.recordWrites ?? false;
     this._repoProxy = new RepoProxy(this._dataService, this._runtime, this._spaceId);
     this.saveStateChanged = this._repoProxy.saveStateChanged;
   }
@@ -2707,7 +2715,9 @@ export class EntityManager implements IDatabaseBinding {
       for (const id of documentChanges.updatedObjectIds) {
         this.#objectsForLocalCommit.add(id);
         this.#unindexedWrites.set(id, ++this.#writeSequence);
-        this.#writtenObjects.set(id, this.#writeSequence);
+        if (this.#recordWrites) {
+          this.#writtenObjects.set(id, this.#writeSequence);
+        }
       }
       afterCommit(this.#flushLocalCommit);
     } else {

@@ -454,6 +454,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       branchStore: params.branchStore,
       documentRetention: params.documentRetention,
       createEntity: (core) => initEchoReactiveObjectRootProxy(core, this),
+      recordWrites: params.workingSet !== undefined,
     });
 
     this.saveStateChanged = this._entityManager.saveStateChanged;
