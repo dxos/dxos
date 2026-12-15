@@ -392,6 +392,15 @@ describe('ModuleRunner', () => {
   );
 
   it.effect(
+    'binds an array input to the input fields in order, as a sheet formula passes its arguments',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(ECHO, ['hi']);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toContain('echoing hi');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
     'reads and updates objects through the database service',
     Effect.fnUntraced(
       function* () {
