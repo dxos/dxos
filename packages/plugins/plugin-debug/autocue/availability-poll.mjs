@@ -1615,20 +1615,52 @@ export const steps = [
       await openProjectTab(demo, page, 'document');
       const key = FEATURE_KEYS[POLL_PAGE];
       await reveal(page, { label: key }, { hold: 0 });
-      // Each requirement's text is an editor of its own, found by its current text.
-      const editor = `${card(key)} [data-testid^="req["][data-testid$="].text"]:has-text("${ACCENT_PREFIX}") .cm-content`;
-      if (!(await visible(page.locator(editor), 10_000))) {
-        throw new Error(`no editor holds ${ACCENT} on ${key}'s card`);
+      // The spec is one document: the requirement is the line that opens `req F-5.7:`, after its status badges.
+      const editor = '[data-testid="projectsPlugin.spec.document"] .cm-content';
+      const line = `${editor} .cm-line:has-text("req ${ACCENT}: ")`;
+      if (!(await visible(page.locator(line), 10_000))) {
+        throw new Error(`no line of the spec holds ${ACCENT}`);
       }
       await page
-        .locator(editor)
+        .locator(line)
         .first()
         .evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'smooth' }));
       await page.waitForTimeout(BEAT * 2);
-      await demo.click({ selector: `${editor} >> nth=0`, label: ACCENT });
+      await demo.click({ selector: `${line} >> nth=0`, label: ACCENT });
+      // The caret goes to the line's end, then the selection walks back over the requirement's text, a character at a
+      // time: the editor maps keys to its own positions, which DOM offsets past the status badges do not match.
+      const length = await page
+        .locator(line)
+        .first()
+        .evaluate((element) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const nodes = [];
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            nodes.push(node);
+          }
+          const last = nodes.at(-1);
+          const range = document.createRange();
+          range.setStart(last, last.data.length);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          // The requirement's text is everything after the colon that follows its key, less the one space.
+          const colon = nodes.findIndex(
+            (node) => node.parentElement.classList.contains('cm-mdl-punct') && node.data === ':',
+          );
+          return (
+            nodes
+              .slice(colon + 1)
+              .map((node) => node.data)
+              .join('').length - 1
+          );
+        });
+      await page.waitForTimeout(BEAT);
+      for (let step = 0; step < length; step++) {
+        await demo.press({ key: 'Shift+ArrowLeft', hud: false });
+      }
       // Through `demo`, which stops between keys once the take is aborted or superseded, so a retry's input is its own.
-      await demo.press({ key: 'ControlOrMeta+A', hud: false });
-      await demo.type({ selector: `${editor} >> nth=0`, value: NEW_ACCENT, delay: 20, hud: false });
+      await demo.type({ selector: editor, value: NEW_ACCENT, delay: 20, hud: false });
       await waitFor(
         demo,
         page,
