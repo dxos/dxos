@@ -28,9 +28,6 @@
       "path": "../../common/permission"
     },
     {
-      "path": "../../common/util"
-    },
-    {
       "path": "../../core/compute/agent-runtime"
     },
     {

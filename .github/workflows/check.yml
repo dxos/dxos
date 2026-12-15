@@ -7,8 +7,9 @@ name: Check
 # Where suites run: a ready PR runs every job. The merge queue runs only what can block a merge: `check`
 # and the jobs behind the required `test` gate (`lint` and the test cells). A push to main runs only e2e, which reports without gating:
 # main moves to the exact commit the queue tested, so the queue's results are the ones GitHub shows on it,
-# and e2e there covers whatever landed since the last run. knip and `boot-budget` run only nightly and on
-# dispatch: neither gates a merge, and on a PR they cost ~3.5 and ~4 minutes. No `labeled` trigger: its
+# and e2e there covers whatever landed since the last run. `boot-budget` runs only nightly and on dispatch:
+# it does not gate a merge, and on a PR it costs ~4 minutes. `check-knip` runs on PRs too, in its own job that
+# no required check waits on. No `labeled` trigger: its
 # run would post skipped check runs over the PR's real results, and branch protection reads skipped as
 # passing.
 on:
@@ -356,7 +357,7 @@ jobs:
           curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
-  # knip, and the production plugin set and docs links. Unlike the two jobs above it keeps the forced
+  # The production plugin set and docs links. Unlike the two jobs above it keeps the forced
   # scheduled run: no other job builds `composer-app:bundle` with the production set or `docs:bundle`, so
   # the nightly is their only uncached build.
   check-plugin-set:
@@ -418,16 +419,6 @@ jobs:
           env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD
           moon exec composer-app:check-plugin-set docs:bundle --on-failure continue
 
-      # After the bundles, which build every package: on a checkout with no `dist` or generated sources
-      # knip did not finish within an hour. Nightly and dispatch only: knip is never cached, so it costs
-      # ~3.5 minutes on every PR run.
-      - name: Check dependencies
-        if: >-
-          ${{ !cancelled() && steps.affected.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        timeout-minutes: 15
-        run: pnpm run knip
-
       - name: Cancel run on failure
         if: ${{ failure() && github.event_name == 'merge_group' }}
         env:
@@ -435,6 +426,65 @@ jobs:
         run: >-
           curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json'
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  # Unused and missing dependencies. Not in `check`'s needs, so it never blocks a merge: it reports on every PR
+  # and alongside the slower test jobs, so it adds no time to the run. The merge queue skips it, since the PR
+  # already reported it. knip needs every package built: with no `dist` or generated sources it did not finish
+  # within an hour. A PR builds only the packages it affects, so this job builds them all unscoped, from the
+  # remote cache.
+  check-knip:
+    needs: check-compile
+    if: >-
+      ${{ inputs.only != 'test' && inputs.only != 'e2e' && github.event_name != 'merge_group' &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    # A fork PR reads no remote cache, so it builds every package itself.
+    timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 30 }}
+    steps:
+      # Just the mount action: the runner loads it before it runs, and the mount then covers this checkout.
+      - name: Checkout the snapshot actions
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions/workspace-snapshot
+          persist-credentials: false
+
+      - name: Mount workspace snapshot
+        id: snapshot
+        if: ${{ env.WORKSPACE_SNAPSHOT == 'true' }}
+        uses: ./.github/actions/workspace-snapshot/mount
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # The snapshot's node_modules would go to checkout's `git clean -ffdx`.
+          clean: false
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          prebuilt: ${{ steps.snapshot.outputs.mounted == 'true' && 'true' || 'false' }}
+
+      # `force: 'false'`: on the nightly `check-compile` already rebuilt everything into the cache.
+      - name: Resolve affected scope
+        uses: ./.github/actions/affected
+        with:
+          force: 'false'
+
+      # Unset, not empty: moon reads an empty `MOON_AFFECTED` as an empty base and still filters.
+      - name: Build every package
+        run: env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD moon run :build
+
+      - name: Check dependencies
+        timeout-minutes: 15
+        run: pnpm run knip
 
   # The check branch protection requires, whatever jobs it spans: it fails if any of them failed or was
   # cancelled. A job skipped because `check-compile` failed reads as skipped, but the failure still fails it.
