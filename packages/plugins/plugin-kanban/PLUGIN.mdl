@@ -549,6 +549,15 @@ decision D-5: The sales-pipeline and tasks-board demo flows each have a QA test,
   why: A flow's `@mdl` names the test its steps were written from, so a reviewer can check the take against it; these two flows named only the spec.
 ```
 
+```mdl
+decision D-6: QA-3 and QA-4 put the template's values back in `after`: QA-3 returns Olive & Vine to Prospect and Hatch Bakery to Qualified, and QA-4 returns its two tasks to To do and Started and deletes the Roastery board it made.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Both tests start from the template's stages and statuses. A run that leaves its moves in place, or a second Roastery board, makes the next run's `given` false.
+```
+
 ---
 
 ## Appendix: Extension Definitions

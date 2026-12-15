@@ -18,7 +18,7 @@
  *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out presenter-deck.webm --mp4
  */
 
-import { closeCompanion, fromTemplate, openObjectId, prep } from '../../../../tools/autocue/showcase/steps.mjs';
+import { closeCompanion, fromTemplate, openObjectIds, prep } from '../../../../tools/autocue/showcase/steps.mjs';
 
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_500;
@@ -42,18 +42,16 @@ const SLIDES = [
  * replay skips a slide it already added to this deck. Another deck's slides do not count.
  */
 const hasSlide = async (page, parts) => {
-  const deckId = await openObjectId(page, 'org.dxos.type.presentation');
-  if (!deckId) {
-    return false;
-  }
+  const open = await openObjectIds(page);
   return page
     .evaluate(
-      async ([deckId, parts]) => {
+      async ([open, parts]) => {
         for (const space of dxos.spaces()) {
-          const deck = await space.db
-            .query(dxos.Filter.id(deckId))
-            .first()
-            .catch(() => undefined);
+          const decks = await space.db
+            .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.presentation')))
+            .run()
+            .catch(() => []);
+          const deck = decks.find((candidate) => open.includes(candidate.id));
           for (const ref of deck?.slides ?? []) {
             const slide = await ref.load().catch(() => undefined);
             const text = String((await slide?.content?.load().catch(() => undefined))?.content ?? '');
@@ -64,7 +62,7 @@ const hasSlide = async (page, parts) => {
         }
         return false;
       },
-      [deckId, parts],
+      [open, parts],
     )
     .catch(() => false);
 };

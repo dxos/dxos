@@ -345,11 +345,12 @@ if (options.report) {
   let run = 0;
   let frames = 0;
   let motion = 0;
-  // Each run carries where it began, because a run that starts inside a caption's reading window is
-  // priced at `--caption-hold`, not at the cap being swept. Ignoring that made the estimate read ~10s
-  // under the truth on a 9-caption demo.
   const runs = [];
   let runStart = 0;
+  // Every still frame with its place in its run, so a cap is priced the way the encode loop applies it: frame by frame
+  // against that frame's caption reading window. Pricing a whole run by where it began read ~10s under the truth on a
+  // 9-caption demo, and over it on a run that resumes after a cut.
+  const stills = [];
   let inCut = false;
   for await (const frame of framesOf(decoder.stdout)) {
     // A cut's frames never reach the output, so they are neither motion nor stillness; the screen after a cut starts a
@@ -372,6 +373,7 @@ if (options.report) {
       motion++;
     } else {
       run++;
+      stills.push({ index: frames - 1, run });
     }
     previous = frame;
   }
@@ -386,11 +388,8 @@ if (options.report) {
 
   const seconds = (count) => +(count / options.fps).toFixed(1);
   const capped = (cap) =>
-    runs.reduce(
-      (total, { length, start }) =>
-        total + Math.min(length, Math.max(readingWindow.get(start) ?? 0, cap * options.fps)),
-      0,
-    );
+    stills.filter(({ index, run }) => run <= Math.max(readingWindow.get(index) ?? 0, Math.round(cap * options.fps)))
+      .length;
   console.log(
     JSON.stringify(
       {

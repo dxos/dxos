@@ -19,7 +19,7 @@
  *     --ident composer --voiceover steps --mp4 --screenshot
  */
 
-import { openObjectId } from '../../../../tools/autocue/showcase/steps.mjs';
+import { openObjectIds } from '../../../../tools/autocue/showcase/steps.mjs';
 
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_200;
@@ -208,17 +208,18 @@ export const steps = [
     // Add chart always appends, so a replay checks ECHO for this chart (the costs, Item to Support Q2) on the sheet
     // that is open; a chart of the same range on another sheet does not count.
     done: async ({ page }) => {
-      const sheetId = await openObjectId(page, 'org.dxos.type.sheet');
+      const open = await openObjectIds(page);
       return (
-        !!sheetId &&
+        open.length > 0 &&
         page
           .evaluate(
-            async ([sheetId, range]) => {
+            async ([open, range]) => {
               for (const space of dxos.spaces()) {
-                const sheet = await space.db
-                  .query(dxos.Filter.id(sheetId))
-                  .first()
-                  .catch(() => undefined);
+                const sheets = await space.db
+                  .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.sheet')))
+                  .run()
+                  .catch(() => []);
+                const sheet = sheets.find((candidate) => open.includes(candidate.id));
                 for (const ref of sheet?.charts ?? []) {
                   if ((await ref.load().catch(() => undefined))?.range === range) {
                     return true;
@@ -227,7 +228,7 @@ export const steps = [
               }
               return false;
             },
-            [sheetId, CHART_RANGE],
+            [open, CHART_RANGE],
           )
           .catch(() => false)
       );

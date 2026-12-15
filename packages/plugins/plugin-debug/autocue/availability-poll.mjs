@@ -1248,7 +1248,10 @@ const buildProblem = async (page) => {
       return `the poll page at /p/<id> answers HTTP ${response.status()}`;
     }
     await probe.waitForTimeout(3_000);
-    const text = await probe.evaluate(() => document.body.innerText.trim().length);
+    const text = await probe.evaluate(() => document.body.innerText.trim().length).catch((err) => err);
+    if (text instanceof Error) {
+      return `the poll page at /p/<id> could not be read: ${String(text.message).slice(0, 300)}`;
+    }
     if (errors.length > 0) {
       return `the poll page at /p/<id> throws on load: ${errors[0]}`;
     }

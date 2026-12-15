@@ -106,17 +106,16 @@ export const branch = (label) =>
   `[data-scope="tree-view"][data-part="branch-control"]:visible:has(> [data-testid="treeItem.heading"]:text-is("${label}"))`;
 
 /**
- * The id of the object open in the deck whose type is `typename` (a plank's attendable id ends `/<typename>/<id>`),
- * or undefined when none is open. A `done` check reads that object, not whichever one in the space matches.
+ * The ids of the objects open in the deck: a plank's attendable id ends in its object's id, whether it was opened from
+ * the database (`…/<typename>/<id>`) or a collection (`…/collections/<id>`). A `done` check reads the open object of
+ * its type among these, not whichever one in the space matches.
  */
-export const openObjectId = async (page, typename) => {
-  const id = await page
-    .locator(`[data-testid="deck.plank"][data-attendable-id*="/${typename}/"]`)
-    .first()
-    .getAttribute('data-attendable-id', { timeout: 1_000 })
-    .catch(() => undefined);
-  return id?.split('/').at(-1);
-};
+export const openObjectIds = async (page) =>
+  (
+    await page
+      .locator('[data-testid="deck.plank"]')
+      .evaluateAll((planks) => planks.map((plank) => plank.getAttribute('data-attendable-id')?.split('/').at(-1)))
+  ).filter(Boolean);
 
 /** Opens a navtree item by its heading text. */
 export const open = async (page, label, { timeout = 10_000 } = {}) => {

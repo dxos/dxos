@@ -210,9 +210,9 @@ const main = async () => {
     const [latest, ...older] = takes.get(file) ?? [];
     const unloaded = failedLink(before?.video);
     let video = before?.video && (!before.video.includes('dx.pub/demo/') || unloaded) ? before.video : '—';
-    // A take that loaded replaces the old link unless the link's bundle, which did not load, may be newer. Both dates
-    // come from slugs, which carry the packer's local date; `created` is UTC and would not compare.
-    if (latest && (!unloaded || latest.bundle.slug.slice(0, 10) > unloaded.slice(0, 10))) {
+    // A link whose bundle did not load stays: with no manifest there is no pack time to compare (a slug's date is the
+    // packer's local date), and the next run that loads it picks the newest take again.
+    if (latest && !unloaded) {
       const anchor = latest.bundle.demos.length > 1 ? `#${latest.demo.id}` : '';
       video = `[${latest.bundle.slug.slice(0, 10)} · ${duration(latest.demo.duration)}](${DEMOS}${latest.bundle.slug}/${anchor})`;
       older.length > 0 && (video += ` +${older.length}`);
