@@ -12,6 +12,7 @@ import { SpaceMember_Role, SpaceSchema } from '@dxos/client/echo';
 import { CancellableInvitationObservable, Invitation_AuthMethod, Invitation_Type } from '@dxos/client/invitations';
 import * as Operation from '@dxos/compute/Operation';
 import { Collection, Database, DXN, Entity, Key, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
+import { Space } from '@dxos/halo';
 import { SpacesService } from '@dxos/protocols/rpc';
 
 // `Module` suffix because the client's `SpaceSchema` (the Space entity schema) already holds the
@@ -28,14 +29,15 @@ export const Create = Operation.make({
     description: 'Create a new space.',
     icon: 'ph--plus--regular',
   },
-  services: [Capability.Service, Plugin.Service],
+  services: [Capability.Service, Plugin.Service, Space.Service],
   input: SpaceSchemaModule.SpaceForm,
   output: Schema.Struct({
     id: Schema.String,
     subject: Schema.Array(Schema.String),
-    space: SpaceSchema,
+    /** The open space; absent on EDGE, which has no client to open it in. */
+    space: Schema.optional(SpaceSchema),
   }),
-});
+}).pipe(Operation.mutation('write'));
 
 /**
  * Writes a space template's content into a space. Invoked with the space's id, so the template runs in
@@ -104,12 +106,12 @@ export const Delete = Operation.make({
     description: 'Delete a space. The deletion replicates to all of your devices.',
     icon: 'ph--trash--regular',
   },
-  services: [Capability.Service],
+  services: [Capability.Service, Space.Service],
   input: Schema.Struct({
-    space: SpaceSchema,
+    spaceId: Key.SpaceId,
   }),
   output: Schema.Void,
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const Share = Operation.make({
   meta: {

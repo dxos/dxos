@@ -110,6 +110,8 @@ export interface ServiceApi {
   readonly get: (id: SpaceId) => Effect.Effect<Option.Option<Info>>;
   /** Create a new space. */
   readonly create: (options?: CreateOptions) => Effect.Effect<Info, SpaceError>;
+  /** Delete a space; the deletion replicates to the identity's other devices. */
+  readonly delete: (id: SpaceId) => Effect.Effect<void, SpaceError>;
   /** Resolve once the space has reached the `ready` state. */
   readonly waitReady: (id: SpaceId) => Effect.Effect<void, SpaceError>;
   /** Enable or disable EDGE replication for a space. */
@@ -146,6 +148,10 @@ export const get = (id: SpaceId): Effect.Effect<Option.Option<Info>, never, Serv
 /** Create a new space (requires {@link Service}). */
 export const create = (options?: CreateOptions): Effect.Effect<Info, SpaceError, Service> =>
   Effect.flatMap(Service, (service) => service.create(options));
+
+/** Delete a space (requires {@link Service}). */
+export const deleteSpace = (id: SpaceId): Effect.Effect<void, SpaceError, Service> =>
+  Effect.flatMap(Service, (service) => service.delete(id));
 
 /** Resolve once the space is ready (requires {@link Service}). */
 export const waitReady = (id: SpaceId): Effect.Effect<void, SpaceError, Service> =>

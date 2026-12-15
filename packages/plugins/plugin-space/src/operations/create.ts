@@ -12,6 +12,7 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as Operation from '@dxos/compute/Operation';
 import { Annotation, Database, Obj, Ref } from '@dxos/echo';
+import { Space } from '@dxos/halo';
 import { log } from '@dxos/log';
 import { Migrations, MigrationVersionAnnotation } from '@dxos/migrations';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -39,7 +40,19 @@ const handler: Operation.WithHandler<typeof SpaceOperation.Create> = SpaceOperat
       template,
       origin: origin_,
     }) {
-      const client = yield* Capability.get(ClientCapabilities.Client);
+      // EDGE has no client: HALO's space service creates the space there, for the invocation's caller. Templates need
+      // the template plugins, which only Composer runs.
+      const [client] = yield* Capability.getAll(ClientCapabilities.Client);
+      if (!client) {
+        if (template) {
+          return yield* Effect.fail(new TemplateNotFoundError({ context: { template } }));
+        }
+        const info = yield* Space.create({
+          ...(name === undefined ? {} : { name }),
+          membershipPolicy: isPrivate ? 'locked' : 'invite',
+        });
+        return { id: info.id, subject: [] };
+      }
 
       // Resolved before the space exists: the form is uncontrolled, so it keeps the template's id,
       // name, icon and hue even if the contributing plugin deactivates while the dialog is open.

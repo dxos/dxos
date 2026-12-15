@@ -132,6 +132,12 @@ export const makeSpaceService = (client: Client): Context.Service.Shape<typeof H
       catch: (error) => new SpaceError({ context: { error } }),
     }),
 
+  delete: (id) =>
+    Effect.tryPromise({
+      try: () => resolveSpace(client, id).delete(),
+      catch: (error) => new SpaceError({ context: { error } }),
+    }),
+
   waitReady: (id) =>
     Effect.tryPromise({
       try: async () => {
