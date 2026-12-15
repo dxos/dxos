@@ -50,8 +50,8 @@ export const resizeBounds = (
 };
 
 /**
- * Both axes by one scale: a corner follows whichever axis the pointer moved further, an edge its own axis. The axis no
- * handle moves grows about its centre, and the scale clamps so neither side passes its limits.
+ * Both axes by one scale: a corner follows whichever axis changes scale more, so it stays at or past the pointer, an edge
+ * its own axis. The axis no handle moves grows about its centre, and the scale clamps so neither side passes its limits.
  */
 const resizeProportional = (
   start: Bounds,
