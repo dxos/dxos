@@ -40,7 +40,10 @@ export class ServiceContainer {
   }
 
   async createServices(): Promise<{
-    /** Bridge it with {@link DataServiceImpl.makeClient}, which {@link ServiceContainer.refreshWorkingSet} relies on. */
+    /**
+     * Bridge it with {@link DataServiceImpl.makeClient} where possible: {@link ServiceContainer.refreshWorkingSet} then
+     * waits for the subscriber's callback itself.
+     */
     dataService: DataServiceImpl;
     queryService: QueryService.Handlers;
     queueService: FeedService.Handlers;

@@ -27,10 +27,18 @@ type Subscription = {
   undelivered: number;
   /** Resolved once {@link Subscription.undelivered} drops to zero. */
   onDelivered: (() => void)[];
+  /**
+   * Opened through {@link DataServiceImpl.makeClient}, which counts a batch delivered once the subscriber's callback
+   * has returned from it. Any other subscriber (code mode's isolate takes these handlers over its own bridge) is
+   * counted as it takes a batch off the stream.
+   */
+  bridged: boolean;
 };
 
 export class DataServiceImpl implements DataService.Handlers {
   private 'dataSubscriptions' = new Map<string, Subscription>();
+  /** Subscriptions {@link DataServiceImpl.makeClient} is opening, claimed by `DataService.subscribe`. */
+  readonly #bridging = new Set<string>();
 
   constructor(
     private _executionContext: EdgeFunctionEnv.TraceContext,
@@ -50,7 +58,14 @@ export class DataServiceImpl implements DataService.Handlers {
           }
           void emit.single(msg);
         };
-        subscription = { spaceId: request.spaceId, next, workingSet: new Set(), undelivered: 0, onDelivered: [] };
+        subscription = {
+          spaceId: request.spaceId,
+          next,
+          workingSet: new Set(),
+          undelivered: 0,
+          onDelivered: [],
+          bridged: this.#bridging.delete(request.subscriptionId),
+        };
         this.dataSubscriptions.set(request.subscriptionId, subscription);
         // Ready beacon: `RepoProxy` gates every `updateSubscription` on the subscription's first
         // batch, so without it document loads wait forever (mirrors the echo-host `DataService`).
@@ -63,7 +78,16 @@ export class DataServiceImpl implements DataService.Handlers {
       } catch (error) {
         void emit.fail(error as Error);
       }
-    });
+    }).pipe(
+      // A subscriber outside `makeClient` is counted as it takes a batch, the nearest point this side can see.
+      EffectStream.tap(() =>
+        Effect.sync(() => {
+          if (subscription && !subscription.bridged) {
+            this.#delivered(request.subscriptionId, 1);
+          }
+        }),
+      ),
+    );
   }
 
   /**
@@ -74,8 +98,9 @@ export class DataServiceImpl implements DataService.Handlers {
   makeClient(): Effect.Effect<DataService.Client, never, Scope.Scope> {
     return makeInProcessClient(DataService.Rpcs, this).pipe(
       Effect.map((client): DataService.Client => {
-        const subscribe = (request: DataService.SubscribeRequest) =>
-          EffectStream.transformPull(client['DataService.subscribe'](request), (pull) => {
+        const subscribe = (request: DataService.SubscribeRequest) => {
+          this.#bridging.add(request.subscriptionId);
+          return EffectStream.transformPull(client['DataService.subscribe'](request), (pull) => {
             let taken = 0;
             // The subscriber pulls again only once its callback has run for every batch of the previous pull.
             return Effect.succeed(
@@ -89,6 +114,7 @@ export class DataServiceImpl implements DataService.Handlers {
               }),
             );
           });
+        };
         return {
           ...client,
           // The client's signature picks a stream or a queue by a type parameter an implementation cannot narrow on;
@@ -113,7 +139,8 @@ export class DataServiceImpl implements DataService.Handlers {
   /**
    * Re-sends the current bytes of every document each subscription has been sent, and resolves once each subscriber's
    * callback has taken them. The client integrates a batch's first document in that callback and the rest in slices,
-   * which `DatabaseImpl.absorbWorkingSet` waits out. Subscriptions must be opened through {@link DataServiceImpl.makeClient}.
+   * which `DatabaseImpl.absorbWorkingSet` waits out. A subscription opened outside {@link DataServiceImpl.makeClient} is
+   * counted when it takes the batch, and its callback is given a macrotask to run, as before `makeClient` existed.
    *
    * This data plane is pull-only: EDGE pushes nothing, so a document the invocation already holds stays as it was
    * when first sent. That is correct while the invocation is the only writer, but a nested call to another operation
@@ -144,6 +171,11 @@ export class DataServiceImpl implements DataService.Handlers {
         const delivered = new Promise<void>((resolve) => subscription.onDelivered.push(resolve));
         subscription.next({ updates });
         await delivered;
+        if (!subscription.bridged) {
+          // Taken off the stream is not yet integrated: the batch still crosses the subscriber's own bridge to its
+          // callback, whose hops are fiber steps that finish before a macrotask runs.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       }),
     );
   }
