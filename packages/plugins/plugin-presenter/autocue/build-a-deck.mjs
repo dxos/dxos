@@ -18,7 +18,7 @@
  *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out presenter-deck.webm --mp4
  */
 
-import { closeCompanion, fromTemplate, prep } from '../../../../tools/autocue/showcase/steps.mjs';
+import { closeCompanion, fromTemplate, openObjectId, prep } from '../../../../tools/autocue/showcase/steps.mjs';
 
 /** A beat for the viewer after a visible change. */
 const BEAT = 1_500;
@@ -38,19 +38,23 @@ const SLIDES = [
 ];
 
 /**
- * Whether a presentation in any space has a slide whose text holds every one of `parts`, read from ECHO so a replay
- * skips a slide it already added.
+ * Whether the presentation open in the deck has a slide whose text holds every one of `parts`, read from ECHO so a
+ * replay skips a slide it already added to this deck. Another deck's slides do not count.
  */
-const hasSlide = (page, parts) =>
-  page
-    .evaluate(async (parts) => {
-      for (const space of dxos.spaces()) {
-        const decks = await space.db
-          .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.presentation')))
-          .run()
-          .catch(() => []);
-        for (const deck of decks) {
-          for (const ref of deck.slides ?? []) {
+const hasSlide = async (page, parts) => {
+  const deckId = await openObjectId(page, 'org.dxos.type.presentation');
+  if (!deckId) {
+    return false;
+  }
+  return page
+    .evaluate(
+      async ([deckId, parts]) => {
+        for (const space of dxos.spaces()) {
+          const deck = await space.db
+            .query(dxos.Filter.id(deckId))
+            .first()
+            .catch(() => undefined);
+          for (const ref of deck?.slides ?? []) {
             const slide = await ref.load().catch(() => undefined);
             const text = String((await slide?.content?.load().catch(() => undefined))?.content ?? '');
             if (parts.every((part) => text.includes(part))) {
@@ -58,10 +62,12 @@ const hasSlide = (page, parts) =>
             }
           }
         }
-      }
-      return false;
-    }, parts)
+        return false;
+      },
+      [deckId, parts],
+    )
     .catch(() => false);
+};
 
 /** Replaces the new slide's placeholder with its text, then embeds an object from the space under it. */
 const writeSlide = async (demo, page, { text, search, object }) => {

@@ -429,13 +429,15 @@ test QA-2: Showcase clip
 test QA-3: Move leads along a sales pipeline
   desc: |
     A board over organizations, pivoted on their sales stage: dragging a card changes the stage, and the same
-    organizations opened as a table show it. Driven by `autocue/sales-pipeline.mjs` [D-5].
+    organizations opened as a table show it. The sales-pipeline demo flow drives it [D-5].
   actors: human
   covers: [F-2.1, F-5.3]
-  status: unverified        # driven by autocue/sales-pipeline.mjs
+  status: unverified        # driven by the sales-pipeline demo flow
   given:
     - an identity exists
     - space: a space made from the Bramble Coffee Roasters template, with its Database collection
+    - Olive & Vine is a Prospect and Hatch Bakery is Qualified, as the template makes them
+  before: []
   steps:
     - name: Open the pipeline board
       do: Expand Database and Organizations in the navtree and open Kanban.
@@ -449,19 +451,31 @@ test QA-3: Move leads along a sales pipeline
     - name: Open the same organizations as a table
       do: Open Table under Organizations.
       expect: the table lists Olive & Vine with the stage the board gave it
+  after:
+    - name: Put the leads back
+      do: On the board, drag Olive & Vine back to Prospect and Hatch Bakery back to Qualified.
+      expect: both sit where the template put them
+      note: NO `invoke` — moving a card is a board gesture, not a registered op.
 ```
 
 ```mdl
 test QA-4: Make a board over tasks
   desc: |
     A new board over the space's tasks: choose the field its columns come from, hide the uncategorized column,
-    then move work between stages. Driven by `autocue/tasks-board.mjs` [D-5].
+    then move work between stages. The tasks-board demo flow drives it [D-5].
   actors: human
   covers: [F-2.1, F-4.1]
-  status: unverified        # driven by autocue/tasks-board.mjs
+  status: unverified        # driven by the tasks-board demo flow
   given:
     - an identity exists
     - space: a space made from the Bramble Coffee Roasters template, with its tasks
+    - collection: the space's root collection, where Add to space puts the board
+    - "Schedule launch cuppings (Oakland + remote)" is To do and "Finalize roast curve (v3)" is Started, as the
+      template makes them
+    - no Kanban named "Roastery board" exists — ABORT rather than deleting one this test did not create
+    - board: the Kanban "Roastery board" this test creates — no create op exists (human-only step), so the runner
+      binds this once that step completes
+  before: []
   steps:
     - name: Create a board over tasks
       do: Choose Add to space, pick Kanban, name it "Roastery board" and choose Task as the card type.
@@ -475,6 +489,16 @@ test QA-4: Make a board over tasks
     - name: Send work for review
       do: Drag "Finalize roast curve (v3)" into In Review.
       expect: the task sits in In Review
+  after:
+    - name: Put the tasks back
+      do: Drag "Schedule launch cuppings (Oakland + remote)" back to To do and "Finalize roast curve (v3)" back to
+        Started.
+      expect: both tasks have the status the template gave them
+      note: NO `invoke` — moving a card is a board gesture, not a registered op.
+    - name: Delete the board
+      do: Right-click "Roastery board" in the navtree and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$given.board], target: $given.collection }
+      expect: the row leaves the navtree
 ```
 
 ## Changelog

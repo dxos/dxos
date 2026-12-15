@@ -327,6 +327,14 @@ async function* framesOf(stream) {
 
 // `--report` answers "where did the time go" without spending an encode: still runs long enough to be
 // capped are what a lower `--max-static` buys, and motion is the floor the trim can never go below.
+// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives, and none at 0.
+const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
+  from: Math.round((change.ms / 1000) * options.fps),
+  to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
+  factor: change.factor,
+}));
+const speedAt = (frame) => speedRanges.find(({ from, to }) => frame >= from && frame < to);
+
 if (options.report) {
   const decoder = spawn(FFMPEG, decodeArgs);
   // Registered at spawn, not after the loop: `once` on a process that has already closed never
@@ -342,9 +350,20 @@ if (options.report) {
   // under the truth on a 9-caption demo.
   const runs = [];
   let runStart = 0;
+  let inCut = false;
   for await (const frame of framesOf(decoder.stdout)) {
+    // A cut's frames never reach the output, so they are neither motion nor stillness; the screen after a cut starts a
+    // new still run, as in the encode loop.
+    const cut = speedAt(frames)?.factor === 0;
+    const leftCut = inCut && !cut;
+    inCut = cut;
+    if (cut) {
+      frames++;
+      previous = frame;
+      continue;
+    }
     frames++;
-    if (!previous || moved(frame, previous)) {
+    if (!previous || leftCut || moved(frame, previous)) {
       if (run) {
         runs.push({ length: run, start: runStart });
       }
@@ -379,7 +398,7 @@ if (options.report) {
         motionFrames: motion,
         motionSeconds: seconds(motion),
         stillRuns: runs.length,
-        stillSeconds: seconds(frames - motion),
+        stillSeconds: seconds(runs.reduce((total, { length }) => total + length, 0)),
         longestStillRun: seconds(Math.max(0, ...runs.map((entry) => entry.length))),
         captions: captions.length,
         captionHold: `${options['caption-hold']}s`,
@@ -492,14 +511,6 @@ let inCut = false;
 let read = 0;
 let kept = 0;
 let longestRun = 0;
-
-// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives, and none at 0.
-const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
-  from: Math.round((change.ms / 1000) * options.fps),
-  to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
-  factor: change.factor,
-}));
-const speedAt = (frame) => speedRanges.find(({ from, to }) => frame >= from && frame < to);
 
 // Source frame -> output frame, so the caption times can be remapped onto the trimmed timeline.
 const outputFrameOf = new Map();

@@ -1239,7 +1239,11 @@ const buildProblem = async (page) => {
   try {
     const errors = [];
     probe.on('pageerror', (error) => errors.push(String(error.message ?? error).slice(0, 300)));
-    const response = await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 });
+    // A page that never finishes loading is a failing build too, for the repair prompt.
+    const response = await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 }).catch((err) => err);
+    if (response instanceof Error) {
+      return `the poll page at /p/<id> did not load: ${String(response.message).slice(0, 300)}`;
+    }
     if (response && !response.ok()) {
       return `the poll page at /p/<id> answers HTTP ${response.status()}`;
     }

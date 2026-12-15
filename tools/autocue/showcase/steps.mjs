@@ -105,6 +105,19 @@ export const editor = (page) => page.locator('[data-testid="deck.plank"] .cm-con
 export const branch = (label) =>
   `[data-scope="tree-view"][data-part="branch-control"]:visible:has(> [data-testid="treeItem.heading"]:text-is("${label}"))`;
 
+/**
+ * The id of the object open in the deck whose type is `typename` (a plank's attendable id ends `/<typename>/<id>`),
+ * or undefined when none is open. A `done` check reads that object, not whichever one in the space matches.
+ */
+export const openObjectId = async (page, typename) => {
+  const id = await page
+    .locator(`[data-testid="deck.plank"][data-attendable-id*="/${typename}/"]`)
+    .first()
+    .getAttribute('data-attendable-id', { timeout: 1_000 })
+    .catch(() => undefined);
+  return id?.split('/').at(-1);
+};
+
 /** Opens a navtree item by its heading text. */
 export const open = async (page, label, { timeout = 10_000 } = {}) => {
   await page.locator(`[data-testid="treeItem.heading"]:text-is("${label}")`).first().click({ timeout });

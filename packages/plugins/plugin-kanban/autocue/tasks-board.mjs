@@ -42,6 +42,9 @@ const move = (demo, title, to) =>
 const START = 'Schedule launch cuppings (Oakland + remote)';
 const REVIEW = 'Finalize roast curve (v3)';
 
+/** The column a board shows for cards with no value in its column field, until its settings hide it. */
+const UNCATEGORIZED = 'Uncategorized';
+
 export const steps = [
   prep(['onboarding', 'kanban']),
   {
@@ -80,16 +83,24 @@ export const steps = [
   {
     name: 'Choose the field the columns come from',
     narration: 'In the board’s properties, choose the field its columns come from. Status gives one column per stage.',
-    done: async ({ page }) => (await page.locator(card(START)).count()) > 0,
+    // Both settings, read off the board: the cards are grouped by status, and the Uncategorized column is gone.
+    done: async ({ page }) =>
+      (await page.locator(card(START)).count()) > 0 && (await page.locator(column(UNCATEGORIZED)).count()) === 0,
     run: async ({ demo, page }) => {
       await demo.click({ selector: '[data-testid="plankHeading.companion"] >> nth=0', label: 'Companion' });
       await demo.click({ selector: '[data-testid="deck.companion.tab.settings"]', label: 'Properties' });
-      await demo.click({ selector: '[data-testid="columnFieldId"]', label: 'Column field' });
-      await demo.click({ selector: '[role="option"] >> text="status" >> nth=-1', label: 'status' });
-      await page.locator(card(START)).first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(BEAT);
-      await demo.click({ selector: '[data-testid="hideUncategorized"]', label: 'Hide uncategorized column' });
-      await page.waitForTimeout(BEAT);
+      // Each setting is changed only if it is not already set, so a replay never toggles one back.
+      if ((await page.locator(card(START)).count()) === 0) {
+        await demo.click({ selector: '[data-testid="columnFieldId"]', label: 'Column field' });
+        await demo.click({ selector: '[role="option"] >> text="status" >> nth=-1', label: 'status' });
+        await page.locator(card(START)).first().waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(BEAT);
+      }
+      if ((await page.locator(column(UNCATEGORIZED)).count()) > 0) {
+        await demo.click({ selector: '[data-testid="hideUncategorized"]', label: 'Hide uncategorized column' });
+        await page.locator(column(UNCATEGORIZED)).first().waitFor({ state: 'detached', timeout: 10_000 });
+        await page.waitForTimeout(BEAT);
+      }
       await demo.click({ selector: '[data-testid="plankHeading.closeCompanion"]', label: 'Close' });
       await page.waitForTimeout(BEAT);
     },
