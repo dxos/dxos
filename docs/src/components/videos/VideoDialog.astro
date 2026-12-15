@@ -24,38 +24,40 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
       </svg>
     </button>
   </header>
-  <div class="screen" data-field="screen">
-    <video class="player" playsinline preload="metadata"></video>
-    <button type="button" class="big-play" data-field="big-play" aria-label="Play" hidden>
-      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"></path></svg>
-    </button>
-  </div>
-  <div class="controls">
-    <div class="timeline" data-field="timeline" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0">
-      <div class="track" data-field="track"></div>
-      <div class="head" data-field="head"></div>
-      <div class="tip" data-field="tip" hidden></div>
+  <div class="stage" data-field="stage">
+    <div class="screen">
+      <video class="player" playsinline preload="metadata"></video>
+      <button type="button" class="big-play" data-field="big-play" aria-label="Play" hidden>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"></path></svg>
+      </button>
     </div>
-    <div class="transport">
-      <button type="button" class="control" data-step="-1" aria-label="Previous chapter (←)" title="Previous chapter (←)">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M17 6l-7 6 7 6zM7 6v12"></path></svg>
-      </button>
-      <button type="button" class="control play" data-field="toggle" aria-label="Play (Space)" title="Play (Space)">
-        <svg class="when-paused" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"></path></svg>
-        <svg class="when-playing" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"></path></svg>
-      </button>
-      <button type="button" class="control" data-step="1" aria-label="Next chapter (→)" title="Next chapter (→)">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 6l7 6-7 6zM17 6v12"></path></svg>
-      </button>
-      <span class="clock" data-field="clock"></span>
-      <span class="name" data-field="chapter"></span>
-      <button type="button" class="control" data-field="mute" aria-label="Mute (M)" title="Mute (M)">
-        <svg class="when-sound" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"></path></svg>
-        <svg class="when-muted" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5"></path></svg>
-      </button>
-      <button type="button" class="control" data-field="fullscreen" aria-label="Fullscreen (F)" title="Fullscreen (F)">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path></svg>
-      </button>
+    <div class="controls">
+      <div class="timeline" data-field="timeline" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0">
+        <div class="track" data-field="track"></div>
+        <div class="head" data-field="head"></div>
+        <div class="tip" data-field="tip" hidden></div>
+      </div>
+      <div class="transport">
+        <button type="button" class="control" data-step="-1" aria-label="Previous chapter (←)" title="Previous chapter (←)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M17 6l-7 6 7 6zM7 6v12"></path></svg>
+        </button>
+        <button type="button" class="control play" data-field="toggle" aria-label="Play (Space)" title="Play (Space)">
+          <svg class="when-paused" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"></path></svg>
+          <svg class="when-playing" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"></path></svg>
+        </button>
+        <button type="button" class="control" data-step="1" aria-label="Next chapter (→)" title="Next chapter (→)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 6l7 6-7 6zM17 6v12"></path></svg>
+        </button>
+        <span class="clock" data-field="clock"></span>
+        <span class="name" data-field="chapter"></span>
+        <button type="button" class="control" data-field="mute" aria-label="Mute (M)" aria-pressed="false" title="Mute (M)">
+          <svg class="when-sound" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"></path></svg>
+          <svg class="when-muted" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5"></path></svg>
+        </button>
+        <button type="button" class="control" data-field="fullscreen" aria-label="Fullscreen (F)" title="Fullscreen (F)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path></svg>
+        </button>
+      </div>
     </div>
   </div>
   <div class="below">
@@ -79,6 +81,8 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
   const player = dialog.querySelector('video') as HTMLVideoElement;
   const field = <T extends HTMLElement>(name: string) => dialog.querySelector(`[data-field="${name}"]`) as T;
   const controls = dialog.querySelector('.controls') as HTMLElement;
+  const toggleButton = field('toggle');
+  const muteButton = field('mute');
   const timeline = field('timeline');
   const track = field('track');
   const head = field('head');
@@ -141,6 +145,12 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
     const total = duration();
     controls.classList.toggle('playing', !player.paused);
     controls.classList.toggle('muted', player.muted);
+    // Play names what a click does; Mute keeps its name and says whether it is on.
+    const toggleLabel = player.paused ? 'Play (Space)' : 'Pause (Space)';
+    toggleButton.setAttribute('aria-label', toggleLabel);
+    toggleButton.title = toggleLabel;
+    muteButton.setAttribute('aria-pressed', String(player.muted));
+    muteButton.title = player.muted ? 'Unmute (M)' : 'Mute (M)';
     field('big-play').hidden = !player.paused || player.currentTime > 0.05;
     if (total === 0) {
       field('clock').textContent = '';
@@ -245,7 +255,8 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     } else if (document.fullscreenEnabled) {
-      field('screen')
+      // The video and its controls go fullscreen together: the video has no controls of its own.
+      field('stage')
         .requestFullscreen()
         .catch(() => (fullscreenButton.hidden = true));
     } else {
@@ -331,6 +342,7 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
     chapters = [];
     layOut();
     cancelAnimationFrame(frame);
+    frame = 0;
     player.pause();
     player.removeAttribute('src');
     player.load();
@@ -427,6 +439,18 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
     color: white;
   }
 
+  .stage {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .stage:fullscreen {
+    background: black;
+  }
+  .stage:fullscreen .screen {
+    flex: 1 1 auto;
+  }
   .screen {
     position: relative;
     display: flex;
@@ -443,7 +467,7 @@ import IconExternalLink from '../svg/IconExternalLink.astro';
     background: black;
     cursor: pointer;
   }
-  .screen:fullscreen .player {
+  .stage:fullscreen .player {
     height: 100%;
     aspect-ratio: auto;
   }
