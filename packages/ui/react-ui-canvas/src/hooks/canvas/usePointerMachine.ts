@@ -20,6 +20,7 @@ import {
   type NodeId,
   type NodeKind,
   type Point,
+  type PolylineBend,
   type Port,
   type Size,
   endpointNode,
@@ -59,6 +60,7 @@ import {
   DEFAULT_LAYER,
   FREEHAND_STEP_PX,
   FREEHAND_TOLERANCE_PX,
+  fitCurve,
   NOMINAL_SIZES,
   type RecognizedPath,
   type RecognizedShape,
@@ -112,7 +114,6 @@ import {
   resizeTo,
   screenToScene,
   sideToward,
-  simplifyPath,
   smoothBends,
   strokeCloses,
   topOfView,
@@ -359,13 +360,15 @@ export const usePointerMachine = ({
    * the tool stays in hand and nothing is selected, whose handles would sit over the next stroke.
    */
   const landPoints = useCallback(
-    (kind: NodeKind, points: readonly Point[], closed: boolean, stroke = false) => {
+    (kind: NodeKind, points: readonly Point[], closed: boolean, stroke = false, bends?: readonly PolylineBend[]) => {
       const def = nodeRegistry[kind];
       // The frame needs some extent on each axis to scale the line by, so a straight run gets a minor cell.
       const shut = closed && points.length >= 3;
       // A tool that draws a curve bends every segment, so the line runs through its points as one.
       const frame =
-        points.length >= 2 ? polylineFrame(points, minor, def?.curved ? smoothBends(points, shut) : []) : undefined;
+        points.length >= 2
+          ? polylineFrame(points, minor, bends ?? (def?.curved ? smoothBends(points, shut) : []))
+          : undefined;
       if (!def?.createFromPoints || !frame) {
         return;
       }
@@ -1172,7 +1175,9 @@ export const usePointerMachine = ({
             : resizeBounds(current.start, current.handle, delta, {
                 minSize: def?.minSize ?? { width: major, height: major },
                 maxSize: def?.maxSize,
-                symmetric: event.shiftKey,
+                // The modifiers drawing apps share: Shift keeps the aspect ratio, Alt (Option) grows from the centre.
+                proportional: event.shiftKey,
+                symmetric: event.altKey,
                 // The moving edge lands on the grid, as a move does, so a node's edges stay on its lines.
                 snap,
               });
@@ -1539,7 +1544,11 @@ export const usePointerMachine = ({
               : undefined;
           const landed = read?.kind === 'shape' ? landShape(read.shape) : read?.kind === 'path' && landPath(read.path);
           if (!landed) {
-            landPoints(current.node, simplifyPath(current.points, tolerance), strokeCloses(current.points), true);
+            // Fitted with a few cubics rather than a spline through every kept sample, so the curve is smooth and
+            // has few vertices to edit.
+            const closes = strokeCloses(current.points);
+            const fitted = fitCurve(current.points, tolerance, closes);
+            landPoints(current.node, fitted.points, closes, true, fitted.bends);
           }
           break;
         }

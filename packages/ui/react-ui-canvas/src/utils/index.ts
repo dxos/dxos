@@ -29,6 +29,7 @@ export * from './layout.ts';
 export * from './order.ts';
 export * from './parts.ts';
 export * from './path.ts';
+export * from './fit-curve.ts';
 export * from './polyline.ts';
 export * from './shape-recipe.ts';
 export * from './ports.ts';

@@ -10,7 +10,7 @@ export const VERTEX_SNAP_PX = 8;
 /** How far the pointer travels, in screen px, between two samples of a stroke drawn freehand. */
 export const FREEHAND_STEP_PX = 2;
 
-/** How far off its line, in screen px, a sample of a stroke may lie and still be dropped when the stroke lands. */
+/** How far, in screen px, a stroke's samples may lie from the curve fitted to them when it lands. */
 export const FREEHAND_TOLERANCE_PX = 1.5;
 
 /** Default vertices of a new polyline, in unit space: a zig-zag across the frame. */

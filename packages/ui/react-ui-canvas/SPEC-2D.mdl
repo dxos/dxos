@@ -509,8 +509,8 @@ op move
 ```mdl
 op resize
   desc: >
-    Set one unlocked node's frame. Shift keeps the centre, otherwise the opposite edge is fixed;
-    `minSize` and `maxSize` come from the type's definition (`utils/resize.ts`).
+    Set one unlocked node's frame. Shift keeps the aspect ratio and Alt keeps the centre, otherwise the opposite
+    edge is fixed; `minSize` and `maxSize` come from the type's definition (`utils/resize.ts`).
   input:
     id: NodeId
     bounds: Bounds
@@ -853,6 +853,12 @@ feat F-11: 2D tools, geometry and camera
   req F-11.4: The display panel offers the canvas themes as looks, the lines grid, and guides. Every theme is listed
     and can be picked in either mode, in a read-only scene too; a host that stores no theme choice keeps the pick for
     the view alone.
+  req F-11.5: A shape or stroke tool draws wherever it is pressed, over a shape or a link too: nothing under the
+    pointer is hovered or picked up, and the tool's crosshair stays ([D-92]).
+  req F-11.6: A resize handle dragged with Shift keeps the frame's aspect ratio, and with Alt keeps its centre; both
+    together scale about the centre ([D-94]).
+  req F-11.7: A freehand stroke lands as the fewest cubics that stay within a screen tolerance of its samples, one
+    bend per segment, so it is smooth and has few vertices to edit ([D-96]).
 ```
 
 ```mdl
@@ -1971,6 +1977,61 @@ decision D-91: A marquee changes the selection only on its release, as in 3D: a 
   why: The two dimensions share the marquee rule (D-88) and the Escape rule (cancel the drag, then the selection), and 2D's early clear made Escape lose a selection that 3D keeps.
   rejected:
     - Restore the selection on Escape: it keeps the early clear, which still shows the selection gone while the box is out, unlike 3D.
+```
+
+```mdl
+decision D-92: A shape or stroke tool draws over shapes and links instead of selecting them: a press on one starts the same drawing a press on empty canvas does, and nothing under the pointer shows a hover ring or a grab cursor while the tool is armed.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.5]
+```
+
+```mdl
+decision D-93: A press on a node or a link with a node tool armed calls the same create path as the canvas (`createPress`), and `pressSelects` holds only for Select. Hover and link hover read the tool and stay empty for a node tool; the root sets the crosshair on node frames and link hit paths. Fills in [D-92].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.5, Canvas]
+  why: One create path keeps a stroke, a vertex line and a dragged shape behaving the same wherever they start; the cursor is set from the root because a node frame does not know the tool.
+  rejected:
+    - Let presses fall through to the canvas handler: it returns for any target but itself, which is what kept a press over a shape from drawing.
+```
+
+```mdl
+decision D-94: Resize uses the modifiers drawing apps share (Illustrator, Figma, Affinity): Shift keeps the aspect ratio and Alt (Option) grows from the centre.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.6, resize]
+```
+
+```mdl
+decision D-95: A proportional resize takes one scale from the free resize: a corner follows the axis the pointer moved further, an edge its own axis, and the axis no handle moves grows about its centre. The scale clamps so neither side passes its type's limits. Fills in [D-94].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.6, resize]
+  why: Taking the scale from the snapped free result keeps the moving edge on the grid along the leading axis; clamping the scale rather than each side keeps the ratio at the limits.
+  rejected:
+    - Project the pointer onto the frame's diagonal: it ignores the edge handles, and the grid snap would no longer apply to any edge.
+```
+
+```mdl
+decision D-96: The freehand tool fits its stroke with Schneider's least-squares Bézier fitting instead of simplifying its samples and running a spline through them.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.7]
+```
+
+```mdl
+decision D-97: `fitCurve` fits the samples within the freehand tolerance (1.5 screen px) and lands them as polyline points with one cubic bend per segment. A closed stroke drops the samples that came back near its start and is fitted round to itself with one tangent, and each end's tangent is taken a few samples in. Fills in [D-96].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.7]
+  why: The polyline already stores a cubic per segment (`PolylineBend`), so the fit needs no new field; a tangent from the last two samples of a jittery hand put a kink where a loop closes.
+  rejected:
+    - Pressure-width outlines (perfect-freehand): the stroke becomes a filled outline with no editable line.
+    - Centripetal Catmull-Rom through the simplified samples: it stops overshoot but keeps a vertex for every kept sample.
 ```
 
 ## Appendix: Extension Definitions
