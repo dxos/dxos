@@ -128,8 +128,17 @@ export const VIDEOS: readonly DemoVideo[] = [
     summary:
       'Mention Kai in a Discord channel and it plans a team offsite in the thread, turns the plan into a project of tasks, and links it. The project opens in Composer with every task.',
     seconds: 120,
-    plugins: ['agents', 'projects'],
+    plugins: ['agents'],
     featured: true,
+  },
+  {
+    slug: '2026-12-14-availability-poll',
+    demo: 'plugin-debug-availability-poll-from-a-spec-to-a-',
+    title: 'Build an availability poll',
+    summary:
+      'Plan two milestones of a spec with the project agent, hand it the tasks and watch the Gantt chart fill in. Each milestone is built, deployed, reviewed and tried on this machine before a person signs it off.',
+    seconds: 424,
+    plugins: ['projects'],
   },
   {
     slug: '2026-12-09-collaboration',

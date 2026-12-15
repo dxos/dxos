@@ -7577,6 +7577,14 @@ decision D-396: A demo carries no topic: its card and its dialog show only its t
   why: The topics were hand-picked labels that matched neither the plugin sections on `/plugins` nor each other, so "Plan a project" opened as AGENTS from the Projects section.
 ```
 
+```mdl
+decision D-397: Under Projects, Plan a project is followed by Availability Poll, the take of the project agent building a Worker from a spec milestone by milestone, in place of Kai on Discord. Kai on Discord stays under Agents and on `/composer`.
+  date: 2026-12-14
+  by: user:wittjosiah
+  affects: [F-23]
+  why: Kai shows a project being made from a Discord thread; the Availability Poll take shows what the Projects plugin does with one, from the spec to a deployed Worker.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl
