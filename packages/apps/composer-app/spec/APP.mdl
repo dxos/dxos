@@ -1259,3 +1259,12 @@ decision D-16: QA-18 shows collaboration cursors on the two surfaces people poin
   affects: [QA-18]
   why: The collaboration demo's cursor chapter should show documents and canvases rather than a project's editors.
 ```
+
+```mdl
+decision D-17: QA steps that delete a space invoke `org.dxos.operation.space.delete` with `{ spaceId }`, its input since plugin-space runs it on EDGE, where no live `Space` can be passed.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  why: The operation takes a space id instead of a `Space`, so steps that passed one no longer match its input.
+  source: https://github.com/dxos/dxos/pull/14866
+```
