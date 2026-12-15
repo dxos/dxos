@@ -16,9 +16,6 @@ export class DefaultSpaceDeletionError extends BaseError.extend(
   'The default space cannot be deleted; designate another space first.',
 ) {}
 
-/** No space this client knows has the id an operation named. */
-export class SpaceNotFoundError extends BaseError.extend('SpaceNotFoundError', 'No space has that id.') {}
-
 /** The space's properties object never became available, so it cannot be safely used yet. */
 export class SpaceNotReadyError extends BaseError.extend(
   'SpaceNotReadyError',
