@@ -4186,9 +4186,13 @@ feat F-23: Composer demo videos
 
   req F-23.2:
     when: a reader clicks a card's poster
-    then: the video plays in a dialog on the page at its own aspect ratio, with its summary and a strip of its
-          chapters below it, read from the bundle's manifest; the strip wraps to more rows so every chapter shows at
-          once without scrolling, a chapter seeks the video to it, and the chapter under the playhead is marked
+    then: the video plays in a dialog on the page at its own aspect ratio with the dx.pub player's controls in
+          place of the browser's: under the video, a seek bar cut into a segment per chapter as long as the chapter,
+          read from the bundle's manifest, where hovering names the chapter and a click or drag seeks; under the bar,
+          previous chapter, play, next chapter, the clock, the name of the chapter under the playhead, mute and,
+          where the browser allows it, fullscreen, with the player's keys (Space, the arrows, M, F); then the summary.
+          Escape leaves fullscreen before it closes the dialog. The dialog never scrolls in
+          either direction, and on a short window the video letterboxes instead [D-399]
 
   req F-23.3:
     when: a reader clicks the dialog's Open on dx.pub
@@ -7599,6 +7603,15 @@ decision D-398: Webflow pages paint the root canvas dark, and `/plugins` lays th
   by: user:wittjosiah
   affects: [F-7]
   why: In light mode the overscroll showed a white canvas past the dark page. Two cards to a row left each card mostly empty; four to a row reads as a collection, like the plugin registry. The page lists ten plugins; the last card says Composer has more and where to get them.
+
+decision D-399: The demo dialog plays with the dx.pub player's controls, its own seek bar cut into chapter segments and its transport row, in place of the browser's video controls and the wrapping chapter strip of D-392; the dialog does not scroll.
+  date: 2026-12-15
+  by: user:wittjosiah
+  affects: [F-23]
+  supersedes: D-392
+  why: A long take has dozens of chapters, and the wrapping strip grew rows until the dialog scrolled. A timeline holds any number of chapters in one row, shows where each sits in the video and how long it runs, and reads the same as on dx.pub. With the browser's controls kept too, the dialog had two seek bars.
+  rejected:
+    - Keeping the wrapping strip and capping its rows: a capped strip still hides chapters, which is what D-392 set out to avoid.
 ```
 
 ## Appendix: Extension Definitions
