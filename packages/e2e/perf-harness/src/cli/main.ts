@@ -11,6 +11,7 @@ import { doctor } from './doctor.ts';
 import { freeze, thaw } from './freeze.ts';
 import { gate } from './gate.ts';
 import { readLedger } from './ledger.ts';
+import { RELAY_PORT, relay } from './relay.ts';
 import { runCommand } from './run.ts';
 import { scenarioCheck, scenarioNew } from './scenario.ts';
 import { installInterruptHandlers } from './session.ts';
@@ -29,7 +30,12 @@ usage: pnpm perf <command> [options]
                           self time between a compare's arms; source-mapped, one handle per row
   expand <handle>         a summary row's callers and callees
   capture --attach <port> profile every realm of an app someone is running (dev, preview, Electron
-                          with a debugging port) for --seconds 20, and print the summary
+                          with a debugging port) for --seconds 20, and print the summary; your own
+                          Chrome works once chrome://inspect/#remote-debugging is on (port 9222).
+                          --url <text> keeps realms whose URL contains it; --reload profiles a load
+  relay [--attach 9222] [--port 9333]
+                          hold one approved connection to your Chrome and share it, so captures
+                          through --attach 9333 do not each ask you to click Allow
   scenario new <name> --reproduces <text>
                           scaffold a scenario spec that reproduces a field report
   scenario check <name> [--capture <run>] [--inject <stage>:<ms>] [--rounds 6]
@@ -109,6 +115,9 @@ const main = async (): Promise<number> => {
       'target': { type: 'string', default: 'composer' },
       'scenario': { type: 'string' },
       'attach': { type: 'string' },
+      'port': { type: 'string' },
+      'url': { type: 'string' },
+      'reload': { type: 'boolean', default: false },
       'seconds': { type: 'string' },
       'dist': { type: 'string' },
       'reproduces': { type: 'string' },
@@ -213,16 +222,24 @@ const main = async (): Promise<number> => {
       }
       return expand({ handle, run: values.run });
     }
+    case 'relay': {
+      return relay({
+        attach: integer(values.attach, 9222, 'attach'),
+        port: integer(values.port, RELAY_PORT, 'port'),
+      });
+    }
     case 'capture': {
       if (!values.attach) {
         throw new HarnessError(
-          'capture needs --attach <port>: the remote debugging port of the browser running the app',
+          'capture needs --attach <port>: the remote debugging port of the browser running the app (for your own Chrome, turn on chrome://inspect/#remote-debugging and pass 9222)',
         );
       }
       return capture({
         target: values.target,
         attach: integer(values.attach, 0, 'attach'),
         seconds: integer(values.seconds, 20, 'seconds'),
+        url: values.url,
+        reload: values.reload,
         dist: values.dist,
         top: Math.max(1, Math.round(integer(values.top, 30, 'top'))),
       });

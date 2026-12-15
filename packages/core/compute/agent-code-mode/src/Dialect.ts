@@ -13,6 +13,7 @@ import type { Database } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 import type { Attachment } from './attachments.ts';
+import type * as SandboxDocumentation from './SandboxDocumentation.ts';
 
 /**
  * An operation the sandbox exposes, projected from a skill-bound tool.
@@ -63,6 +64,11 @@ export type BindingsContext = {
    * type declares are missing. Absent where the host did not say, in which case none is called missing.
    */
   readonly skills?: readonly string[];
+  /**
+   * What `search` and `read` run against, fetched on the code's first use of either. Absent where the `runtime` beside
+   * the code holds the registry itself.
+   */
+  readonly documentation?: Effect.Effect<SandboxDocumentation.Sources, SandboxDocumentation.UnavailableError>;
   /** Appends a line to this call's output — the only channel back to the model. */
   readonly print: (...values: unknown[]) => void;
   /**

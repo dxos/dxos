@@ -12,6 +12,7 @@ export default defineConfig({
     'ns/StoryAiPlugin': 'src/StoryAiPlugin.ts',
     'ns/StoryEdge': 'src/StoryEdge.ts',
     'ns/StoryEmbed': 'src/StoryEmbed.tsx',
+    'ns/StoryGuide': 'src/StoryGuide.tsx',
     'ns/StoryHarness': 'src/StoryHarness.ts',
     'ns/StoryLayout': 'src/StoryLayout.ts',
     'ns/StoryModules': 'src/StoryModules.ts',

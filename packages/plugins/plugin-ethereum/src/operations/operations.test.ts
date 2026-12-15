@@ -159,6 +159,31 @@ describe('AddAccount', () => {
 
 describe('recordSnapshot', () => {
   it.effect(
+    'records the history of an account whose stored address is checksummed (mixed case), as an import leaves it',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const portfolio = yield* addPortfolio();
+        const account = yield* Database.add(
+          Finance.makeAccount({
+            [Obj.Parent]: portfolio,
+            name: 'Imported',
+            institution: 'Ethereum',
+            kind: 'crypto',
+            chain: 'ethereum',
+            addresses: [`0x${FORWARDER.slice(2).toUpperCase()}`],
+          }),
+        );
+        expect(yield* recordSnapshot(account, recordedSnapshot([FORWARDER]))).toMatchObject({
+          fetched: 37,
+          transactions: 37,
+        });
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     "records the account's receives, sends and fees once, however often it syncs",
     Effect.fnUntraced(
       function* ({ expect }) {

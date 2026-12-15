@@ -1754,8 +1754,10 @@ export class DxGrid extends LitElement {
 
   override updated(changedProperties: Map<string, any>): void {
     // Update the focused element if there is a change in bounds (otherwise Lit keeps focus on the relative element).
+    // Not while editing: the editor holds focus, and taking it closes the editor; closing it refocuses the cell.
     if (
       this.focusActive &&
+      this.mode === 'browse' &&
       (changedProperties.has('visColMin') ||
         changedProperties.has('visColMax') ||
         changedProperties.has('visRowMin') ||

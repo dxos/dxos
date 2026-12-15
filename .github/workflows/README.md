@@ -18,8 +18,10 @@ results are the ones shown on it. Push runs never cancel each other: GitHub keep
 replaces it with each newer push, so a burst of merges gets one e2e run on its newest commit, and a red
 run names a range of commits rather than one.
 
-Each suite reports through one check whatever its shard count: `test` gates `lint` and the node and
-browser cells, `e2e` the e2e cells. A gate fails if any of its cells failed or was cancelled, or `plan`
+Each suite reports through one check whatever its shard count: `check` gates `check-compile` (the static
+checks and `:build :test-types`) and the three jobs that run after it in parallel on its builds
+(`check-structure`, `check-edge`, `check-plugin-set`), `test` gates `lint` and the node and browser cells,
+`e2e` the e2e cells. A gate fails if any of its cells failed or was cancelled, or `plan`
 failed; a skipped cell passes. Branch protection requires `check` and `test`; `e2e` reports without
 gating. Changing the shard count never changes the required checks.
 

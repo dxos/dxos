@@ -2,9 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
 import { DXN, Feed, Obj, Ref } from '@dxos/echo';
+import { FeedProtocol } from '@dxos/protocols';
 
 import * as Reducer from './Reducer.ts';
 import * as Trajectory from './Trajectory.ts';
@@ -41,6 +43,17 @@ const threadId = (opener: Trajectory.Event): Trajectory.ThreadId => Trajectory.T
 
 const message = (value: string, sender: Trajectory.Sender = assistant, thread?: string) =>
   event({ _tag: 'message', blocks: text(value) }, sender, thread);
+
+/** Stamps the block a store would name on reading the event back. */
+const written = (event: Trajectory.Event, sequence: number): Trajectory.Event => {
+  Obj.update(event, (event) => {
+    Obj.getMeta(event).keys.push({
+      source: FeedProtocol.KEY_FEED_BLOCK,
+      id: FeedProtocol.formatBlockId('writer', sequence),
+    });
+  });
+  return event;
+};
 
 const texts = (entries: readonly Reducer.PromptEntry[]) =>
   entries.flatMap((entry) => entry.blocks.map((block) => (block._tag === 'text' ? block.text : block._tag)));
@@ -173,6 +186,23 @@ describe('Reducer', () => {
       const [block] = state.items[0].blocks;
       expect(block._tag === 'request' && block.resolution).to.deep.eq({ outcome: 'cancelled' });
       expect(ask.payload._tag === 'message' && ask.payload.blocks[0]).to.not.have.property('resolution');
+    });
+
+    test('a message keeps the feed block it was read from, through its consumption and a checkpoint', ({ expect }) => {
+      const typed = written(message('question', user), 1);
+      const reply = written(message('reply'), 2);
+      const { state } = Reducer.run(Reducer.thread, [
+        typed,
+        event({ _tag: 'promptConsume', message: typed.id }),
+        reply,
+        message('not echoed yet'),
+      ]);
+      const blocks = ['1@writer', '2@writer', undefined];
+      expect(state.items.map((item) => item.block)).to.deep.eq(blocks);
+
+      const stored = Schema.encodeSync(Reducer.thread.schema)(state);
+      const restored = Schema.decodeSync(Reducer.thread.schema)(stored);
+      expect(restored.items.map((item) => item.block)).to.deep.eq(blocks);
     });
   });
 

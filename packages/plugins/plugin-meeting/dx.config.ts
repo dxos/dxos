@@ -38,6 +38,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     icon: { key: 'ph--handshake--regular', hue: 'yellow' },
     spec: 'PLUGIN.mdl',
     tags: ['labs'],
+    // The call, the transcript it creates and the notes and summary editors come from these plugins.
+    dependsOn: ['org.dxos.plugin.calls', 'org.dxos.plugin.transcription', 'org.dxos.plugin.markdown'],
     // TODO(wittjosiah): Needs new screenshots.
     screenshots: [{ dark: 'https://media.dxos.network/plugin-details-calls-dark.png' }],
   },
@@ -88,6 +90,19 @@ const config: Plugin.PluginConfig = Plugin.config({
         environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
+    ),
+    // EDGE hosts the meeting participant in this bundle, and serves it calls-service through the adapter.
+    AppCapability.durableOperation(
+      () => import('./src/capabilities/durable-operation.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'MeetingCallsWire',
+      {
+        provides: [Capabilities.HostServiceAdapter],
+        activatesOn: ActivationEvents.Startup,
+        environments: ['workerd'],
+      },
+      () => import('./src/capabilities/calls-wire.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),

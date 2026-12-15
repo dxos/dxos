@@ -2,16 +2,20 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
+import * as Documentation from '@dxos/assistant-toolkit/Documentation';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
+import { log } from '@dxos/log';
 import { trim } from '@dxos/util';
 
 import { takeAttachments } from './attachments.ts';
@@ -28,6 +32,7 @@ import {
   renderTypes,
 } from './Dialect.ts';
 import { toObjectURI } from './refs.ts';
+import * as SandboxDocumentation from './SandboxDocumentation.ts';
 import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 
 /**
@@ -57,7 +62,8 @@ export const EffectDialect: Dialect = {
 
   wrap: (code) => `return await runEffect(Effect.gen(function* () {\n${code}\n}));`,
 
-  bindings: ({ runtime, operations, lookupOperation, skills, print, attach }: BindingsContext) => {
+  bindings: ({ runtime, operations, lookupOperation, skills, print, attach, ...context }: BindingsContext) => {
+    const documentation = context.documentation ?? Effect.sync(() => SandboxDocumentation.fromServices(runtime));
     const describe = makeDescriber({ syntax: EFFECT_HINTS, skills });
     // A print built without `yield*` runs when the program ends: told nothing printed, a model runs it all again.
     const unyielded = new Set<Effect.Effect<void>>();
@@ -113,20 +119,15 @@ export const EffectDialect: Dialect = {
       print: printEffect,
       console: printingConsole(print),
 
-      // Run on the host, through the Skill Manager's operations: the documentation is in the host's registry and
-      // space, which a sandbox in a worker does not hold.
       search: (query: unknown) =>
         typeof query === 'string'
-          ? search(query).pipe(Effect.provideContext(runtime))
+          ? search(query, documentation)
           : Effect.fail(
               new ArgumentError({ message: `\`search\` takes words as a string; this is ${describeKind(query)}.` }),
             ),
       read: (key: unknown, resource?: unknown) =>
         typeof key === 'string' && (resource === undefined || typeof resource === 'string')
-          ? Operation.invoke(SkillManagerSkill.Operations.ReadSkill, {
-              key,
-              ...(resource === undefined ? {} : { resource }),
-            }).pipe(Effect.provideContext(runtime))
+          ? read(key, resource, documentation)
           : Effect.fail(
               new ArgumentError({ message: '`read` takes a skill key and, optionally, a resource name, as strings.' }),
             ),
@@ -318,22 +319,71 @@ const renderEffectTools = (operations: readonly SandboxOperation[]): string => {
     `;
 };
 
+/** A lookup that did not run to its end, so its caller has no answer rather than an empty one. */
+class LookupError extends Schema.TaggedError<LookupError>('LookupError')('LookupError', {
+  message: Schema.String,
+}) {}
+
+type DocumentationSources = NonNullable<BindingsContext['documentation']>;
+
 /**
- * What `search` returns: the host's search, as text the model prints, each hit with the code that goes further — reads
+ * What `search` returns: the documentation's hits as text the model prints, each with the code that goes further — reads
  * the whole document, enables the skill, or calls the operation. An operation hidden in code mode is left out: this
  * dialect changes objects itself, so `Database.resolve` does not find it.
  */
-const search = (query: string): Effect.Effect<string, never, Operation.Service> =>
-  Operation.invoke(SkillManagerSkill.Operations.Search, { query }).pipe(
-    Effect.map((found) => found.filter((hit) => !(hit.kind === 'operation' && hit.hiddenInCodeMode))),
-    Effect.map((hits) =>
+const search = (query: string, documentation: DocumentationSources): Effect.Effect<string, LookupError> =>
+  Effect.gen(function* () {
+    const { services, enabledSkills, types, plugins } = yield* documentation;
+    const { listed, failure } = yield* plugins;
+    const found = yield* Documentation.search(
+      { query },
+      {
+        enabledSkills: (skills) => enabledSkills.pipe(Effect.map((keys) => Documentation.enabledByKey(skills, keys))),
+        types,
+        disabledPlugins: Effect.succeed(listed),
+      },
+    ).pipe(Effect.provideContext(services));
+    const hits = found.filter((hit) => !(hit.kind === 'operation' && hit.hiddenInCodeMode));
+    return [
       hits.length === 0
         ? `Nothing matches ${JSON.stringify(query)}; try other words.`
         : hits.map(renderHit).join('\n\n'),
+      ...(failure === undefined ? [] : [`Not searched: the plugins that are not enabled (${failure}).`]),
+    ].join('\n\n');
+  }).pipe(
+    Effect.catchCause((cause) =>
+      lookupFailed(cause, `\`search\` failed, so whether anything matches ${JSON.stringify(query)} is unknown`),
     ),
-    // A host without the Skill Manager's handlers has no documentation to search; say so rather than fail the program.
-    Effect.catchCause(() => Effect.succeed('Search is not available here.')),
   );
+
+/** What `read` returns: a skill's instructions, or the resource named. A skill or resource there is not is its own failure. */
+const read = (
+  key: string,
+  resource: string | undefined,
+  documentation: DocumentationSources,
+): Effect.Effect<string, LookupError | Skill.NotFoundError> =>
+  Effect.gen(function* () {
+    const { services, enabledSkills } = yield* documentation;
+    return yield* Documentation.read(
+      { key, ...(resource === undefined ? {} : { resource }) },
+      { enabledSkills: (skills) => enabledSkills.pipe(Effect.map((keys) => Documentation.enabledByKey(skills, keys))) },
+    ).pipe(Effect.provideContext(services));
+  }).pipe(
+    Effect.catchCause((cause): Effect.Effect<never, LookupError | Skill.NotFoundError> => {
+      const error = Cause.squash(cause);
+      return error instanceof Skill.NotFoundError
+        ? Effect.fail(error)
+        : lookupFailed(cause, `\`read\` failed for skill ${JSON.stringify(key)}`);
+    }),
+  );
+
+const lookupFailed = (cause: Cause.Cause<unknown>, summary: string): Effect.Effect<never, LookupError> =>
+  Cause.hasInterruptsOnly(cause)
+    ? Effect.interrupt
+    : Effect.suspend(() => {
+        log.warn('code-mode lookup failed', { summary, cause: Cause.pretty(cause) });
+        return Effect.fail(new LookupError({ message: `${summary}: ${SandboxDocumentation.messageOf(cause)}` }));
+      });
 
 const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
   switch (hit.kind) {

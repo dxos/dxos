@@ -144,8 +144,10 @@ export class AgentWatcher {
     disposers.push(
       sessions.subscribe(
         () => {
-          // The oldest, as the participant process picks it when two devices each made one.
-          const session = sessions.results.toSorted((left, right) => left.id.localeCompare(right.id)).at(0);
+          // An agent's session first, since the participant process routes turns to the space's agent when it has
+          // one; then the oldest, as the process picks it when two devices each made one.
+          const sorted = sessions.results.toSorted((left, right) => left.id.localeCompare(right.id));
+          const session = sorted.find((candidate) => Agent.isAgentSession(candidate)) ?? sorted.at(0);
           if (session?.id === followed) {
             return;
           }

@@ -582,6 +582,28 @@ describe('positionsOf', () => {
   test('lots that name no account stand for the whole portfolio', ({ expect }) => {
     expect(positionsOf([lot(undefined)], [buy('statement', 'MSFT')], undefined, 'USD', '2026-01-03')).toHaveLength(1);
   });
+
+  test('a stored lot with no value of its own is valued at the cached close; one with a value keeps it', ({
+    expect,
+  }) => {
+    const prices: PriceInput = {
+      closes: new Map([
+        ['btc', [{ date: '2026-01-02', close: 90_000 }]],
+        ['acme', [{ date: '2026-01-02', close: 200 }]],
+      ]),
+      currencies: new Map([
+        ['btc', 'USD'],
+        ['acme', 'USD'],
+      ]),
+      fx: new Map(),
+    };
+    const balance: LotInfo = { instrument: 'btc', symbol: 'BTC', account: 'wallet', quantity: 0.5, currency: 'USD' };
+    const positions = positionsOf([balance, lot('broker')], [], prices, 'USD', '2026-01-03');
+    expect(positions.map(({ symbol, value }) => ({ symbol, value }))).toEqual([
+      { symbol: 'BTC', value: 45_000 },
+      { symbol: 'ACME', value: 600 },
+    ]);
+  });
 });
 
 describe('inferArrivals', () => {

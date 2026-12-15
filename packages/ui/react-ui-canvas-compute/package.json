@@ -61,7 +61,6 @@
     "@dxos/util": "workspace:*"
   },
   "devDependencies": {
-    "@dxos/app-framework": "workspace:*",
     "@dxos/assistant": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",

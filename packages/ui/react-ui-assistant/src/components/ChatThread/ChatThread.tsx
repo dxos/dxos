@@ -31,9 +31,9 @@ import {
 } from '@dxos/ui-editor';
 
 import { assistantRegistry } from '../../registry.tsx';
-import { type CreateRendererOptions, createRenderer, estimateRow } from '../../renderer.ts';
+import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, type ForkMarker, type ThreadLane } from '../../types.ts';
+import { type ChatThreadEvent, type ChatView, type ForkMarker, type GetTurn, type ThreadLane } from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -86,6 +86,8 @@ type ChatThreadRootProps = PropsWithChildren<
     getAuthor?: (sender: Actor.Actor) => MessageAuthor | undefined;
     /** The lane each message belongs to, in a chat that ran several requests at once (light threads). */
     getLane?: (message: Message.Message) => ThreadLane | undefined;
+    /** The recorded turn of each row, which the verbose view separates turns by; without it a prompt starts each. */
+    getTurn?: GetTurn;
     /** The forks that start at each message; their markers open them. */
     getForks?: (message: Message.Message) => readonly ForkMarker[] | undefined;
     /** Blank lines kept below the tail at rest — breathing room above the host's composer. */
@@ -123,6 +125,8 @@ const ChatThreadRoot = ({
   extensions,
   getObjectLabel,
   getObjectIcon,
+  getBlockInfo,
+  getTurn,
   userHue,
   userDid,
   getAuthor,
@@ -138,8 +142,20 @@ const ChatThreadRoot = ({
   controllerRef,
 }: ChatThreadRootProps) => {
   const renderer = useMemo(
-    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens }),
-    [viewType, getObjectLabel, getObjectIcon, showTokens],
+    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens, getBlockInfo }),
+    [viewType, getObjectLabel, getObjectIcon, showTokens, getBlockInfo],
+  );
+  const verbose = useMemo(
+    () =>
+      viewType === 'verbose'
+        ? {
+            model,
+            renderer,
+            getBlockInfo,
+            getTurn,
+          }
+        : undefined,
+    [viewType, model, getBlockInfo, getTurn, renderer],
   );
   // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
   // the text they are, but still highlighted as tags.
@@ -180,7 +196,8 @@ const ChatThreadRoot = ({
         showAuthors={showAuthors}
         getAuthor={getAuthor}
         getLane={getLane}
-        showTokens={showTokens && viewType !== 'debug'}
+        showTokens={showTokens && viewType !== 'debug' && viewType !== 'verbose'}
+        verbose={verbose}
       >
         <MessageList.Root
           model={model}
@@ -190,7 +207,7 @@ const ChatThreadRoot = ({
           resolveObjectLink={resolveObjectLink}
           extensions={extensions}
           Chrome={MessageChrome}
-          estimateSize={estimateRow}
+          estimateSize={viewType === 'verbose' ? estimateVerboseRow : estimateRow}
           debug={debug}
           stickyBottom
           tailLines={tailLines}

@@ -9,7 +9,7 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as SqlClient from 'effect/sql/SqlClient';
 
-import { AsyncTask, scheduleTask } from '@dxos/async';
+import { AsyncTask, type ReadOnlyEvent, scheduleTask } from '@dxos/async';
 import { Context, Resource } from '@dxos/context';
 import { EchoHostService } from '@dxos/echo-host';
 import { type EdgeConnection, EdgeConnectionService, MessageSchema } from '@dxos/edge-client';
@@ -36,8 +36,8 @@ const DEFAULT_MESSAGE_BLOCKS_LIMIT = 50;
 const DEFAULT_SYNC_CONCURRENCY = 5;
 const DEFAULT_POLLING_INTERVAL = 5_000;
 /**
- * Full-poll interval used once the server has answered the subscribe handshake, and is therefore
- * pushing {@link FeedProtocol.FeedAdvanced} hints. Hints carry the latency, so the poll degrades to
+ * Full-poll interval used once the server has confirmed a subscription for everything synced, and is
+ * therefore pushing {@link FeedProtocol.FeedAdvanced} hints. Hints carry the latency, so the poll degrades to
  * a reconcile that only has to catch hints lost to an un-acked send or a socket closing mid-frame.
  */
 const DEFAULT_RECONCILE_POLLING_INTERVAL = 30_000;
@@ -54,6 +54,11 @@ export type FeedSyncerOptions = {
   edgeClient: EdgeConnection;
   peerId: string;
   getSpaceIds: () => SpaceId[];
+
+  /**
+   * Emits a space once it is first reported by `getSpaceIds`, so that it is subscribed and pulled at once.
+   */
+  spaceAdded: ReadOnlyEvent<SpaceId>;
 
   /**
    * Namespaces to sync.
@@ -73,14 +78,14 @@ export type FeedSyncerOptions = {
   syncConcurrency?: number;
 
   /**
-   * Interval between full polls while the server is not known to push hints.
+   * Interval between full polls while the server is not known to push hints for every synced space.
    * @default 5 seconds
    */
   pollingInterval?: number;
 
   /**
-   * Interval between full polls once the server has answered the subscribe handshake and is pushing
-   * {@link FeedProtocol.FeedAdvanced} hints.
+   * Interval between full polls once the server has confirmed a subscription for every namespace of
+   * every synced space, and so pushes {@link FeedProtocol.FeedAdvanced} hints for all of them.
    * @default 30 seconds
    */
   reconcilePollingInterval?: number;
@@ -114,6 +119,14 @@ export class FeedSyncerService extends EffectContext.Service<FeedSyncerService, 
   '@dxos/client-services/FeedSyncer',
 ) {}
 
+/** The client's interest in one namespace of one space, as announced on the current connection. */
+type Subscription = {
+  /** Shared by every attempt, since the server echoes nothing else that names the space and namespace. */
+  readonly requestId: string;
+  readonly sentAt: number;
+  confirmed: boolean;
+};
+
 export class FeedSyncer extends Resource {
   readonly #syncNamespaces: string[];
   readonly #messageBlocksLimit: number;
@@ -128,6 +141,7 @@ export class FeedSyncer extends Resource {
   readonly #edgeClient: EdgeConnection;
   readonly #syncClient: SyncClient;
   readonly #getSpaceIds: () => SpaceId[];
+  readonly #spaceAdded: ReadOnlyEvent<SpaceId>;
 
   #spacesToPoll = new Set<SpaceId>();
   /**
@@ -145,15 +159,17 @@ export class FeedSyncer extends Resource {
   #pushFailureBackoffMs = DEFAULT_FAILURE_BACKOFF_MS;
   #pullFailureBackoffMs = DEFAULT_FAILURE_BACKOFF_MS;
 
+  /** Subscriptions announced on the current connection, by space and namespace. */
+  readonly #subscriptions = new Map<SpaceId, Map<string, Subscription>>();
   /**
-   * True once the server answered a `SubscribeRequest` on the current connection, which is the only
-   * evidence that it will push hints. An older EDGE ignores the request, so the interval must stay
-   * at {@link #pollingInterval} rather than relaxing on a hint that will never arrive. Cleared on
-   * reconnect, since the next socket may land on a different build.
+   * True once the server answered a `SubscribeRequest` on the current connection. An older EDGE drops
+   * the request silently, so without this evidence an unanswered one is not repeated.
    */
-  #serverPushesHints = false;
+  #serverAnswersSubscribe = false;
   /** Earliest `expiresAt` across live subscriptions; drives the refresh task. */
   #subscriptionExpiresAt: number | null = null;
+  /** Owns the pending refresh timer; replaced so an earlier expiry does not stack a second one. */
+  #subscriptionRefreshTimer: Context | undefined;
 
   constructor(options: FeedSyncerOptions) {
     super();
@@ -167,6 +183,7 @@ export class FeedSyncer extends Resource {
       rpcTimeoutMs: options.syncRpcTimeoutMs,
     });
     this.#getSpaceIds = options.getSpaceIds;
+    this.#spaceAdded = options.spaceAdded;
     this.#syncNamespaces = options.syncNamespaces;
     this.#messageBlocksLimit = options.messageBlocksLimit ?? DEFAULT_MESSAGE_BLOCKS_LIMIT;
     this.#syncConcurrency = options.syncConcurrency ?? DEFAULT_SYNC_CONCURRENCY;
@@ -228,7 +245,7 @@ export class FeedSyncer extends Resource {
       // Tasks must be opened before registering listeners that call `schedule()`:
       //   * `onNewBlocks` can fire from any `feedStore.append` happening on a separate
       //     microtask while `_open()` is still awaiting.
-      //   * The edge client invokes `onReconnected` as a microtask when already connected.
+      //   * The edge client can reconnect, which schedules both tasks.
       //   `AsyncTask.schedule()` throws if the task is not yet open.
       await this.#pollTask.open();
       await this.#pushTask.open();
@@ -236,36 +253,36 @@ export class FeedSyncer extends Resource {
       this.#feedStore.onNewBlocks.on(this._ctx, () => {
         this.#pushTask.schedule();
       });
+      this.#spaceAdded.on(this._ctx, (spaceId) => this.#onSpaceAdded(spaceId));
     }
 
     this._ctx.onDispose(
-      // NOTE: Fires immediately (as a microtask) if the connection is already open, and again
-      // on every subsequent reconnect.
-      this.#edgeClient.onReconnected(async () => {
-        log('feed sync edge reconnected', {
-          peerKey: this.#edgeClient.peerKey,
-          identityDid: this.#edgeClient.identityDid,
-        });
-        // A reconnect may land on a different EDGE build, and any subscription the previous socket
-        // held is gone with it, so the capability has to be re-established rather than assumed.
-        this.#serverPushesHints = false;
-        this.#subscriptionExpiresAt = null;
-        this.#deletedSpaces.clear();
-        if (this.#backgroundSync) {
-          this.#sendSubscriptions();
-          this.#resetSpacesToPoll();
-          this.#pollTask.schedule();
-          this.#pushTask.schedule();
-        }
-      }),
+      // An already open connection is handled below; reporting it here too would subscribe everything twice.
+      this.#edgeClient.onReconnected(
+        async () => {
+          log('feed sync edge reconnected', {
+            peerKey: this.#edgeClient.peerKey,
+            identityDid: this.#edgeClient.identityDid,
+          });
+          // A reconnect may land on a different EDGE build, and any subscription the previous socket
+          // held is gone with it, so the capability has to be re-established rather than assumed.
+          this.#resetSubscriptions();
+          this.#deletedSpaces.clear();
+          if (this.#backgroundSync) {
+            this.#beginFullPoll();
+            this.#pollTask.schedule();
+            this.#pushTask.schedule();
+          }
+        },
+        { emitCurrentState: false },
+      ),
     );
 
     // Only kick the initial round when the socket is already up. While it is not, each send parks on
     // the ready trigger; the `onReconnected` handler above schedules exactly this same work the
     // moment it connects, so a host that gates its dial until after boot loses nothing here.
-    if (this.#backgroundSync && this.#edgeClient.status.state === EdgeStatus_ConnectionState.CONNECTED) {
-      this.#sendSubscriptions();
-      this.#resetSpacesToPoll();
+    if (this.#backgroundSync && this.#isConnected) {
+      this.#beginFullPoll();
       this.#pollTask.schedule();
       // Flush blocks written before the syncer opened: `onNewBlocks` only fires on append,
       // so existing unpositioned blocks would otherwise never be pushed.
@@ -278,40 +295,111 @@ export class FeedSyncer extends Resource {
       await this.#pollTask.close();
       await this.#pushTask.close();
     }
+    this.#resetSubscriptions();
+  }
+
+  get #isConnected(): boolean {
+    return this.#edgeClient.status.state === EdgeStatus_ConnectionState.CONNECTED;
   }
 
   /**
    * Full-poll interval currently in force.
    *
-   * A server that never answers the subscribe handshake will never hint, so the tight interval is
-   * the only thing keeping remote writes visible against it.
+   * The server hints only what it confirmed a subscription for, so the tight interval is the only
+   * thing keeping remote writes visible in a space that is missing a confirmation.
    */
   get #currentPollingInterval(): number {
-    return this.#serverPushesHints ? this.#reconcilePollingInterval : this.#pollingInterval;
+    const pushDriven =
+      this.#serverAnswersSubscribe &&
+      this.#getSubscribableSpaceIds().every((spaceId) =>
+        this.#syncNamespaces.every((feedNamespace) => this.#subscriptions.get(spaceId)?.get(feedNamespace)?.confirmed),
+      );
+    return pushDriven ? this.#reconcilePollingInterval : this.#pollingInterval;
+  }
+
+  #getSubscribableSpaceIds(): SpaceId[] {
+    return this.#getSpaceIds().filter((spaceId) => !this.#deletedSpaces.has(spaceId));
+  }
+
+  /** Forgets everything the previous connection established. */
+  #resetSubscriptions(): void {
+    this.#subscriptions.clear();
+    this.#serverAnswersSubscribe = false;
+    this.#subscriptionExpiresAt = null;
+    void this.#subscriptionRefreshTimer?.dispose();
+    this.#subscriptionRefreshTimer = undefined;
   }
 
   /**
-   * Announce interest in every synced namespace of every known space.
-   *
+   * Announces interest in every synced namespace of every known space that has not been announced on
+   * this connection, and repeats an announcement the server left unanswered.
+   */
+  #sendMissingSubscriptions(): void {
+    const spaceIds = this.#getSubscribableSpaceIds();
+    const tracked = new Set(spaceIds);
+    for (const spaceId of this.#subscriptions.keys()) {
+      if (!tracked.has(spaceId)) {
+        this.#subscriptions.delete(spaceId);
+      }
+    }
+    for (const spaceId of spaceIds) {
+      for (const feedNamespace of this.#syncNamespaces) {
+        const subscription = this.#subscriptions.get(spaceId)?.get(feedNamespace);
+        if (
+          !subscription ||
+          (this.#serverAnswersSubscribe && !subscription.confirmed && !this.#isInFlight(subscription))
+        ) {
+          this.#sendSubscription(spaceId, feedNamespace);
+        }
+      }
+    }
+  }
+
+  /** Half an interval, so that a timer firing slightly early does not postpone a retry by a whole round. */
+  #isInFlight({ confirmed, sentAt }: Subscription): boolean {
+    return !confirmed && Date.now() - sentAt < this.#pollingInterval / 2;
+  }
+
+  /**
    * Namespace-wide (empty `feedIds`): the client cannot enumerate a namespace's feed ids until it
    * has pulled them, so per-feed subscription would miss exactly the feeds it has not seen yet.
    */
-  #sendSubscriptions(): void {
-    for (const spaceId of this.#getSpaceIds()) {
-      for (const feedNamespace of this.#syncNamespaces) {
-        this.#sendServerBoundMessage(
-          {
-            _tag: 'SubscribeRequest',
-            spaceId,
-            feedNamespace,
-            feedIds: [],
-            senderPeerId: this.#edgeClient.peerKey,
-            recipientPeerId: undefined,
-          },
-          FeedProtocol.encodeServiceId(feedNamespace, spaceId),
-        );
+  #sendSubscription(spaceId: SpaceId, feedNamespace: string): void {
+    let namespaces = this.#subscriptions.get(spaceId);
+    if (!namespaces) {
+      namespaces = new Map();
+      this.#subscriptions.set(spaceId, namespaces);
+    }
+    const requestId = namespaces.get(feedNamespace)?.requestId ?? crypto.randomUUID();
+    namespaces.set(feedNamespace, { requestId, sentAt: Date.now(), confirmed: false });
+    this.#sendServerBoundMessage(
+      {
+        _tag: 'SubscribeRequest',
+        requestId,
+        spaceId,
+        feedNamespace,
+        feedIds: [],
+        senderPeerId: this.#edgeClient.peerKey,
+        recipientPeerId: undefined,
+      },
+      FeedProtocol.encodeServiceId(feedNamespace, spaceId),
+    );
+  }
+
+  #onSpaceAdded(spaceId: SpaceId): void {
+    // While the socket is down a send would only park; the reconnect covers every known space.
+    if (!this.#isConnected || this.#deletedSpaces.has(spaceId)) {
+      return;
+    }
+    for (const feedNamespace of this.#syncNamespaces) {
+      // A confirmed subscription here outlived a removal of the space, so it is announced afresh.
+      const subscription = this.#subscriptions.get(spaceId)?.get(feedNamespace);
+      if (!subscription || !this.#isInFlight(subscription)) {
+        this.#sendSubscription(spaceId, feedNamespace);
       }
     }
+    this.#spacesToPoll.add(spaceId);
+    this.#pollTask.schedule();
   }
 
   /**
@@ -348,23 +436,35 @@ export class FeedSyncer extends Resource {
     void EffectEx.runPromise(send);
   }
 
-  /**
-   * The server accepted a subscription, which is this client's only evidence that it is running a
-   * build that pushes hints — an older EDGE drops `SubscribeRequest` without replying.
-   */
+  /** The server accepted a subscription, so it pushes hints for that space and namespace. */
   #onSubscribeResponse(message: Extract<FeedProtocol.ProtocolMessage, { _tag: 'SubscribeResponse' }>): void {
-    const wasPushing = this.#serverPushesHints;
-    this.#serverPushesHints = true;
-    if (this.#subscriptionExpiresAt == null || message.expiresAt < this.#subscriptionExpiresAt) {
+    const subscription = this.#findSubscription(message.requestId);
+    if (!subscription) {
+      log('feed sync subscribe response matches no subscription', { requestId: message.requestId });
+      return;
+    }
+    this.#serverAnswersSubscribe = true;
+    subscription.confirmed = true;
+    log('feed sync subscription confirmed', { requestId: message.requestId, expiresAt: message.expiresAt });
+    // An expiry already past on this clock schedules nothing, so recording it would mask the later ones.
+    if (
+      message.expiresAt > Date.now() &&
+      (this.#subscriptionExpiresAt == null || message.expiresAt < this.#subscriptionExpiresAt)
+    ) {
       this.#subscriptionExpiresAt = message.expiresAt;
       this.#scheduleSubscriptionRefresh();
     }
-    if (!wasPushing) {
-      log('feed sync switched to push-driven reconcile', {
-        reconcilePollingInterval: this.#reconcilePollingInterval,
-        expiresAt: message.expiresAt,
-      });
+  }
+
+  #findSubscription(requestId: string | undefined): Subscription | undefined {
+    for (const namespaces of this.#subscriptions.values()) {
+      for (const subscription of namespaces.values()) {
+        if (subscription.requestId === requestId) {
+          return subscription;
+        }
+      }
     }
+    return undefined;
   }
 
   /**
@@ -408,14 +508,28 @@ export class FeedSyncer extends Resource {
     // spin subscribe/response as fast as the socket allows.
     const margin = Math.min(SUBSCRIPTION_REFRESH_MARGIN_MS, remaining / 2);
     const delay = remaining - margin;
+    void this.#subscriptionRefreshTimer?.dispose();
+    const timerCtx = this._ctx.derive();
+    this.#subscriptionRefreshTimer = timerCtx;
     scheduleTask(
-      this._ctx,
+      timerCtx,
       () => {
         this.#subscriptionExpiresAt = null;
-        this.#sendSubscriptions();
+        if (this.#isConnected) {
+          this.#refreshSubscriptions();
+        }
       },
       delay,
     );
+  }
+
+  /** Each subscription counts as unconfirmed until it is answered again, so a lost refresh is retried. */
+  #refreshSubscriptions(): void {
+    for (const spaceId of this.#getSubscribableSpaceIds()) {
+      for (const feedNamespace of this.#syncNamespaces) {
+        this.#sendSubscription(spaceId, feedNamespace);
+      }
+    }
   }
 
   /**
@@ -425,7 +539,7 @@ export class FeedSyncer extends Resource {
     if (!this.#backgroundSync) {
       return;
     }
-    this.#resetSpacesToPoll();
+    this.#beginFullPoll();
     if (this.#throttledPollScheduled) {
       return;
     }
@@ -530,7 +644,11 @@ export class FeedSyncer extends Resource {
     scheduleTask(this._ctx, () => this.#pollTask.schedule(), delayMs);
   }
 
-  #resetSpacesToPoll(): void {
+  /** Queues every space for the next pull, after subscribing whatever the server has not confirmed. */
+  #beginFullPoll(): void {
+    if (this.#isConnected) {
+      this.#sendMissingSubscriptions();
+    }
     this.#spacesToPoll.clear();
     this.#getSpaceIds().forEach((spaceId) => {
       this.#spacesToPoll.add(spaceId);
@@ -591,6 +709,7 @@ export class FeedSyncer extends Resource {
     }
     this.#deletedSpaces.add(spaceId);
     this.#spacesToPoll.delete(spaceId);
+    this.#subscriptions.delete(spaceId);
     log.warn('feed sync stopped for a space the server reports deleted', {
       spaceId,
       feedNamespace,
@@ -669,7 +788,7 @@ export class FeedSyncer extends Resource {
 
       // If its time to do a full poll, reset the spaces to poll and schedule the next poll immediately.
       if (this.#lastFullPoll == null || Date.now() - this.#lastFullPoll > this.#currentPollingInterval) {
-        this.#resetSpacesToPoll();
+        this.#beginFullPoll();
         scheduleNext();
       } else if (this.#spacesToPoll.size > 0) {
         // If there are some spaces still syncing, poll them immediately.
@@ -683,7 +802,7 @@ export class FeedSyncer extends Resource {
         scheduleTask(
           timerCtx,
           () => {
-            this.#resetSpacesToPoll();
+            this.#beginFullPoll();
             this.#pollTask.schedule();
           },
           Math.max(this.#currentPollingInterval - (Date.now() - (this.#lastFullPoll ?? 0)), 0),
@@ -777,6 +896,7 @@ export const FeedSyncerLayer = (
         feedStore: echoHost.feedStore,
         edgeClient,
         getSpaceIds: () => echoHost.spaceIds,
+        spaceAdded: echoHost.spaceAdded,
         ...options,
       });
 

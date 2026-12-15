@@ -132,6 +132,30 @@ export const processManagerHost = (
     : undefined;
 
 /**
+ * The key EDGE serves `Agent.Service` under to a process a bundle hosts: each session verb one call whose value is the
+ * verb's `AgentResult`, over the process's space alone, as a built-in process that is no session gets it.
+ */
+export const AGENT_HOST_KEY = '@dxos/compute/Agent.Service';
+
+/** EDGE's `Agent.Service` among `services`, each verb one call to EDGE; absent where EDGE serves none. */
+export const agentHost = (services: PluginProtocol.HostServices | undefined): PluginProtocol.AgentService | undefined =>
+  services?.descriptors.some(({ key }) => key === AGENT_HOST_KEY)
+    ? new Proxy<PluginProtocol.AgentService>(
+        // The verbs are the properties the proxy answers; the target holds none of them.
+        Object.create(null),
+        {
+          get: (_target, verb) =>
+            typeof verb !== 'string' || NOT_METHODS.has(verb)
+              ? undefined
+              : async (...args: readonly unknown[]) => {
+                  const result = await services.host.call(AGENT_HOST_KEY, verb, args);
+                  return result.ok ? result.value : { ok: false, error: result.error };
+                },
+        },
+      )
+    : undefined;
+
+/**
  * Adapters every bundle gets, after its own (so a plugin's adapter under the same service wins): EDGE's process control
  * as `Process.ManagerService`, so an operation drives processes through `@dxos/compute` alone.
  */

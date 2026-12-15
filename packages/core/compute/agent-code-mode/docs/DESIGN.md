@@ -3,6 +3,9 @@
 Code mode on EDGE should read and change objects through the database, not through operations, in the agent's `eval`
 and in MCP's `runScript`, and both should write the same DXOS API Composer's agent does.
 
+[`SPEC.mdl`](../SPEC.mdl) states what code mode does now, in every host, and holds the list of the channel's calls. This
+document explains why the EDGE isolate is built as it is.
+
 ## Problem
 
 On EDGE every operation opens a new client, space and Automerge repo in operation-service: `space.addObject` took
@@ -52,7 +55,11 @@ wait for heads. So `WorkerSandbox` takes three host hooks:
 - `workingSet`: the worker's database opens over the host's working set, so it reads writes the index does not hold
   yet; it saves the working set when it flushes and takes it again after each operation.
 - Types: the worker registers a type source that asks the host (`Sandbox.resolveType`), so EDGE's published types
-  resolve. `Database.resolve` of a type DXN asks the type sources first, since its own lookup does not.
+  resolve. `Database.resolve` of a type DXN asks the type sources first, since its own lookup does not. `search` lists
+  them too when the host passes `publishedTypes`.
+
+`search` and `read` run in the isolate, over its database and a registry built from the host's one answer to
+`Registry.list`.
 
 A deployment bundles `@dxos/agent-code-mode/workerd-worker-entry` for workerd with the Automerge wasm it imports; EDGE
 builds it with its own worker bundler. Each evaluation pays for loading that runtime (about 2 MB of JavaScript and

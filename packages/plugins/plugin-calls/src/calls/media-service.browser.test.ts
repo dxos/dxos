@@ -83,6 +83,26 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('turning the camera or mic off unpublishes the live track before releasing it', async ({ expect }) => {
+    const { media, meeting } = await setup();
+    await media.setVideo(true);
+    await media.setAudio(true);
+    await waitForCondition({ condition: () => !!meeting.published.video && !!meeting.published.audio, timeout: 3_000 });
+    const video = meeting.published.video!;
+    const audio = meeting.published.audio!;
+
+    await media.setVideo(false);
+    await media.setAudio(false);
+    // The SDK skips a disable whose track already ended, which left peers on the camera's last frame.
+    await waitForCondition({ condition: () => !meeting.published.video && !meeting.published.audio, timeout: 3_000 });
+    await waitForCondition({
+      condition: () => video.readyState === 'ended' && audio.readyState === 'ended',
+      timeout: 3_000,
+    });
+
+    await media.close();
+  });
+
   test('caches remote tracks by device on media changes and clears them when the peer leaves', async ({ expect }) => {
     const { media, meeting, registry } = await setup();
     const videoTrack = makeVideoTrack();
@@ -285,6 +305,30 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('a cancelled screen-share picker leaves the share off', async ({ expect }) => {
+    // The SDK swallows the picker's rejection, so `enableScreenShare` resolves with no track.
+    const { media, registry } = await setup(new FakeMeeting('meeting-1'));
+
+    await media.setScreenShare(true);
+    expect(registry.get(media.state).screenshare).toBe(false);
+    expect(registry.get(media.tracks).screenshareVideoStream).toBeUndefined();
+
+    await media.close();
+  });
+
+  test("a share stopped from the browser's own control turns the share off", async ({ expect }) => {
+    const meeting = new FakeMeeting('meeting-1');
+    meeting.screenShareLocalTrack = makeVideoTrack();
+    const { media, registry } = await setup(meeting);
+    await media.setScreenShare(true);
+
+    meeting.screenShareLocalTrack.dispatchEvent(new Event('ended'));
+    await waitForCondition({ condition: () => !registry.get(media.state).screenshare, timeout: 3_000 });
+    expect(registry.get(media.tracks).screenshareVideoStream).toBeUndefined();
+
+    await media.close();
+  });
+
   test('a share ends with the session, so a rejoin does not show it as on', async ({ expect }) => {
     const meeting = new FakeMeeting('meeting-1');
     meeting.screenShareLocalTrack = makeVideoTrack();
@@ -306,7 +350,8 @@ describe('MediaService', () => {
     const first = registry.get(media.tracks).audioTrack;
 
     await media.setAudio(true);
-    expect(first?.readyState).toBe('ended');
+    // Released once the new capture replaces it in the meeting, not before: the SDK unpublishes only a live track.
+    await waitForCondition({ condition: () => first?.readyState === 'ended', timeout: 3_000 });
     expect(registry.get(media.tracks).audioTrack?.readyState).toBe('live');
 
     await media.close();
