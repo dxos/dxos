@@ -106,6 +106,7 @@ import {
   grooveTrim,
   instancePlacement,
   isMultiline,
+  lineBorderClass,
   lineClasses,
   lineColor,
   markerFrame,
@@ -1355,7 +1356,10 @@ const NodeFrame = memo(
           )}
           {silhouette ? (
             // The look's classes on a box-less wrapper, so the silhouette's layers inherit its colours.
-            <div className={mx('contents', ...frameLook)} style={literalLook}>
+            <div
+              className={mx('contents', ...frameLook, !silhouetteFilled && lineBorderClass(drawn, look))}
+              style={literalLook}
+            >
               <Silhouette
                 outline={silhouette}
                 filled={silhouetteFilled}
