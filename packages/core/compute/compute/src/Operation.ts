@@ -21,6 +21,7 @@ import * as Struct from 'effect/Struct';
 import type * as Types from 'effect/Types';
 
 import { Annotation, DXN, JsonSchema, type Key, Migration, Obj, Ref, Type } from '@dxos/echo';
+import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { BaseError } from '@dxos/errors';
 import { assertArgument } from '@dxos/invariant';
 import type { URI } from '@dxos/keys';
@@ -1067,6 +1068,21 @@ export const SCRIPT_OBJECT_KEY = DXN.make('org.dxos.operation.script.run');
  * progress per page, so the runtime's default bound for a quick run would end the run before its first page saved.
  */
 export const SCRIPT_OBJECT_TIMEOUT = 10 * 60_000;
+
+/**
+ * The input a positional call stands for, such as a sheet formula's `FX("USD", "EUR")`: each argument bound to the
+ * property of the `input` struct at its position, in declaration order. An `undefined` argument leaves its property
+ * absent. Answers `undefined` when `input` is not a struct, which has no order to bind by.
+ */
+export const positionalInput = (input: Schema$.Top, args: readonly unknown[]): Record<string, unknown> | undefined => {
+  const properties = SchemaAST.getPropertySignatures(input.ast);
+  if (properties.length === 0) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    properties.flatMap(({ name }, index) => (args[index] === undefined ? [] : [[String(name), args[index]]])),
+  );
+};
 
 /** Whether `value` is an ECHO-storable operation, as {@link Operation} decodes it. */
 export const isStored = (value: unknown): value is PersistentOperation | Script.Script =>

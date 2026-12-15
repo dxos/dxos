@@ -246,13 +246,16 @@ const runModule = Effect.fnUntraced(function* (
     );
   }
 
+  // A positional call (a sheet's `=FX("USD", "EUR")`) passes its arguments as an array: only the module knows its
+  // input's fields, so it binds them here. An array never decodes as a struct, so no other call reads differently.
+  const given = (Array.isArray(input) && Operation.positionalInput(exported.input, input)) || input;
   const decode = Schema.decodeUnknownEffect(exported.input);
   // A trigger passes its input as stored, with live refs (a pipeline's `cursor`), which only the type side admits.
   const accept = Schema.decodeUnknownEffect(Schema.toType(exported.input));
   // "Run once" passes no input, which a struct of optional fields reads as `{}`.
-  const decoded = yield* decode(input).pipe(
+  const decoded = yield* decode(given).pipe(
     Effect.catch((error) =>
-      input === undefined ? decode({}) : accept(input).pipe(Effect.catch(() => Effect.fail(error))),
+      given === undefined ? decode({}) : accept(given).pipe(Effect.catch(() => Effect.fail(error))),
     ),
     Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
   );

@@ -161,7 +161,21 @@ op SetTranscription
   output: void
   effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room. Starting invokes op:EnsureExtraction for the room's meeting [F-6.4]; transcription starts whether or not it succeeds.
+```
+
+```mdl
+op EnsureExtraction
+  key: org.dxos.operation.meeting.ensureExtraction
+  desc: Makes the meeting's entity extraction routine [F-6.4] in the meeting's space when it has none and the entityExtraction setting is not false; returns the routine in use.
+  input:
+    meeting: Ref<Meeting>
+  output:
+    routine?: Ref<Routine>      # none when entity extraction is turned off
+    created: boolean            # whether this call made the routine
+  effects: [echo:write]
+  requires: [Database]
+  note: The routine is found by its foreign key (source org.dxos.plugin.meeting.extraction, id the meeting's id); of several, the oldest by id is kept and the triggers of the rest are turned off.
 ```
 
 ```mdl
@@ -277,6 +291,14 @@ feat F-3: Real-Time Transcription
     then: the agent's tile says Listening, and Working from a turn of [F-3.9] until the reply that answers it, through
       org.dxos.plugin.calls#CallsCapabilities.ParticipantStatus; a turn with no reply after two minutes, the bound the
       Meeting Participant Process gives a hand-off, stops counting, and leaving the call resets it to Listening
+
+  req F-3.11:
+    when: the user turns transcription on or off for the call this device is joined to (op:SetTranscription)
+    then: this device shows the agent's tile at once, without waiting for the call's roster: turning on shows a Kai
+      tile that says Joining… until the roster lists the agent, whose live tile then replaces it; turning off marks the
+      agent's tile Leaving… until the roster drops it. A roster that has not caught up within 60 seconds, a start or
+      stop that fails, and a start that finds no meeting or call show the roster as it is at once. Other devices show
+      the agent as their roster lists it
 ```
 
 ```mdl
@@ -322,6 +344,10 @@ feat F-6: Entity Extraction
   req F-6.3:
     when: a mention matches several objects equally, or none
     then: it is left unlinked and kept on the message as a candidate
+
+  req F-6.4:
+    when: transcription is turned on for a meeting that has no entity extraction routine, and the entityExtraction setting is true
+    then: op:SetTranscription makes one in the meeting's space, through op:EnsureExtraction; its feed trigger runs the noun script on EDGE over each new line of the meeting's transcript, and turning transcription on again, on this device or another, makes no second one
 ```
 
 ```mdl
@@ -365,6 +391,20 @@ feat F-8: Contributed Tabs
   req F-8.4:
     when: an attachment is deleted
     then: its tab no longer receives it
+```
+
+```mdl
+feat F-9: Routing a Turn to the Space's Agent
+  uses: [Meeting, MeetingSession]
+
+  req F-9.1:
+    when: the Meeting Participant Process hands off a turn addressed to Kai, on a host that serves `Agent.Service`
+    then: it reads the meeting's space for `Agent` objects and takes the first enabled one (`enabled` not false) in the
+      query's own order; with one, the turn goes to the session that agent keeps for the meeting (made on its first
+      turn, parented to the agent, steered by its instructions, with the Meeting skill and the meeting bound), so `Agent.Service` routes it through the
+      agent's router (on EDGE its `Agent` object, which queues the turn and delivers it to the session's process); with
+      none, it goes to the meeting's own session; either way it carries the same prompt, sender and annotations, and
+      the process's trace says which agent and session it went to
 ```
 
 ## Acceptance
@@ -1454,6 +1494,93 @@ decision D-56: The product demo's stories that QA-6 to QA-15 walk, and the autoc
   rejected:
     - Keeping the demo in plugin-meeting: its seed would import the noun script from a package that depends on plugin-meeting.
     - A copy of the noun script in plugin-meeting: two sources for one routine.
+```
+
+```mdl
+decision D-57: A turn addressed to Kai goes to the first `Agent` in the meeting's space, in the query's own order, through the agent's router (on EDGE and through its local analogue in the app), carrying the same prompt, sender and annotations; a space with no agent keeps the meeting's own session [F-9.1].
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-9.1]
+```
+
+```mdl
+decision D-58: The turn reaches the agent's router through `Agent.Service` as it is: the process makes the session the agent keeps for the meeting, parented to the agent and keyed by the meeting as its own session is, and opens and prompts it; EDGE's `Agent.Service` sends a turn for an agent's session to that agent's `Agent` object (`wake`), and the app's runs it in the session's process. The meeting's watchers follow an agent's session before the meeting's own. Fills in [D-57].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-9.1, MeetingSession]
+  why: An agent's session is what its router already routes, the same queue a Discord thread's message goes through, so no new verb crosses the process boundary and the process stays host-agnostic. One session per meeting under the agent mirrors the one per Discord thread, and keeps the meeting skill and the meeting bound for the reply.
+  rejected:
+    - A new `Agent.Service` verb carrying the turn to `AgentEntrypoint` as a Discord-like event: a protocol change in dxos and edge for what an agent's session already gets.
+    - Delegating with `Agent.delegate` to the agent: it needs a calling session, which the process is not, and runs in the agent's primary session with the caller's agent as sender.
+    - The agent's primary session: every meeting's turns would mix into one conversation, without the meeting skill.
+```
+
+```mdl
+decision D-59: Turning transcription on for a meeting also makes the meeting's entity extraction routine when it has none, so new transcript lines are annotated as [F-6] describes, and the routine runs on EDGE as the mailbox pipeline routines do. Turning it on twice, or on two devices, makes one routine, and an entityExtraction setting of false makes none.
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-6, F-6.4, SetTranscription]
+```
+
+```mdl
+decision D-60: op:SetTranscription asks op:EnsureExtraction for the routine once the room's meeting and call are known, before the participant process starts, and a failure only logs. The routine is the noun routine of [D-53]: its script, `ExtractionRoutine` in this plugin, now holds the source the demo stories seed, and its one trigger is a feed trigger on the transcript's feed (`remote`, batches of up to the largest feed batch, one run at a time) with the routine's position Cursor bound as for any pipeline. It carries the foreign key `org.dxos.plugin.meeting.extraction` with the meeting's id, as the meeting's agent session does, and of several the oldest is kept and the others' triggers are turned off. Fills in [D-59]; amends [D-56].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-6.4, SetTranscription, EnsureExtraction]
+  why: ECHO cannot stop two devices from each making a routine while apart, so both must agree afterwards which one runs; the oldest id is the same answer on every device, as `findSession` picks the meeting's session. A feed trigger is what EDGE dispatches for a feed, and the script moved into plugin-meeting so the plugin and the stories seed one source.
+  rejected:
+    - A reference from the meeting's `attachments`: those are the objects the meeting's tabs make ([D-40]), and a reference is no help when two devices add one each.
+    - A subscription trigger on the transcript's messages, as the demo stories use: EDGE does not run subscription triggers on a feed query.
+    - A routine template in the routine catalog: nothing asks to make this routine by hand, and the meeting would still need a way to find its own.
+    - Removing a routine already made when the setting turns false: the setting decides whether one is made; the user turns off or deletes a routine in the routine's own view.
+```
+
+```mdl
+decision D-61: The agent a turn addressed to Kai goes to is the first enabled one in the query's order: an agent whose `enabled` is false is skipped, and a space whose agents are all disabled keeps the meeting's own session. Amends [D-57].
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-9.1]
+```
+
+```mdl
+decision D-62: Claude Haiku, in its latest version, annotates the transcript: the noun routine sends it the new lines with the list of objects they may name, and it answers with the names and the object each one refers to. Amends [D-15] and [D-53].
+  date: 2026-12-14
+  by: user:dmaretskyi
+  affects: [F-6.1, F-6.3]
+```
+
+```mdl
+decision D-63: The model is Haiku 5.5 with thinking off, one request per ten lines, carrying the five lines before them and at most 300 candidates (the ones nearest to the words said, in a larger space). A quote its line does not hold and a candidate that was not listed are dropped, and positions are computed from the quote. Each line is sent once, so a line with no name is not read again. Where the run has no model, or the request fails or takes over 20 seconds, the tagger and matcher of [D-53] annotate instead. Fills in [D-62].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.3]
+  why: The tagger misses a name in lowercase, in a misspelling it does not know, or at the start of a sentence, and takes "I'm" for one. On ten sample lines Haiku 5.5 answered in about two seconds without thinking and in five to seven with it, with nearly the same links. The model's choice is checked because a wrong offset or an invented object would put a broken link in the transcript.
+  rejected:
+    - Thinking on: three times the delay, for a steadier reading of a few everyday words such as "edge".
+    - Sending every line that has no annotation: each new line would send the meeting's nameless lines again.
+    - Failing the run without a model: the transcript would lose the links it has today.
+```
+
+```mdl
+decision D-64: Turning transcription on or off shows the agent joining or leaving on the call's grid at once, instead of waiting for RealtimeKit to list or drop it, and shows the truth again when the change does not happen in a bounded time or the start fails.
+  date: 2026-12-14
+  by: user:mykola-vrmchk
+  affects: [F-3.11, SetTranscription]
+```
+
+```mdl
+decision D-65: The expectation lives in plugin-calls' CallManager (`expectAgent`), local to the device that toggled, and `toCallUsers` builds the joining tile (device `dxos-agent-joining`) or marks the agent's tile leaving, which the tile labels Joining… or Leaving… over the agent's status. The roster meeting it, a later expectation, leaving the call, or 60 seconds end it; op:SetTranscription cancels it when the start or stop fails, is interrupted or starts nothing. Fills in [D-64].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [F-3.11, SetTranscription]
+  why: The manager already owns the roster the tile is built from and the lobby's optimistic tiles, so the expectation ends where the roster changes. 60 seconds covers the start's own wait of up to 30 seconds for the device's meeting plus the listener's start on EDGE.
+  rejected:
+    - Showing joining on every device from the call's transcription activity: it is written only once the start succeeded, so it would not show the join any earlier, and a shared flag would need its own clean-up when the starter leaves.
+    - Keeping the expectation in plugin-meeting's state and passing it through `ParticipantStatus`: a status cannot add a tile that the roster does not list.
 ```
 
 ## Appendix: Extension Definitions

@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
 import * as EffectStream from 'effect/Stream';
 
 import { raise } from '@dxos/debug';
@@ -11,8 +12,8 @@ import { BaseError, NotImplementedError, RuntimeServiceError } from '@dxos/error
 import { invariant } from '@dxos/invariant';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { type EdgeFunctionEnv, toServiceError } from '@dxos/protocols';
-import { type DataService } from '@dxos/protocols/rpc';
+import { type EdgeFunctionEnv, makeInProcessClient, toServiceError } from '@dxos/protocols';
+import { DataService } from '@dxos/protocols/rpc';
 
 import { copyUint8Array } from './utils.ts';
 
@@ -22,7 +23,7 @@ type Subscription = {
   next: (msg: DataService.BatchedDocumentUpdates) => void;
   /** The documents this subscription has been sent bytes for: the invocation's working set. */
   workingSet: Set<string>;
-  /** Batches sent that the subscriber has not pulled off the stream yet. */
+  /** Batches sent that the subscriber's callback has not returned from yet. */
   undelivered: number;
   /** Resolved once {@link Subscription.undelivered} drops to zero. */
   onDelivered: (() => void)[];
@@ -62,22 +63,57 @@ export class DataServiceImpl implements DataService.Handlers {
       } catch (error) {
         void emit.fail(error as Error);
       }
-    }).pipe(
-      // Counts what the subscriber has taken, which is how {@link DataServiceImpl.refreshWorkingSet} knows its batch
-      // has reached the client.
-      EffectStream.tap(() =>
-        Effect.sync(() => {
-          if (subscription && subscription.undelivered > 0 && --subscription.undelivered === 0) {
-            subscription.onDelivered.splice(0).forEach((resolve) => resolve());
-          }
-        }),
-      ),
-    );
+    });
   }
 
   /**
-   * Re-sends the current bytes of every document each subscription has been sent, and resolves once the subscribers
-   * have taken them.
+   * Bridges these handlers in-process, counting a batch delivered once the subscriber's callback has returned from it
+   * (see {@link DataServiceImpl.refreshWorkingSet}): the RPC layer acknowledges a batch when it is queued, one or more
+   * scheduler turns before that callback runs.
+   */
+  makeClient(): Effect.Effect<DataService.Client, never, Scope.Scope> {
+    return makeInProcessClient(DataService.Rpcs, this).pipe(
+      Effect.map((client): DataService.Client => {
+        const subscribe = (request: DataService.SubscribeRequest) =>
+          EffectStream.transformPull(client['DataService.subscribe'](request), (pull) => {
+            let taken = 0;
+            // The subscriber pulls again only once its callback has run for every batch of the previous pull.
+            return Effect.succeed(
+              Effect.suspend(() => {
+                this.#delivered(request.subscriptionId, taken);
+                taken = 0;
+                return Effect.map(pull, (batches) => {
+                  taken = batches.length;
+                  return batches;
+                });
+              }),
+            );
+          });
+        return {
+          ...client,
+          // The client's signature picks a stream or a queue by a type parameter an implementation cannot narrow on;
+          // this one serves the stream, which is all `RepoProxy` asks for.
+          'DataService.subscribe': subscribe as DataService.Client['DataService.subscribe'],
+        };
+      }),
+    );
+  }
+
+  #delivered(subscriptionId: string, count: number): void {
+    const subscription = this.dataSubscriptions.get(subscriptionId);
+    if (!subscription || count === 0) {
+      return;
+    }
+    subscription.undelivered = Math.max(0, subscription.undelivered - count);
+    if (subscription.undelivered === 0) {
+      subscription.onDelivered.splice(0).forEach((resolve) => resolve());
+    }
+  }
+
+  /**
+   * Re-sends the current bytes of every document each subscription has been sent, and resolves once each subscriber's
+   * callback has taken them. The client integrates a batch's first document in that callback and the rest in slices,
+   * which `DatabaseImpl.absorbWorkingSet` waits out. Subscriptions must be opened through {@link DataServiceImpl.makeClient}.
    *
    * This data plane is pull-only: EDGE pushes nothing, so a document the invocation already holds stays as it was
    * when first sent. That is correct while the invocation is the only writer, but a nested call to another operation
@@ -88,12 +124,16 @@ export class DataServiceImpl implements DataService.Handlers {
    */
   async refreshWorkingSet(): Promise<void> {
     await Promise.all(
-      [...this.dataSubscriptions.values()].map(async (subscription) => {
+      [...this.dataSubscriptions.entries()].map(async ([subscriptionId, subscription]) => {
         const documentIds = [...subscription.workingSet];
         if (documentIds.length === 0) {
           return;
         }
         const loaded = await this._loadDocuments(subscription.spaceId, documentIds);
+        // A subscription closed during the load has already released its waiters; nothing would resolve a new one.
+        if (this.dataSubscriptions.get(subscriptionId) !== subscription) {
+          return;
+        }
         const updates = documentIds.flatMap((documentId) => {
           const mutation = loaded.get(documentId);
           return mutation ? [{ documentId, mutation }] : [];
@@ -106,10 +146,6 @@ export class DataServiceImpl implements DataService.Handlers {
         await delivered;
       }),
     );
-    // Taken off the stream is not yet integrated: the batch still crosses the in-process RPC bridge to the client's
-    // subscription callback, which integrates it synchronously. Those hops are fiber steps, which finish before a
-    // macrotask runs.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 
   ['DataService.updateSubscription'](request: DataService.UpdateSubscriptionRequest): Effect.Effect<void, BaseError> {

@@ -154,6 +154,21 @@ describe('Observability', () => {
         expect(ext2.disable).toHaveBeenCalled();
       }),
     );
+
+    it.effect('disable reaches every extension when one fails', () =>
+      Effect.gen(function* () {
+        const ext1 = createMockExtension({ disable: vi.fn(() => Effect.die(new Error('shutdown failed'))) });
+        const ext2 = createMockExtension();
+        const obs = yield* Function.pipe(
+          Observability.make(),
+          Observability.addExtension(Effect.succeed(ext1)),
+          Observability.addExtension(Effect.succeed(ext2)),
+          Observability.initialize,
+        );
+        yield* obs.disable();
+        expect(ext2.disable).toHaveBeenCalled();
+      }),
+    );
   });
 
   describe('flush', () => {

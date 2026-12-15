@@ -45,4 +45,54 @@ describe('resizeBounds', () => {
     const clamped = resizeBounds(start, 'w', { x: 200, y: 0 }, { minSize, symmetric: true });
     expect(clamped).toEqual({ x: 168, y: 100, width: 64, height: 100 });
   });
+
+  test('proportional resize keeps the aspect ratio, following the axis scaled further', ({ expect }) => {
+    // The corner moved further across than down: both sides grow by the width's scale, the top-left stays put.
+    expect(resizeBounds(start, 'se', { x: 100, y: 10 }, { minSize, proportional: true })).toEqual({
+      x: 100,
+      y: 100,
+      width: 300,
+      height: 150,
+    });
+    // A corner follows the larger change of scale, not the longer move: 80 across is 1.4×, 60 down is 1.6×.
+    expect(resizeBounds(start, 'se', { x: 80, y: 60 }, { minSize, proportional: true })).toEqual({
+      x: 100,
+      y: 100,
+      width: 320,
+      height: 160,
+    });
+    // An edge scales the other axis about its centre.
+    expect(resizeBounds(start, 's', { x: 0, y: 100 }, { minSize, proportional: true })).toEqual({
+      x: 0,
+      y: 100,
+      width: 400,
+      height: 200,
+    });
+    // Dragged from the west corner, the east edge stays put.
+    expect(resizeBounds(start, 'nw', { x: 100, y: 0 }, { minSize, proportional: true })).toEqual({
+      x: 200,
+      y: 150,
+      width: 100,
+      height: 50,
+    });
+  });
+
+  test('proportional resize stops where either side meets its limit', ({ expect }) => {
+    // Height 100 cannot go under 32, so the width stops at 64 rather than at its own minimum.
+    expect(resizeBounds(start, 'e', { x: -190, y: 0 }, { minSize, proportional: true })).toEqual({
+      x: 100,
+      y: 134,
+      width: 64,
+      height: 32,
+    });
+  });
+
+  test('proportional and symmetric together scale about the centre', ({ expect }) => {
+    expect(resizeBounds(start, 'se', { x: 50, y: 0 }, { minSize, proportional: true, symmetric: true })).toEqual({
+      x: 50,
+      y: 75,
+      width: 300,
+      height: 150,
+    });
+  });
 });

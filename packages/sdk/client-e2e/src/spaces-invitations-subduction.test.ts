@@ -64,8 +64,7 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
   });
 
   describe('delegated', () => {
-    // TODO(dmaretskyi): Flaky in CI: times out creating the three clients (dxos/dxos#14735). Fix and re-enable.
-    test.skip('single-use', async ({ expect }) => {
+    test('single-use', async ({ expect }) => {
       const clients = await createInitializedClients(3);
       const [alice, bob, fred] = clients;
 
@@ -73,6 +72,8 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
       const space = await alice.spaces.create();
       const [{ invitation: hostInvitation }] = await Promise.all(performInvitation({ host: space, guest: bob.spaces }));
       expect(hostInvitation?.state).to.eq(Invitation_State.SUCCESS);
+      // Alice is the only other holder of the space's documents, so Bob must have them before she leaves.
+      await waitForSpace(bob, space.key, { ready: true });
 
       // Alice creates a delegated invitation.
       const bobInvitations = createInvitationTracker(bob);
@@ -103,6 +104,8 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
       const space = await alice.spaces.create();
       const [{ invitation: hostInvitation }] = await Promise.all(performInvitation({ host: space, guest: bob.spaces }));
       expect(hostInvitation?.state).to.eq(Invitation_State.SUCCESS);
+      // Alice is the only other holder of the space's documents, so Bob must have them before she leaves.
+      await waitForSpace(bob, space.key, { ready: true });
 
       // Alice creates a delegated invitation.
       const bobInvitations = createInvitationTracker(bob);

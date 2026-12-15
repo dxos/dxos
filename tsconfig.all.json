@@ -487,6 +487,9 @@
       "path": "packages/plugins/plugin-commerce/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-compute-samples/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-conductor/tsconfig.json"
     },
     {

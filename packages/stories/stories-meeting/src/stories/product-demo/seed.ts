@@ -14,18 +14,15 @@ import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { Cursor } from '@dxos/link';
 import * as FieldstoneSpace from '@dxos/plugin-debug/FieldstoneSpace';
 import * as SystemTags from '@dxos/plugin-inbox/SystemTags';
+import * as ExtractionRoutine from '@dxos/plugin-meeting/ExtractionRoutine';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import { Text } from '@dxos/schema';
 import { Message, TaskSet, Transcript } from '@dxos/types';
 
-import ANNOTATE_NOUNS_SOURCE from '../entity-extraction/annotate-nouns.script.ts?raw';
 import { MAILBOX_SENDER, MEETING_NAME, MONTHS, PROJECT_NAME, SALES, usd } from './script.ts';
 
-/** The script as a user would write it: the module's source without its license header. */
-const ANNOTATE_NOUNS = ANNOTATE_NOUNS_SOURCE.replace(/^(\/\/.*\n|\/\*.*\*\/\n)+\n/, '');
-
-export const ROUTINE_NAME = 'Annotate nouns';
+export const ROUTINE_NAME = ExtractionRoutine.ROUTINE_NAME;
 
 export const TEMPLATE_ID = 'com.example.template.meetingDemo';
 
@@ -41,7 +38,10 @@ export const addAnnotateNouns = Effect.fnUntraced(function* (feed: Feed.Feed) {
       name: ROUTINE_NAME,
       description: 'Annotates the proper nouns of each new transcript line, linking those the space knows.',
       pipeline: true,
-      spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
+      spec: {
+        kind: 'runnable',
+        runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ExtractionRoutine.ANNOTATE_NOUNS })),
+      },
       trigger: Trigger.make({
         enabled: true,
         spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),

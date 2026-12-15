@@ -22,6 +22,7 @@ import {
   formatSystemPrompt,
   getOperationFromTool,
 } from '@dxos/assistant';
+import * as Documentation from '@dxos/assistant-toolkit/Documentation';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
@@ -232,7 +233,10 @@ const runCodeModeTurn = ({
                 runtime,
                 operations,
                 lookupOperation,
-                skills: skills.flatMap((skill) => Obj.getMeta(skill).key ?? []),
+                skills: skills.map(Documentation.keyOf),
+                enabledSkills: Effect.promise(() => session.context.sync()).pipe(
+                  Effect.map(() => session.context.getSkills().map(Documentation.keyOf)),
+                ),
                 maxOutput: options.maxOutput,
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,

@@ -59,6 +59,11 @@
       "import": "./dist/lib/translations.mjs"
     },
     "./package.json": "./package.json",
+    "./ExtractionRoutine": {
+      "source": "./src/extraction/ExtractionRoutine.ts",
+      "types": "./dist/types/src/extraction/ExtractionRoutine.d.ts",
+      "import": "./dist/lib/ExtractionRoutine.mjs"
+    },
     "./Meeting": {
       "source": "./src/types/Meeting.ts",
       "types": "./dist/types/src/types/Meeting.d.ts",
@@ -120,6 +125,9 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "ExtractionRoutine": [
+        "dist/types/src/extraction/ExtractionRoutine.d.ts"
+      ],
       "Meeting": [
         "dist/types/src/types/Meeting.d.ts"
       ],
@@ -156,20 +164,28 @@
     "PLUGIN.mdl"
   ],
   "dependencies": {
+    "@dxos/ai": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
+    "@dxos/context": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-memory": "workspace:*",
     "@dxos/echo-react": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/nlp": "workspace:*",
+    "@dxos/pipeline": "workspace:*",
+    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
     "@dxos/protocols": "workspace:*",
@@ -188,12 +204,12 @@
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
-    "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui-trace": "workspace:*",

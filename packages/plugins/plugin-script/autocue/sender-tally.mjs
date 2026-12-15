@@ -246,15 +246,33 @@ const openTreeItem = async (demo, page, ancestors, label) => {
       .first()
       .isVisible()
       .catch(() => false);
-  const path = [...ancestors, label];
-  for (let index = 0; index < ancestors.length; index++) {
-    // A click toggles a row, so click an ancestor only while what it holds is hidden.
-    if (!(await visible(path[index + 1])) && (await visible(ancestors[index]))) {
-      await demo.click({ selector: `${TREE_ITEM(ancestors[index])} >> nth=0`, label: ancestors[index] });
+  // A click toggles a row, so click an ancestor only while it is collapsed.
+  const collapsed = (name) =>
+    page.evaluate(
+      (name) =>
+        [...document.querySelectorAll('[data-testid="deck.sidebar"] *')]
+          .find((element) => element.childElementCount === 0 && element.textContent === name)
+          ?.closest('[aria-expanded]')
+          ?.getAttribute('aria-expanded') === 'false',
+      name,
+    );
+  for (const ancestor of ancestors) {
+    if ((await visible(ancestor)) && (await collapsed(ancestor))) {
+      await demo.click({ selector: `${TREE_ITEM(ancestor)} >> nth=0`, label: ancestor });
       await page.waitForTimeout(400);
     }
   }
-  await demo.click({ selector: `${TREE_ITEM(label)} >> nth=0`, label });
+  // The agent may give the routine the sheet's name, so the row picked is the first one after the nearest ancestor.
+  const index = await page.locator(TREE_ITEM(label)).evaluateAll((rows, ancestor) => {
+    const after = [...document.querySelectorAll('[data-testid="deck.sidebar"] *')].find(
+      (element) => element.childElementCount === 0 && element.textContent === ancestor,
+    );
+    const found = after
+      ? rows.findIndex((row) => after.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : 0;
+    return Math.max(found, 0);
+  }, ancestors.at(-1));
+  await demo.click({ selector: `${TREE_ITEM(label)} >> nth=${index}`, label });
 };
 
 /** Opens the assistant beside the open plank, unless it already shows. */

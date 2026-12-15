@@ -427,6 +427,20 @@ export const frameClasses = (
   ];
 };
 
+/**
+ * The border class an open line strokes in: its hue's own border colour, as a link of that hue draws. A line has no fill
+ * to carry its colour, and a look whose border is one tone for every hue (glass) would leave it grey. None for no colour,
+ * a CSS literal (`frameStyle` states it) or a hidden border.
+ */
+export const lineBorderClass = (node: Node, look: SceneLook = DEFAULT_LOOK): string | undefined => {
+  const style = resolveStyle(node.overrides);
+  const { hue, css } = drawnColor(style.color, look);
+  if (hidesBorder(node, style) || css !== undefined || hue === undefined) {
+    return undefined;
+  }
+  return HUES[isStyleHue(hue) ? hue : (NEAREST_HUE[hue] ?? hue)]?.border;
+};
+
 /** How much of a literal colour a fill mixes in at each tone, as a percentage; tone 0 has no fill. */
 const LITERAL_FILL: Record<Exclude<NodeTone, 0>, number> = { 1: 100, 2: 40, 3: 20 };
 

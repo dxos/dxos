@@ -1138,16 +1138,17 @@ const handlers = {
   /**
    * Plays what follows at `factor` times speed in the cut (`factor: 1` returns to normal), for stretches
    * that are motion without content, like an agent working. A badge marks them, so the jump is not a lie.
+   * `factor: 0` leaves what follows out of the cut altogether, for a retry that is not part of the story.
    */
   speed: async (command) => {
     // A factor that is not a number would record as null and silently play at 1x under a broken badge.
     const requested = Math.round(Number(command.factor ?? 1));
-    const factor = Number.isFinite(requested) ? Math.max(1, requested) : 1;
+    const factor = Number.isFinite(requested) ? Math.max(0, requested) : 1;
     speedChanges.push({ ms: Date.now() - started, factor });
     await page.evaluate(
       ({ id, factor }) => {
         document.getElementById(id)?.remove();
-        if (factor === 1) {
+        if (factor <= 1) {
           return;
         }
         const badge = document.createElement('div');

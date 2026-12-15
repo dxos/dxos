@@ -87,10 +87,10 @@ export const CreateSpaceDialog = () => {
       return Effect.gen(function* () {
         // The dialog closes at once: a template can take seconds to seed, and the space opens when it is ready.
         yield* invoke(LayoutOperation.UpdateDialog, { state: false });
-        const { space } = yield* invoke(SpaceOperation.Create, data);
+        const { id } = yield* invoke(SpaceOperation.Create, data);
         yield* invoke(LayoutOperation.Open, {
-          subject: [GraphPath.getSpaceHomePath(space.id)],
-          workspace: GraphPath.getSpacePath(space.id),
+          subject: [GraphPath.getSpaceHomePath(id)],
+          workspace: GraphPath.getSpacePath(id),
           navigation: 'immediate',
         });
       }).pipe(

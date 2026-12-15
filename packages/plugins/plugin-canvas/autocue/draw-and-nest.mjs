@@ -12,10 +12,9 @@
  *   moon run composer-app:bundle
  *   pnpm exec vite preview --configLoader native --port 4173 --strictPort
  *
- * Record on a fresh profile; produce the cut with the Composer intro and a narrated voice-over:
+ * Record on a fresh profile and run it with `"countdown": false`; trim with no ident, as the website shows it:
  *
- *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out canvas.webm \
- *     --ident composer --voiceover steps --mp4 --screenshot
+ *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out canvas.webm --mp4
  */
 
 /** A beat for the viewer after a visible change. */
@@ -66,17 +65,27 @@ const sceneAt = async (page) => {
   return ({ x, y }) => ({ x: box.x + box.width * x, y: box.y + box.height * y });
 };
 
+/** The palette's buttons, by the shortcut each tool answers to. */
+const TOOL = {
+  R: 'canvas.tool.node:rect',
+  E: 'canvas.tool.node:ellipse',
+  F: 'canvas.tool.node:view',
+  O: 'canvas.tool.link:ortho',
+  V: 'canvas.tool.select',
+};
+const toolButton = (key) => `[data-testid="${TOOL[key]}"] >> nth=-1`;
+
 /** Draws a shape with a palette tool, then labels it with a double-click. */
 const drawShape = async ({ demo, page }, centre, { tool, label, width = SIZE.width, height = SIZE.height }) => {
   // Tools from the palette rather than their shortcuts: the viewer sees the pick, and a click needs no focus.
-  await demo.click({ selector: `[data-testid="palette-${tool}"] >> nth=-1`, label: tool });
+  await demo.click({ selector: toolButton(tool), label: tool });
   await drag(
     page,
     { x: centre.x - width / 2, y: centre.y - height / 2 },
     { x: centre.x + width / 2, y: centre.y + height / 2 },
   );
   // Drawing leaves the tool on; with the select tool a double-click edits the label.
-  await demo.click({ selector: '[data-testid="palette-V"] >> nth=-1', hud: false });
+  await demo.click({ selector: toolButton('V'), hud: false });
   await page.mouse.dblclick(centre.x, centre.y);
   await page.getByTestId('part-editor').waitFor({ state: 'visible', timeout: 5_000 });
   await typeSlowly(page, label);
@@ -87,14 +96,14 @@ const drawShape = async ({ demo, page }, centre, { tool, label, width = SIZE.wid
 
 /** Draws a frame, which holds a scene of its own, and names it in the Properties panel. */
 const drawFrame = async ({ demo, page }, centre, { label, width, height }) => {
-  await demo.click({ selector: '[data-testid="palette-F"] >> nth=-1', label: 'View' });
+  await demo.click({ selector: toolButton('F'), label: 'View' });
   await drag(
     page,
     { x: centre.x - width / 2, y: centre.y - height / 2 },
     { x: centre.x + width / 2, y: centre.y + height / 2 },
   );
   // A double-click on a frame opens its scene, so the name goes in through the panel instead.
-  await demo.click({ selector: '[data-testid="palette-V"] >> nth=-1', hud: false });
+  await demo.click({ selector: toolButton('V'), hud: false });
   await page.mouse.click(centre.x, centre.y + height / 4);
   const input = '[data-testid="properties"] input[data-testid="label"]';
   await page.locator(input).waitFor({ state: 'visible', timeout: 5_000 });
@@ -232,11 +241,11 @@ export const steps = [
     run: async ({ demo, page }) => {
       const points = await centres(page);
       for (const [from, to] of LINKS) {
-        await demo.click({ selector: '[data-testid="palette-O"] >> nth=-1', label: 'Smart line' });
+        await demo.click({ selector: toolButton('O'), label: 'Smart line' });
         await drag(page, centreOf(points, from), centreOf(points, to));
         await page.waitForTimeout(BEAT / 3);
       }
-      await demo.click({ selector: '[data-testid="palette-V"] >> nth=-1', label: 'Select' });
+      await demo.click({ selector: toolButton('V'), label: 'Select' });
       // Move a shape so the lines visibly follow.
       const moved = centreOf(await centres(page), 'Agent');
       await drag(page, moved, { x: moved.x + 60, y: moved.y + 40 });
@@ -267,9 +276,9 @@ export const steps = [
         }
       }
       const points = await centres(page);
-      await demo.click({ selector: '[data-testid="palette-O"] >> nth=-1', label: 'Smart line' });
+      await demo.click({ selector: toolButton('O'), label: 'Smart line' });
       await drag(page, centreOf(points, INNER[0].label), centreOf(points, INNER[1].label));
-      await demo.click({ selector: '[data-testid="palette-V"] >> nth=-1', hud: false });
+      await demo.click({ selector: toolButton('V'), hud: false });
       await page.keyboard.press('Escape');
       await page.waitForTimeout(BEAT);
     },

@@ -11,7 +11,14 @@ import type { RawInterpreterValue, SimpleCellAddress } from '@dxos/vendor-hyperf
 import type { InterpreterState } from '@dxos/vendor-hyperformula';
 import type { InterpreterValue } from '@dxos/vendor-hyperformula';
 import type { ProcedureAst } from '@dxos/vendor-hyperformula';
-import { CellError, EmptyValue, ErrorType, FunctionPlugin, type HyperFormula } from '@dxos/vendor-hyperformula';
+import {
+  CellError,
+  DetailedCellError,
+  EmptyValue,
+  ErrorType,
+  FunctionPlugin,
+  type HyperFormula,
+} from '@dxos/vendor-hyperformula';
 
 import type { SpaceComputeRuntime } from '../compute-graph-registry.ts';
 
@@ -37,6 +44,17 @@ export type FunctionContextOptions = {
   debounceDelay: number;
   onUpdate?: (update: FunctionUpdateEvent) => void;
 };
+
+/**
+ * The message of the error a call answers with until its first result arrives.
+ * An error rather than an empty value, so that the engine carries it through every formula built on the call
+ * instead of computing with zero.
+ */
+export const PENDING_MESSAGE = 'Pending';
+
+/** Whether a value, from the engine or from a cell, waits on a call's first result. */
+export const isPending = (value: unknown): boolean =>
+  (value instanceof CellError || value instanceof DetailedCellError) && value.message === PENDING_MESSAGE;
 
 export const defaultFunctionContextOptions: Pick<FunctionContextOptions, 'defaultTtl' | 'debounceDelay'> = {
   defaultTtl: 5_000,
@@ -116,7 +134,7 @@ export class FunctionContext {
 
   /**
    * Exec the function if TTL has expired.
-   * Return the cached value.
+   * Return the cached value, or a pending error until the first result for these arguments arrives.
    */
   invokeFunction(
     name: string,
@@ -129,7 +147,8 @@ export class FunctionContext {
 
     const { formulaAddress: cell } = state;
     const invocationKey = FunctionContext.createInvocationKey(name, ...args);
-    const { value = undefined, ts = 0 } = this._cache.get(invocationKey) ?? {};
+    const cached = this._cache.get(invocationKey);
+    const ts = cached?.ts ?? 0;
 
     const now = Date.now();
     const delta = now - ts;
@@ -147,14 +166,16 @@ export class FunctionContext {
           // TODO(burdon): Show error to user.
           log.warn('failed', { cell, err });
           this._cache.set(invocationKey, { value: new CellError(ErrorType.ERROR, 'Function failed.'), ts: Date.now() });
+          // Recalculates so the error replaces the pending value.
+          this._onUpdate({ name, cell });
         } finally {
           this._pending.delete(invocationKey);
         }
       });
     }
 
-    log.info('invoke', { cell, name, args, cache: value });
-    return value;
+    log.info('invoke', { cell, name, args, cache: cached?.value });
+    return cached ? cached.value : new CellError(ErrorType.NA, PENDING_MESSAGE);
   }
 }
 

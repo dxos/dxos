@@ -7,7 +7,7 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as fc from 'fast-check';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import * as AtomEx from '@dxos/effect/AtomEx';
 import { LogLevel, type LogProcessor, log } from '@dxos/log';
@@ -16,7 +16,8 @@ import * as GraphBuilder from './GraphBuilder.ts';
 import * as GraphNode from './GraphNode.ts';
 import * as Retention from './Retention.ts';
 
-const setup = (props: GraphBuilder.ModelProps<string> = {}) => {
+/** A builder the caller must tear down; {@link setup} tears it down with the test. */
+const build = (props: GraphBuilder.ModelProps<string> = {}) => {
   // The caller's registry when one is supplied — reads must go through the registry the builder
   // writes to, or they never see its version bumps.
   const registry = props.registry ?? Registry.make();
@@ -32,6 +33,21 @@ const setup = (props: GraphBuilder.ModelProps<string> = {}) => {
     );
   const children = (id: string, relation?: string) => registry.get(builder.children(id, relation)).map(({ id }) => id);
   return { registry, builder, model: builder.graph, children };
+};
+
+const setup = (props: GraphBuilder.ModelProps<string> = {}) => {
+  const harness = build(props);
+  // A builder left running keeps writing to its registry, whose idle timers a later test's fake clock
+  // would then sweep, logging into that test.
+  onTestFinished(() => {
+    // Cleared first, as the app graph does, so a collection already scheduled finds nothing to read.
+    GraphBuilder.setRetention(harness.builder, []);
+    GraphBuilder.destroy(harness.builder);
+    if (!props.registry) {
+      harness.registry.dispose();
+    }
+  });
+  return harness;
 };
 
 const nextTask = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -496,7 +512,7 @@ describe('GraphBuilder', () => {
   test('the heartbeat stops once the registry is disposed', async () => {
     vi.useFakeTimers();
     try {
-      const { builder, registry, children } = setup();
+      const { builder, registry, children } = build();
       GraphBuilder.addExtension(builder, { id: 'children', connector: connector([{ id: 'a' }]) });
       children(GraphNode.RootId);
       const flushed = GraphBuilder.flush(builder);
@@ -1306,7 +1322,7 @@ describe('model-based', () => {
     };
     const removeProcessor = log.addProcessor(collect);
     const registry = ttl ? AtomEx.makeRegistry({ idleTTL: Duration.seconds(5) }) : Registry.make();
-    const { builder, model } = setup({ registry });
+    const { builder, model } = build({ registry });
     try {
       if (budget !== undefined) {
         builder._frameBudget = () => {

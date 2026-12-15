@@ -151,7 +151,6 @@
     "lodash.isequalwith": "catalog:"
   },
   "devDependencies": {
-    "@automerge/automerge": "catalog:",
     "@types/lodash.isequalwith": "catalog:",
     "typedoc": "catalog:"
   },

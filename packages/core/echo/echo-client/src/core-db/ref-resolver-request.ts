@@ -4,9 +4,16 @@
 
 import { Event } from '@dxos/async';
 import { type AnyProperties, type RefResolverRequest, type RefSource } from '@dxos/echo/internal';
-import { type URI } from '@dxos/keys';
+import { DXN, type URI } from '@dxos/keys';
 
 import { type LoadOp, type LoadOpTable } from './load-op.ts';
+
+type Member = { op: LoadOp; unsub: () => void };
+
+/** Marks a registry dependency that was found or given up on. */
+const SETTLED = Symbol('settled');
+
+const isSettled = (op: LoadOp): boolean => op.state === 'ready' || op.state === 'unavailable';
 
 /**
  * A closure-aware {@link RefResolverRequest}: an un-coalesced per-call handle over a root
@@ -16,6 +23,9 @@ import { type LoadOp, type LoadOpTable } from './load-op.ts';
  * requested ceiling; `ready` when the root and the whole closure are body-ready; otherwise
  * `requesting` / `pending`. The walker waits on member BODIES (not their closure-readiness), so
  * mutually-citing entities (`A.source→B, B.parent→A`) cannot deadlock.
+ *
+ * A registry dependency (`dxn:`, an entity's type) is waited for but not required: it settles the closure
+ * whether or not a registry supplied it, since an entity of an unknown type is still readable.
  */
 export class RequestImpl implements RefResolverRequest {
   readonly stateChanged = new Event<void>();
@@ -24,8 +34,8 @@ export class RequestImpl implements RefResolverRequest {
   #emitScheduled = false;
   #aborted = false;
 
-  /** Discovered closure members (excludes the root). */
-  readonly #members = new Map<URI.URI, { op: LoadOp; unsub: () => void }>();
+  /** Discovered closure members (excludes the root); a settled registry dependency holds no op. */
+  readonly #members = new Map<URI.URI, Member | typeof SETTLED>();
   readonly #rootUnsub: () => void;
 
   constructor(
@@ -68,9 +78,8 @@ export class RequestImpl implements RefResolverRequest {
     }
     this.#aborted = true;
     this.#rootUnsub();
-    for (const { op, unsub } of this.#members.values()) {
-      unsub();
-      this._table.release(op);
+    for (const member of this.#members.values()) {
+      this.#releaseMember(member);
     }
     this.#members.clear();
     this._table.release(this._root);
@@ -101,20 +110,27 @@ export class RequestImpl implements RefResolverRequest {
         seen.add(depUri);
         let member = this.#members.get(depUri);
         if (member == null) {
-          const depOp = this._table.acquire(depUri, this._source);
+          const depOp = this._table.acquire(depUri, this.#dependencySource(depUri));
           const unsub = depOp.changed.on(() => this.#recompute());
           member = { op: depOp, unsub };
           this.#members.set(depUri, member);
         }
-        queue.push(member.op);
+        if (member !== SETTLED && DXN.isDXN(depUri) && isSettled(member.op)) {
+          // Released, so a later load of another entity of the type asks the registry again.
+          this.#releaseMember(member);
+          member = SETTLED;
+          this.#members.set(depUri, member);
+        }
+        if (member !== SETTLED) {
+          queue.push(member.op);
+        }
       }
     }
 
     // Release members that are no longer reachable (dep edges removed).
     for (const [uri, member] of this.#members) {
       if (!seen.has(uri)) {
-        member.unsub();
-        this._table.release(member.op);
+        this.#releaseMember(member);
         this.#members.delete(uri);
       }
     }
@@ -123,7 +139,11 @@ export class RequestImpl implements RefResolverRequest {
     let anyUnavailable = false;
     let allReady = true;
     for (const uri of seen) {
-      const op = uri === this._root.uri ? this._root : this.#members.get(uri)?.op;
+      const member = this.#members.get(uri);
+      if (member === SETTLED) {
+        continue;
+      }
+      const op = uri === this._root.uri ? this._root : member?.op;
       if (op == null) {
         continue;
       }
@@ -146,6 +166,18 @@ export class RequestImpl implements RefResolverRequest {
     if (nextState !== this.#state) {
       this.#state = nextState;
       this.#scheduleEmit();
+    }
+  }
+
+  /** A type is loaded from a remote registry even where the entity itself is read from disk. */
+  #dependencySource(uri: URI.URI): RefSource {
+    return DXN.isDXN(uri) && this._source !== 'working-set' ? 'network' : this._source;
+  }
+
+  #releaseMember(member: Member | typeof SETTLED): void {
+    if (member !== SETTLED) {
+      member.unsub();
+      this._table.release(member.op);
     }
   }
 
