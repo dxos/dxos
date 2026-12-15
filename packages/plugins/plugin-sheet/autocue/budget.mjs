@@ -41,6 +41,9 @@ const LIMIT_ROW = TOTALS_ROW + 2;
 const REMAINING = ['Remaining', '=B8-D6'];
 const REMAINING_ROW = LIMIT_ROW + 1;
 
+/** The range the chart step selects: the header and the two quarters of costs. */
+const CHART_RANGE = `A1:C${BUDGET.length}`;
+
 /**
  * What the edited cell becomes, and what follows from it down the chain: the row's half year, the totals, and what
  * remains, which goes over budget.
@@ -166,6 +169,9 @@ export const steps = [
   {
     name: 'Set a budget and work out what remains',
     narration: 'A formula can read other formulas: what remains is the budget less the half-year total.',
+    done: async ({ page }) =>
+      (await page.locator(CELL(0, REMAINING_ROW), { hasText: REMAINING[0] }).count()) > 0 &&
+      (await page.locator(CELL(1, LIMIT_ROW), { hasText: LIMIT[1] }).count()) > 0,
     run: async ({ demo, page }) => {
       await enterRow(demo, page, LIMIT_ROW, LIMIT);
       await enterRow(demo, page, REMAINING_ROW, REMAINING);
@@ -176,6 +182,26 @@ export const steps = [
   {
     name: 'Chart the costs',
     narration: 'Select the costs and add a chart of them from the Charts companion.',
+    // Add chart always appends, so a replay checks ECHO for this chart (the costs, Item to Support Q2) first.
+    done: async ({ page }) =>
+      page
+        .evaluate(async (range) => {
+          for (const space of dxos.spaces()) {
+            const sheets = await space.db
+              .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.sheet')))
+              .run()
+              .catch(() => []);
+            for (const sheet of sheets) {
+              for (const ref of sheet.charts ?? []) {
+                if ((await ref.load().catch(() => undefined))?.range === range) {
+                  return true;
+                }
+              }
+            }
+          }
+          return false;
+        }, CHART_RANGE)
+        .catch(() => false),
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${CELL(0, 0)} >> nth=0`, label: 'Item' });
       // Shift extends the selection from Item to the last Q2 cost; the chart compares the quarters.

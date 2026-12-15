@@ -42,6 +42,35 @@ const SLIDES = [
   { layout: 'Quote', text: '> The best lot we have cupped this year.' },
 ];
 
+/**
+ * Whether a presentation in any space has a slide whose text holds every one of `parts`, read from ECHO so a replay
+ * skips a slide it already added.
+ */
+const hasSlide = (page, parts) =>
+  page
+    .evaluate(async (parts) => {
+      for (const space of dxos.spaces()) {
+        const decks = await space.db
+          .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.presentation')))
+          .run()
+          .catch(() => []);
+        for (const deck of decks) {
+          for (const ref of deck.slides ?? []) {
+            const slide = await ref.load().catch(() => undefined);
+            const text = String((await slide?.content?.load().catch(() => undefined))?.content ?? '');
+            if (parts.every((part) => text.includes(part))) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    }, parts)
+    .catch(() => false);
+
+/** The last line typed into a slide, which is in it only once the whole slide was written. */
+const lastLine = ({ text, columns = [] }) => (columns.at(-1) ?? text).trim().split('\n').at(-1);
+
 /** Picks the layout new slides take, adds a slide, and writes it in place of its placeholder. */
 const addSlide = async (demo, page, { layout, text, columns = [] }) => {
   await demo.click({ selector: `${PLANK} [data-testid="presenter.add-slide.layout"] >> nth=0`, label: 'Layout' });
@@ -89,21 +118,25 @@ export const steps = [
   {
     name: 'Open with a cover',
     narration: 'Pick a layout for the next slide, add it, and write it.',
+    done: async ({ page }) => hasSlide(page, [lastLine(SLIDES[0])]),
     run: async ({ demo, page }) => addSlide(demo, page, SLIDES[0]),
   },
   {
     name: 'Make a point with a fact',
     narration: 'A fact slide puts one number front and centre.',
+    done: async ({ page }) => hasSlide(page, [lastLine(SLIDES[1])]),
     run: async ({ demo, page }) => addSlide(demo, page, SLIDES[1]),
   },
   {
     name: 'Compare in two columns',
     narration: 'A column break moves the text that follows into the next column.',
+    done: async ({ page }) => hasSlide(page, [lastLine(SLIDES[2])]),
     run: async ({ demo, page }) => addSlide(demo, page, SLIDES[2]),
   },
   {
     name: 'Close on a quote',
     narration: 'A quote to finish.',
+    done: async ({ page }) => hasSlide(page, [lastLine(SLIDES[3])]),
     run: async ({ demo, page }) => addSlide(demo, page, SLIDES[3]),
   },
   {

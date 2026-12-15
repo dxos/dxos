@@ -72,7 +72,13 @@ export const steps = [
     narration: 'Present it full screen and step through the slides.',
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${EDITOR} >> nth=-1`, hud: false });
-      await demo.press({ key: 'Shift+Meta+P' });
+      // Present is Shift+Cmd+P on macOS and Shift+Alt+P elsewhere (PLUGIN.mdl, Enter presentation mode).
+      await demo.press({ key: process.platform === 'darwin' ? 'Shift+Meta+P' : 'Shift+Alt+P' });
+      // Presentation mode replaces the deck and its companion strip; stepping before it is up would move the cursor.
+      await page.waitForSelector('[data-testid="deck.companion.tab.presenter"]', {
+        state: 'detached',
+        timeout: 10_000,
+      });
       await page.waitForTimeout(BEAT * 2);
       for (let slide = 1; slide < SLIDES.length; slide++) {
         await demo.press({ key: 'ArrowRight' });

@@ -156,17 +156,17 @@ export const steps = [
       await openTreeItem(demo, page, 'Mailboxes', 'Inbox');
       const urgent = `${SECTION}[data-section="priority-urgent"]`;
       await page.locator(urgent).first().waitFor({ timeout: 30_000 });
-      // The extraction model decides which emails get a task; take the most urgent one that got one.
+      // The extraction model decides which emails get a task; take the first Urgent one that got one. Urgent is the
+      // top section, and its heading's count says how many of the first rows are in it: an email further down with a
+      // task does not count (TRIAGE QA-2 opens the message under Urgent).
       const ROW = `${PLANK} [data-testid="inbox.mailbox"] [data-testid="inbox.conversation.row"]`;
-      const tiles = page.locator(ROW);
-      const count = await tiles.count();
+      const urgentCount = Number((await page.locator(`${urgent} span`).last().innerText()).trim()) || 0;
+      if (urgentCount === 0) {
+        throw new Error('Open the most urgent email: the Urgent section has no emails');
+      }
       let opened = false;
-      for (let index = 0; index < Math.max(count, 1) && !opened; index++) {
-        const selector =
-          count > 0
-            ? `${ROW} >> nth=${index}`
-            : `${PLANK} [data-testid="inbox.mailbox"] :text("Renewal — need your written OK today") >> nth=0`;
-        await demo.click({ selector, label: 'Email' });
+      for (let index = 0; index < urgentCount && !opened; index++) {
+        await demo.click({ selector: `${ROW} >> nth=${index}`, label: 'Email' });
         opened = await page
           .locator(TASK)
           .first()
@@ -176,7 +176,9 @@ export const steps = [
             () => false,
           );
       }
-      await page.locator(TASK).first().waitFor({ timeout: 10_000 });
+      if (!opened) {
+        throw new Error(`Open the most urgent email: none of the ${urgentCount} Urgent emails has an extracted task`);
+      }
       await caption(demo, 'The task extracted from it sits underneath');
       await page.waitForTimeout(BEAT * 2);
     },

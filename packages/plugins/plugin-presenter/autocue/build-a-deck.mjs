@@ -37,6 +37,32 @@ const SLIDES = [
   { text: '# Wholesale pipeline\n\nFour cafés stocking it by May\n\n', search: 'kanban', object: 'Kanban' },
 ];
 
+/**
+ * Whether a presentation in any space has a slide whose text holds every one of `parts`, read from ECHO so a replay
+ * skips a slide it already added.
+ */
+const hasSlide = (page, parts) =>
+  page
+    .evaluate(async (parts) => {
+      for (const space of dxos.spaces()) {
+        const decks = await space.db
+          .query(dxos.Filter.type(dxos.DXN.make('org.dxos.type.presentation')))
+          .run()
+          .catch(() => []);
+        for (const deck of decks) {
+          for (const ref of deck.slides ?? []) {
+            const slide = await ref.load().catch(() => undefined);
+            const text = String((await slide?.content?.load().catch(() => undefined))?.content ?? '');
+            if (parts.every((part) => text.includes(part))) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    }, parts)
+    .catch(() => false);
+
 /** Replaces the new slide's placeholder with its text, then embeds an object from the space under it. */
 const writeSlide = async (demo, page, { text, search, object }) => {
   // A new slide opens in the mode the last one was left in.
@@ -61,6 +87,10 @@ export const steps = [
   {
     name: 'Setup (off camera): create the Bramble Coffee Roasters space',
     setup: true,
+    // On replay, a Bramble Coffee Roasters space already open with its Database is reused rather than made again.
+    done: async ({ page }) =>
+      (await page.locator('text="Bramble Coffee Roasters" >> visible=true').count()) > 0 &&
+      (await page.locator('[data-testid="treeItem.heading"]:visible:text-is("Database")').count()) > 0,
     run: async ({ demo, page }) => {
       await fromTemplate(page, 'Bramble Coffee Roasters');
       await page
@@ -89,6 +119,7 @@ export const steps = [
   {
     name: 'Add a slide with a drawing on it',
     narration: 'Write a slide in markdown and embed a drawing from the space. It stays live on the slide.',
+    done: async ({ page }) => hasSlide(page, ['# Spring blend', '<Surface']),
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${PLANK} [data-testid="presenter.add-slide"] >> nth=0`, label: 'Add slide' });
       await writeSlide(demo, page, SLIDES[0]);
@@ -97,6 +128,7 @@ export const steps = [
   {
     name: 'Add a slide with a board on it',
     narration: 'Any object can go on a slide: here, the wholesale pipeline board.',
+    done: async ({ page }) => hasSlide(page, ['# Wholesale pipeline', '<Surface']),
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${PLANK} [data-testid="presenter.add-slide"] >> nth=0`, label: 'Add slide' });
       await writeSlide(demo, page, SLIDES[1]);

@@ -425,6 +425,58 @@ test QA-2: Showcase clip
       expect: the object responds to each click
 ```
 
+```mdl
+test QA-3: Move leads along a sales pipeline
+  desc: |
+    A board over organizations, pivoted on their sales stage: dragging a card changes the stage, and the same
+    organizations opened as a table show it. Driven by `autocue/sales-pipeline.mjs` [D-5].
+  actors: human
+  covers: [F-2.1, F-5.3]
+  status: unverified        # driven by autocue/sales-pipeline.mjs
+  given:
+    - an identity exists
+    - space: a space made from the Bramble Coffee Roasters template, with its Database collection
+  steps:
+    - name: Open the pipeline board
+      do: Expand Database and Organizations in the navtree and open Kanban.
+      expect: the board shows organizations in columns by sales stage, Olive & Vine among them
+    - name: Move a lead to the next stage
+      do: Drag Olive & Vine onto the top of the Qualified column.
+      expect: Olive & Vine sits in Qualified
+    - name: Win a customer
+      do: Drag Hatch Bakery onto the top of the Active column.
+      expect: Hatch Bakery sits in Active
+    - name: Open the same organizations as a table
+      do: Open Table under Organizations.
+      expect: the table lists Olive & Vine with the stage the board gave it
+```
+
+```mdl
+test QA-4: Make a board over tasks
+  desc: |
+    A new board over the space's tasks: choose the field its columns come from, hide the uncategorized column,
+    then move work between stages. Driven by `autocue/tasks-board.mjs` [D-5].
+  actors: human
+  covers: [F-2.1, F-4.1]
+  status: unverified        # driven by autocue/tasks-board.mjs
+  given:
+    - an identity exists
+    - space: a space made from the Bramble Coffee Roasters template, with its tasks
+  steps:
+    - name: Create a board over tasks
+      do: Choose Add to space, pick Kanban, name it "Roastery board" and choose Task as the card type.
+      expect: the board opens and asks for a pivot column
+    - name: Choose the field the columns come from
+      do: Open the board's properties, choose status as the column field and hide the uncategorized column.
+      expect: one column per status, with "Schedule launch cuppings (Oakland + remote)" on the board
+    - name: Start a task
+      do: Drag "Schedule launch cuppings (Oakland + remote)" onto the top of Started.
+      expect: the task sits in Started
+    - name: Send work for review
+      do: Drag "Finalize roast curve (v3)" into In Review.
+      expect: the task sits in In Review
+```
+
 ## Changelog
 
 ```mdl
@@ -462,6 +514,15 @@ decision D-4: When the host contributes `ReadOnly`, the board is inert as before
   supersedes: D-2
   affects: [F-8.1, KanbanArticle, KanbanSettings]
   why: Moving a card writes its pivot field and the board's arrangement, Add to collection writes the collection, and the properties panel and pivot picker write the board's settings, so each is withheld rather than left to fail; opening a card writes nothing.
+```
+
+```mdl
+decision D-5: The sales-pipeline and tasks-board demo flows each have a QA test, QA-3 and QA-4, that their `@mdl` names.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.1, F-4.1, F-5.3]
+  why: A flow's `@mdl` names the test its steps were written from, so a reviewer can check the take against it; these two flows named only the spec.
 ```
 
 ---

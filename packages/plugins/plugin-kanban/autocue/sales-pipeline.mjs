@@ -5,7 +5,7 @@
 /**
  * Move leads along the Bramble Coffee Roasters sales pipeline, then open the same organizations as a table.
  *
- * @mdl packages/plugins/plugin-kanban/PLUGIN.mdl
+ * @mdl packages/plugins/plugin-kanban/PLUGIN.mdl test QA-3
  * @app composer-app bundled dev build, served by `vite preview` on :4173
  *
  *   export DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true
@@ -54,6 +54,10 @@ export const steps = [
   {
     name: 'Setup (off camera): create the Bramble Coffee Roasters space',
     setup: true,
+    // On replay, a Bramble Coffee Roasters space already open with its Database is reused rather than made again.
+    done: async ({ page }) =>
+      (await page.locator('text="Bramble Coffee Roasters" >> visible=true').count()) > 0 &&
+      (await page.locator('[data-testid="treeItem.heading"]:visible:text-is("Database")').count()) > 0,
     run: async ({ demo, page }) => {
       await fromTemplate(page, 'Bramble Coffee Roasters');
       await page.locator(heading('Database')).first().waitFor({ timeout: 60_000 });

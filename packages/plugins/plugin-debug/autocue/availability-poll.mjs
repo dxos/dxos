@@ -1223,7 +1223,15 @@ const REPAIRS = 3;
  * recorder does not see, which fails on an uncaught error or a page that renders nothing.
  */
 const buildProblem = async (page) => {
-  const { id, passed, lines } = await checkT1();
+  // A check that throws (the API never answers, or answers in the wrong shape) is a failing build too, so it reaches
+  // the repair prompt rather than ending the take.
+  let result;
+  try {
+    result = await checkT1();
+  } catch (err) {
+    return `scenario T-1 could not run against it: ${String(err?.message ?? err).slice(0, 300)}`;
+  }
+  const { id, passed, lines } = result;
   if (!passed) {
     return `scenario T-1 fails against it: ${JSON.stringify(lines.filter((line) => line.ok === false))}`;
   }
@@ -1231,7 +1239,10 @@ const buildProblem = async (page) => {
   try {
     const errors = [];
     probe.on('pageerror', (error) => errors.push(String(error.message ?? error).slice(0, 300)));
-    await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 });
+    const response = await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 });
+    if (response && !response.ok()) {
+      return `the poll page at /p/<id> answers HTTP ${response.status()}`;
+    }
     await probe.waitForTimeout(3_000);
     const text = await probe.evaluate(() => document.body.innerText.trim().length);
     if (errors.length > 0) {
