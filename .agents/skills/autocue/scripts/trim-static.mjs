@@ -327,6 +327,14 @@ async function* framesOf(stream) {
 
 // `--report` answers "where did the time go" without spending an encode: still runs long enough to be
 // capped are what a lower `--max-static` buys, and motion is the floor the trim can never go below.
+// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives, and none at 0.
+const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
+  from: Math.round((change.ms / 1000) * options.fps),
+  to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
+  factor: change.factor,
+}));
+const speedAt = (frame) => speedRanges.find(({ from, to }) => frame >= from && frame < to);
+
 if (options.report) {
   const decoder = spawn(FFMPEG, decodeArgs);
   // Registered at spawn, not after the loop: `once` on a process that has already closed never
@@ -337,14 +345,26 @@ if (options.report) {
   let run = 0;
   let frames = 0;
   let motion = 0;
-  // Each run carries where it began, because a run that starts inside a caption's reading window is
-  // priced at `--caption-hold`, not at the cap being swept. Ignoring that made the estimate read ~10s
-  // under the truth on a 9-caption demo.
   const runs = [];
   let runStart = 0;
+  // Every still frame with its place in its run, so a cap is priced the way the encode loop applies it: frame by frame
+  // against that frame's caption reading window. Pricing a whole run by where it began read ~10s under the truth on a
+  // 9-caption demo, and over it on a run that resumes after a cut.
+  const stills = [];
+  let inCut = false;
   for await (const frame of framesOf(decoder.stdout)) {
+    // A cut's frames never reach the output, so they are neither motion nor stillness; the screen after a cut starts a
+    // new still run, as in the encode loop.
+    const cut = speedAt(frames)?.factor === 0;
+    const leftCut = inCut && !cut;
+    inCut = cut;
+    if (cut) {
+      frames++;
+      previous = frame;
+      continue;
+    }
     frames++;
-    if (!previous || moved(frame, previous)) {
+    if (!previous || leftCut || moved(frame, previous)) {
       if (run) {
         runs.push({ length: run, start: runStart });
       }
@@ -353,6 +373,7 @@ if (options.report) {
       motion++;
     } else {
       run++;
+      stills.push({ index: frames - 1, run });
     }
     previous = frame;
   }
@@ -367,11 +388,8 @@ if (options.report) {
 
   const seconds = (count) => +(count / options.fps).toFixed(1);
   const capped = (cap) =>
-    runs.reduce(
-      (total, { length, start }) =>
-        total + Math.min(length, Math.max(readingWindow.get(start) ?? 0, cap * options.fps)),
-      0,
-    );
+    stills.filter(({ index, run }) => run <= Math.max(readingWindow.get(index) ?? 0, Math.round(cap * options.fps)))
+      .length;
   console.log(
     JSON.stringify(
       {
@@ -379,7 +397,7 @@ if (options.report) {
         motionFrames: motion,
         motionSeconds: seconds(motion),
         stillRuns: runs.length,
-        stillSeconds: seconds(frames - motion),
+        stillSeconds: seconds(runs.reduce((total, { length }) => total + length, 0)),
         longestStillRun: seconds(Math.max(0, ...runs.map((entry) => entry.length))),
         captions: captions.length,
         captionHold: `${options['caption-hold']}s`,
@@ -488,17 +506,10 @@ const openFrames = options.open ? await bookend(options.open) : 0;
 
 let previous;
 let staticRun = 0;
+let inCut = false;
 let read = 0;
 let kept = 0;
 let longestRun = 0;
-
-// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives.
-const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
-  from: Math.round((change.ms / 1000) * options.fps),
-  to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
-  factor: change.factor,
-}));
-const speedAt = (frame) => speedRanges.find(({ from, to }) => frame >= from && frame < to);
 
 // Source frame -> output frame, so the caption times can be remapped onto the trimmed timeline.
 const outputFrameOf = new Map();
@@ -506,15 +517,19 @@ const outputFrameOf = new Map();
 for await (const frame of framesOf(decoder.stdout)) {
   const index = read++;
 
-  staticRun = !previous || moved(frame, previous) ? 0 : staticRun + 1;
+  const range = speedAt(index);
+  const cut = range?.factor === 0;
+  // A screen that settled inside a cut is new to the viewer: its still run starts where the cut ends, so the hold
+  // after the cut is kept rather than spent on frames nobody saw.
+  staticRun = !previous || moved(frame, previous) || (inCut && !cut) ? 0 : staticRun + 1;
+  inCut = cut;
   longestRun = Math.max(longestRun, staticRun);
 
   // A caption's reading pause is never held for less than any other pause.
   const cap = Math.max(readingWindow.get(index) ?? 0, holdFrames);
   // Inclusive: `--report` prices a run at `min(length, cap)`, and an exclusive test would keep one
   // frame fewer than it promised, so the estimate could never be trusted for tuning.
-  const range = speedAt(index);
-  const skipped = range !== undefined && range.factor > 1 && (index - range.from) % range.factor !== 0;
+  const skipped = range !== undefined && (cut || (range.factor > 1 && (index - range.from) % range.factor !== 0));
   if (staticRun <= cap && !skipped) {
     // An encoder that exits never drains, so its exit ends the wait too.
     if (!encoder.stdin.write(frame)) {

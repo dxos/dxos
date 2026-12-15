@@ -1,7 +1,7 @@
 ---
 name: 'Kanban'
-sortOrder: 0
-summary: 'Kanban allows you to explore Table data in sorted columns defined by your custom schema.'
+sortOrder: 5
+summary: 'Boards over your table data, sorted into columns by the fields you define.'
 icon: '/webflow/images/plugins/kanban-icon.png'
 featuredImage: '/webflow/images/plugins/kanban-featured.png'
 ---
