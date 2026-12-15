@@ -76,12 +76,12 @@ export const VIDEOS: readonly DemoVideo[] = [
     featured: true,
   },
   {
-    slug: '2026-12-14-routine-pipeline-stages',
+    slug: '2026-12-14-routine-pipeline-captioned',
     demo: 'plugin-script-routines-in-composer-ask-inspect-e',
     title: 'Routines, from a chat',
     summary:
       'Ask the Inbox for a routine and the agent writes a pipeline that files a task for every email with a question. Inspect each stage, switch it on, then add stages one at a time.',
-    seconds: 283,
+    seconds: 276,
     plugins: ['agents'],
   },
   {
