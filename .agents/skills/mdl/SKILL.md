@@ -39,7 +39,10 @@ invent fields.
 3. **The code is the truth about what exists; the spec is the truth about why.** When code and spec
    disagree on structure, follow `.agents/routines/spec-sync.md`. When they disagree on intent, ask.
 4. **Cross-reference by id** — `[F-2.1]`, `type:Scene`, `op:Name` — never by prose paraphrase.
-5. **Name code, never its path.** Refer to code by component or symbol (`FeedStore`, `IndexEngine`) and
+5. **Prefix a service's ops with its name.** In a `service` block write `Queue.add(entry) → void`, not
+   `add(entry) → void`, so an op reads the same in its declaration, in a requirement and in another spec.
+   `deus lint --only mdl/op-name <file.mdl>` reports each op that does not.
+6. **Name code, never its path.** Refer to code by component or symbol (`FeedStore`, `IndexEngine`) and
    to another spec by its frontmatter `id` (`org.dxos.feed`), not by file path: files move, names stay.
    Point into another spec with `<spec id>#<item>` (`org.dxos.ui.react-ui-canvas#F-9.2`), never a
    `github:` key into a `.mdl` file. Every spec you refer to must be a dependency: a `uses <id>: why`
