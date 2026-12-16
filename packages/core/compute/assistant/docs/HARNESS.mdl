@@ -104,10 +104,10 @@ service Harness
     Harness.stop() → EventId[]                                # ends the running turns; answers with the inputs it withdrew
     Harness.close() → void                                    # releases what the harness holds, stopping nothing; every later call fails
   note: |
-    Today this is the closure of `SessionProcess`: `onInput` and the `enqueueMessage` control call are `submit`,
-    `onAlarm` is `run`, and `onChildEvent` is `childExited`. The closure arms the process alarm and completes the
-    process itself, and it has no `stop`: a person stops the agent by terminating the process. Callers: the process
-    host calls each op from the process callback of the same purpose; a test calls `submit` and then `run` until
+    `SessionProcess` builds a harness and binds the process callbacks to it: `onInput` and the `enqueueMessage`
+    control call are `submit`, `onAlarm` is `run`, and `onChildEvent` is `childExited`. The binding arms the process
+    alarm from the `Wake` it gets back and completes the process when the wake is settled. Callers: the process host
+    calls each op from the process callback of the same purpose; a test calls `submit` and then `run` until
     `Wake.at` is absent.
 ```
 
@@ -477,8 +477,8 @@ feat F-7: The supervisor
     then: `Extension.route` sends it to a thread forked from main at that prompt, in the mode `supervisor`
   req F-7.2:
     when: a supervisor turn calls the model
-    then: the request carries the same tool list a worker's does, and the mode allows the tools of [Goals] and of
-          [Lanes] only
+    then: the request carries the same tool list a worker's does, and the mode allows the tools of [Goals], of
+          [Lanes] and `start_work` only
   req F-7.3:
     when: a supervisor turn ends
     then: its thread is merged into main whatever the thread policy says, so a worker's next model call has the
@@ -1189,4 +1189,13 @@ decision D-57: A supervisor turn that ends without calling `start_work` is still
   for: user:dmaretskyi
   affects: [F-7.4, F-7.8]
   why: A model that skips the call must not leave recorded goals undone.
+```
+
+```mdl
+decision D-58: The `Harness` note describes `SessionProcess` as a binding over a built harness, and [F-7.2] lists `start_work` among the supervisor's tools. Fills in [D-55].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-7.2]
+  why: The note still described the loop as a closure of `SessionProcess` with no `stop`, and [F-7.2] predated `start_work`.
 ```

@@ -78,6 +78,14 @@ describe('mdl lint', () => {
       ]);
     });
 
+    test('an `ops:` inside prose is skipped, and the field after it is checked', ({ expect }) => {
+      expect(
+        lint(block('service Queue\n  desc: |\n    Example:\n    ops:\n      add(x)\n  ops:\n    remove(x) → void')),
+      ).toEqual([
+        { line: 8, severity: 'warning', message: 'Op `remove` of service `Queue` must be written `Queue.remove`.' },
+      ]);
+    });
+
     test('an op block outside a service is not checked', ({ expect }) => {
       expect(lint(block('op create: Create.\n  input: A'))).toEqual([]);
     });

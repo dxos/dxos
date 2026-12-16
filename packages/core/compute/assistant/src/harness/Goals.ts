@@ -7,6 +7,7 @@ import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
 import { OpaqueToolkit } from '@dxos/ai';
 import type * as Reducer from '@dxos/compute/Reducer';
@@ -166,8 +167,11 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
     const unseen = (latest ?? []).filter((goal) => !stored.some((other) => other.id === goal.id));
     return [...merged, ...unseen];
   });
-  const put = Effect.fnUntraced(function* (goals: readonly Goal[], goal: Goal) {
+  // Lanes run turns side by side, so a read, an id allocation and its write must not interleave with another's.
+  const lock = Semaphore.makeUnsafe(1);
+  const put = Effect.fnUntraced(function* (goal: Goal) {
     yield* write(feed, goal);
+    const goals = yield* current;
     latest = goals.some((other) => other.id === goal.id)
       ? goals.map((other) => (other.id === goal.id ? goal : other))
       : [...goals, goal];
@@ -187,14 +191,14 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
           withDb(
             Effect.gen(function* () {
               const goals = yield* current;
-              return yield* put(goals, {
+              return yield* put({
                 id: `g${goals.length + 1}`,
                 title,
                 state: state ?? 'todo',
                 refs: refs ?? [],
                 ...(note ? { note } : {}),
               });
-            }),
+            }).pipe(lock.withPermits(1)),
           ),
         [GOAL_UPDATE]: ({ id, state, title, note }) =>
           withDb(
@@ -204,13 +208,13 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
               if (goal === undefined) {
                 return `There is no goal ${id}.\n${format(goals)}`;
               }
-              return yield* put(goals, {
+              return yield* put({
                 ...goal,
                 ...(state !== undefined ? { state } : {}),
                 ...(title !== undefined ? { title } : {}),
                 ...(note !== undefined ? { note } : {}),
               });
-            }),
+            }).pipe(lock.withPermits(1)),
           ),
         [GOAL_LIST]: () => withDb(Effect.map(current, format)),
       }),
@@ -234,7 +238,8 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
         idle = 0;
         return undefined;
       }
-      const signature = JSON.stringify(goals);
+      // Only a goal changing state is progress: a reworded note alone must not keep the follow-ups coming.
+      const signature = JSON.stringify(goals.map((goal) => [goal.id, goal.state]));
       idle = asked === signature ? idle + 1 : 0;
       asked = signature;
       if (idle >= maxIdle) {

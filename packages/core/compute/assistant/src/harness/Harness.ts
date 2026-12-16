@@ -223,9 +223,16 @@ const SPACE_PROPERTIES_TYPENAME = 'org.dxos.type.spaceProperties';
  */
 export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Services> =>
   Effect.gen(function* () {
-    const { chat, feed, instructions, host } = options;
-    // Owns what the harness builds: the producers end when the harness closes.
+    // Owns what the harness builds: the producers end when the harness closes, or here if building it fails.
     const scope = yield* Scope.make();
+    return yield* build(options, scope).pipe(
+      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
+    );
+  });
+
+const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<Harness, never, Services> =>
+  Effect.gen(function* () {
+    const { chat, feed, instructions, host } = options;
     let closed = false;
     // Completed by `stop`, which ends whatever `run` is doing.
     let stopped = yield* Deferred.make<void>();
@@ -684,8 +691,9 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
       const failedRequestHooks = yield* resolveRequestHooks;
       markWork('agent.turn-begin');
       // Lanes give every queued prompt a turn of its own, and a tenant's turn answers only what was addressed to
-      // it, so only the process's own turn on main takes up what the reader queued while it runs.
-      const steerable = threading === undefined && thread === undefined && tenant === undefined;
+      // it, so only the process's own turn on main takes up what the reader queued while it runs. A turn in a mode
+      // leaves new prompts queued, so the next turn routes them (a supervisor plans each one).
+      const steerable = threading === undefined && thread === undefined && tenant === undefined && routed === undefined;
       const steered: string[] = [];
       yield* (tenant?.producer ?? session)
         .runTurn({

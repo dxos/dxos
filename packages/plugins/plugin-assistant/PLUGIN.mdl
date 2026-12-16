@@ -775,6 +775,8 @@ test QA-10: Goals change as the agent plans, works and hears news
     - an identity exists
     - space: a space is open
     - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - model: the scripted model of the `Goals` story, which plans three goals: the announcement post, the pricing
+      page and the launch webinar
     - chat: a new chat "Launch plan", open in a plank
   steps:
     - name: Ask for a plan
@@ -1400,6 +1402,15 @@ decision D-64: In [QA-11] the planning turn records the request as one goal, sin
   for: user:dmaretskyi
   affects: [QA-11]
   why: Run against the model, that is what happens: the supervisor mode allows the goal tools and the hand-over only.
+```
+
+```mdl
+decision D-65: [QA-10] runs against the scripted model of the `Goals` story, which plans three named goals. Fills in [D-61].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-10]
+  why: A real model need not plan a price or a webinar, so the later steps and "3 of 3 done" would fail with no defect.
 ```
 
 ## Appendix: Extension Definitions

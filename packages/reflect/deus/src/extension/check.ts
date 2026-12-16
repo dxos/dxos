@@ -160,10 +160,15 @@ const lintServiceOps = ({ id, to, body }: BlockHeader): Diagnostic[] => {
   const diagnostics: Diagnostic[] = [];
   let offset = to + 1;
   let opsIndent: number | undefined;
-  for (const line of body.split('\n')) {
+  const lines = body.split('\n');
+  // Fields sit at the block's first indent; an `ops:` deeper in is prose inside another field.
+  const fieldIndent = lines
+    .map((line) => (line.trim() === '' ? 0 : line.length - line.trimStart().length))
+    .find((indent) => indent > 0);
+  for (const line of lines) {
     const indent = line.length - line.trimStart().length;
     if (opsIndent === undefined) {
-      if (/^\s+ops:\s*(?:#.*)?$/.test(line)) {
+      if (indent === fieldIndent && /^\s+ops:\s*(?:#.*)?$/.test(line)) {
         opsIndent = indent;
       }
     } else if (line.trim() !== '' && indent <= opsIndent) {

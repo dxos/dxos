@@ -59,7 +59,7 @@ export const ChatGoals = ({ classNames, goals }: ChatGoalsProps) => {
           {t('goals.progress.label', { done, total: goals.length })}
         </span>
       </div>
-      <ul className='flex flex-col gap-0.5'>
+      <ul className='flex flex-col gap-0.5 max-h-48 overflow-y-auto'>
         {goals.map((goal) => {
           const { icon, tone, title } = STATES[goal.state];
           return (
