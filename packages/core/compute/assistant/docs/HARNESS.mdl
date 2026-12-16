@@ -295,10 +295,27 @@ type Goal
   fields:
     id:     GoalId
     title:  string
-    state:  backlog | todo | pending | blocked | completed | cancelled
+    state:  GoalState
     refs:   DXN[]               # ECHO objects the goal is about
     note?:  string              # why it is blocked or cancelled, or what completed it
     lane?:  ThreadId            # the lane working on it
+```
+
+| State       | Meaning                                                        | Keeps the agent running | Restated |
+| ----------- | -------------------------------------------------------------- | ----------------------- | -------- |
+| `backlog`   | stated, and the agent does not do it unless told to            | no                      | yes      |
+| `todo`      | the agent will do it and has not started                       | yes                     | yes      |
+| `active`    | the agent is working on it now                                 | yes                     | yes      |
+| `blocked`   | waiting on a person or on something outside the agent          | no                      | yes      |
+| `completed` | done                                                           | no                      | no       |
+| `cancelled` | withdrawn                                                      | no                      | no       |
+| `failed`    | the agent tried and could not do it                            | no                      | no       |
+
+```mdl
+type GoalState
+  desc: One of the states in the table above.
+  fields:
+    value: backlog | todo | active | blocked | completed | cancelled | failed
 ```
 
 ```mdl
@@ -320,12 +337,12 @@ feat F-6: Goals
     then: it is an event of the trajectory, and every other lane's next `Goals.list` and next restatement has it
   req F-6.3:
     when: a turn begins after a compaction, or its conversation is compacted while it runs
-    then: the goals that are not `completed` or `cancelled` are placed in the conversation after the summary
+    then: the goals in `backlog`, `todo`, `active` and `blocked` are placed in the conversation after the summary
   req F-6.4:
     when: goals are placed in front of the model
     then: they are a message of the conversation, and the system prompt is the same with and without goals
   req F-6.5:
-    when: a request would end and a goal is `todo` or `pending`
+    when: a request would end and a goal is `todo` or `active`
     then: `Extension.owesWork` is true and `Extension.requestEnded` answers with a follow-up that lists those goals
   req F-6.6:
     when: `Goals.maxIdle` follow-ups in a row have ended with no goal changing state
@@ -359,7 +376,7 @@ feat F-7: The supervisor
     then: its thread is merged into main whatever the thread policy says, so a worker's next model call has the
           prompt and what the supervisor did with it
   req F-7.4:
-    when: a supervisor turn ends, no worker lane is running and a goal is `todo` or `pending`
+    when: a supervisor turn ends, no worker lane is running and a goal is `todo` or `active`
     then: the harness starts a worker turn on main, whose prompt is the goals and not the event again
   req F-7.5:
     when: a prompt arrives while workers run
@@ -694,6 +711,34 @@ decision D-26: Under the supervisor, a worker turn has the goal tools as well. F
   for: user:dmaretskyi
   affects: [F-7.7]
   why: The lane that finishes a goal knows it first; a supervisor turn only to mark it would cost a model call.
+```
+
+```mdl
+decision D-27: A goal has a state for each of these: stated, and the agent will not do it unless told; the agent will do it and has not started; the agent is working on it now; blocked, waiting on a person or on something external; cancelled; failed. The states may be renamed, and the set may be pared down later.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal, GoalState]
+  supersedes: D-15
+  answers: Q-3
+```
+
+```mdl
+decision D-28: The states are named `backlog`, `todo`, `active`, `blocked`, `cancelled` and `failed`, in the order of [D-27], and `completed` stays from [D-15]. Fills in [D-27].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GoalState]
+  why: `active` says a lane is on it now, which `pending` did not.
+```
+
+```mdl
+decision D-29: The open goals of [D-18] are those in `todo` and `active`. A `failed` goal is closed like a cancelled one: it does not keep the agent running and is not restated. Fills in [D-27].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, F-6.5, F-6.7, F-7.4]
+  supersedes: D-22
+  why: A failed goal has nothing left for the agent to do, and its note says why it failed.
 ```
 
 ```mdl
