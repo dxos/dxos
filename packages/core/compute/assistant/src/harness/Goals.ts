@@ -166,14 +166,13 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
     const unseen = (latest ?? []).filter((goal) => !stored.some((other) => other.id === goal.id));
     return [...merged, ...unseen];
   });
-  const put = (goals: readonly Goal[], goal: Goal) =>
-    Effect.gen(function* () {
-      yield* write(feed, goal);
-      latest = goals.some((other) => other.id === goal.id)
-        ? goals.map((other) => (other.id === goal.id ? goal : other))
-        : [...goals, goal];
-      return format(latest);
-    });
+  const put = Effect.fnUntraced(function* (goals: readonly Goal[], goal: Goal) {
+    yield* write(feed, goal);
+    latest = goals.some((other) => other.id === goal.id)
+      ? goals.map((other) => (other.id === goal.id ? goal : other))
+      : [...goals, goal];
+    return format(latest);
+  });
 
   // What the owed goals looked like at the last follow-up, and how many follow-ups since have left them so.
   let asked: string | undefined;

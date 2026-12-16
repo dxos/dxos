@@ -59,15 +59,14 @@ const layer = (extensions: ExtensionOptions, script: Step[]) =>
   });
 
 /** What the model was shown and what its tools answered, as the assertions read them. */
-const readFeed = (feed: Feed.Feed) =>
-  Effect.gen(function* () {
-    const messages = yield* TrajectoryStore.history(feed);
-    const texts = messages.map((message) => Message.extractText(message));
-    const results = messages.flatMap((message) =>
-      message.blocks.filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
-    );
-    return { texts, results, goals: yield* Goals.list(feed) };
-  });
+const readFeed = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  const messages = yield* TrajectoryStore.history(feed);
+  const texts = messages.map((message) => Message.extractText(message));
+  const results = messages.flatMap((message) =>
+    message.blocks.filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
+  );
+  return { texts, results, goals: yield* Goals.list(feed) };
+});
 
 const followUps = (texts: readonly string[]) => texts.filter((line) => line.startsWith('These goals are still open'));
 
