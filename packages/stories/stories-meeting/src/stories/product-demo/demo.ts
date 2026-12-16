@@ -140,7 +140,8 @@ export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] 
 // The call manager refuses to start without an EDGE url; `.invalid` never resolves, so the simulated call dials nothing.
 const OFFLINE = new Config({ runtime: { services: { edge: { url: 'https://edge.invalid/' } } } });
 
-const EDGE_URL = 'https://preview.dxos.network/';
+/** The EDGE a story reaches when a boundary is real. */
+export const EDGE_URL = 'https://preview.dxos.network/';
 
 // The EDGE features Composer sets.
 const ONLINE = new Config({

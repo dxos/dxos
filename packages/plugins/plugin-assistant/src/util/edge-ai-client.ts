@@ -31,7 +31,9 @@ export const makeEdgeAiClient = (manager: CapabilityManager.CapabilityManager): 
       invariant(client, 'Client capability is required for edge AI requests.');
       const [haloIdentity] = manager.getAll(ClientCapabilities.IdentityService);
       invariant(haloIdentity, 'HALO identity capability is required for edge AI requests.');
-      const edgeUrl = client.config.values.runtime?.services?.edge?.url;
+      const services = client.config.values.runtime?.services;
+      // `services.ai.server` is the AI route itself (`<edge>/ai`), and an EDGE client takes the entrypoint above it.
+      const edgeUrl = services?.ai?.server?.replace(/\/ai\/?$/, '') ?? services?.edge?.url;
       invariant(edgeUrl, 'EDGE services are not configured.');
       const created = new EdgeHttpClient(edgeUrl);
       const updateIdentity = () => {

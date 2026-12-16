@@ -47,6 +47,7 @@ import {
   DEFAULT_ARGS,
   type Demo,
   type DemoArgs,
+  EDGE_URL,
   defineDemo,
   demoArgTypes,
   demoDecorators,
@@ -179,13 +180,17 @@ const demo: Demo = defineDemo({
         ]
       : [{ name: 'Discord', kind: 'simulated bot host', fake: true, label: 'simulated' }];
   },
-  config: () => {
+  config: ({ model }) => {
     const status = edge?.status();
     return status
       ? new Config({
           runtime: {
             client: { edgeFeatures: { subductionReplicator: true, feedReplicator: true } },
-            services: { edge: { url: status.edgeWs } },
+            services: {
+              edge: { url: status.edgeWs },
+              // The local EDGE's ai-service has no model gateway behind it, so the page's own turns use preview's.
+              ...(model === 'real' ? { ai: { server: new URL('ai', EDGE_URL).href } } : {}),
+            },
           },
         })
       : undefined;

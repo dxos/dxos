@@ -323,9 +323,7 @@ export const SupportPanels = ({ demo, server, world, edge, call, model }: Suppor
     () =>
       demoBoundaries(demo, { call, model }).map((boundary) =>
         // The page's model answers the email and the call; the Discord turn has a boundary of its own.
-        boundary.name === 'Model'
-          ? { ...boundary, label: `${boundary.fake ? boundary.kind : `${boundary.kind} (real)`}, for email and call` }
-          : boundary,
+        boundary.name === 'Model' ? { ...boundary, label: `${boundary.kind}, for email and call` } : boundary,
       ),
     [demo, call, model],
   );

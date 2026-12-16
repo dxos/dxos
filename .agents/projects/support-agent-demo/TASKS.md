@@ -22,8 +22,9 @@ One agent, Kai, answers on email, Discord and a call from the documents of one s
 - [x] Hide the raw `<input>{…}</input>` prompt in the routine's chat: `RunInstructions` writes it as a synthetic
       block, and the routine's instructions are the `SupportInboxSkill`.
 - [x] Call chapter: the participant grid in the middle, the simulator as a strip.
-- [ ] Run the email and call turns on the local EDGE's model: its ai-service answers the page with 500 because the
-      stack hosts no hub key pair.
+- [x] A real model for the email and call turns beside the local EDGE (`&args=discord:edge;model:real`): the page's
+      model requests go to the preview EDGE through `runtime.services.ai.server`, since the local ai-service has no
+      hub key pair and no model gateway.
 - [ ] The same demo on a real call (`call: real`). It cannot run in a cloud session: the preview EDGE creates the
       RealtimeKit meeting, then ICE fails. Measured with a wrapped `RTCPeerConnection`: UDP sockets are closed (STUN
       and TURN over UDP report 701), the only local candidate is a host one that Cloudflare's SFU cannot reach, and
