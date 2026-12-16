@@ -57,6 +57,9 @@ export type DiscordServer = {
   readonly bot: DiscordBot.Service;
 };
 
+/** A channel as a panel reads it, whichever Discord stands behind it. */
+export type DiscordFeed = Pick<DiscordServer, 'messages' | 'subscribe'>;
+
 /** A Discord channel in memory, with the bot host's outbound half over it. */
 export const makeDiscordServer = (): DiscordServer => {
   let messages: readonly DiscordMessage[] = [];

@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import * as Button from '@dxos/react-ui/Button';
 import { mx } from '@dxos/ui-theme';
 
-import { type DiscordMessage, type DiscordServer } from './discord.ts';
+import { type DiscordFeed, type DiscordMessage } from './discord.ts';
 import { DISCORD } from './script.ts';
 
 //
@@ -68,14 +68,17 @@ const MessageRow = ({ message, repliedTo }: MessageRowProps) => (
 );
 
 export type DiscordPanelProps = {
-  server: DiscordServer;
+  /** The channel's messages: the simulated server's, or the ones read back from a local EDGE's fake Discord. */
+  server: DiscordFeed;
   /** What the composer holds: the next message of the script, or nothing once it is sent. */
   draft?: { readonly author: string; readonly text: string };
+  /** Whether a message sent now is delivered; the composer waits while it is not. */
+  ready?: boolean;
   onSend?: () => void;
 };
 
-/** One channel of the simulated Discord server, with a composer that sends the script's next message. */
-export const DiscordPanel = ({ server, draft, onSend }: DiscordPanelProps) => {
+/** One channel of the Discord server, with a composer that sends the script's next message. */
+export const DiscordPanel = ({ server, draft, ready = true, onSend }: DiscordPanelProps) => {
   const messages = useSyncExternalStore(server.subscribe, server.messages);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,7 +113,7 @@ export const DiscordPanel = ({ server, draft, onSend }: DiscordPanelProps) => {
           variant='primary'
           icon='ph--paper-plane-right--fill'
           label={draft ? `Send as ${draft.author}` : 'Sent'}
-          disabled={!draft}
+          disabled={!draft || !ready}
           data-testid='support-demo.discord.send'
           onClick={onSend}
         />

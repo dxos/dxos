@@ -111,6 +111,10 @@ export type DemoDefinition = {
   readonly capabilities?: (args: DemoArgs) => Capability.AnyContribution[];
   /** The story's external services, for the legend. */
   readonly services?: (args: DemoArgs) => readonly Boundary[];
+  /** The client's config in place of the harness's, e.g. for a story that reaches an EDGE of its own. */
+  readonly config?: (args: DemoArgs) => Config | undefined;
+  /** Whether the seeded space replicates to EDGE, where a story has EDGE work in it. */
+  readonly edgeReplication?: () => boolean;
   /** A call of the story's own, in place of the simulated and the real one the `call` option chooses between. */
   readonly makeCall?: (options: RealCallOptions) => DemoCall;
   /** The story is about its speakers: a missing track shows as a failed speaker, not as a silent call. */
@@ -158,9 +162,9 @@ export const demoCapabilities = (demo: Demo, args: DemoArgs): Capability.AnyCont
   ...(demo.capabilities?.(args) ?? []),
 ];
 
-export const demoClientPlugin = (args: DemoArgs): Plugin.Plugin =>
+export const demoClientPlugin = (args: DemoArgs, demo?: Demo): Plugin.Plugin =>
   ClientPlugin.make({
-    config: demoConfig(args),
+    config: demo?.config?.(args) ?? demoConfig(args),
     onClientInitialized: ({ client }) => initializeIdentity(client),
   });
 
@@ -189,7 +193,7 @@ export const demoAssistantPlugin = (demo: Demo, args: DemoArgs): Plugin.Plugin =
  */
 export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
   ...CorePlugins.make(),
-  demoClientPlugin(args),
+  demoClientPlugin(args, demo),
   // The layout capability and its operations, which the deck provides in the app.
   StorybookPlugin.make({}),
   SpacePlugin.make({}),

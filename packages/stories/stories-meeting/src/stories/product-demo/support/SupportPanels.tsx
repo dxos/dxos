@@ -3,7 +3,16 @@
 //
 
 import * as Effect from 'effect/Effect';
-import React, { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -14,6 +23,7 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { EID } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as DiscordChannel from '@dxos/plugin-discord/DiscordChannel';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
@@ -32,10 +42,11 @@ import { type Boundary, type Demo, type DemoArgs, demoBoundaries } from '../demo
 import { CallSimulator, DemoCell, DemoLegend, roomCell, storyCell, useMeetingView } from '../DemoPanels.tsx';
 import { AGENT_NAME } from '../script.ts';
 import { type DemoState, useDemo } from '../use-demo.ts';
-import { type DiscordServer, deliverToAgent } from './discord.ts';
+import { type DiscordFeed, type DiscordServer, deliverToAgent } from './discord.ts';
 import { DiscordPanel } from './DiscordPanel.tsx';
+import { type EdgeDiscord } from './edge-discord.ts';
 import { type SupportWorld } from './jobs.ts';
-import { DISCORD_QUESTION, EMAIL, EMAIL_CHAT_NAME, MAILBOX_NAME } from './script.ts';
+import { DISCORD_HISTORY, DISCORD_QUESTION, EMAIL, EMAIL_CHAT_NAME, MAILBOX_NAME } from './script.ts';
 
 /** The three channels Kai answers on, one chapter of the story each. */
 export const CHAPTERS = [
@@ -56,7 +67,10 @@ type SupportContextValue = {
   state: DemoState;
   scene: Scene;
   boundaries: readonly Boundary[];
-  server: DiscordServer;
+  /** The Discord channel's messages. */
+  channelFeed: DiscordFeed;
+  /** Whether a message sent now reaches Kai. */
+  discordReady: boolean;
   /** Kai's chat for the Discord channel, once the first message made it. */
   discordChat?: Agent.Session;
   email: Progress;
@@ -154,10 +168,11 @@ const EmailCell = () => {
 };
 
 const DiscordCell = () => {
-  const { server, discord, sendDiscord } = useSupport();
+  const { channelFeed, discordReady, discord, sendDiscord } = useSupport();
   return (
     <DiscordPanel
-      server={server}
+      server={channelFeed}
+      ready={discordReady}
       draft={discord === 'idle' ? { author: DISCORD_QUESTION.author.name, text: DISCORD_QUESTION.text } : undefined}
       onSend={sendDiscord}
     />
@@ -277,6 +292,8 @@ export type SupportPanelsProps = DemoArgs & {
   server: DiscordServer;
   /** What the story tells the scripted model. */
   world: SupportWorld;
+  /** Discord over a local EDGE, in place of the simulated channel and the bot host in the page. */
+  edge?: EdgeDiscord;
 };
 
 /**
@@ -284,7 +301,7 @@ export type SupportPanelsProps = DemoArgs & {
  * asks one question on its channel, with a control an autocue flow presses, and shows Kai answering it from a
  * document of the space.
  */
-export const SupportPanels = ({ demo, server, world, call, model }: SupportPanelsProps) => {
+export const SupportPanels = ({ demo, server, world, edge, call, model }: SupportPanelsProps) => {
   const state = useDemo(demo, { call, model });
   const { scene } = state;
   const invoker = Hooks.useCapability(Capabilities.OperationInvoker);
@@ -293,7 +310,12 @@ export const SupportPanels = ({ demo, server, world, call, model }: SupportPanel
   const [chapter, setChapter] = useState<Chapter>('email');
   const [emailed, setEmailed] = useState(false);
   const [asked, setAsked] = useState(false);
-  const [discordChat, setDiscordChat] = useState<Agent.Session>();
+  const [pageChat, setPageChat] = useState<Agent.Session>();
+  const [edgeBound, setEdgeBound] = useState(false);
+  // Kai's sessions when the question was sent, so the chat EDGE opens for the channel is told from them.
+  const [knownSessions, setKnownSessions] = useState<ReadonlySet<string>>();
+  const binding = useRef(false);
+  const channelFeed: DiscordFeed = edge ?? server;
 
   const mailboxes: Mailbox.Mailbox[] = useQuery(scene?.space.db, Filter.type(Mailbox.Mailbox));
   const mailbox = mailboxes.find(({ name }) => name === MAILBOX_NAME);
@@ -304,7 +326,13 @@ export const SupportPanels = ({ demo, server, world, call, model }: SupportPanel
   const documents: Markdown.Document[] = useQuery(scene?.space.db, Filter.type(Markdown.Document));
   const drafts: Message.Message[] = useQuery(scene?.space.db, Filter.type(Message.Message));
   const drafted = drafts.some((message) => String(message.properties?.subject ?? '').startsWith('Re:'));
-  const posts = useSyncExternalStore(server.subscribe, server.messages);
+  const sessions: Agent.Session[] = useQuery(scene?.space.db, Filter.type(Agent.Session));
+  const edgeChat = useMemo(
+    () => (knownSessions ? sessions.find(({ id }) => !knownSessions.has(id)) : undefined),
+    [sessions, knownSessions],
+  );
+  const discordChat = edge ? edgeChat : pageChat;
+  const posts = useSyncExternalStore(channelFeed.subscribe, channelFeed.messages);
   const answered = posts.some(({ author, placeholder }) => author.bot === true && !placeholder);
 
   const deliverEmail = useCallback(() => {
@@ -319,11 +347,41 @@ export const SupportPanels = ({ demo, server, world, call, model }: SupportPanel
       .catch((error) => log.error('the email was not delivered', { error }));
   }, [scene, mailbox, world]);
 
+  useEffect(() => {
+    if (!edge || !scene || !channel || binding.current) {
+      return;
+    }
+    binding.current = true;
+    const { space } = scene;
+    void (async () => {
+      const config = await channel.backend.config.load();
+      await space.internal.syncToEdge();
+      await edge.bind({
+        spaceId: space.id,
+        binding: EID.make({ spaceId: space.id, entityId: config.id }),
+        channel: EID.make({ spaceId: space.id, entityId: channel.id }),
+      });
+      // Not addressed to Kai, so EDGE's bot host keeps them as context for the message that is.
+      for (const { author, text } of DISCORD_HISTORY) {
+        await edge.send(author, text, { addressed: false });
+      }
+      setEdgeBound(true);
+    })().catch((error) => log.error('the Discord channel was not bound on EDGE', { error }));
+  }, [edge, scene, channel]);
+
   const sendDiscord = useCallback(() => {
     if (!scene || !agent || !channel) {
       return;
     }
     setAsked(true);
+    if (edge) {
+      // EDGE's bot host hands the message to Kai and runs the turn; the page only says it on Discord.
+      setKnownSessions(new Set(sessions.map(({ id }) => id)));
+      void edge
+        .send(DISCORD_QUESTION.author, DISCORD_QUESTION.text, { reply: DISCORD_QUESTION.reply })
+        .catch((error) => log.error('the Discord message was not sent', { error }));
+      return;
+    }
     const message = server.post(DISCORD_QUESTION.author, DISCORD_QUESTION.text);
     server.thinking();
     const run = (effect: Effect.Effect<void, unknown, Agent.Service>) =>
@@ -331,13 +389,13 @@ export const SupportPanels = ({ demo, server, world, call, model }: SupportPanel
     void deliverToAgent({
       invoker,
       run,
-      onChat: setDiscordChat,
+      onChat: setPageChat,
       spaceId: scene.space.id,
       agent,
       channel,
       message,
     }).catch((error) => log.error('the Discord message did not reach the agent', { error }));
-  }, [scene, agent, channel, server, invoker, runtime]);
+  }, [scene, agent, channel, server, edge, sessions, invoker, runtime]);
 
   const email: Progress = drafted ? 'answered' : emailed ? 'asked' : 'idle';
   const discord: Progress = answered ? 'answered' : asked ? 'asked' : 'idle';
@@ -355,7 +413,18 @@ export const SupportPanels = ({ demo, server, world, call, model }: SupportPanel
       <div className='relative dx-grow'>
         {scene ? (
           <SupportContext.Provider
-            value={{ state, scene, boundaries, server, discordChat, email, discord, deliverEmail, sendDiscord }}
+            value={{
+              state,
+              scene,
+              boundaries,
+              channelFeed,
+              discordReady: !edge || edgeBound,
+              discordChat,
+              email,
+              discord,
+              deliverEmail,
+              sendDiscord,
+            }}
           >
             <ChapterGrid chapter={chapter} scene={scene} mailbox={mailbox} />
           </SupportContext.Provider>
