@@ -115,6 +115,9 @@ const GoalAdd = Tool.make(GOAL_ADD, {
     refs: Schema.optional(
       Schema.Array(Schema.String).annotate({ description: 'DXNs of the objects the goal is about.' }),
     ),
+    note: Schema.optional(
+      Schema.String.annotate({ description: 'Why it starts blocked or in the backlog, if it does.' }),
+    ),
   }),
   success: Schema.String,
 });
@@ -134,7 +137,7 @@ const GoalUpdate = Tool.make(GOAL_UPDATE, {
 
 const GoalList = Tool.make(GOAL_LIST, {
   description: 'Returns every goal of this conversation with its state.',
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: Schema.String,
 });
 
@@ -181,7 +184,7 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
     tools: OpaqueToolkit.make(
       GoalToolkit,
       GoalToolkit.toLayer({
-        [GOAL_ADD]: ({ title, state, refs }) =>
+        [GOAL_ADD]: ({ title, state, refs, note }) =>
           withDb(
             Effect.gen(function* () {
               const goals = yield* current;
@@ -190,6 +193,7 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
                 title,
                 state: state ?? 'todo',
                 refs: refs ?? [],
+                ...(note ? { note } : {}),
               });
             }),
           ),
