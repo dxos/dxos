@@ -83,7 +83,7 @@ export type NodeOptions = {
   /**
    * Who a capture belongs to. A string is this host's one person, used until `identify`. A
    * function is asked per capture, for a host that serves many people and knows the current one
-   * from context (a relay replaying records stamps each with its person).
+   * from request context, such as a worker.
    */
   distinctId?: string | (() => string | undefined);
   /**

@@ -13,9 +13,9 @@ import { type OtelTracesOptions, makeTracingBackend } from './traces-shared.ts';
 export type { OtelTracesOptions };
 
 /**
- * Traces on a worker host that already owns the provider (`otel-cf-workers` registers one per
- * invocation and exports through the tail worker). This variant only routes `@dxos/tracing`
- * spans into it; registering a second provider would replace the host's and lose its export.
+ * Traces on a worker host that already owns the global provider (EDGE registers one over
+ * Cloudflare's native tracing). This variant only routes `@dxos/tracing` spans into it;
+ * registering a second provider would replace the host's and lose its export.
  */
 export class OtelTraces {
   private readonly _tracer: Tracer;
