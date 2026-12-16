@@ -20,11 +20,13 @@ import { mx } from '@dxos/ui-theme';
 
 import { type Scene, type SpeakerState, type SpeakerStatus } from './call.ts';
 import { type Boundary, type Demo, type DemoArgs, demoBoundaries } from './demo.ts';
-import { MEETING_NAME } from './script.ts';
 import { type DemoState, useDemo } from './use-demo.ts';
 
 /** The control every demo story plays its call from; autocue flows find it and read its status by these ids. */
-export const DemoControl = ({ state: { status, speaking, play, playLabel }, classNames }: DemoControlProps) => (
+export const DemoControl = ({
+  state: { status, speaking, play, playLabel, meetingName },
+  classNames,
+}: DemoControlProps) => (
   <div
     className={mx('flex min-w-0 items-center gap-3', classNames)}
     data-testid='product-demo.control'
@@ -40,7 +42,7 @@ export const DemoControl = ({ state: { status, speaking, play, playLabel }, clas
     />
     <span className='truncate text-sm text-description'>
       {status === 'seeding' && 'Setting up Alien Labs…'}
-      {status === 'ready' && MEETING_NAME}
+      {status === 'ready' && meetingName}
       {status === 'playing' && speaking}
       {status === 'done' && 'The call has ended.'}
       {status === 'failed' && 'The demo failed; see the console.'}

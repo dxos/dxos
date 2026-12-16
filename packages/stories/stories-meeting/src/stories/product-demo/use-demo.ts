@@ -46,6 +46,8 @@ export type DemoState = {
   play: () => Promise<void>;
   /** What the control that plays the call is called, when the call names it. */
   playLabel?: string;
+  /** The meeting the call plays in. */
+  meetingName: string;
 };
 
 export type UseDemoOptions = DemoArgs & {
@@ -305,5 +307,13 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     };
   }, [call]);
 
-  return { status, scene, speaking, speakers, play, playLabel: call?.live?.join };
+  return {
+    status,
+    scene,
+    speaking,
+    speakers,
+    play,
+    playLabel: call?.live?.join,
+    meetingName: demo.meetingName ?? MEETING_NAME,
+  };
 };

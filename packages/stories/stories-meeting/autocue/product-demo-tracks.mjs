@@ -58,7 +58,7 @@ import { SPEAKERS } from '../src/stories/product-demo/script.ts';
 const VERSION = 1;
 
 /** Every story with a call; the product demo's own is the empty name. */
-const STORIES = ['', 'spreadsheet', 'diagram', 'web-search', 'entities', 'facts', 'speakers', 'tasks'];
+const STORIES = ['', 'spreadsheet', 'diagram', 'web-search', 'entities', 'facts', 'speakers', 'tasks', 'support'];
 
 const flags = process.argv.slice(2).filter((argument) => argument.startsWith('--'));
 const names = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
