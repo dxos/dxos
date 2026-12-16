@@ -13,7 +13,6 @@ import { Filter, Registry } from '@dxos/echo';
 
 import {
   brief,
-  enabledSkills,
   isEnabled,
   knownSkills,
   listedSkill,
@@ -23,6 +22,7 @@ import {
   skillKey,
 } from './catalog.ts';
 import { QuerySkills } from './definitions.ts';
+import { enabledSkills } from './enabled-skills.ts';
 
 export default QuerySkills.pipe(
   Operation.withHandler(
@@ -52,7 +52,7 @@ export default QuerySkills.pipe(
             ...listedSkill(skill, isEnabled(enabled, skill)),
             ...(Option.isSome(instructions) ? { instructions: instructions.value } : {}),
             operations: operationCandidates([skill], enabled, records).map(({ listed }) => brief(listed)),
-            resources: Skill.getResourceNames(skill),
+            resources: yield* Skill.getAvailableResourceNames(skill),
           };
         }),
       );

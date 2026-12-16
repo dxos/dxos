@@ -52,6 +52,11 @@ export type TurnRequest = {
   thread?: Parameters<AiSession.Session['createRequest']>[0]['thread'];
   /** Whether the turn may delegate to subagents in background threads. A producer that ignores it cannot. */
   delegation?: boolean;
+  /**
+   * Takes up the prompts queued while the turn runs, at its next step boundary (after tool results, before the next
+   * model call). A producer that ignores it leaves them to the next turn.
+   */
+  steer?: Parameters<AiSession.Session['createRequest']>[0]['steer'];
 };
 
 export type MakeTurnProducerOptions = {

@@ -274,7 +274,16 @@ export const classedLink = (link: Link, styles: StyleMap | undefined): Link => {
         overrides: resolveSceneStyle(
           { style: link.style, overrides: link.overrides },
           {},
-          { styles: { [link.style]: { color: style.color, stroke: style.stroke, fontSize: style.fontSize } } },
+          {
+            styles: {
+              [link.style]: {
+                color: style.color,
+                stroke: style.stroke,
+                lineWidth: style.lineWidth,
+                fontSize: style.fontSize,
+              },
+            },
+          },
           [],
           {},
         ),
@@ -348,6 +357,30 @@ export const surfaceClasses = (
 const hidesBorder = (node: Node, style: Style2D): boolean =>
   style.stroke === 'none' && !style.guide && !isViewNode(node);
 
+/** The ring a frame draws outside its border: its outline class and width in scene px. */
+export type FrameRing = { outline: string; border: string; width: number };
+
+/**
+ * The ring round a node, so a thick or dashed border still shows as drawn: selection, hover, or the edge of a frame
+ * being entered, a screen pixel (`hairline`) wide and twice that when selected. A frame draws it as an outline outside
+ * its border (`outline`); a circle-fit shape as the border of the circle inside it (`border`).
+ */
+export const frameRing = (
+  { selected, hovered, framed }: { selected?: boolean; hovered?: boolean; framed?: boolean },
+  hairline: number,
+): FrameRing | undefined =>
+  selected
+    ? { outline: 'outline-focus', border: 'border-focus', width: 2 * hairline }
+    : hovered
+      ? { outline: 'outline-focus/50', border: 'border-focus/50', width: hairline }
+      : framed
+        ? { outline: 'outline-focus/40', border: 'border-focus/40', width: hairline }
+        : undefined;
+
+/** A frame's border width in scene px: the element's own line width, else its variant's, times the layer's weight. */
+export const frameBorderWidth = (nominal: number, lineWidth: number | undefined, weight: number): number =>
+  (lineWidth ?? nominal) * weight;
+
 /**
  * Frame classes for a node in `look` (the default flat look when unset): fill and text colour, border and corner radius from
  * its look; a guide is dashed and unfilled. `ellipse` rounds it as an ellipse whatever the node's kind (its
@@ -392,6 +425,20 @@ export const frameClasses = (
     style.guide || dash === 'dashed' ? 'border-dashed' : dash === 'dotted' ? 'border-dotted' : '',
     ellipse || isEllipseNode(node) ? 'rounded-[50%]' : RADIUS_CLASSES[cornerRadius(node.overrides, tokens)],
   ];
+};
+
+/**
+ * The border class an open line strokes in: its hue's own border colour, as a link of that hue draws. A line has no fill
+ * to carry its colour, and a look whose border is one tone for every hue (glass) would leave it grey. None for no colour,
+ * a CSS literal (`frameStyle` states it) or a hidden border.
+ */
+export const lineBorderClass = (node: Node, look: SceneLook = DEFAULT_LOOK): string | undefined => {
+  const style = resolveStyle(node.overrides);
+  const { hue, css } = drawnColor(style.color, look);
+  if (hidesBorder(node, style) || css !== undefined || hue === undefined) {
+    return undefined;
+  }
+  return HUES[isStyleHue(hue) ? hue : (NEAREST_HUE[hue] ?? hue)]?.border;
 };
 
 /** How much of a literal colour a fill mixes in at each tone, as a percentage; tone 0 has no fill. */

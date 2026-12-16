@@ -8,11 +8,14 @@
  * and a manifest (FORMAT.md). The same folder is uploaded to R2, published as a Claude Artifact, or zipped.
  *
  *   node pack.mjs --demo /tmp/demo/demo.autocue.json [--demo /tmp/other] --out /tmp/bundle --title "Sheets"
- *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off] [--prompt <text>]
+ *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
  *     [--rebuild]
  *
  * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`) or a directory holding one; repeat it for a
  * multi-demo bundle, in the order the reel should show them.
+ *
+ * `--poster <seconds>` takes the still from that time in the take, for a frame that shows what the demo made; without
+ * it the still is a beat into the first chapter.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -58,7 +61,7 @@ const parseArgs = () => {
 const options = parseArgs();
 if (!options.demo.length || !options.out) {
   console.error(
-    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off] [--prompt <text>]',
+    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
   );
   process.exit(1);
 }
@@ -392,7 +395,7 @@ const packDemo = (input, position) => {
 
   let posterName;
   if (options.poster !== 'off') {
-    const at = (sidecar.chapters?.[0]?.at ?? 0) + 1;
+    const at = Number.isFinite(Number(options.poster)) ? Number(options.poster) : (sidecar.chapters?.[0]?.at ?? 0) + 1;
     const name = `${id}/poster.jpg`;
     if (poster(path.join(out, videos.at(-1).src), at, path.join(out, name))) {
       posterName = name;

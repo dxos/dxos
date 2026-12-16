@@ -4,20 +4,21 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Scope from 'effect/Scope';
+import * as Tracer from 'effect/Tracer';
 
-import * as Agent from '@dxos/compute/Agent';
+import { EdgeServices } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { type Database, Obj } from '@dxos/echo';
+import { Obj, Registry } from '@dxos/echo';
 import { messageOf } from '@dxos/errors';
-import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import type { PluginProtocol, TraceProtocol } from '@dxos/protocols';
-
-import * as AgentSession from './AgentSession.ts';
 
 //
 // The per-call context operation-service gives a handler, rebuilt from the `InvocationScope` (EDGE-PLUGINS F-5.6).
@@ -28,13 +29,56 @@ const SINK_DRAIN_TIMEOUT = 10_000;
 
 type Handler = Operation.WithHandler<Operation.Definition.Any>;
 
-type HandlerEffect = ReturnType<Handler['handler']>;
+/**
+ * What a handler gets without declaring: `Operation.Service`, which `Operation.withHandler` admits for every handler,
+ * and the services `@dxos/compute` reads optionally (`Cancellation.signal`, a skill's registry lookup).
+ */
+const AMBIENT = [Operation.Service, Cancellation.Service, Registry.Service];
 
-/** Runs `transform` over the handler's Effect. */
-export const mapHandler = (handler: Handler, transform: (effect: HandlerEffect) => HandlerEffect): Handler => ({
-  ...handler,
-  handler: (input: unknown) => transform(handler.handler(input)),
-});
+/**
+ * What a nested call in `target` carries from the invocation: the space-bound services only within the invocation's
+ * own space, since EDGE bound them to it.
+ */
+export const contextFor = (
+  context: PluginProtocol.InvocationContext | undefined,
+  spaceId: string | undefined,
+  target: string | undefined,
+): PluginProtocol.InvocationContext => {
+  if (context === undefined) {
+    return {};
+  }
+  const { accessTokenService, workingSet, agent, ...unbound } = context;
+  return target === spaceId ? context : unbound;
+};
+
+/**
+ * Runs a handler as any host runs an operation: in a fresh context of only the services it declares, resolved from the
+ * invocation's stack and released when it returns. It keeps the caller's span, so its trace stays under the caller's.
+ */
+export const runFresh = (
+  handler: Handler,
+  input: unknown,
+  broker: ServiceBroker.ServiceBroker,
+): Effect.Effect<unknown, unknown> =>
+  Effect.scoped(
+    Effect.flatMap(EdgeServices.resolveContext([...AMBIENT, ...handler.services]), (declared) =>
+      handler.handler(input).pipe(Effect.updateContext((outer: Context.Context<never>) => fresh(outer, declared))),
+    ),
+  ).pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker));
+
+/** What a run keeps of its caller's context: the scope the run's services are released with, and the caller's span. */
+const CARRIED = [Scope.Scope.key, Tracer.ParentSpan.key];
+
+/** `declared`, with the {@link CARRIED} entries of `outer`. */
+const fresh = (outer: Context.Context<never>, declared: Context.Context<never>): Context.Context<unknown> => {
+  const entries = new Map(declared.mapUnsafe);
+  for (const key of CARRIED) {
+    if (outer.mapUnsafe.has(key)) {
+      entries.set(key, outer.mapUnsafe.get(key));
+    }
+  }
+  return Context.makeUnsafe<unknown>(entries);
+};
 
 /**
  * Forwards an invocation's trace messages to the caller's sink, and tracks the RPC calls so they are drained before the
@@ -162,28 +206,3 @@ const disposeStub = (target: unknown): void => {
     }
   }
 };
-
-/** Gives the handler the invocation's {@link Cancellation.Service}; cooperative, so nothing is interrupted. */
-export const withCancellation = (handler: Handler, signal: AbortSignal): Handler =>
-  mapHandler(handler, (effect) => effect.pipe(Effect.provideService(Cancellation.Service, { signal })));
-
-/**
- * Gives the handler the `Agent.Service` EDGE serves for the invocation's session, when the scope carries one: the
- * bundle runs no process, so the session target is its only `Agent.Service` (EDGE spec
- * `org.dxos.edge.agent-service-bridge`). Built inside the handler, where the space database it resolves URIs in exists.
- */
-export const withAgentService = (
-  handler: Handler,
-  session: PluginProtocol.AgentSession | undefined,
-  spaceId: SpaceId | undefined,
-  refreshWorkingSet?: () => Promise<void>,
-): Handler =>
-  session === undefined || spaceId === undefined
-    ? handler
-    : mapHandler(handler, (effect) =>
-        Effect.flatMap(Effect.context<Database.Service>(), (database) =>
-          effect.pipe(
-            Effect.provideService(Agent.Service, AgentSession.make({ session, spaceId, database, refreshWorkingSet })),
-          ),
-        ),
-      );

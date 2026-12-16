@@ -17,6 +17,11 @@
       "source": "./src/index.ts",
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
+    },
+    "./sound": {
+      "source": "./src/sound/index.ts",
+      "types": "./dist/types/src/sound/index.d.ts",
+      "import": "./dist/lib/sound.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

@@ -11,7 +11,7 @@ import { makeCallState, makeUser, useSeedCallManager, withCallManager } from '..
 import { Lobby } from './Lobby.tsx';
 
 const self = makeUser('self', 'Alice');
-const state = makeCallState(self, [self], { audioEnabled: true, videoEnabled: false });
+const state = makeCallState(self, [self], { audio: true, video: false });
 
 const DefaultStory = () => {
   useSeedCallManager(state);

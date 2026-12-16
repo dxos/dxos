@@ -122,9 +122,43 @@ const sidebar = (page) => page.locator('[data-scope="main"][data-part="complemen
 const membersTab = (page) => page.locator('[id$="trigger-members"]');
 const presenceRows = (page) => sidebar(page).getByTestId('spacePlugin.presence.row');
 
+const navigationSidebar = (page) => page.locator('[data-scope="main"][data-part="navigation-sidebar"]');
+
+/** Opens or collapses the navtree, so Members beside a narrow pane leaves the document room. */
+const showNavtree = async (peer, open) => {
+  const want = open ? 'expanded' : 'collapsed';
+  if ((await navigationSidebar(peer.page).getAttribute('data-state')) === want) {
+    return;
+  }
+  // The deck's sidebar toggle has a shortcut; the rail item, named for what it does next, is the fallback.
+  await peer.page.keyboard.press("ControlOrMeta+'");
+  const toggled = await waitFor(async () => (await navigationSidebar(peer.page).getAttribute('data-state')) === want, {
+    timeout: 2_000,
+    what: 'the shortcut',
+  }).then(
+    () => true,
+    () => false,
+  );
+  if (toggled) {
+    return;
+  }
+  const label = open ? 'Open sidebar' : 'Close sidebar';
+  await peer.click(
+    peer.page
+      .locator('button, [role="tab"], [role="menuitem"], a')
+      .filter({ has: peer.page.locator('.sr-only', { hasText: label }) })
+      .filter({ visible: true })
+      .first(),
+  );
+  await waitFor(async () => (await navigationSidebar(peer.page).getAttribute('data-state')) === want, {
+    what: `the navtree to be ${want}`,
+  });
+};
+
 /** Bob clicks Follow on Alice's row, opening the Members companion first if it is closed. */
 const follow = async (bob) => {
   const page = bob.page;
+  await showNavtree(bob, false);
   // Clicking the tab of an open companion would close it.
   if ((await sidebar(page).getAttribute('data-state')) !== 'expanded') {
     await bob.click(membersTab(page));
@@ -147,6 +181,8 @@ const followEnded = (bob, timeout = 15_000) =>
 const unflatten = async (peer) => {
   const { page } = peer;
   const workspace = await layoutWorkspace(page);
+  // Settings lists its pages in the navtree.
+  await showNavtree(peer, true);
   await peer.click(page.getByTestId('treeView.appSettings'));
   await peer.click(page.getByTestId('settings.org.dxos.plugin.deck'));
   await peer.click(page.getByTestId('flatten'));
@@ -204,17 +240,37 @@ const createDocument = async (page, name, text) => {
   const dialog = page.locator('[data-scope="dialog"][data-part="content"][data-state="open"]');
   const form = page.getByTestId('create-object-form');
   await waitFor(async () => (await form.isVisible()) || !(await dialog.isVisible()), { what: 'the object form' });
-  if (await form.isVisible()) {
+  const named = await form.isVisible();
+  if (named) {
     await form.getByLabel('Name').fill(name);
     await dialog.getByTestId('save-button').click();
     await form.waitFor({ state: 'detached', timeout: TIMEOUT });
   }
-  // A document is created at once as "New document"; wait for its plank to replace the last one, then rename it
-  // through its navtree actions before typing, since its first heading would replace that label.
-  const untitled = objectLink(page, 'New document');
-  await untitled.waitFor({ timeout: TIMEOUT });
-  await plank(page).getByText('New document').first().waitFor({ timeout: TIMEOUT });
-  {
+  // Without the form, a document is created at once as "New document" and renamed through its navtree actions.
+  // Either way, wait for its plank to replace the last one before typing.
+  const title = named ? name : 'New document';
+  await objectLink(page, title).waitFor({ timeout: TIMEOUT });
+  await plank(page).getByText(title).first().waitFor({ timeout: TIMEOUT });
+  // The last document's editor can linger a moment; typing into it would rename it by its new first heading.
+  const empty = (box) =>
+    box.evaluate((root) =>
+      [...root.querySelectorAll('.cm-line')].every(
+        (line) => !!line.querySelector('.cm-placeholder') || !line.textContent.trim(),
+      ),
+    );
+  await waitFor(async () => await empty(textbox(page)).catch(() => false), {
+    what: 'the new document to open',
+  });
+  await textbox(page).fill(text);
+  // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
+  await page.keyboard.press('ControlOrMeta+Home');
+  // A document takes its first heading as its name, so typing usually renames it already.
+  const renamed = await objectLink(page, name)
+    .waitFor({ timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!renamed) {
+    const untitled = objectLink(page, title);
     await untitled.hover();
     await untitled
       .getByTestId(/navtree\.treeItem\.actionsLevel\d+/)
@@ -232,10 +288,6 @@ const createDocument = async (page, name, text) => {
     }
   }
   await objectLink(page, name).waitFor({ timeout: TIMEOUT });
-  await textbox(page).waitFor({ timeout: TIMEOUT });
-  await textbox(page).fill(text);
-  // `fill` leaves the whole text selected, which the other peer would see as Alice's selection.
-  await page.keyboard.press('ControlOrMeta+Home');
   await clearChrome({ page });
 };
 
@@ -330,6 +382,7 @@ export const steps = [
     name: 'Bob opens Members and follows Alice',
     subtitle: 'QA-5 step 1: the tab shows a dot; Alice sits first in the list with Stop',
     run: async ({ peers: { bob } }) => {
+      await showNavtree(bob, false);
       await bob.click(membersTab(bob.page));
       const follow = presenceRows(bob.page).getByTestId('spacePlugin.presence.follow').first();
       await follow.waitFor({ state: 'attached', timeout: TIMEOUT });
@@ -525,6 +578,7 @@ export const steps = [
       const expected = await frontPlank(alice.page);
       await waitFor(async () => (await frontPlank(bob.page)) === expected, { what: 'Bob’s deck to slide back' });
       await sleep(1_500);
+      await showNavtree(bob, true);
       await bob.click(objectLink(bob.page, AGENDA));
       await followEnded(bob);
     },

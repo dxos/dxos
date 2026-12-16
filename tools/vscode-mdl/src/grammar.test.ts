@@ -186,6 +186,53 @@ describe('mdl grammar', () => {
     expect(scopesOf(grammar, source, 'King', 'kind')).toContain('variable.other.property.mdl');
   });
 
+  test('op signatures: name, parameters, types, arrow and return type', ({ expect }) => {
+    const source = fence(
+      'service SandboxHost',
+      '  ops:',
+      '    print(values: string[]) → void',
+      '    complete(value?: string, heads: DocumentHeads) → void   # trailing',
+      '    info → MachineInfo',
+      '    run(query: QueryAST.Query) -> Promise<SourceEntry[]>',
+      '    verify(spec: Spec) → { ok: bool, messages: string[] }',
+    );
+    expect(scopesOf(grammar, source, 'print', 'print')).toContain('entity.name.function.mdl');
+    expect(scopesOf(grammar, source, 'print', 'values')).toContain('variable.parameter.mdl');
+    expect(scopesOf(grammar, source, 'print', ':')).toContain('punctuation.separator.key-value.mdl');
+    expect(scopesOf(grammar, source, 'print', 'string')).toContain('support.type.primitive.mdl');
+    expect(scopesOf(grammar, source, 'print', '[]')).toContain('storage.modifier.array.mdl');
+    expect(scopesOf(grammar, source, 'print', '→')).toContain('storage.type.function.arrow.mdl');
+    expect(scopesOf(grammar, source, 'print', 'void')).toContain('support.type.primitive.mdl');
+    expect(scopesOf(grammar, source, 'complete', '?')).toContain('keyword.operator.optional.mdl');
+    expect(scopesOf(grammar, source, 'complete', 'DocumentHeads')).toContain('entity.name.type.mdl');
+    expect(scopesOf(grammar, source, 'complete', ' trailing')).toContain('comment.line.number-sign.mdl');
+    expect(scopesOf(grammar, source, 'info', 'info')).toContain('entity.name.function.mdl');
+    expect(scopesOf(grammar, source, 'info', 'MachineInfo')).toContain('meta.return-type.mdl');
+    expect(scopesOf(grammar, source, 'run(', '->')).toContain('storage.type.function.arrow.mdl');
+    expect(scopesOf(grammar, source, 'run(', 'QueryAST.Query')).toContain('entity.name.type.mdl');
+    expect(scopesOf(grammar, source, 'run(', '<')).toContain('punctuation.definition.generic.mdl');
+    expect(scopesOf(grammar, source, 'verify', 'messages')).toContain('variable.other.property.mdl');
+  });
+
+  test('prose with an arrow is not a signature', ({ expect }) => {
+    const source = fence('feat F-1: Rename', '  req F-1.1: SpecPlugin → CodePlugin', '  desc: |', '    stdout → file');
+    expect(scopesOf(grammar, source, 'req', 'SpecPlugin')).not.toContain('entity.name.function.mdl');
+    expect(scopesOf(grammar, source, 'stdout', 'stdout')).not.toContain('entity.name.function.mdl');
+  });
+
+  test('record types and primitives in field values', ({ expect }) => {
+    const source = fence(
+      'op list',
+      '  input:',
+      '    name: string',
+      '  output: { agents: Ref<Agent>[], total?: number }',
+    );
+    expect(scopesOf(grammar, source, 'name:', 'string')).toContain('support.type.primitive.mdl');
+    expect(scopesOf(grammar, source, 'output', 'agents')).toContain('variable.other.property.mdl');
+    expect(scopesOf(grammar, source, 'output', 'Agent')).toContain('entity.name.type.mdl');
+    expect(scopesOf(grammar, source, 'output', 'number')).toContain('support.type.primitive.mdl');
+  });
+
   test('other fences are left to markdown', ({ expect }) => {
     const source = ['```', 'type Piece', '```', ''].join('\n');
     expect(scopesOf(grammar, source, 'Piece', 'type Piece')).not.toContain('keyword.control.block.type.mdl');

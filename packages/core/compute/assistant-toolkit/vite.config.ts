@@ -9,6 +9,7 @@ export default defineConfig({
     'ns/DelegationStrategy': 'src/DelegationStrategy.ts',
     'ns/WebSearchSkill': 'src/skills/websearch/WebSearchSkill.ts',
     'ns/SlashCommand': 'src/SlashCommand.ts',
+    'ns/Documentation': 'src/skills/skill-manager/Documentation.ts',
     'ns/SkillManagerSkill': 'src/skills/skill-manager/SkillManagerSkill.ts',
     'ns/PlanningSkill': 'src/skills/planning/PlanningSkill.ts',
     'ns/DelegationSkill': 'src/skills/delegation/DelegationSkill.ts',

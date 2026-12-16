@@ -3,7 +3,7 @@
 //
 
 import { next as A } from '@automerge/automerge';
-import { bench, describe } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { DocHandleProxy } from './doc-handle-proxy.ts';
 
@@ -69,28 +69,24 @@ describe('DocHandleProxy', { tags: ['manual'], timeout: 120_000 }, () => {
   const integrating = loadedHandle(history);
   const mutations = hostMutations(history);
   let next = 0;
-  bench(
-    `integrate a host change (${HISTORY} changes of history, ${PEERS} concurrent peers)`,
-    () => {
+  test(`integrate a host change (${HISTORY} changes of history, ${PEERS} concurrent peers)`, async ({ bench }) => {
+    await bench(`integrate a host change (${HISTORY} changes of history, ${PEERS} concurrent peers)`, () => {
       const mutation = mutations[next++];
       if (!mutation) {
         throw new Error('host mutation pool exhausted');
       }
       integrating._integrateHostUpdate(mutation);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
   const writing = loadedHandle(history);
-  bench(
-    `local write, send and acknowledge (${HISTORY} changes of history)`,
-    () => {
+  test(`local write, send and acknowledge (${HISTORY} changes of history)`, async ({ bench }) => {
+    await bench(`local write, send and acknowledge (${HISTORY} changes of history)`, () => {
       writing.change((draft: Counter) => {
         draft.count++;
       });
       writing._getPendingChanges();
       writing._confirmSync();
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

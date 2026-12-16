@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+export * as EdgeServices from './edge-services/EdgeServices.ts';
+export { handOffWorkingSet } from './edge-services/working-set.ts';
 export * from './errors.ts';
 export * as Consent from './Consent.ts';
 export * as FeedTraceSink from './FeedTraceSink.ts';
@@ -12,6 +14,7 @@ export * from './protocol.ts';
 export * as ProcessHandle from './ProcessHandle.ts';
 export * as ProcessManager from './ProcessManager.ts';
 export * as ProcessOperationInvoker from './ProcessOperationInvoker.ts';
+export { makeProcessSnapshot } from './process-snapshot.ts';
 export * as QueuedRemoteControl from './QueuedRemoteControl.ts';
 export * from './remote-command-queue.ts';
 export * as RemoteOperationInvoker from './RemoteOperationInvoker.ts';

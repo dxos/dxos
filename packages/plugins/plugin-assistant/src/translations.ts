@@ -217,6 +217,7 @@ export const translations: Theme.Resource[] = [
         'chat-view.normal.label': 'Normal',
         'chat-view.summary.label': 'Summary',
         'chat-view.thinking.label': 'Thinking',
+        'chat-view.verbose.label': 'Verbose',
         'chat-view.debug.label': 'Debug',
         'chat-environment.local.label': 'This device',
         'chat-environment.edge.label': 'EDGE',
@@ -266,6 +267,9 @@ export const translations: Theme.Resource[] = [
         'model-unavailable.label': '{{label}} (unavailable)',
         'typename.label': 'Typename',
         'branch-thread.menu': 'Branch chat',
+        'copy-transcript.menu': 'Copy transcript',
+        'transcript-assistant.label': 'Assistant',
+        'transcript-user.label': 'User',
         'chat-toolbar.title': 'Chat toolbar',
 
         // Trigger status

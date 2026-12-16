@@ -10,7 +10,7 @@ export const VERTEX_SNAP_PX = 8;
 /** How far the pointer travels, in screen px, between two samples of a stroke drawn freehand. */
 export const FREEHAND_STEP_PX = 2;
 
-/** How far off its line, in screen px, a sample of a stroke may lie and still be dropped when the stroke lands. */
+/** How far, in screen px, a stroke's samples may lie from the curve fitted to them when it lands. */
 export const FREEHAND_TOLERANCE_PX = 1.5;
 
 /** Default vertices of a new polyline, in unit space: a zig-zag across the frame. */
@@ -88,6 +88,13 @@ const placeBend = ({ segment, control, second }: PolylineBend, place: (point: Po
   control: place(control),
   ...(second ? { second: place(second) } : {}),
 });
+
+/**
+ * Whether a line through `points` can close into a shape: three vertices enclose one, and two do where a bend holds the
+ * two runs apart (a fitted loop of two cubics, a lens).
+ */
+export const canClose = (points: readonly Point[], bends: readonly PolylineBend[] = []): boolean =>
+  points.length >= 3 || (points.length === 2 && bends.length > 0);
 
 /**
  * The frame of a polyline drawn through scene `points` and those points in its unit space (0..1 of the frame, origin

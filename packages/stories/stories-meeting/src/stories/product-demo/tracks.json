@@ -1,0 +1,87 @@
+{
+  "hash": "c58defe08a04e1c92b8e",
+  "style": "talking",
+  "duration": 102.5,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.",
+      "start": 1.5,
+      "end": 7.01
+    },
+    {
+      "speaker": "kofi",
+      "text": "Sure. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.",
+      "start": 7.46,
+      "end": 13.39
+    },
+    {
+      "speaker": "astrid",
+      "text": "Good. What about Okapi? Nadia Petrov was not happy after the cache incident.",
+      "start": 13.84,
+      "end": 19.51
+    },
+    {
+      "speaker": "kofi",
+      "text": "Okapi paid the September invoice, but they dropped twelve seats. Lumen Biotech signed, which helps.",
+      "start": 19.96,
+      "end": 26.91
+    },
+    {
+      "speaker": "astrid",
+      "text": "The Stripe receipts are all in my inbox. Kai, can you put together a report of third quarter sales by customer?",
+      "start": 27.36,
+      "end": 35.04
+    },
+    {
+      "speaker": "kofi",
+      "text": "While that is running: Meridian is still blocked on the security review. Ted Kowalski owes us the questionnaire.",
+      "start": 35.49,
+      "end": 42.57
+    },
+    {
+      "speaker": "astrid",
+      "text": "I will chase Ted today. Vantage Aerospace started paying for the pilot in August, so that one is on track.",
+      "start": 43.02,
+      "end": 49.91
+    },
+    {
+      "speaker": "kai",
+      "job": "report",
+      "text": "The report is ready: Q3 sales by customer. Revenue was $173,400. Northpine Robotics leads at $84,000, and Okapi Payments fell 20 percent in September.",
+      "start": 55.04,
+      "end": 68.67
+    },
+    {
+      "speaker": "astrid",
+      "text": "Okapi is the one to watch. Kai, draft a note to Nadia about restoring those seats.",
+      "start": 69.12,
+      "end": 75.39
+    },
+    {
+      "speaker": "kofi",
+      "text": "Offer her the incident credit we discussed, and a call with Omar.",
+      "start": 75.84,
+      "end": 80.02
+    },
+    {
+      "speaker": "kai",
+      "job": "followUp",
+      "text": "I drafted the note to Nadia Petrov. It offers the September credit and a call with Omar, and it is waiting in your drafts.",
+      "start": 88.39,
+      "end": 95.6
+    },
+    {
+      "speaker": "astrid",
+      "text": "Perfect. That is everything I needed. Thanks, both.",
+      "start": 96.05,
+      "end": 100.05
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/c58defe08a04e1c92b8e",
+  "tracks": {
+    "astrid": 12115965,
+    "kofi": 11904400,
+    "kai": 261507
+  }
+}

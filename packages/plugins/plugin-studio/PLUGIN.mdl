@@ -167,6 +167,34 @@ op generate
   effects: [echo:write]
 ```
 
+```mdl
+op listVideoGenerators
+  key: org.dxos.operation.studio.listVideoGenerators
+  desc: >
+    The video generators the service broker reaches, cheapest first: each provider of the
+    `VideoGenerator` contract (`org.dxos.service.studio.videoGenerator`) with the metadata it
+    states (name, model, vendor, price in US dollars per second, resolutions, longest clip).
+    `maxPricePerSecond` is sent to the broker as a filter on that metadata.
+  input:  { maxPricePerSecond?: number }
+  output: { generators: { id, host, name, model, vendor, pricePerSecond, resolutions, maxDuration? }[] }
+  services: [ServiceBroker]
+```
+
+```mdl
+op generateClip
+  key: org.dxos.operation.studio.generateClip
+  desc: >
+    One clip from a prompt, within a budget in US dollars. Asks the broker for the generators whose
+    price per second is at most the budget over the duration (default 5s), takes the one named or
+    else the cheapest, calls its `generate`, and returns the clip with the generator's id and the
+    budget left after the clip's cost.
+  input:  { prompt: string, budget: number, duration?: number, resolution?: string, generator?: string }
+  output: { url, contentType, model, duration, cost, generator: string, remaining: number }
+  errors: [ClipBudgetError]
+  services: [ServiceBroker]
+  effects: [http]
+```
+
 ## Components / surfaces
 
 ```mdl
@@ -276,6 +304,16 @@ feat F-4: Navigation hub
   req F-4.3: ArtifactsArticle shows a masonry of all Artifacts in the space; a toolbar kind selector sets the create-kind; Create makes a MediaArtifact of that kind and opens it. Clicking a card opens its MediaArtifactArticle.
   req F-4.4: MediaArtifactArticle exposes a Generator selector (GenerationServices for the kind); the choice persists to MediaArtifact.generator and drives op:generate's provider.
   req F-4.5: Creating a MediaArtifact from the space's generic create menu navigates to it under the Artifacts node, not the database subtree; a caller-supplied target (e.g. a collection) still wins.
+```
+
+```mdl
+feat F-5: Video generators by budget
+  uses: [listVideoGenerators, generateClip]
+  req F-5.1: Studio defines the `VideoGenerator` service contract: one method, `generate`, from a prompt with an optional duration and resolution to a clip's URL, content type, model, duration and cost; and metadata stating the generator's name, model, vendor, price per second, resolutions and longest clip. Studio provides none itself.
+  req F-5.2: op:listVideoGenerators lists every generator the broker reaches, cheapest first, optionally under a price per second.
+  req F-5.3: op:generateClip generates with the generator named, or the cheapest, among those whose listed price times the duration fits the budget, and reports the budget left.
+  req F-5.4: When no generator fits, or the one named does not, op:generateClip fails with `ClipBudgetError` and calls no generator.
+  req F-5.5: Both operations are tools of the studio skill.
 ```
 
 ## Acceptance
@@ -447,4 +485,30 @@ decision D-3: The `VariantRenderer` surface and [F-2.1] list the `audio/*` defau
   for: user:richburdon
   affects: [VariantRenderer, F-2.1]
   why: D-1 added the audio renderer, but the surface and requirement still named only image and video.
+```
+
+```mdl
+decision D-4: An agent given a budget discovers billed services through the service broker and chooses among them; video generation is the first case.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-5.1, F-5.2, F-5.3]
+```
+
+```mdl
+decision D-5: Studio owns the `VideoGenerator` contract and the two operations that spend against a budget; a model plugin only provides the contract.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, listVideoGenerators, generateClip]
+  why: The consumer of a service defines its contract, as plugin-finance does for `PriceSource`, so a second source of video models needs no change here.
+  rejected: Registering each model as a `GenerationService` capability, which carries no price and is not reachable through the broker.
+```
+
+```mdl
+decision D-6: The budget is checked against the price a generator lists, before the call; the clip's cost is that price times the seconds made.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.3, F-5.4]
+  why: A listed price can be filtered in the query, so a generator that cannot fit is never called; the provider's own bill is not available to the caller.
 ```

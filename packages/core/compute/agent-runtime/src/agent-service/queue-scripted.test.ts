@@ -297,6 +297,41 @@ describe('SessionProcess input queue (scripted)', () => {
   );
 
   it.effect(
+    'a prompt queued while a turn runs a tool joins that turn after the tool result',
+    Effect.fnUntraced(
+      function* (_) {
+        gateStarted = yield* Deferred.make<void>();
+        gateRelease = yield* Deferred.make<void>();
+
+        const session = yield* AgentService.createSession({ skills: [GateSkill] });
+        yield* session.submitPrompt('open the gate');
+        yield* Deferred.await(gateStarted);
+        yield* session.submitPrompt('steer while busy');
+
+        yield* Deferred.succeed(gateRelease, undefined);
+        yield* session.waitForCompletion();
+
+        const { events, messages, pendingMessages, prompts, consumed } = yield* readFeed(session.feed);
+        expect(pendingMessages).toEqual([]);
+        for (const prompt of prompts) {
+          expect(consumed.has(prompt.id)).toBe(true);
+        }
+        // One turn answered both: the second prompt did not wait for a turn of its own.
+        expect(events.filter((event) => event.payload._tag === 'turnBegin')).toHaveLength(1);
+        // It joined after the tool's result, so the call and its result stay adjacent, and the model answered it next.
+        const roles = messages.map((message) => message.sender.role);
+        const steered = messages.findIndex((message) => Message.extractText(message) === 'steer while busy');
+        expect(roles.indexOf('tool')).toBeGreaterThan(0);
+        expect(steered).toBe(roles.indexOf('tool') + 1);
+        expect(roles.slice(steered + 1)).toContain('assistant');
+      },
+      Effect.provide(gatedLayer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
     'a queued prompt removed from the feed before its turn is never run',
     Effect.fnUntraced(
       function* (_) {

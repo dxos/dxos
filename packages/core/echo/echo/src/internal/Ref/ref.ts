@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Effectable from 'effect/Effectable';
 import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
 import * as Option from 'effect/Option';
@@ -21,6 +22,7 @@ import { assertArgument, invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId, type URI } from '@dxos/keys';
 
 import * as Database from '../../Database.ts';
+import type * as EchoError from '../../Error.ts';
 import type * as Type from '../../Type.ts';
 import {
   ReferenceAnnotationId,
@@ -350,6 +352,15 @@ export interface Ref<T> extends Pipeable.Pipeable {
    * @performance O(1); allocates the encoded object, inlining the saved target by reference.
    */
   encode(): EncodedReference;
+
+  /**
+   * Makes the ref yieldable in `Effect.gen`: `const task = yield* ref` loads the target, failing with
+   * `EntityNotFoundError` when it is absent (see {@link Database.load}). The database comes from
+   * `Database.Service` and resolves a ref that is not bound to one (e.g. from `Ref.fromURI`).
+   *
+   * @performance Async; resolves immediately for an inlined or loaded target, otherwise loads from disk or the network.
+   */
+  [Symbol.iterator](): Effect.EffectIterator<Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service>>;
 
   [RefTypeId]: {
     _T: T;
@@ -824,6 +835,13 @@ export class RefImpl<T> implements Ref<T> {
   }
 
   /**
+   * @inheritdoc
+   */
+  [Symbol.iterator](): Effect.EffectIterator<Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service>> {
+    return makeRefLoad(this)[Symbol.iterator]();
+  }
+
+  /**
    * @internal
    */
   _setResolver(resolver: RefResolver): void {
@@ -837,6 +855,43 @@ export class RefImpl<T> implements Ref<T> {
     return this.#target;
   }
 }
+
+/**
+ * Loads the target, binding an unbound ref to the database in context; a bound ref keeps its own
+ * resolver, which belongs to the client that minted it.
+ */
+const loadFromDatabase: <T>(ref: RefImpl<T>) => Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service> =
+  Effect.fnUntraced(function* (ref) {
+    const { db } = yield* Database.Service;
+    if (ref.isAvailable) {
+      return yield* Database.load(ref);
+    }
+    const bound = new RefImpl(ref.uri);
+    bound._setResolver(db.graph.createRefResolver({ context: { space: db.spaceId } }));
+    return yield* Database.load(bound);
+  });
+
+/**
+ * The effect a yielded ref runs. Deep equality (e.g. vitest's) walks iterables into it, so its only
+ * enumerable field is the target URI: two refs compare by target, not by distinct load closures.
+ */
+interface RefLoad<T> extends Effect.Effect<T, EchoError.EntityNotFoundError, Database.Service> {
+  readonly uri: URI.URI;
+  readonly ref: RefImpl<T>;
+}
+
+const RefLoadProto = Effectable.Prototype<RefLoad<any>>({
+  label: '@dxos/echo/Ref.load',
+  evaluate() {
+    return loadFromDatabase(this.ref);
+  },
+});
+
+const makeRefLoad = <T>(ref: RefImpl<T>): RefLoad<T> =>
+  Object.defineProperties(Object.create(RefLoadProto), {
+    uri: { value: ref.uri, enumerable: true },
+    ref: { value: ref, enumerable: false },
+  });
 
 /**
  * Internal API for setting the reference resolver.

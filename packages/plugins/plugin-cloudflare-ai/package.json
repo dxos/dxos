@@ -1,0 +1,71 @@
+{
+  "name": "@dxos/plugin-cloudflare-ai",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Cloudflare AI video-generation models as discoverable services for Composer.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": false,
+  "type": "module",
+  "imports": {
+    "#meta": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/CloudflareAiPlugin.workerd.mjs",
+      "node": "./dist/lib/CloudflareAiPlugin.node.mjs",
+      "default": "./dist/lib/CloudflareAiPlugin.mjs"
+    }
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./package.json": "./package.json",
+    "./CloudflareAiPlugin": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/CloudflareAiPlugin.workerd.mjs",
+      "node": "./dist/lib/CloudflareAiPlugin.node.mjs",
+      "import": "./dist/lib/CloudflareAiPlugin.mjs"
+    }
+  },
+  "types": "dist/types/src/index.d.ts",
+  "files": [
+    "dist",
+    "dx.config.ts",
+    "src",
+    "PLUGIN.mdl"
+  ],
+  "dependencies": {
+    "@dxos/app-framework": "workspace:*",
+    "@dxos/app-toolkit": "workspace:*",
+    "@dxos/compute": "workspace:*",
+    "@dxos/edge-client": "workspace:*",
+    "@dxos/errors": "workspace:*",
+    "@dxos/plugin-studio": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
+    "@dxos/echo": "workspace:*",
+    "@dxos/keys": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

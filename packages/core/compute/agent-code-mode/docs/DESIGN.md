@@ -3,6 +3,9 @@
 Code mode on EDGE should read and change objects through the database, not through operations, in the agent's `eval`
 and in MCP's `runScript`, and both should write the same DXOS API Composer's agent does.
 
+[`SPEC.mdl`](../SPEC.mdl) states what code mode does now, in every host, and holds the list of the channel's calls. This
+document explains why the EDGE isolate is built as it is.
+
 ## Problem
 
 On EDGE every operation opens a new client, space and Automerge repo in operation-service: `space.addObject` took
@@ -52,7 +55,11 @@ wait for heads. So `WorkerSandbox` takes three host hooks:
 - `workingSet`: the worker's database opens over the host's working set, so it reads writes the index does not hold
   yet; it saves the working set when it flushes and takes it again after each operation.
 - Types: the worker registers a type source that asks the host (`Sandbox.resolveType`), so EDGE's published types
-  resolve. `Database.resolve` of a type DXN asks the type sources first, since its own lookup does not.
+  resolve. `Database.resolve` of a type DXN asks the type sources first, since its own lookup does not. `search` lists
+  them too when the host passes `publishedTypes`.
+
+`search` and `read` run in the isolate, over its database and a registry built from the host's one answer to
+`Registry.list`.
 
 A deployment bundles `@dxos/agent-code-mode/workerd-worker-entry` for workerd with the Automerge wasm it imports; EDGE
 builds it with its own worker bundler. Each evaluation pays for loading that runtime (about 2 MB of JavaScript and
@@ -66,12 +73,15 @@ through (`Operation.inlineScript(code, { dialect: 'effect' })`). The tool descri
 definition that `Database.resolve(key)` answers; `Operation.invoke` runs it as `invokeOperation` does, through the
 skill gate with the script's `skillTokens`.
 
-`ScriptOptions` takes a code mode `Sandbox` (`Sandbox.inProcess` for `dx mcp serve --code-mode`), or a `runner` the
-request is handed to: EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
+`ScriptOptions` takes a code mode `Sandbox` with the host's process manager, or a `runner` the request is handed to:
+EDGE's MCP router hands it to compute-service, which runs it with `WorkerSandboxWorkerd`.
 
-A runner answers with the script's value and fails with `Operation.ScriptFailure`; what the script prints is written
-as `Trace.ScriptPrint` events as it runs. The server runs the script as no process (`ScriptRunner.runCollecting`) and
-puts the answer together from the prints, the value and the failure, as the `eval` tool does. The operation counts of
+With a sandbox, the server calls `evaluate`, which is what the `eval` tool and `dx eval` call: the code is an inline
+script operation (`Operation.makeScript`) spawned through `Process.ManagerService`, with code mode's runner as that
+spawn's backend (`ScriptRunner.withRunner`), and the answer is put together from the process's `Trace.ScriptPrint`
+events, its value and its failure. `dx mcp serve --code-mode` and `dx eval` both pass a `WorkerSandbox` on a worker
+thread served by the CLI's client, as Composer passes one on a Web Worker. A host's own `runner` is run as no process
+(`ScriptRunner.runCollecting`), and its answer is put together the same way. The operation counts of
 the trailer are counted where the operations run here; a host's own runner reports none.
 
 ### 4. An `eval` call is a script process

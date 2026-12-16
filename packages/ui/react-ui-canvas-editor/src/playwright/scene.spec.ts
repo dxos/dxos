@@ -85,7 +85,7 @@ test.describe('Canvas', () => {
     await expect(ports).toHaveCount(0);
     const box = await scene.box(scene.node('scene:root/a'));
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(scene.node('scene:root/a')).toHaveClass(/border-focus\/50/);
+    await expect(scene.node('scene:root/a')).toHaveClass(/outline-focus\/50/);
     await expect(ports).not.toHaveCount(0);
     await page.mouse.move(box.x + box.width + 200, box.y + box.height + 200);
     await expect(ports).toHaveCount(0);
@@ -155,7 +155,7 @@ test.describe('Canvas', () => {
     expect(onMajor(await edges())).toBe(true);
   });
 
-  test('shift-resize keeps the centre; a plain resize keeps the opposite edge', async () => {
+  test('alt-resize keeps the centre, shift-resize the aspect ratio; a plain resize keeps the opposite edge', async () => {
     const id = 'scene:root/a';
     await scene.clickNode(id);
     const before = await scene.box(scene.node(id));
@@ -164,6 +164,13 @@ test.describe('Canvas', () => {
     const plain = await scene.box(scene.node(id));
     expect(plain.x).toBeCloseTo(before.x, 0);
     expect(plain.width).toBeGreaterThan(before.width);
+    expect(plain.height).toBeCloseTo(before.height, 0);
+
+    east = await scene.handle(id, 'e');
+    await scene.drag({ x: east.x + east.width / 2, y: east.y + east.height / 2 }, { x: east.x + 70, y: east.y }, 'Alt');
+    const symmetric = await scene.box(scene.node(id));
+    expect(symmetric.width).toBeGreaterThan(plain.width);
+    expect(symmetric.x + symmetric.width / 2).toBeCloseTo(plain.x + plain.width / 2, 0);
 
     east = await scene.handle(id, 'e');
     await scene.drag(
@@ -171,9 +178,10 @@ test.describe('Canvas', () => {
       { x: east.x + 70, y: east.y },
       'Shift',
     );
-    const symmetric = await scene.box(scene.node(id));
-    expect(symmetric.width).toBeGreaterThan(plain.width);
-    expect(symmetric.x + symmetric.width / 2).toBeCloseTo(plain.x + plain.width / 2, 0);
+    const proportional = await scene.box(scene.node(id));
+    expect(proportional.x).toBeCloseTo(symmetric.x, 0);
+    expect(proportional.width).toBeGreaterThan(symmetric.width);
+    expect(proportional.width / proportional.height).toBeCloseTo(symmetric.width / symmetric.height, 1);
   });
 
   test('a marquee replaces the selection, shift toggles and alt subtracts', async () => {
@@ -263,8 +271,8 @@ test.describe('Canvas', () => {
     expect(await scene.selectedNodes()).toEqual([]);
     // The hover follows the pointer, not the gesture: the source is no longer highlighted, the target under
     // the released pointer is.
-    await expect(scene.node('scene:root/a')).not.toHaveClass(/border-focus\/50/);
-    await expect(scene.node('scene:root/c')).toHaveClass(/border-focus\/50/);
+    await expect(scene.node('scene:root/a')).not.toHaveClass(/outline-focus\/50/);
+    await expect(scene.node('scene:root/c')).toHaveClass(/outline-focus\/50/);
   });
 
   test('the line tool draws nothing when a press on a node never moves', async () => {

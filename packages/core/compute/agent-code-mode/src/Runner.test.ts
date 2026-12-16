@@ -239,7 +239,7 @@ describe('code-mode script runner', () => {
           _tag: 'toolCall',
           toolCallId: 'call-1',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code: "print(await ops.score({ title: 'abc' }));" }),
+          input: JSON.stringify({ title: 'Run the program', code: "print(await ops.score({ title: 'abc' }));" }),
           providerExecuted: false,
         });
         expect(result.error).toBeUndefined();

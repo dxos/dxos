@@ -11,6 +11,7 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -19,6 +20,7 @@ import { DXN } from '@dxos/keys';
 import { EffectDialect } from './dialect-effect.ts';
 import type { SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 import * as WorkerSandboxBrowser from './WorkerSandboxBrowser.ts';
@@ -172,6 +174,18 @@ describe('worker sandbox in a Web Worker', () => {
     });
     expect(await runOn(broken, 'yield* print("unreachable");')).toContain('The worker stopped without reporting');
   }, 60_000);
+
+  test('search and read run in the worker over the registry the host lists', async () => {
+    const { db, run } = await setup();
+    db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+    const output = await run(`
+      yield* print(yield* search('relation sourceOf'));
+      yield* print(yield* search('zebra'));
+      yield* print((yield* read('${CodeModeSkill.key}', 'queries.md')).split('\\n')[0]);
+    `);
+    expect(output).toContain(`of skill \`${CodeModeSkill.key}\``);
+    expect(output.split('\n').slice(-2)).toEqual(['Nothing matches "zebra"; try other words.', '# Queries']);
+  });
 });
 
 const setup = async () => {
@@ -218,7 +232,7 @@ const setup = async () => {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code }),
+          input: JSON.stringify({ title: 'Run the program', code }),
           providerExecuted: false,
         });
         // A failed call's text is what the model is shown in place of a result.

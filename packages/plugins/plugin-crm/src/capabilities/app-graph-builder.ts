@@ -18,7 +18,7 @@ import { Annotation, Filter, Obj, Ref, Registry, Type } from '@dxos/echo';
 import * as RoutineOperation from '@dxos/plugin-routine/RoutineOperation';
 import { type Space } from '@dxos/react-client/echo';
 import { Organization, Person } from '@dxos/types';
-import { trim } from '@dxos/util';
+import { isNonNullable, trim } from '@dxos/util';
 
 import { CrmSkill } from '#skills';
 import { CrmOperation } from '#types';
@@ -68,6 +68,34 @@ export default Capability.makeModule(
             CRM_TYPES.map((type) => createTypeNode({ type, space, get })).filter(
               (node): node is NonNullable<typeof node> => node !== null,
             ),
+          ),
+      }),
+
+      // Every object of a CRM type as a hidden child of its type node, so a card opened from the type's list
+      // (`<typeNode>/<objectId>`, see plugin-space's TypeArticle) resolves to a node, as under the Database section.
+      AppGraphBuilder.createExtension({
+        id: 'crmObjects',
+        url: { key: 'crm', kind: 'item', path: [GraphPath.GroupSegments.crm], minDepth: 2 },
+        match: (node) =>
+          AppNodeMatcher.whenNavTreeGroup(CRM_TYPE_NODE)(node).pipe(
+            Option.flatMap((space) =>
+              Type.isType(node.data) ? Option.some({ space, type: node.data }) : Option.none(),
+            ),
+          ),
+        connector: ({ space, type }, get) =>
+          Effect.succeed(
+            get(space.db.query(Filter.type(Type.getURI(type))).atom)
+              .map((object) =>
+                AppNode.makeObject({
+                  get,
+                  db: space.db,
+                  object,
+                  disposition: 'hidden',
+                  draggable: false,
+                  droppable: false,
+                }),
+              )
+              .filter(isNonNullable),
           ),
       }),
 

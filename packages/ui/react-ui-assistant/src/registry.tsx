@@ -5,6 +5,8 @@
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
 import {
+  BLOCK_INFO_HEIGHT,
+  BlockInfoWidget,
   FallbackWidget,
   LaneCardWidget,
   ReasoningWidget,
@@ -119,6 +121,13 @@ export const assistantRegistry: XmlWidgetRegistry = {
   //
   // React widgets (portaled outside the editor)
   //
+
+  // Pinned rather than floored: the line's height is known, so its late paint moves nothing.
+  blockinfo: {
+    block: true,
+    estimatedHeight: () => BLOCK_INFO_HEIGHT,
+    Component: BlockInfoWidget,
+  },
 
   toolkit: {
     block: true,

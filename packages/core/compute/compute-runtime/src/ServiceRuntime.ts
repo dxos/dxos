@@ -70,9 +70,13 @@ export const connect = Effect.fnUntraced(function* (
   const lock = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
-  // A broken link lists nothing rather than failing the reader.
+  // A broken or silent link lists nothing rather than failing the reader or holding it.
   const services: ServiceBroker.Services = {
-    get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
+    get: wire.services.get.pipe(
+      Effect.timeoutOption(timeout),
+      Effect.map(Option.getOrElse((): readonly ServiceBroker.ServiceInfo[] => [])),
+      Effect.orElseSucceed(() => []),
+    ),
     changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
   };
   // Keyed like a context so a lookup returns the type the requested tag names.
@@ -185,13 +189,13 @@ export class ServiceRuntime {
       get: SubscriptionRef.get(this.#services),
       changes: SubscriptionRef.changes(this.#services),
     };
-    const gateway = ServiceBroker.make((tag, context) => this.#localBroker.resolve(tag, context), {
+    const gateway = ServiceBroker.make((tag, context) => this.#resolveLocal(tag, context), {
       services: localServices,
     });
     const composed = options.upstream ? ServiceBroker.compose(gateway, options.upstream.broker) : gateway;
     this.#broker = ServiceBroker.make(
       (tag, context) => composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
-      { services: composed.services },
+      { services: composed.services, search: composed.search },
     );
 
     const services = features.reduce(
@@ -313,6 +317,34 @@ export class ServiceRuntime {
         }),
       );
     });
+  }
+
+  /**
+   * Resolves `tag` among this host's providers. A {@link Service.Dynamic} contract resolves through the provider of its
+   * key, whose own contract decodes and encodes the JSON it is called with.
+   */
+  #resolveLocal<I, S>(
+    requested: Context.Key<I, S>,
+    context: ServiceBroker.ResolutionContext,
+  ): Effect.Effect<S, ServiceBroker.ServiceNotAvailableError, Scope.Scope> {
+    const tag = requested;
+    if (!Service.isDynamic(tag)) {
+      return this.#localBroker.resolve(tag, context);
+    }
+    const dynamic = tag;
+    const provided = this.#providers.map((provider) => provider.tag).find((candidate) => candidate.key === tag.key);
+    if (provided === undefined || !Service.isContract(provided)) {
+      return Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key));
+    }
+    return this.#localBroker.resolve(provided, context).pipe(
+      Effect.map((implementation) => Service.toDynamicClient(dynamic, provided, implementation)),
+      // Looked up by the requested tag, so the client comes back as the type that tag names.
+      Effect.flatMap((client) =>
+        Effect.fromOption(Context.getOption(Context.makeUnsafe<unknown>(new Map([[tag.key, client]])), requested)).pipe(
+          Effect.mapError(() => new ServiceBroker.ServiceNotAvailableError(tag.key)),
+        ),
+      ),
+    );
   }
 
   #closeServed(): Effect.Effect<void> {

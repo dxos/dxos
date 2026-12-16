@@ -22,6 +22,7 @@ export * from './useId.ts';
 export * from './useIsFocused.ts';
 export * from './useMediaQuery.ts';
 export * from './useMulticastObservable.ts';
+export * from './useNow.ts';
 export * from './useRefCallback.ts';
 export * from './useStable.ts';
 export * from './useViewportResize.ts';

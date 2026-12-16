@@ -25,7 +25,7 @@ describe('Alien Labs template', () => {
     expect(countOf('type.person')).toBe(34);
     expect(countOf('type.agent:')).toBe(4);
     expect(countOf('type.project:')).toBe(4);
-    expect(countOf('type.event')).toBe(171);
+    expect(countOf('type.event')).toBe(172);
     // 15 Alien Labs documents, 5 project artifacts, 3 architecture guides and the ECHO design document.
     expect(countOf('type.document')).toBe(24);
     // 5 Alien Labs drawings and 15 architecture diagrams.

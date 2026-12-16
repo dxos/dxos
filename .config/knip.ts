@@ -299,10 +299,26 @@ const typeOnlyDependencies = (dir: string, names: string[]): string[] => {
     .map((file) => readFileSync(file, 'utf8'));
   return names.filter((name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const typeOnly = new RegExp(`import type [^;]*? from '${escaped}(?:/[^']*)?'`);
-    const value = new RegExp(`import (?!type )[^;]*? from '${escaped}(?:/[^']*)?'`);
-    return sources.some((source) => typeOnly.test(source)) && !sources.some((source) => value.test(source));
+    const clauses = sources.flatMap((source) =>
+      [...source.matchAll(new RegExp(`import ([^;]*?) from '${escaped}(?:/[^']*)?'`, 'g'))].map(([, clause]) => clause),
+    );
+    return clauses.length > 0 && clauses.every(isTypeOnlyClause);
   });
+};
+
+/** `type X`, `type { X }`, or `{ type X, type Y }`: an import that names only types, in either form. */
+const isTypeOnlyClause = (clause: string): boolean => {
+  const trimmed = clause.trim();
+  if (trimmed.startsWith('type ')) {
+    return true;
+  }
+  const named = /^\{([^}]*)\}$/.exec(trimmed);
+  const specifiers =
+    named?.[1]
+      .split(',')
+      .map((specifier) => specifier.trim())
+      .filter(Boolean) ?? [];
+  return specifiers.length > 0 && specifiers.every((specifier) => specifier.startsWith('type '));
 };
 
 /**
@@ -424,6 +440,10 @@ const TESTING_ENTRY_ONLY: Record<string, string[]> = {
   // `src/testing/decorators/withRegistry.tsx` builds the storybook atom registry with
   // `AtomEx.makeRegistry` and provides it through `@effect/atom-react`'s context.
   'packages/ui/react-ui': ['@dxos/effect', '@effect/atom-react'],
+  // `src/testing/preview.tsx` fills its preview cards with `random` text.
+  'packages/ui/react-ui-editor': ['@dxos/random'],
+  // `src/testing/sample-graph.ts` builds `createSampleGraph` from `random` data.
+  'packages/ui/react-ui-explorer': ['@dxos/random'],
 };
 
 /**
@@ -609,7 +629,16 @@ const config: KnipConfig = {
   // A project's `parked/` holds spike files kept for reference outside any package — they import
   // paths that exist only where they came from. Only those: `.agents/` also holds a real workspace
   // (`skills/composer-forensics/scripts`), which stays covered.
-  ignore: ['.agents/projects/*/parked/**'],
+  // Knip 6 always follows workspace imports into their built `dist/types`, which only re-exports what
+  // the checked-in sources already declare.
+  // `typings` holds ambient `declare module` files for untyped packages; the modules they name are the
+  // declarations' subjects, not imports. The eslint-rule fixtures are inputs, not workspace code.
+  ignore: [
+    '.agents/projects/*/parked/**',
+    '**/dist/**',
+    'packages/common/typings/src/**',
+    'packages/common/eslint-plugin-rules/src/__fixtures__/**',
+  ],
   // The issue types this repo gates on. Unused exports and types are deliberately excluded: barrel
   // files re-export far more than any one consumer uses, so they are noise here.
   include: ['files', 'dependencies', 'devDependencies', 'unlisted', 'binaries', 'unresolved'],
@@ -649,6 +678,20 @@ const config: KnipConfig = {
     'dx-plugin',
     // moon's built-in no-op command (`.moon/tasks/source-hash.yml`), not a binary.
     'noop',
+    // Host tools that dev and diagnostic scripts spawn directly; none is an npm package.
+    'age',
+    'age-keygen',
+    'ffmpeg',
+    'footprint',
+    'java',
+    'lsappinfo',
+    'notifyutil',
+    'openssl',
+    'rg',
+    'sample',
+    'sqlite3',
+    'vmmap',
+    'xsel',
   ],
   ignoreDependencies: [
     //
@@ -665,6 +708,9 @@ const config: KnipConfig = {
     // `dxos:` is a virtual scheme the function runtime resolves for user scripts; the script
     // templates that import it are shipped as text, not compiled.
     'dxos',
+    // `dxn:` specifiers in script examples name an operation or type the script runtime binds via
+    // `with { type: 'dx-operation' | 'dx-type' }`; they are not packages.
+    'dxn',
     // Stand-in packages the introspection fixtures resolve among themselves.
     /^@fixture\//,
     // Required as a peer by a transitive `@effect/cluster`, so pnpm demands the workspace declare
@@ -681,6 +727,8 @@ const config: KnipConfig = {
     /\?[a-z]+$/,
     // The model's program in a `WorkerdSandbox` isolate, which the sandbox writes beside `workerd/main.mjs` at runtime.
     /^\.\/program\.mjs$/,
+    // Run by `bun` with `cwd` set to plugin-sandbox, so the path is relative to that package.
+    /^\.\/scripts\/build-sidecar\.ts$/,
   ],
   // These plugins execute the config files they discover, and those import workspace packages
   // through `exports` conditions that only resolve after a build. The config files are covered

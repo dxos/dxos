@@ -4,7 +4,7 @@
 
 import * as Schema from 'effect/Schema';
 import { rmSync } from 'node:fs';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { Filter, Obj, Query, Type } from '@dxos/echo';
 import { type EchoDatabase, getObjectCore } from '@dxos/echo-client';
@@ -190,35 +190,28 @@ const defineRows = (label: string, state: Populated, type: typeof BenchObject | 
       checksum += sum;
     };
 
-    bench(
-      'reload + open',
-      async () => {
+    test('reload + open', async ({ bench }) => {
+      await bench('reload + open', async () => {
         await reopen();
-      },
-      COLD_OPTIONS,
-    );
+      }).run(COLD_OPTIONS);
+    });
 
-    bench(
-      'reload + open + query',
-      async () => {
+    test('reload + open + query', async ({ bench }) => {
+      await bench('reload + open + query', async () => {
         const db = await reopen();
         blackhole(await query(db, 'query (cold)'));
-      },
-      COLD_OPTIONS,
-    );
+      }).run(COLD_OPTIONS);
+    });
 
-    bench(
-      'reload + open + query + read one field per result',
-      async () => {
+    test('reload + open + query + read one field per result', async ({ bench }) => {
+      await bench('reload + open + query + read one field per result', async () => {
         const db = await reopen();
         readAll(await query(db, 'query (cold, before read)'), 'read one field per result (cold)');
-      },
-      COLD_OPTIONS,
-    );
+      }).run(COLD_OPTIONS);
+    });
 
-    bench(
-      'reload + open + query + write one, then more one at a time',
-      async () => {
+    test('reload + open + query + write one, then more one at a time', async ({ bench }) => {
+      await bench('reload + open + query + write one, then more one at a time', async () => {
         const db = await reopen();
         const results = await query(db, 'query (cold, before writes)');
         const held = results.reduce(
@@ -231,25 +224,20 @@ const defineRows = (label: string, state: Populated, type: typeof BenchObject | 
           firstWrite(results[index], 'first write (steady state)');
         }
         await db.flush();
-      },
-      COLD_OPTIONS,
-    );
+      }).run(COLD_OPTIONS);
+    });
 
-    bench(
-      'query (warm)',
-      async () => {
+    test('query (warm)', async ({ bench }) => {
+      await bench('query (warm)', async () => {
         blackhole(await query(state.db, 'query (warm)'));
-      },
-      WARM_OPTIONS,
-    );
+      }).run(WARM_OPTIONS);
+    });
 
-    bench(
-      'query + read one field per result (warm)',
-      async () => {
+    test('query + read one field per result (warm)', async ({ bench }) => {
+      await bench('query + read one field per result (warm)', async () => {
         readAll(await query(state.db, 'query (warm, before read)'), 'read one field per result (warm)');
-      },
-      WARM_OPTIONS,
-    );
+      }).run(WARM_OPTIONS);
+    });
   });
 };
 

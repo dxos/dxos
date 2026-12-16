@@ -4,7 +4,7 @@
 
 import * as Schema from 'effect/Schema';
 import { rmSync } from 'node:fs';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { Feed, Obj, Type } from '@dxos/echo';
 import { EchoTestBuilder, createTmpPath } from '@dxos/echo-client/testing';
@@ -174,7 +174,7 @@ await feedWideDb.flush();
 // warmup plus run, which the drain of the next row carries.
 const flushing = (db: typeof automergeDb, options: typeof BENCH_OPTIONS) => ({
   ...options,
-  setup: (_task: unknown, mode: 'warmup' | 'run') => (mode === 'warmup' ? db.flush() : undefined),
+  setup: (_task?: unknown, mode?: 'warmup' | 'run') => (mode === 'warmup' ? db.flush() : undefined),
 });
 
 // Generated at runtime so the written value is not a literal V8 can constant-fold into the store.
@@ -236,131 +236,106 @@ afterAll(async () => {
 
 describe('property access (plain vs echo)', { tags: ['manual'], timeout: 300_000 }, () => {
   describe('plain object', () => {
-    bench(
-      'read x1',
-      () => {
+    test('read x1', async ({ bench }) => {
+      await bench('read x1', () => {
         checksum += plainPool[cursor++ & OBJECT_POOL_MASK].value;
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      `read x${BATCH}`,
-      () => {
+    test(`read x${BATCH}`, async ({ bench }) => {
+      await bench(`read x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           checksum += plainPool[cursor++ & OBJECT_POOL_MASK].value;
         }
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      'write x1',
-      () => {
+    test('write x1', async ({ bench }) => {
+      await bench('write x1', () => {
         plainPool[cursor++ & OBJECT_POOL_MASK].value = valuePool[cursor & VALUE_POOL_MASK];
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      `write x${BATCH}`,
-      () => {
+    test(`write x${BATCH}`, async ({ bench }) => {
+      await bench(`write x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           plainPool[cursor++ & OBJECT_POOL_MASK].value = valuePool[cursor & VALUE_POOL_MASK];
         }
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      'make x1',
-      () => {
+    test('make x1', async ({ bench }) => {
+      await bench('make x1', () => {
         const index = cursor++ & VALUE_POOL_MASK;
         makeSink[index & MAKE_SINK_MASK] = { value: valuePool[index], label: labelPool[index] };
-      },
-      MAKE_BENCH_OPTIONS,
-    );
+      }).run(MAKE_BENCH_OPTIONS);
+    });
 
-    bench(
-      `make x${BATCH}`,
-      () => {
+    test(`make x${BATCH}`, async ({ bench }) => {
+      await bench(`make x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = { value: valuePool[index], label: labelPool[index] };
         }
-      },
-      MAKE_BENCH_OPTIONS,
-    );
+      }).run(MAKE_BENCH_OPTIONS);
+    });
   });
 
   describe('echo object (unpersisted)', () => {
-    bench(
-      'read x1',
-      () => {
+    test('read x1', async ({ bench }) => {
+      await bench('read x1', () => {
         checksum += unpersistedPool[cursor++ & OBJECT_POOL_MASK].value;
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      `read x${BATCH}`,
-      () => {
+    test(`read x${BATCH}`, async ({ bench }) => {
+      await bench(`read x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           checksum += unpersistedPool[cursor++ & OBJECT_POOL_MASK].value;
         }
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      'write x1',
-      () => {
+    test('write x1', async ({ bench }) => {
+      await bench('write x1', () => {
         Obj.update(unpersistedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           obj.value = valuePool[cursor & VALUE_POOL_MASK];
         });
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      `write x${BATCH}`,
-      () => {
+    test(`write x${BATCH}`, async ({ bench }) => {
+      await bench(`write x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           Obj.update(unpersistedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
         }
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      `write x${BATCH} (batched in one Obj.update)`,
-      () => {
+    test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+      await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
         Obj.update(unpersistedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           for (let n = 0; n < BATCH; n++) {
             obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
           }
         });
-      },
-      BENCH_OPTIONS,
-    );
+      }).run(BENCH_OPTIONS);
+    });
 
-    bench(
-      'make x1',
-      () => {
+    test('make x1', async ({ bench }) => {
+      await bench('make x1', () => {
         const index = cursor++ & VALUE_POOL_MASK;
         makeSink[index & MAKE_SINK_MASK] = Obj.make(BenchObject, {
           value: valuePool[index],
           label: labelPool[index],
         });
-      },
-      MAKE_BENCH_OPTIONS,
-    );
+      }).run(MAKE_BENCH_OPTIONS);
+    });
 
-    bench(
-      `make x${BATCH}`,
-      () => {
+    test(`make x${BATCH}`, async ({ bench }) => {
+      await bench(`make x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = Obj.make(BenchObject, {
@@ -368,159 +343,131 @@ describe('property access (plain vs echo)', { tags: ['manual'], timeout: 300_000
             label: labelPool[index],
           });
         }
-      },
-      MAKE_BENCH_OPTIONS,
-    );
+      }).run(MAKE_BENCH_OPTIONS);
+    });
   });
 
   describe('echo object (automerge)', () => {
-    bench(
-      'read x1',
-      () => {
+    test('read x1', async ({ bench }) => {
+      await bench('read x1', () => {
         checksum += automergePool[cursor++ & OBJECT_POOL_MASK].value;
-      },
-      flushing(automergeDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `read x${BATCH}`,
-      () => {
+    test(`read x${BATCH}`, async ({ bench }) => {
+      await bench(`read x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           checksum += automergePool[cursor++ & OBJECT_POOL_MASK].value;
         }
-      },
-      flushing(automergeDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      'write x1',
-      () => {
+    test('write x1', async ({ bench }) => {
+      await bench('write x1', () => {
         Obj.update(automergePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           obj.value = valuePool[cursor & VALUE_POOL_MASK];
         });
-      },
-      flushing(automergeDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `write x${BATCH}`,
-      () => {
+    test(`write x${BATCH}`, async ({ bench }) => {
+      await bench(`write x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           Obj.update(automergePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
         }
-      },
-      flushing(automergeDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `write x${BATCH} (batched in one Obj.update)`,
-      () => {
+    test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+      await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
         Obj.update(automergePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           for (let n = 0; n < BATCH; n++) {
             obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
           }
         });
-      },
-      flushing(automergeDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, BENCH_OPTIONS));
+    });
 
     // `make` here is construction plus `db.add` — the object has to reach the database for the row
     // to mean anything, and the proxy alone is already priced by the unpersisted row above.
-    bench(
-      'make x1 (Obj.make + db.add)',
-      () => {
+    test('make x1 (Obj.make + db.add)', async ({ bench }) => {
+      await bench('make x1 (Obj.make + db.add)', () => {
         const index = cursor++ & VALUE_POOL_MASK;
         makeSink[index & MAKE_SINK_MASK] = automergeDb.add(
           Obj.make(BenchObject, { value: valuePool[index], label: labelPool[index] }),
         );
-      },
-      flushing(automergeDb, MAKE_BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, MAKE_BENCH_OPTIONS));
+    });
 
-    bench(
-      `make x${BATCH} (Obj.make + db.add)`,
-      () => {
+    test(`make x${BATCH} (Obj.make + db.add)`, async ({ bench }) => {
+      await bench(`make x${BATCH} (Obj.make + db.add)`, () => {
         for (let n = 0; n < BATCH; n++) {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = automergeDb.add(
             Obj.make(BenchObject, { value: valuePool[index], label: labelPool[index] }),
           );
         }
-      },
-      flushing(automergeDb, MAKE_BENCH_OPTIONS),
-    );
+      }).run(flushing(automergeDb, MAKE_BENCH_OPTIONS));
+    });
   });
 
   describe('echo object (feed)', () => {
-    bench(
-      'read x1',
-      () => {
+    test('read x1', async ({ bench }) => {
+      await bench('read x1', () => {
         checksum += feedPool[cursor++ & OBJECT_POOL_MASK].value;
-      },
-      flushing(feedDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `read x${BATCH}`,
-      () => {
+    test(`read x${BATCH}`, async ({ bench }) => {
+      await bench(`read x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           checksum += feedPool[cursor++ & OBJECT_POOL_MASK].value;
         }
-      },
-      flushing(feedDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      'write x1',
-      () => {
+    test('write x1', async ({ bench }) => {
+      await bench('write x1', () => {
         Obj.update(feedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           obj.value = valuePool[cursor & VALUE_POOL_MASK];
         });
-      },
-      flushing(feedDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `write x${BATCH}`,
-      () => {
+    test(`write x${BATCH}`, async ({ bench }) => {
+      await bench(`write x${BATCH}`, () => {
         for (let n = 0; n < BATCH; n++) {
           Obj.update(feedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
         }
-      },
-      flushing(feedDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      `write x${BATCH} (batched in one Obj.update)`,
-      () => {
+    test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+      await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
         Obj.update(feedPool[cursor++ & OBJECT_POOL_MASK], (obj) => {
           for (let n = 0; n < BATCH; n++) {
             obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
           }
         });
-      },
-      flushing(feedDb, BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, BENCH_OPTIONS));
+    });
 
-    bench(
-      'make x1 (Obj.make + db.add to feed)',
-      () => {
+    test('make x1 (Obj.make + db.add to feed)', async ({ bench }) => {
+      await bench('make x1 (Obj.make + db.add to feed)', () => {
         const index = cursor++ & VALUE_POOL_MASK;
         makeSink[index & MAKE_SINK_MASK] = feedDb.add(
           Obj.make(BenchObject, { value: valuePool[index], label: labelPool[index] }),
           { to: feed },
         );
-      },
-      flushing(feedDb, MAKE_BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, MAKE_BENCH_OPTIONS));
+    });
 
-    bench(
-      `make x${BATCH} (Obj.make + db.add to feed)`,
-      () => {
+    test(`make x${BATCH} (Obj.make + db.add to feed)`, async ({ bench }) => {
+      await bench(`make x${BATCH} (Obj.make + db.add to feed)`, () => {
         for (let n = 0; n < BATCH; n++) {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = feedDb.add(
@@ -528,9 +475,8 @@ describe('property access (plain vs echo)', { tags: ['manual'], timeout: 300_000
             { to: feed },
           );
         }
-      },
-      flushing(feedDb, MAKE_BENCH_OPTIONS),
-    );
+      }).run(flushing(feedDb, MAKE_BENCH_OPTIONS));
+    });
   });
 });
 
@@ -542,132 +488,107 @@ describe(
   { tags: ['manual'], timeout: 300_000 },
   () => {
     describe('plain object', () => {
-      bench(
-        'read x1',
-        () => {
+      test('read x1', async ({ bench }) => {
+        await bench('read x1', () => {
           checksum += plainWidePool[cursor++ & OBJECT_POOL_MASK].value;
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        `read x${BATCH}`,
-        () => {
+      test(`read x${BATCH}`, async ({ bench }) => {
+        await bench(`read x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             checksum += plainWidePool[cursor++ & OBJECT_POOL_MASK].value;
           }
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        'write x1',
-        () => {
+      test('write x1', async ({ bench }) => {
+        await bench('write x1', () => {
           plainWidePool[cursor++ & OBJECT_POOL_MASK].value = valuePool[cursor & VALUE_POOL_MASK];
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        `write x${BATCH}`,
-        () => {
+      test(`write x${BATCH}`, async ({ bench }) => {
+        await bench(`write x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             plainWidePool[cursor++ & OBJECT_POOL_MASK].value = valuePool[cursor & VALUE_POOL_MASK];
           }
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        'make x1',
-        () => {
+      test('make x1', async ({ bench }) => {
+        await bench('make x1', () => {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = { ...widePadding, value: valuePool[index], label: labelPool[index] };
-        },
-        MAKE_BENCH_OPTIONS,
-      );
+        }).run(MAKE_BENCH_OPTIONS);
+      });
 
-      bench(
-        `make x${BATCH}`,
-        () => {
+      test(`make x${BATCH}`, async ({ bench }) => {
+        await bench(`make x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             const index = cursor++ & VALUE_POOL_MASK;
             makeSink[index & MAKE_SINK_MASK] = { ...widePadding, value: valuePool[index], label: labelPool[index] };
           }
-        },
-        MAKE_BENCH_OPTIONS,
-      );
+        }).run(MAKE_BENCH_OPTIONS);
+      });
     });
 
     describe('echo object (unpersisted)', () => {
-      bench(
-        'read x1',
-        () => {
+      test('read x1', async ({ bench }) => {
+        await bench('read x1', () => {
           checksum += unpersistedWidePool[cursor++ & OBJECT_POOL_MASK].value;
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        `read x${BATCH}`,
-        () => {
+      test(`read x${BATCH}`, async ({ bench }) => {
+        await bench(`read x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             checksum += unpersistedWidePool[cursor++ & OBJECT_POOL_MASK].value;
           }
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        'write x1',
-        () => {
+      test('write x1', async ({ bench }) => {
+        await bench('write x1', () => {
           Obj.update(unpersistedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        `write x${BATCH}`,
-        () => {
+      test(`write x${BATCH}`, async ({ bench }) => {
+        await bench(`write x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             Obj.update(unpersistedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
               obj.value = valuePool[cursor & VALUE_POOL_MASK];
             });
           }
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        `write x${BATCH} (batched in one Obj.update)`,
-        () => {
+      test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+        await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
           Obj.update(unpersistedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             for (let n = 0; n < BATCH; n++) {
               obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
             }
           });
-        },
-        BENCH_OPTIONS,
-      );
+        }).run(BENCH_OPTIONS);
+      });
 
-      bench(
-        'make x1',
-        () => {
+      test('make x1', async ({ bench }) => {
+        await bench('make x1', () => {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = Obj.make(WideBenchObject, {
             ...widePadding,
             value: valuePool[index],
             label: labelPool[index],
           });
-        },
-        MAKE_BENCH_OPTIONS,
-      );
+        }).run(MAKE_BENCH_OPTIONS);
+      });
 
-      bench(
-        `make x${BATCH}`,
-        () => {
+      test(`make x${BATCH}`, async ({ bench }) => {
+        await bench(`make x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             const index = cursor++ & VALUE_POOL_MASK;
             makeSink[index & MAKE_SINK_MASK] = Obj.make(WideBenchObject, {
@@ -676,157 +597,129 @@ describe(
               label: labelPool[index],
             });
           }
-        },
-        MAKE_BENCH_OPTIONS,
-      );
+        }).run(MAKE_BENCH_OPTIONS);
+      });
     });
 
     describe('echo object (automerge)', () => {
-      bench(
-        'read x1',
-        () => {
+      test('read x1', async ({ bench }) => {
+        await bench('read x1', () => {
           checksum += automergeWidePool[cursor++ & OBJECT_POOL_MASK].value;
-        },
-        flushing(automergeWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `read x${BATCH}`,
-        () => {
+      test(`read x${BATCH}`, async ({ bench }) => {
+        await bench(`read x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             checksum += automergeWidePool[cursor++ & OBJECT_POOL_MASK].value;
           }
-        },
-        flushing(automergeWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        'write x1',
-        () => {
+      test('write x1', async ({ bench }) => {
+        await bench('write x1', () => {
           Obj.update(automergeWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
-        },
-        flushing(automergeWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `write x${BATCH}`,
-        () => {
+      test(`write x${BATCH}`, async ({ bench }) => {
+        await bench(`write x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             Obj.update(automergeWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
               obj.value = valuePool[cursor & VALUE_POOL_MASK];
             });
           }
-        },
-        flushing(automergeWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `write x${BATCH} (batched in one Obj.update)`,
-        () => {
+      test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+        await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
           Obj.update(automergeWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             for (let n = 0; n < BATCH; n++) {
               obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
             }
           });
-        },
-        flushing(automergeWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        'make x1 (Obj.make + db.add)',
-        () => {
+      test('make x1 (Obj.make + db.add)', async ({ bench }) => {
+        await bench('make x1 (Obj.make + db.add)', () => {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = automergeWideDb.add(
             Obj.make(WideBenchObject, { ...widePadding, value: valuePool[index], label: labelPool[index] }),
           );
-        },
-        flushing(automergeWideDb, MAKE_BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, MAKE_BENCH_OPTIONS));
+      });
 
-      bench(
-        `make x${BATCH} (Obj.make + db.add)`,
-        () => {
+      test(`make x${BATCH} (Obj.make + db.add)`, async ({ bench }) => {
+        await bench(`make x${BATCH} (Obj.make + db.add)`, () => {
           for (let n = 0; n < BATCH; n++) {
             const index = cursor++ & VALUE_POOL_MASK;
             makeSink[index & MAKE_SINK_MASK] = automergeWideDb.add(
               Obj.make(WideBenchObject, { ...widePadding, value: valuePool[index], label: labelPool[index] }),
             );
           }
-        },
-        flushing(automergeWideDb, MAKE_BENCH_OPTIONS),
-      );
+        }).run(flushing(automergeWideDb, MAKE_BENCH_OPTIONS));
+      });
     });
 
     describe('echo object (feed)', () => {
-      bench(
-        'read x1',
-        () => {
+      test('read x1', async ({ bench }) => {
+        await bench('read x1', () => {
           checksum += feedWidePool[cursor++ & OBJECT_POOL_MASK].value;
-        },
-        flushing(feedWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `read x${BATCH}`,
-        () => {
+      test(`read x${BATCH}`, async ({ bench }) => {
+        await bench(`read x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             checksum += feedWidePool[cursor++ & OBJECT_POOL_MASK].value;
           }
-        },
-        flushing(feedWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        'write x1',
-        () => {
+      test('write x1', async ({ bench }) => {
+        await bench('write x1', () => {
           Obj.update(feedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             obj.value = valuePool[cursor & VALUE_POOL_MASK];
           });
-        },
-        flushing(feedWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `write x${BATCH}`,
-        () => {
+      test(`write x${BATCH}`, async ({ bench }) => {
+        await bench(`write x${BATCH}`, () => {
           for (let n = 0; n < BATCH; n++) {
             Obj.update(feedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
               obj.value = valuePool[cursor & VALUE_POOL_MASK];
             });
           }
-        },
-        flushing(feedWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        `write x${BATCH} (batched in one Obj.update)`,
-        () => {
+      test(`write x${BATCH} (batched in one Obj.update)`, async ({ bench }) => {
+        await bench(`write x${BATCH} (batched in one Obj.update)`, () => {
           Obj.update(feedWidePool[cursor++ & OBJECT_POOL_MASK], (obj) => {
             for (let n = 0; n < BATCH; n++) {
               obj.value = valuePool[(cursor + n) & VALUE_POOL_MASK];
             }
           });
-        },
-        flushing(feedWideDb, BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, BENCH_OPTIONS));
+      });
 
-      bench(
-        'make x1 (Obj.make + db.add to feed)',
-        () => {
+      test('make x1 (Obj.make + db.add to feed)', async ({ bench }) => {
+        await bench('make x1 (Obj.make + db.add to feed)', () => {
           const index = cursor++ & VALUE_POOL_MASK;
           makeSink[index & MAKE_SINK_MASK] = feedWideDb.add(
             Obj.make(WideBenchObject, { ...widePadding, value: valuePool[index], label: labelPool[index] }),
             { to: wideFeed },
           );
-        },
-        flushing(feedWideDb, MAKE_BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, MAKE_BENCH_OPTIONS));
+      });
 
-      bench(
-        `make x${BATCH} (Obj.make + db.add to feed)`,
-        () => {
+      test(`make x${BATCH} (Obj.make + db.add to feed)`, async ({ bench }) => {
+        await bench(`make x${BATCH} (Obj.make + db.add to feed)`, () => {
           for (let n = 0; n < BATCH; n++) {
             const index = cursor++ & VALUE_POOL_MASK;
             makeSink[index & MAKE_SINK_MASK] = feedWideDb.add(
@@ -834,9 +727,8 @@ describe(
               { to: wideFeed },
             );
           }
-        },
-        flushing(feedWideDb, MAKE_BENCH_OPTIONS),
-      );
+        }).run(flushing(feedWideDb, MAKE_BENCH_OPTIONS));
+      });
     });
   },
 );

@@ -1770,10 +1770,8 @@ export class AutomergeHost extends Resource {
     // This reduces reliance on the next periodic query and prevents replication stalls in fast
     // paths where the remote queries before our local state is ready.
     const interestedPeers = this._echoNetworkAdapter.getPeersInterestedInCollection(collectionId);
-    if (interestedPeers.length > 0) {
-      for (const peerId of interestedPeers) {
-        this._sendCollectionState(collectionId, peerId, { documents });
-      }
+    for (const peerId of interestedPeers) {
+      this._sendCollectionState(collectionId, peerId, { documents });
     }
   }
 

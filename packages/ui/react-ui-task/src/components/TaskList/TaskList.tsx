@@ -4,7 +4,15 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { type MouseEvent, type PropsWithChildren, useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  type MouseEvent,
+  type PropsWithChildren,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { type Database, Tag as EchoTag, Filter, Obj } from '@dxos/echo';
 import { useLabel, useObject, useQuery } from '@dxos/echo-react';
@@ -145,6 +153,8 @@ type TaskListRootProps = PropsWithChildren<{
   showDescription?: boolean;
   /** Renderers for a row's description beyond its own — a host's link anchor, say. */
   descriptionComponents?: TaskDescriptionProps['components'];
+  /** A host's slot on each row's second line, beside its tags — where another plugin adds an aspect of the task. */
+  renderAspect?: (task: Task.Task) => ReactNode;
 
   //
   // Callbacks. Wiring one is what enables the affordance that calls it — the list never writes.
@@ -210,6 +220,7 @@ const TaskListRoot = ({
   showOrdinals = false,
   showDescription = false,
   descriptionComponents,
+  renderAspect,
   columns: columnsProp = DEFAULT_COLUMNS,
   members = EMPTY_MEMBERS,
   db: dbProp,
@@ -305,6 +316,7 @@ const TaskListRoot = ({
       showOrdinals={showOrdinals}
       showDescription={showDescription}
       descriptionComponents={descriptionComponents}
+      renderAspect={renderAspect}
       hierarchical={hierarchical}
       showGutter={showGutter}
       showAssignees={showAssignees}
@@ -527,7 +539,7 @@ const TaskListItem = ({
   onTaskUpdate,
 }: TaskItemProps) => {
   const { t } = Hooks.useTranslation(itemTranslationKey);
-  const { cells, showGutter, showMnemonics } = useTaskListContext('TaskList.Item');
+  const { cells, showGutter, showMnemonics, renderAspect } = useTaskListContext('TaskList.Item');
   const task = node.task;
   // Subscribed per row: the model is rebuilt from the task array, whose identity a property edit does not change, so
   // a rename made anywhere else would leave the row showing its old title. Read through the snapshot; the controls
@@ -613,6 +625,7 @@ const TaskListItem = ({
         data-testid='taskList.item.chips'
       >
         <TaskListItemTags task={task} />
+        {renderAspect?.(task)}
       </Layout.Flex>
       {/* Under the title and the chips, clearing the gutter and the status control so it does not read as the row
           above's, and stopping short of the trailing controls. What the task says, and nothing the log recorded. */}

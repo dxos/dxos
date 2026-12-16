@@ -2,11 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'tstyche';
 
 import { DXN } from '@dxos/keys';
 
+import type * as Database from './Database.ts';
+import type * as EchoError from './Error.ts';
 import * as Obj from './Obj.ts';
 import * as Ref from './Ref.ts';
 import * as Type from './Type.ts';
@@ -34,5 +37,15 @@ describe('Ref.Ref over a union', () => {
 
   it('rejects a member that is not an object type', () => {
     expect(Ref.Ref).type.not.toBeCallableWith(Schema.Union([Type.getSchema(Note), Schema.String]));
+  });
+});
+
+describe('yield* ref', () => {
+  it('loads the target with Database.Service in R', () => {
+    const ref = Ref.make(Obj.make(Note, { text: 'a' }));
+    const program = Effect.gen(function* () {
+      return yield* ref;
+    });
+    expect(program).type.toBe<Effect.Effect<Note, EchoError.EntityNotFoundError, Database.Service>>();
   });
 });

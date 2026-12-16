@@ -14,7 +14,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { trim } from '@dxos/util';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 const meta: Meta<typeof ModuleContainer.Root> = {
   title: 'stories/stories-assistant/chat/Sketch',
@@ -25,6 +25,9 @@ const meta: Meta<typeof ModuleContainer.Root> = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+/** The requests {@link Default} is driven with: a drawing, then two changes to it. */
+const DRAWING_REQUESTS = ['Draw a smiley face', 'Add a hat', 'Make the smile bigger'];
 
 // Captured by `onInit` so play functions can assert on the live canvas records.
 let storySpace: Space | undefined;
@@ -52,7 +55,11 @@ const decorators = createDecorators({
       Drawing.make({ name: 'Drawing', canvas: Drawing.makeCanvas({ schema: Tldraw.TLDRAW_SCHEMA }) }),
     );
     StoryHarness.addToRootCollection(space, [drawing]);
-    return [[StoryRole.Chat], [Cell.article(drawing)], [AppSurface.deckCompanion('trace')]];
+    return [
+      [{ type: StoryRole.Chat, data: { suggestions: DRAWING_REQUESTS } satisfies ChatModuleData }],
+      [Cell.article(drawing)],
+      [AppSurface.deckCompanion('trace')],
+    ];
   },
   onChatCreated: async ({ db, binder }) => {
     const { Drawing } = await import('@dxos/plugin-illustrator');
@@ -96,8 +103,8 @@ const waitForObjectRecords = async (objectId: string | undefined, min = 1, timeo
 
 /**
  * Conversational drawing over a live AI stack: the chat (left) drives the sketch canvas (right)
- * through the scene DSL (read/edit operations by object id). Try: "Draw a smiley face", then
- * "Add a hat", then "Make the smile bigger".
+ * through the scene DSL (read/edit operations by object id). Try the suggestions above the prompt: a smiley face, then
+ * a hat, then a bigger smile.
  */
 export const Default: Story = {
   decorators,

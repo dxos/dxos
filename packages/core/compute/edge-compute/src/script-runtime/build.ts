@@ -6,14 +6,10 @@ import { type Plugin, build } from 'esbuild';
 import { access, readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { SCRIPT_RUNTIME_PACKAGES } from './packages.ts';
+import { SCRIPT_RUNTIME_EXCLUDED, SCRIPT_RUNTIME_PACKAGES } from './packages.ts';
 import { splitSpecifier } from './specifier.ts';
 
 const CONDITIONS = ['workerd', 'worker', 'browser'];
-
-// `effect/schema` is a barrel of modules vendored on their own, and its output path differs from `effect/Schema`
-// only in case, which a case-insensitive disk (macOS) cannot hold.
-const EXCLUDED = new Set(['effect/schema']);
 
 export type BuildScriptRuntimeOptions = {
   /** Directory the runtime is written to, one file per module specifier; emptied first. */
@@ -46,7 +42,7 @@ export const buildScriptRuntime = async ({
     )
   )
     .flat()
-    .filter((specifier) => !EXCLUDED.has(specifier));
+    .filter((specifier) => !SCRIPT_RUNTIME_EXCLUDED.has(specifier));
 
   await rm(outdir, { recursive: true, force: true });
   await build({

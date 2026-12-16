@@ -4,7 +4,6 @@
 
 import * as Schema from 'effect/Schema';
 
-import type * as Operation from '@dxos/compute/Operation';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import type * as CompanyOperation from '@dxos/plugin-finance/CompanyOperation';
 
@@ -95,8 +94,8 @@ export const RANGE_INTERVALS: Record<CompanyOperation.PriceRange, { range: strin
   'max': { range: 'max', interval: '1mo' },
 };
 
-/** What `CompanyOperation.GetPriceHistory` returns. */
-export type PriceHistory = Operation.Definition.Output<typeof CompanyOperation.GetPriceHistory>;
+/** What a price source answers. */
+export type PriceHistory = CompanyOperation.PriceHistory;
 
 /** The source a price history names. */
 export const PRICE_HISTORY_SOURCE = 'Yahoo Finance';

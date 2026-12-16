@@ -4,6 +4,7 @@
 
 import { deleteCharBackward, deleteCharForward, deleteGroupBackward } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { forceParsing } from '@codemirror/language';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import * as Schema from 'effect/Schema';
@@ -49,6 +50,10 @@ const createEditor = (doc: string, onEnter?: (crossing: TableCrossing) => void) 
     parent: document.body.appendChild(document.createElement('div')),
   });
   onTestFinished(() => view.destroy());
+  // The first parse stops at a time budget, which a loaded machine can spend before the last table; the rebuild that
+  // parsing schedules comes in a microtask, after these synchronous tests read what was drawn.
+  forceParsing(view, view.state.doc.length, 5_000);
+  view.dispatch({ effects: widgetRebuildEffect.of(null) });
   /** The editors drawn, in the order of their tables in the document. */
   const drawn = (): Drawn[] =>
     widgets

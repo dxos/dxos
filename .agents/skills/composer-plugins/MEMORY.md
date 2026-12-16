@@ -4,6 +4,12 @@ Session-logged rules for agents. Append a dated section per session (newest firs
 
 ---
 
+## 2026-12-08 — plugin-registry (space Services page)
+
+- A grid of cards with its own `columns` (`CardGrid`, `PluginList`) lays out only as a direct child of a `Layout.Container gutter='md'`; under `Panel.Body` with no Container between, it takes the panel's gutter tracks and cards collapse into slivers when the column narrows.
+- Which plugin contributed a multi capability: `manager.capabilities.atomByModule(Cap)` keys entries by module id; find the plugin whose `modules` include that id (`SpaceServicesSettings`'s `useRegistrySources`).
+- Check that a `ph--*` icon exists in `@phosphor-icons/core` before using it: an unknown name renders an empty tile with no error (`ph--spider--regular` is missing).
+
 ## 2026-11-11 — plugin-meeting, plugin-transcription, plugin-calls (stories)
 
 - Never write `ref.current++` inside an effect or callback in a component: the React Compiler emits `ref.current = ref.current + 1` and then reads the new value, so a post-increment acts as a pre-increment (the first item of a script was skipped). Read the index, then assign `ref.current = index + 1`.

@@ -1256,12 +1256,13 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
     render is the time from opening the link to the new tasks on screen; all are shown as the take runs.
   actors: human
   covers: [F-2.4]
-  status: blocked             # 2026-12-08, preview EDGE: steps 1-6 passed in one take; the last step is blocked because preview EDGE does not replicate to the take's Composer identity, which has no Hub Account
+  status: passed              # 2026-12-08, preview EDGE (https://dx.pub/demo/2026-12-08-kai-discord-project-renders/): every step passed in one take; the project turn took 93 s
   given:
     - discord: discord.com is signed in, in the autocue profile, as a member of the DXOS server
     - channel: #test-bot, https://discord.com/channels/837138313172353095/1494842957340086382, where the bot "Kai Preview" is bound
     - Kai Preview runs on preview EDGE
     - composer: dev.composer.space is signed in, in the same profile, as an identity in Kai Preview's space
+    - hub: the take binds that identity to the Hub test account test+agent-discord-demo@dxos.org (preview Hub admits `test+*@dxos.org` with no invitation), so preview EDGE replicates the space to it
   steps:
     - name: Mention Kai to start a thread about a made-up offsite
       do: |
@@ -1284,15 +1285,21 @@ test QA-7: Kai on Discord — brainstorm a made-up offsite in Kai's thread, make
         each thing to plan first, and say in its description that it is a test made for a demo. Reply with its link."
       expect: Kai answers in the thread with a link to the new project, which holds a task per thing to plan first
       note: The name and the description mark the project as test data, so it can be found and deleted afterwards.
+    - name: Open the project in Composer
+      do: Follow the link in Kai's answer about the project.
+      expect: Composer opens "[TEST] Driftwood offsite" on its Tasks tab, with the tasks Kai made
+      note: As in QA-6, the flow opens the link's path on dev.composer.space, where the identity lives. That identity needs a Hub Account; without one EDGE answers `EDGE replicates only for identities with a Hub Account.` and the project is never found.
+    - name: Go back to the thread
+      do: Open Kai's thread in Discord again.
+      expect: the thread shows Kai's answer about the project
     - name: Ask Kai to add three tasks
       do: |
         In the thread, send "@Kai Preview Add three tasks to the project: "Book the shuttle from Bolzano", "Rent
         snowshoes for the ridge hike" and "Order the welcome dinner"."
       expect: Kai answers in the thread that the tasks were added
-    - name: Open the project in Composer
-      do: Follow the link in Kai's answer about the project.
-      expect: Composer opens "[TEST] Driftwood offsite" with its tasks, the three added ones among them
-      note: As in QA-6, the flow opens the link's path on dev.composer.space, where the identity lives. That identity needs a Hub Account; without one EDGE answers `EDGE replicates only for identities with a Hub Account.` and the project is never found.
+    - name: Open the project again
+      do: Follow the project's link again.
+      expect: the project's Tasks tab shows the three added tasks with the ones Kai made first
   after:
     - name: Delete the test project
       do: In Composer, delete "[TEST] Driftwood offsite" from Kai Preview's space.
@@ -1509,6 +1516,14 @@ decision D-21: QA-7 is QA-6's timed Kai-on-Discord demo with the plan kept as a 
   by: user:mykola-vrmchk
   affects: [F-2.4]
   why: The person asked for the demo to be about asking for a project and adding tasks to it, so it has no DM. The answer's own timestamp is the note's, about a second after the message, so only the edit time measures the turn. A turn answered by DM left its note in the thread until dxos/edge#1622; with that deployed, QA-7 can take QA-6's DM step back.
+```
+
+```mdl
+decision D-22: The QA-7 take binds its Composer identity to the Hub test account test+agent-discord-demo@dxos.org before it opens Discord, so preview EDGE replicates Kai's space to that identity and the project opens from Kai's link.
+  date: 2026-12-08
+  by: user:mykola-vrmchk
+  affects: [F-2.4]
+  why: EDGE replicates a space only to an identity bound to a Hub Account, and the take's identity had none, so the last step could not open the project. Preview's Hub admits a `test+*@dxos.org` address with no invitation, which the person asked the take to use.
 ```
 
 ## Appendix: Extension Definitions

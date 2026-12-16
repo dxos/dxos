@@ -46,7 +46,6 @@ import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
 import * as ResearchService from '../testing/ResearchService.ts';
 import * as AgentService from './AgentService.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
-import { type SessionControlRpc } from './session-control.ts';
 import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -1120,11 +1119,14 @@ describe('Agent Service', () => {
           const target = Obj.getURI(session.chat);
           // `list` erases the RPC group to `any`, which Effect 4 resolves to an `unknown` requirement
           // on every call; naming the group restores it.
-          const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-            yield* processManager.list({
-              target,
-              key: SESSION_PROCESS_KEY,
-            });
+          const handles: readonly Process.Process<
+            string | readonly ContentBlock.Any[],
+            void,
+            Agent.SessionControlRpc
+          >[] = yield* processManager.list({
+            target,
+            key: SESSION_PROCESS_KEY,
+          });
           const [handle] = handles;
 
           // The spawn stamped the harness-host annotation so the process is discoverable as the owner.
@@ -1572,8 +1574,11 @@ describe('Agent Service', () => {
           function* (_) {
             const processManager = yield* ProcessManager.ProcessManagerService;
             const session = yield* AgentService.createSession();
-            const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-              yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
+            const handles: readonly Process.Process<
+              string | readonly ContentBlock.Any[],
+              void,
+              Agent.SessionControlRpc
+            >[] = yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
             const [handle] = handles;
 
             const now = yield* Clock.currentTimeMillis;

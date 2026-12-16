@@ -81,6 +81,15 @@ describe('echo', () => {
     expect(fromEcho(toEcho(doc).root)).toEqual(doc);
   });
 
+  test("keeps a layout's view scale, read from the stored layout or the whole document", () => {
+    const doc: Scene.SceneDocument = { ...document, layouts: [{ ...main, viewScale: 'grid' }, detail] };
+    expect(fromEcho(toEcho(doc).root)).toEqual(doc);
+    const { scenes, layouts, models } = toEcho(doc);
+    expect(
+      readDocument({ scenes: [...scenes.values()], layouts: [...layouts.values()], models: [...models.values()] }),
+    ).toEqual(doc);
+  });
+
   test('readDocument reads every scene, layout and model given, reached or not', () => {
     const doc: Scene.SceneDocument = {
       scenes: [document.scenes[0], { ...scene2D('zoomed', 'main'), camera: { center: { x: 0, y: 0 }, zoom: 2 } }],

@@ -71,6 +71,26 @@ export class SessionStore {
   }
 
   /**
+   * The prompts waiting on the main thread in queue order: unlike {@link loadPending}, none a turn has consumed (a
+   * running turn's own prompt, or one an interrupted turn still owes a reply to), so each is free to be taken up.
+   */
+  loadQueued(feed: Feed.Feed): Effect.Effect<Message.Message[], never, Database.Service> {
+    return Effect.gen(function* () {
+      const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
+      const { state: thread } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      const queued = new Map(
+        thread.items
+          .filter((item) => item.status === 'queued' && item.thread === undefined)
+          .map((item) => [item.id, item]),
+      );
+      return session.queue.flatMap((id) => {
+        const item = queued.get(id);
+        return item ? [toQueuedMessage(item)] : [];
+      });
+    });
+  }
+
+  /**
    * Reconstructs {@link SessionState}: {@link loadPending} plus the conversation history.
    */
   loadState(feed: Feed.Feed): Effect.Effect<SessionState, never, Database.Service> {

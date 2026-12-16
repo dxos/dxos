@@ -92,6 +92,14 @@ export type RunProps<R = never> = {
    * that schedules lanes. Turns that may delegate also get `thread_wait`.
    */
   delegation?: boolean;
+
+  /**
+   * Takes up the prompts queued since the turn began, read after each round of tool calls and before the model is
+   * called again (the one point where a user message can join without splitting a tool call from its result). Each
+   * is consumed by this turn where it joins, so the reader's correction steers the work in progress instead of
+   * waiting for it to end. A turn that ends without calling tools leaves its queue to the next turn.
+   */
+  steer?: Effect.Effect<readonly Message.Message[], never, Database.Service>;
 };
 
 export type TurnSource = TrajectoryStore.TurnSource;
@@ -236,10 +244,14 @@ export class Session extends Resource {
   #outputEvents(
     message: Message.Message,
     turn: Trajectory.ThreadId,
-    prompt: { source?: TurnSource; resumed: boolean; written: boolean },
+    prompt: { source?: TurnSource; resumed: boolean; written: boolean; steered: Set<string> },
   ) {
     if (message.sender.role !== 'user') {
       return [toEvent(message, turn)];
+    }
+    // A queued prompt taken up mid-turn is already on the feed: consumed where it joins, not copied.
+    if (prompt.steered.has(message.id)) {
+      return TrajectoryStore.promptEvents(message, turn, { message: message.id });
     }
     if (prompt.written) {
       return [toEvent(message, turn, { role: 'event', name: 'system' })];
@@ -289,7 +301,7 @@ export class Session extends Resource {
                 delegate: params.delegation,
               }),
             );
-      const prompt = { source, resumed, written: false };
+      const prompt = { source, resumed, written: false, steered: new Set<string>() };
       markWork('session.history-loaded');
       const skills = this.context.getSkills();
       const objects = this.context.getObjects();
@@ -410,6 +422,14 @@ export class Session extends Resource {
 
         yield* request.runTools({ toolkit });
         markWork('session.tools-done');
+        if (params.steer) {
+          for (const message of yield* params.steer) {
+            if (!prompt.steered.has(message.id)) {
+              prompt.steered.add(message.id);
+              yield* request.submitPrompt(message);
+            }
+          }
+        }
         return 'continue' as const;
       }).pipe(Effect.scoped);
 

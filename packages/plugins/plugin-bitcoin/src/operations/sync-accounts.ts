@@ -12,7 +12,15 @@ import * as Ledger from '@dxos/plugin-finance/Ledger';
 import { Bitcoin, BitcoinOperation } from '#types';
 
 import { DEFAULT_ESPLORA_URL } from '../constants.ts';
-import { balanceOf, collectTransactions, fetchAddress, fetchTransactionPage } from '../services/index.ts';
+import { BitcoinAddressError } from '../errors.ts';
+import {
+  balanceOf,
+  collectTransactions,
+  fetchAddress,
+  fetchTransactionPage,
+  parseExtendedKey,
+  scanExtendedKey,
+} from '../services/index.ts';
 import { type ChainSnapshot, accountsOf, recordSnapshot, storedByAddress } from './ledger.ts';
 
 const handler: Operation.WithHandler<typeof BitcoinOperation.SyncAccounts> = BitcoinOperation.SyncAccounts.pipe(
@@ -42,21 +50,51 @@ const handler: Operation.WithHandler<typeof BitcoinOperation.SyncAccounts> = Bit
 
 export default handler;
 
-/** Reads the addresses' confirmed balances and their transactions newer than the ones already stored. */
+/**
+ * Reads the confirmed balances of an account's addresses, and their transactions newer than the ones already stored.
+ * An extended public key stands for every address its wallet has used, found by walking its branches.
+ */
 const readChain = Effect.fn('readChain')(function* (
   apiUrl: string,
-  addresses: readonly string[],
+  watched: readonly string[],
   stored: ReadonlyMap<string, ReadonlySet<string>>,
 ) {
+  const totals = new Map<string, Bitcoin.EsploraAddress>();
+  const lookup = Effect.fn(function* (address: string) {
+    const known = totals.get(address);
+    if (known) {
+      return known;
+    }
+    const fetched = yield* fetchAddress(apiUrl, address);
+    totals.set(address, fetched);
+    return fetched;
+  });
+  const addresses: string[] = [];
+  for (const entry of watched) {
+    if (!Bitcoin.isExtendedKey(entry)) {
+      addresses.push(entry);
+      continue;
+    }
+    const extended = parseExtendedKey(entry);
+    if (!extended) {
+      return yield* Effect.fail(new BitcoinAddressError({ message: `Not a valid extended public key: ${entry}` }));
+    }
+    addresses.push(
+      ...(yield* scanExtendedKey(extended, (address) =>
+        lookup(address).pipe(Effect.map((totals) => totals.chain_stats.tx_count > 0)),
+      )),
+    );
+  }
+
   let balance = 0;
   const transactions: ChainSnapshot['transactions'][number][] = [];
-  for (const address of addresses) {
-    balance += balanceOf(yield* fetchAddress(apiUrl, address));
+  for (const address of new Set(addresses)) {
+    balance += balanceOf(yield* lookup(address));
     const fresh = yield* collectTransactions(
       (lastTxid) => fetchTransactionPage(apiUrl, address, lastTxid),
       (txid) => stored.get(address)?.has(txid) ?? false,
     );
     transactions.push(...fresh.map((transaction) => ({ address, transaction })));
   }
-  return { balance, transactions } satisfies ChainSnapshot;
+  return { balance, addresses: [...new Set(addresses)], transactions } satisfies ChainSnapshot;
 }, Effect.provide(FetchHttpClient.layer));

@@ -105,7 +105,7 @@ Estimated: one PR, ~3-4 file changes. Low risk.
 | `plugin-assistant/src/components/ChatPrompt/ChatMcpErrors.tsx`       | `Listbox`                                                |
 | `plugin-script/src/containers/DeploymentDialog/DeploymentDialog.tsx` | `Listbox`                                                |
 | `plugin-help/.../WelcomeTour.stories.tsx`                            | `Listbox`                                                |
-| `plugin-meeting/src/containers/MeetingsList/MeetingsList.tsx`        | already on `Listbox`; drop the inner `<div role='list'>` |
+| `plugin-meeting/src/containers/MeetingList/MeetingList.tsx`        | already on `Listbox`; drop the inner `<div role='list'>` |
 | (one more in plugin-script)                                          | `Listbox`                                                |
 
 Each is a small PR; parallelise across maintainers. High aggregate value (consistent

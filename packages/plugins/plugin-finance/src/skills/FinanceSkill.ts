@@ -24,6 +24,8 @@ export const operations: readonly Operation.Definition.Any[] = [
   FinanceOperation.RefreshPriceHistory,
   FinanceOperation.MoveAccount,
   FinanceOperation.RemoveOrphanedRows,
+  FinanceOperation.MergePortfolio,
+  FinanceOperation.MergeInstruments,
 ];
 
 export const make = () =>
@@ -66,6 +68,8 @@ export const make = () =>
         every time. Rows sent with no account go to the portfolio's "Unassigned" account.
         Use MoveAccount to put an account under another portfolio: its transactions, valuations and lots go with it, and a
         connector keeps syncing it there. Never recreate an account to move it.
+        Use MergePortfolio to fold a whole portfolio into another: it moves every account, hands over a connector's
+        binding and raw reports, and deletes the emptied portfolio. Do not move the accounts and delete it by hand.
 
         # What to record
         - Activity (a trade, payment, dividend, fee, transfer) is a Transaction.
@@ -75,7 +79,9 @@ export const make = () =>
         - Never store a computed value as a Valuation. Code that must sets source to "computed", so it never outranks evidence.
 
         # Portfolios
-        Use GetPortfolioSummary for a portfolio's value, holdings and allocation; amounts are in its base currency.
+        Use GetPortfolioSummary for a portfolio's value, holdings and allocation. \`total\` is every account's value in
+        the base currency, \`invested\` the holdings and \`cash\` the cash; a holding's \`value\` is in its own currency
+        and \`baseValue\` in the base currency. An account with Lots shows them; one without shows what its trades imply.
         A portfolio only groups accounts and names the base currency. Each account owns a feed (\`account.feed\`) with its
         Transactions and Valuations, and its Lots are its children; a query over the space does not search feeds. In code,
         read one account with

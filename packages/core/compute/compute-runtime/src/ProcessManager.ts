@@ -24,6 +24,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import type * as Tracer from 'effect/Tracer';
 
+import * as Budget from '@dxos/compute/Budget';
 import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -41,6 +42,7 @@ import { type Grant } from '@dxos/permission';
 import { markWork } from '@dxos/util';
 
 import * as Consent from './Consent.ts';
+import { isInMemory, markInMemory } from './in-memory-process.ts';
 import { type ProcessIdGenerator, UUIDProcessIdGenerator } from './process-id.ts';
 import { ProcessManagerService } from './process-manager-service.ts';
 import { type PersistedProcess, ProcessStore } from './process-store.ts';
@@ -120,9 +122,6 @@ const scriptHandler = <I, O>(
     // Optional so a caller that hands its scripts a backend (`ScriptRunner.Override`) runs them on a
     // runtime that installs none.
     optionalServices: [ScriptRunner.Service],
-    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime
-    // that was running it, which a restart has already lost.
-    resumable: false,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -183,6 +182,8 @@ const scriptHandler = <I, O>(
         };
       }),
     ),
+    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime that ran it.
+    markInMemory,
   );
 
 const FINISHED_PROCESS_RETENTION = 200;
@@ -340,10 +341,12 @@ export class Impl implements Manager {
   readonly #handles = new Map<Process.ID, ProcessHandle.Impl<any, any, any>>();
   /** Authorities of live processes: each one's own (which {@link grant} extends) and those it inherited. */
   readonly #authorities = new Map<Process.ID, HeldAuthorities>();
+  /** The tool call each process runs for; a child runs for its parent's unless its spawn names one. */
+  readonly #toolCalls = new Map<Process.ID, string>();
   readonly #verifier: Verifier.Api;
   /**
    * Live processes kept out of the durable store, each with the clear of its storage in {@link #memoryKvStore}; see
-   * {@link Operation.DurableProps.resumable}.
+   * {@link markInMemory}.
    */
   readonly #inMemory = new Map<Process.ID, Effect.Effect<void>>();
   readonly #memoryKvStore = Effect.runSync(
@@ -512,6 +515,7 @@ export class Impl implements Manager {
     const authorities = this.#authoritiesOf(pid);
     this.#handles.delete(pid);
     this.#authorities.delete(pid);
+    this.#toolCalls.delete(pid);
     const clearStorage = this.#inMemory.get(pid);
     this.#inMemory.delete(pid);
     if (clearStorage) {
@@ -627,10 +631,26 @@ export class Impl implements Manager {
   #brokerService(
     definition: { readonly services: readonly Context.Key<any, any>[] },
     context: ServiceBroker.ResolutionContext,
+    metering: Budget.MeterOptions,
   ): Context.Context<never> {
+    // Metered here rather than by the code that calls, so a call an operation makes for that code is priced too.
     return definition.services.some((tag) => tag.key === ServiceBroker.ServiceBroker.key)
-      ? Context.make(ServiceBroker.ServiceBroker, ServiceBroker.bind(this.#serviceBroker, context))
+      ? Context.make(
+          ServiceBroker.ServiceBroker,
+          Budget.meter(ServiceBroker.bind(this.#serviceBroker, context), metering),
+        )
       : Context.empty();
+  }
+
+  /** What the calls of process `pid` are metered under: its trace, its tool call, and the session it works for. */
+  #metering(pid: Process.ID, writer: Trace.Writer, annotations: Annotation.Dictionary): Budget.MeterOptions {
+    const toolCallId = this.#toolCalls.get(pid);
+    const subject = Annotation.getDictionary(annotations, Process.SessionAnnotation);
+    return {
+      writer,
+      ...(toolCallId !== undefined ? { toolCallId } : {}),
+      ...(Option.isSome(subject) ? { subject: String(subject.value) } : {}),
+    };
   }
 
   /**
@@ -741,9 +761,7 @@ export class Impl implements Manager {
 
       // A child follows its parent, so a persisted parent still hears back from it after a restart.
       const persisted =
-        options?.parentProcessId !== undefined
-          ? !this.#inMemory.has(options.parentProcessId)
-          : definition.resumable !== false;
+        options?.parentProcessId !== undefined ? !this.#inMemory.has(options.parentProcessId) : !isInMemory(definition);
       const storage = storageServiceLayer(persisted ? this.#kvStore : this.#memoryKvStore, `process/${id}/`);
       if (!persisted) {
         this.#inMemory.set(id, storage.clear());
@@ -829,31 +847,38 @@ export class Impl implements Manager {
       // local counterpart of the EDGE-provided Cancellation service.
       const cancellation = new AbortController();
       const origin = resolveOrigin(environment, options?.origin);
+      const trace = createProcessTraceService({
+        pid: id,
+        parentPid: options?.parentProcessId,
+        processName: params.name ?? undefined,
+        traceMeta: options?.traceMeta,
+        runtimeName: this.#runtimeName,
+        space: environment.space,
+        sink: this.#traceSink,
+        onEphemeral: (message) => {
+          handleRef?.pushEphemeral(message);
+          this.#pushEphemeralToHub(message);
+        },
+      });
+      const toolCallId =
+        options?.traceMeta?.toolCallId ??
+        (options?.parentProcessId !== undefined ? this.#toolCalls.get(options.parentProcessId) : undefined);
+      if (toolCallId !== undefined) {
+        this.#toolCalls.set(id, toolCallId);
+      }
       let builtinCtx = originContext(origin).pipe(
         Context.add(Process.EnvironmentService, environment),
         Context.add(StorageService.StorageService, storage),
         Context.add(Scope.Scope, scope),
         Context.add(Cancellation.Service, { signal: cancellation.signal }),
-        Context.add(
-          Trace.TraceService,
-          createProcessTraceService({
-            pid: id,
-            parentPid: options?.parentProcessId,
-            processName: params.name ?? undefined,
-            traceMeta: options?.traceMeta,
-            runtimeName: this.#runtimeName,
-            space: environment.space,
-            sink: this.#traceSink,
-            onEphemeral: (message) => {
-              handleRef?.pushEphemeral(message);
-              this.#pushEphemeralToHub(message);
-            },
-          }),
-        ),
+        Context.add(Trace.TraceService, trace),
       );
 
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
-      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
+      builtinCtx = Context.merge(
+        builtinCtx,
+        this.#brokerService(definition, resolutionContext, this.#metering(id, trace, annotations)),
+      );
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -1065,26 +1090,24 @@ export class Impl implements Manager {
 
       const cancellation = new AbortController();
       const origin = resolveOrigin(environment, record.origin);
+      const trace = createProcessTraceService({
+        pid: id,
+        parentPid: record.parentId ?? undefined,
+        processName: params.name ?? undefined,
+        runtimeName: this.#runtimeName,
+        space: environment.space,
+        sink: this.#traceSink,
+        onEphemeral: (message) => {
+          handleRef?.pushEphemeral(message);
+          this.#pushEphemeralToHub(message);
+        },
+      });
       let builtinCtx = originContext(origin).pipe(
         Context.add(Process.EnvironmentService, environment),
         Context.add(StorageService.StorageService, storage),
         Context.add(Scope.Scope, scope),
         Context.add(Cancellation.Service, { signal: cancellation.signal }),
-        Context.add(
-          Trace.TraceService,
-          createProcessTraceService({
-            pid: id,
-            parentPid: record.parentId ?? undefined,
-            processName: params.name ?? undefined,
-            runtimeName: this.#runtimeName,
-            space: environment.space,
-            sink: this.#traceSink,
-            onEphemeral: (message) => {
-              handleRef?.pushEphemeral(message);
-              this.#pushEphemeralToHub(message);
-            },
-          }),
-        ),
+        Context.add(Trace.TraceService, trace),
       );
 
       // Authorities are data, so a rehydrated process is held to the same ones; which process owned an inherited one is
@@ -1096,7 +1119,10 @@ export class Impl implements Manager {
         });
       }
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
-      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
+      builtinCtx = Context.merge(
+        builtinCtx,
+        this.#brokerService(definition, resolutionContext, this.#metering(id, trace, params.annotations)),
+      );
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([

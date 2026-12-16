@@ -9,9 +9,12 @@ import * as Atom from 'effect/reactivity/Atom';
 import { Alarm, Legacy, TrajectoryCache, TrajectoryStore } from '@dxos/assistant';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import { Annotation, type Database, type Feed, Obj } from '@dxos/echo';
+import { Annotation, type Database, Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
+import { type TurnInfo } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
+
+import { recordBlock, recordTurn } from './block-info.ts';
 
 /**
  * What the chat renders from its feed: messages as the thread shows them, the alarms still waiting, and how many
@@ -128,7 +131,7 @@ export const loadViewBase = Effect.fnUntraced(function* (
 /** What a view folded: the checkpoints it started from, and every item after them it has folded since. */
 type Fold = {
   readonly base: ViewBase;
-  readonly items: readonly unknown[];
+  readonly items: Source['items'];
   readonly thread: Reducer.Checkpoint<Reducer.ThreadView>;
   readonly session: Reducer.Checkpoint<Reducer.SessionState>;
 };
@@ -193,13 +196,21 @@ const viewOf = (source: (get: Atom.AtomContext) => Source | undefined): Atom.Ato
       return EMPTY_VIEW;
     }
     last = fold(next, last);
+    const blockOf = blocksOf(last);
+    const turns = new Map<string, TurnInfo>(
+      last.thread.state.lanes.flatMap((lane) => (lane.kind === 'turn' ? [[lane.id, toTurn(lane)]] : [])),
+    );
     return {
       messages: last.thread.state.items.flatMap((item) => {
-        const view = item.status === 'rewound' ? undefined : toView(item, views);
+        const view = item.status === 'rewound' ? undefined : toView(item, blockOf(item), views);
+        const turn = item.lane === undefined ? undefined : turns.get(item.lane);
+        if (view && turn) {
+          recordTurn(view, turn);
+        }
         return view ? [view] : [];
       }),
       discarded: last.thread.state.items.flatMap((item) => {
-        const view = item.status === 'rewound' ? toView(item, views) : undefined;
+        const view = item.status === 'rewound' ? toView(item, blockOf(item), views) : undefined;
         return view ? [view] : [];
       }),
       alarms: [...last.session.state.alarms]
@@ -229,6 +240,23 @@ const fold = ({ base, items }: Source, previous: Fold | undefined): Fold => {
   };
 };
 
+/**
+ * The feed block of each thread item. An event this client just wrote is folded before the store names its block, and
+ * is not folded again once it does, so an item without one asks the event it came from.
+ */
+const blocksOf = ({ items, thread }: Fold): ((item: Reducer.ThreadItem) => string | undefined) => {
+  const unnamed = new Set<string>(thread.state.items.flatMap((item) => (item.block === undefined ? [item.id] : [])));
+  const named = new Map(
+    unnamed.size === 0
+      ? []
+      : items.flatMap((item) => {
+          const block = unnamed.has(item.id) ? Feed.getBlockId(item) : undefined;
+          return block === undefined ? [] : [[item.id, block] as const];
+        }),
+  );
+  return (item) => item.block ?? named.get(item.id);
+};
+
 const isEvent = (item: Obj.Unknown): item is Trajectory.Event => Obj.instanceOf(Trajectory.Event, item);
 
 const isItem = (item: Obj.Unknown): item is Trajectory.Event | Legacy.Record => Legacy.isRecord(item) || isEvent(item);
@@ -237,11 +265,16 @@ const isItem = (item: Obj.Unknown): item is Trajectory.Event | Legacy.Record => 
  * A thread item as the message the chat components render, reused while the item is unchanged so rows keep their
  * identity. A cancelled prompt is gone from the thread.
  */
-const toView = (item: Reducer.ThreadItem, views: Map<string, Message.Message>): Message.Message | undefined => {
+const toView = (
+  item: Reducer.ThreadItem,
+  block: string | undefined,
+  views: Map<string, Message.Message>,
+): Message.Message | undefined => {
   if (item.status === 'cancelled') {
     return undefined;
   }
-  const key = `${item.id}:${item.status}`;
+  // The block is part of the key so a row re-renders once the store names it.
+  const key = `${item.id}:${item.status}:${block ?? ''}`;
   const cached = views.get(key);
   if (cached) {
     return cached;
@@ -255,9 +288,16 @@ const toView = (item: Reducer.ThreadItem, views: Map<string, Message.Message>): 
   if (item.status === 'queued') {
     Obj.update(view, (view) => Annotation.set(view, Legacy.QueuedAnnotation, true));
   }
+  recordBlock(view, block);
   views.set(key, view);
   return view;
 };
+
+const toTurn = ({ id, created, status }: Reducer.Lane): TurnInfo => ({
+  id,
+  started: created,
+  status: status === 'done' || status === 'failed' ? status : 'running',
+});
 
 const alarmView = (alarm: Reducer.Alarm, views: Map<string, Alarm.Alarm>): Alarm.Alarm => {
   const cached = views.get(alarm.id);
