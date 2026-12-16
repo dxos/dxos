@@ -14,6 +14,7 @@ export default defineConfig({
     'types/AgentSetup': 'src/types/AgentSetup.ts',
     'request/AiRequest': 'src/request/AiRequest.ts',
     'session/AiSession': 'src/session/AiSession.ts',
+    'harness/Harness': 'src/harness/Harness.ts',
     'session/Legacy': 'src/session/Legacy.ts',
     'session/TrajectoryCache': 'src/session/TrajectoryCache.ts',
     'session/TrajectoryStore': 'src/session/TrajectoryStore.ts',

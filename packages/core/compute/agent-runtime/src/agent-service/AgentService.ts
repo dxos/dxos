@@ -15,7 +15,13 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import { SessionConfig } from '@dxos/ai';
-import { AiContext, type MakeTurnProducer, type ThreadingOptions, TrajectoryStore } from '@dxos/assistant';
+import {
+  AiContext,
+  type DelegationStrategy,
+  type MakeTurnProducer,
+  type ThreadingOptions,
+  TrajectoryStore,
+} from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
@@ -30,7 +36,6 @@ import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 
-import { type DelegationStrategy } from './delegation-strategy.ts';
 import { prepareAgentDelegation, prepareSessionDelegation } from './delegation.ts';
 import { type McpEndpointOf } from './mcp-servers.ts';
 import {

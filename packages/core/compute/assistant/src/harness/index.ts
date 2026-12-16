@@ -4,3 +4,5 @@
 
 export * from './thread-scheduler.ts';
 export * from './turn-producer.ts';
+export * as Harness from './Harness.ts';
+export * from './delegation-strategy.ts';

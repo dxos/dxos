@@ -20,7 +20,7 @@ import * as Tracer from 'effect/Tracer';
 import { expect } from 'vitest';
 
 import { LanguageModelFixture, ScriptedLanguageModel } from '@dxos/ai/testing';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type DelegationStrategy, TrajectoryStore } from '@dxos/assistant';
 import { ProcessManager } from '@dxos/compute-runtime';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -45,7 +45,6 @@ import { ContentBlock, Message, Organization, Task } from '@dxos/types';
 import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
 import * as ResearchService from '../testing/ResearchService.ts';
 import * as AgentService from './AgentService.ts';
-import { type DelegationStrategy } from './delegation-strategy.ts';
 import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();

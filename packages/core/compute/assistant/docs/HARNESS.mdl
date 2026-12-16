@@ -100,9 +100,9 @@ service Harness
   ops:
     Harness.submit(input: Input) → Wake                       # queues the input durably; runs no turn
     Harness.run(limits?: RunLimits) → Wake                    # runs what is due, until none is left or a limit is reached
-    Harness.childExited(child: ChildId, exit: Exit) → Wake    # a child the harness started has ended
+    Harness.childExited(child: ChildId) → Wake                # a child the harness started has ended
     Harness.stop() → EventId[]                                # ends the running turns; answers with the inputs it withdrew
-    Harness.close() → void                                    # releases what the harness holds; every later call fails
+    Harness.close() → void                                    # releases what the harness holds, stopping nothing; every later call fails
   note: |
     Today this is the closure of `SessionProcess`: `onInput` and the `enqueueMessage` control call are `submit`,
     `onAlarm` is `run`, and `onChildEvent` is `childExited`. The closure arms the process alarm and completes the
@@ -296,7 +296,7 @@ service Host
   desc: What the harness asks of whatever runs it. Served by the host.
   ops:
     Host.now() → Time
-    Host.spawnChild(work: Operation, input: unknown, linked: boolean) → ChildId   # linked: its exit reaches `childExited`
+    Host.spawnChild(work: Operation, input: unknown) → ChildId   # its exit reaches `Harness.childExited`
     Host.awaitChild(child: ChildId) → Exit
     Host.stopChild(child: ChildId) → void
   note: |
@@ -427,7 +427,8 @@ feat F-9: Lifecycle
     then: that `run` answers a `Wake` with no `at`
   req F-9.4:
     when: `Harness.close` is called
-    then: the harness stops as [F-9.1] says, ends its producers and releases its checkpoints ([F-3.3])
+    then: the harness ends its producers and releases its checkpoints ([F-3.3]); what is queued and every child
+          stay as they are, for the harness that resumes the conversation
   req F-9.5:
     when: any op is called after `Harness.close`
     then: it fails with `HarnessClosed`
@@ -615,8 +616,8 @@ feat F-5: The process host
     then: the process arms its alarm at `at`; with no `at` and `settled` true it completes, or stays when the
           process is resident
   req F-5.5:
-    when: the process is terminated
-    then: it calls `Harness.stop` and then `Harness.close` before it ends
+    when: the process's scope ends, at termination or at hibernation
+    then: it calls `Harness.close` and not `Harness.stop`, so a resumed process finds its queue and its children
   req F-5.4:
     when: a behaviour is added to the agent
     then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
@@ -1056,6 +1057,26 @@ decision D-49: `Harness.stop` leaves the harness usable and `Harness.close` ends
   for: user:dmaretskyi
   affects: [Harness, F-9]
   why: A person stopping the agent goes on talking to it, while a host that ends must release the producers and checkpoints.
+```
+
+```mdl
+decision D-50: `Harness.close` stops nothing, and the process host calls only `close` when its scope ends. Supersedes part of [D-49].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-9.4, F-5.5]
+  supersedes: D-49
+  why: A durable process's scope ends at hibernation as well as at termination. A `close` that stopped would withdraw the queue and end the children of a conversation that is about to resume.
+  rejected: A termination callback on the process API; it has none, and children of a terminated process end with it.
+```
+
+```mdl
+decision D-51: `Harness.childExited` and `Host.spawnChild` take the child alone; the harness reads the exit with `Host.awaitChild`. Fills in [D-47].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Host]
+  why: The process API reports an exit without the child's output, so the harness has to ask for it either way, and every child the harness starts is one whose exit it needs.
 ```
 
 ```mdl

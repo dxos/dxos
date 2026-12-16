@@ -6,8 +6,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
-import { type Delegation, type DelegationStrategy } from '@dxos/agent-runtime';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type Delegation, type DelegationStrategy, TrajectoryStore } from '@dxos/assistant';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';

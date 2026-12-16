@@ -58,6 +58,11 @@
       "types": "./dist/types/src/extraction/index.d.ts",
       "import": "./dist/lib/extraction.mjs"
     },
+    "./Harness": {
+      "source": "./src/harness/Harness.ts",
+      "types": "./dist/types/src/harness/Harness.d.ts",
+      "import": "./dist/lib/harness/Harness.mjs"
+    },
     "./Legacy": {
       "source": "./src/session/Legacy.ts",
       "types": "./dist/types/src/session/Legacy.d.ts",
