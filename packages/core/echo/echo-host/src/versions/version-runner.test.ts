@@ -314,6 +314,107 @@ describe('version runner', () => {
     expect(visible && JSON.parse(JSON.stringify(visible.objects?.[OBJECT_ID]?.data.tags))).toHaveLength(1);
   });
 
+  test("a pass pairs a branch member with its own branch's versions when another device's branch arrives mid-pass", async () => {
+    const devices = [MemoryStore.make({ title: 'Plan', tags: [] })];
+    devices[0].root.change((root) => {
+      root.branches = { [OBJECT_ID]: {} };
+    });
+    devices.push(devices[0].fork());
+    const edges = [edgeOf(false)];
+    // Each device opens its own `b1` while apart, so the two records conflict under one name.
+    const members = new Map<MemoryStore, string>();
+    for (const device of devices) {
+      const originUrl = device.root.doc().links?.[OBJECT_ID]?.toString();
+      const origin = originUrl && device.docs.get(originUrl);
+      invariant(origin, 'no origin');
+      const memberUrl = generateAutomergeUrl();
+      device.docs.set(memberUrl, A.clone(origin, freshActor()));
+      members.set(device, memberUrl);
+      device.root.change((root) => {
+        const branches = root.branches?.[OBJECT_ID];
+        invariant(branches, 'no branches');
+        branches.b1 = { members: { [OBJECT_ID]: new A.RawString(memberUrl) } };
+      });
+      await syncVersionDocuments(device, edges, [OBJECT_ID]);
+    }
+    const visibleMember = (device: MemoryStore) =>
+      device.root.doc().branches?.[OBJECT_ID]?.b1?.members[OBJECT_ID]?.toString();
+    const v2Of = (device: MemoryStore) => {
+      const url = device.root.doc().branches?.[OBJECT_ID]?.b1?.versions?.[OBJECT_ID]?.['0.2.0']?.toString();
+      invariant(url, 'no branch v2');
+      return url;
+    };
+    // The pass runs on the device whose own `b1` the merge hides.
+    const [probe, probeOther] = [devices[0].fork(), devices[1].fork()];
+    probe.exchange(probeOther);
+    const winner = visibleMember(probe);
+    const runner = devices.find((device) => members.get(device) !== winner);
+    const other = devices.find((device) => device !== runner);
+    invariant(runner && other, 'no runner');
+    const runnerMember = members.get(runner);
+    invariant(runnerMember, 'no member');
+    const otherV2 = v2Of(other);
+    runner.docs.set(
+      runnerMember,
+      A.change(runner.docs.get(runnerMember) ?? A.init(), (draft) => {
+        draft.objects?.[OBJECT_ID]?.data.tags.push('mine');
+      }),
+    );
+
+    const load = runner.load.bind(runner);
+    let arrived = false;
+    runner.load = async (url) => {
+      if (!arrived && url === runnerMember) {
+        arrived = true;
+        runner.exchange(other);
+      }
+      return load(url);
+    };
+    await syncVersionDocuments(runner, edges, [OBJECT_ID]);
+
+    const tagsOf = (url: string) => {
+      const doc = runner.docs.get(url);
+      return doc ? JSON.parse(JSON.stringify(doc.objects?.[OBJECT_ID]?.data.tags)) : undefined;
+    };
+    expect(arrived).toBe(true);
+    expect(tagsOf(otherV2)).toEqual([]);
+  });
+
+  test("a user's branch that a concurrent version registration hid is restored by the next pass", async () => {
+    const edges = [edgeOf(false)];
+    // Which concurrent first write of the branch map wins depends on actor ids, so pair devices until the host's hides the user's.
+    let store: MemoryStore | undefined;
+    let memberUrl: string | undefined;
+    for (let attempt = 0; attempt < 32 && !store; attempt++) {
+      const host = MemoryStore.make({ title: 'Plan', tags: [] });
+      const user = host.fork();
+      await syncVersionDocuments(host, edges, [OBJECT_ID]);
+      const originUrl = user.root.doc().links?.[OBJECT_ID]?.toString();
+      const origin = originUrl && user.docs.get(originUrl);
+      invariant(origin, 'no origin');
+      const url = generateAutomergeUrl();
+      user.docs.set(url, A.clone(origin, freshActor()));
+      user.root.change((root) => {
+        root.branches ??= {};
+        root.branches[OBJECT_ID] ??= {};
+        root.branches[OBJECT_ID].b1 = { members: { [OBJECT_ID]: new A.RawString(url) } };
+      });
+      host.exchange(user);
+      if (host.root.doc().branches?.[OBJECT_ID]?.b1 === undefined) {
+        store = host;
+        memberUrl = url;
+      }
+    }
+    invariant(store && memberUrl, 'no pairing hid the branch');
+
+    await syncVersionDocuments(store, edges, [OBJECT_ID]);
+    expect(store.root.doc().branches?.[OBJECT_ID]?.b1?.members[OBJECT_ID]?.toString()).toBe(memberUrl);
+    expect(Object.keys(DatabaseDirectory.getVersionDocUrls(store.root.doc(), OBJECT_ID)).sort()).toEqual([
+      '0.1.0',
+      '0.2.0',
+    ]);
+  });
+
   test('a pair with two different stored lenses derives no new versions', async () => {
     const store = MemoryStore.make({ title: 'Plan', tags: [] });
     await syncVersionDocuments(store, [edgeOf(false), edgeOf(true)], [OBJECT_ID]);

@@ -774,6 +774,43 @@ describe('ConvergenceKeyMerger.mergeDuplicates over version documents', () => {
   });
 });
 
+describe('ConvergenceKeyMerger.mergeDuplicates over one object', () => {
+  test('a lone object held at several versions is serviced, since its own versions are not duplicates', async ({
+    expect,
+  }) => {
+    const spaceId = SpaceId.random();
+    const fixture = setup([[ID_A, makeEntity(KEY, { title: 'a' })]]);
+    const [{ documentId }] = fixture.group;
+    const rows: EntityMeta[] = ['dxn:example.com/type/Test:0.1.0', 'dxn:example.com/type/Test:0.2.0'].map(
+      (typeDXN) => ({
+        recordId: 0,
+        objectId: ID_A,
+        queueId: '',
+        queueNamespace: '',
+        spaceId,
+        documentId,
+        entityKind: 'object',
+        typeDXN: URI.make(typeDXN),
+        deleted: false,
+        source: null,
+        target: null,
+        parent: null,
+        convergenceKey: KEY,
+        annotations: null,
+        version: 0,
+        createdAt: null,
+        updatedAt: null,
+        queuePosition: null,
+        queueBranch: null,
+      }),
+    );
+    const merger = new ConvergenceKeyMerger({ ...fixture.context, queryByConvergenceKeys: async () => rows });
+    const result = await merger.mergeDuplicates(Context.default(), new Map([[spaceId, new Set([KEY])]]));
+
+    expect(result.serviced.get(spaceId)?.has(KEY)).toBe(true);
+  });
+});
+
 describe('ConvergenceKeyMerger.mergeDuplicates over one document each', () => {
   test('duplicates each held at a different version are left pending rather than merged across versions', async ({
     expect,

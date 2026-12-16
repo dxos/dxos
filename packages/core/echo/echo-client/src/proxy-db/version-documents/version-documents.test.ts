@@ -535,6 +535,54 @@ describe('version documents on branches', () => {
     expect((await mainData(db, task.id, '0.1.0')).tags).toEqual([]);
   });
 
+  test('a query for an older version on a switched branch returns the branch copy, and edits stay on the branch', async () => {
+    const { db, host } = await builder.createDatabase({ types, registry: lenses });
+    const { id } = db.add(Obj.make(TaskV1, { title: 'Plan', tags: [] }));
+    await db.flush();
+    await settle(host, db);
+    const [task] = await db.query(Filter.type(TaskV3)).run();
+
+    await createBranch(task, 'b1');
+    await switchBranch(task, 'b1');
+    Obj.update(task, (task) => {
+      task.labels.push('branch');
+    });
+    await db.flush();
+    await settle(host, db);
+
+    const [older] = await db.query(Filter.type(TaskV1)).run();
+    expect(older?.tags).toEqual(['branch']);
+    Obj.update(older, (older) => {
+      older.title = 'Renamed';
+    });
+    await db.flush();
+    await settle(host, db);
+    expect((await branchData(db, id, 'b1', '0.1.0')).title).toBe('Renamed');
+    expect((await mainData(db, id, '0.1.0')).title).toBe('Plan');
+  });
+
+  test('after an upgrade moves `links`, a branch member keeps the version it holds', async () => {
+    const { db, host } = await builder.createDatabase({ types });
+    const task = db.add(Obj.make(TaskV3, { name: 'Plan', labels: [], done: false }));
+    await db.flush();
+    await createBranch(task, 'b1');
+    await switchBranch(task, 'b1');
+    Obj.update(task, (task) => {
+      task.labels.push('branch');
+    });
+    await db.flush();
+
+    // The upgrade: `links` moves to the derived oldest version, while the branch member still holds v3.
+    db.graph.registry.add(lenses);
+    await settle(host, db);
+
+    expect(typeOf(task)).toBe(Type.getURI(TaskV3));
+    expect(task.labels).toEqual(['branch']);
+    const older = await db.version(task, TaskV1);
+    expect(older && typeOf(older)).toBe(Type.getURI(TaskV1));
+    expect(older?.tags).toEqual(['branch']);
+  });
+
   test("a versioned object that is a member of another root's branch binds to that branch", async () => {
     const { db, host } = await builder.createDatabase({ types, registry: lenses });
     const task = db.add(Obj.make(TaskV1, { title: 'Plan', tags: [] }));

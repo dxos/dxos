@@ -5,7 +5,7 @@
 import { next as A } from '@automerge/automerge';
 
 import { Lens } from '@dxos/echo';
-import { DatabaseDirectory } from '@dxos/echo-protocol';
+import { type BranchRecord, DatabaseDirectory } from '@dxos/echo-protocol';
 import { log } from '@dxos/log';
 
 import { isRecord } from './encoded-value.ts';
@@ -143,6 +143,55 @@ const mergeLosers = async (
   }
 };
 
+/** A copy of a hidden branch record that can be written into the visible map; undefined for a value that is not one. */
+const copyBranchRecord = (record: unknown): BranchRecord | undefined => {
+  if (!isRecord(record) || !isRecord(record.members)) {
+    return undefined;
+  }
+  const urls = (byKey: unknown): BranchRecord['members'] =>
+    isRecord(byKey)
+      ? Object.fromEntries(Object.entries(byKey).map(([key, url]) => [key, new A.RawString(String(url))]))
+      : {};
+  return {
+    members: urls(record.members),
+    ...(Array.isArray(record.baseHeads) ? { baseHeads: record.baseHeads.map(String) } : {}),
+    ...(typeof record.createdAt === 'number' ? { createdAt: record.createdAt } : {}),
+    ...(record.type != null ? { type: String(record.type) } : {}),
+    ...(isRecord(record.versions)
+      ? {
+          versions: Object.fromEntries(
+            Object.entries(record.versions).map(([memberId, byVersion]) => [memberId, urls(byVersion)]),
+          ),
+        }
+      : {}),
+  };
+};
+
+/**
+ * Carries into the visible branch map of `objectId` every branch a concurrent first write of the map hid: the host
+ * registering a version and a user opening a branch each create the map, and only one of the two maps stays visible.
+ */
+const restoreHiddenBranches = (root: VersionDocHandle, objectId: string): void => {
+  const visible = root.doc().branches?.[objectId] ?? {};
+  const hidden = alternativesAlong(root.doc(), ['branches', objectId])
+    .flatMap((byName) => (isRecord(byName) ? Object.entries(byName) : []))
+    .filter(([name]) => visible[name] === undefined);
+  if (hidden.length === 0) {
+    return;
+  }
+  root.change((doc: DatabaseDirectory) => {
+    doc.branches ??= {};
+    doc.branches[objectId] ??= {};
+    const byName = doc.branches[objectId];
+    for (const [name, record] of hidden) {
+      const copy = copyBranchRecord(record);
+      if (byName[name] === undefined && copy) {
+        byName[name] = copy;
+      }
+    }
+  });
+};
+
 const register = (store: VersionStore, objectId: string, version: string, url: string, type: string): void => {
   store.root.change((doc: DatabaseDirectory) => {
     // Assign through re-read proxies: a chained `??=` result is a detached literal under Automerge.
@@ -188,6 +237,7 @@ const syncObject = async (
   { settled, onHandle }: Omit<SyncVersionsOptions, 'objectIds'>,
 ): Promise<void> => {
   const root = store.root;
+  restoreHiddenBranches(root, objectId);
   const [legacyUrl, ...legacyLosers] = [
     ...new Set(alternativesAlong(root.doc(), ['links', objectId]).map((url) => String(url))),
   ];
@@ -361,6 +411,7 @@ const syncBranches = async (
   { settled, onHandle }: Omit<SyncVersionsOptions, 'objectIds'>,
 ): Promise<void> => {
   const root = store.root;
+  // One snapshot for the whole pass: a branch record read again after an await can be another device's of the same name.
   for (const [rootId, byName] of Object.entries(root.doc().branches ?? {})) {
     for (const [name, record] of Object.entries(byName)) {
       const memberUrl = record.members?.[objectId]?.toString();
@@ -374,14 +425,13 @@ const syncBranches = async (
       }
       const held = new Map<string, Held>([[memberVersion, { version: memberVersion, handle: member }]]);
       // As on main: the visible document of each version wins, and every duplicate a concurrent write hid merges into it.
-      // From the visible record: a hidden value above it is another device's branch of the same name, not a duplicate.
-      const visible = root.doc().branches?.[rootId]?.[name];
+      // From this record: a hidden value above it is another device's branch of the same name, not a duplicate.
       const path = ['versions', objectId];
       const versions = new Set(
-        alternativesAlong(visible, path).flatMap((byVersion) => (isRecord(byVersion) ? Object.keys(byVersion) : [])),
+        alternativesAlong(record, path).flatMap((byVersion) => (isRecord(byVersion) ? Object.keys(byVersion) : [])),
       );
       for (const version of versions) {
-        const [winnerUrl, ...losers] = [...new Set(alternativesAlong(visible, [...path, version]).map(String))];
+        const [winnerUrl, ...losers] = [...new Set(alternativesAlong(record, [...path, version]).map(String))];
         if (!winnerUrl) {
           continue;
         }

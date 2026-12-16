@@ -146,19 +146,12 @@ export class ConvergenceKeyMerger {
       }
 
       const groups = new Map<string, { objectId: EntityId; documentId: string }[]>();
-      // Duplicates held at several schema versions are left pending: merge markers are not translated between
-      // versions, so no single version document can carry the merge.
-      const versioned = new Set<string>();
-      const typesOf = new Map<string, string>();
+      const typesOf = new Map<string, Set<string>>();
       for (const row of rows) {
         if (!row.convergenceKey || !row.documentId) {
           continue;
         }
-        const type = typesOf.get(row.convergenceKey);
-        if (type !== undefined && type !== String(row.typeDXN)) {
-          versioned.add(row.convergenceKey);
-        }
-        typesOf.set(row.convergenceKey, String(row.typeDXN));
+        typesOf.set(row.convergenceKey, (typesOf.get(row.convergenceKey) ?? new Set()).add(String(row.typeDXN)));
         const group = groups.get(row.convergenceKey) ?? [];
         if (!group.some(({ objectId }) => objectId === row.objectId)) {
           group.push({ objectId: row.objectId, documentId: row.documentId });
@@ -169,14 +162,16 @@ export class ConvergenceKeyMerger {
       const servicedKeys = new Set<string>();
       serviced.set(spaceId, servicedKeys);
       for (const convergenceKey of keys) {
-        if (versioned.has(convergenceKey)) {
-          log.debug('convergence-key merge: duplicates are held at several versions; left pending', { convergenceKey });
-          continue;
-        }
         const group = groups.get(convergenceKey);
         if (group === undefined || group.length < 2) {
-          // A lone row, or rows that no longer carry the key — nothing to merge.
+          // A lone object, whichever versions hold it, or rows that no longer carry the key — nothing to merge.
           servicedKeys.add(convergenceKey);
+          continue;
+        }
+        // Merge markers are not translated between versions, so no single version document can carry a merge of
+        // duplicates held at several schema versions: they stay pending.
+        if ((typesOf.get(convergenceKey)?.size ?? 0) > 1) {
+          log.debug('convergence-key merge: duplicates are held at several versions; left pending', { convergenceKey });
           continue;
         }
         try {

@@ -2053,26 +2053,40 @@ export class EntityManager implements IDatabaseBinding {
   }
 
   /**
+   * An object's version documents on `record`'s branch, else on main: on a branch, `versions` holds every version but
+   * one, and the member's own document holds that one.
+   */
+  #versionDocsOn(
+    record: BranchRecord | undefined,
+    objectId: string,
+  ): { version: string; url: string; type?: string }[] {
+    const main = DatabaseDirectory.getVersionDocs(this.#rootDirectory(), objectId);
+    if (!record) {
+      return main;
+    }
+    const forked = record.versions?.[objectId] ?? {};
+    const member = record.members[objectId]?.toString();
+    // Until the host gives the branch every version, the member's version is not yet one the registry can name.
+    const [held, ...others] = main.filter(({ version }) => forked[version] == null);
+    return [
+      ...(member !== undefined && held && others.length === 0 ? [{ ...held, url: member }] : []),
+      ...Object.entries(forked).map(([version, url]) => ({
+        version,
+        url: url.toString(),
+        type: main.find((entry) => entry.version === version)?.type,
+      })),
+    ];
+  }
+
+  /**
    * The member's document on a branch that this client reads: of its branch versions, the newest whose
    * type the client knows, else the one `members` names.
    */
   #routedBranchUrl(record: BranchRecord, memberId: string): string | undefined {
-    const member = record.members[memberId]?.toString();
-    const root = this.#rootDirectory();
-    const main = DatabaseDirectory.getVersionDocs(root, memberId);
-    const linked = main.find((entry) => entry.url === root.links?.[memberId]?.toString());
-    const candidates = [
-      ...(member !== undefined && linked ? [{ version: linked.version, type: linked.type, url: member }] : []),
-      ...Object.entries(record.versions?.[memberId] ?? {}).map(([version, url]) => ({
-        version,
-        type: main.find((entry) => entry.version === version)?.type,
-        url: url.toString(),
-      })),
-    ];
-    const [newest] = candidates
+    const [newest] = this.#versionDocsOn(record, memberId)
       .filter(({ type }) => type !== undefined && this.#knownVersionTypes.has(type))
       .sort((left, right) => Lens.compareVersions(right.version, left.version));
-    return newest?.url ?? member;
+    return newest?.url ?? record.members[memberId]?.toString();
   }
 
   /**
@@ -2705,13 +2719,27 @@ export class EntityManager implements IDatabaseBinding {
   /** The url of the object's version document whose id is `documentId`, if it is one. */
   versionDocumentUrl(objectId: string, documentId: string): AutomergeUrl | undefined {
     const spaceRootDoc = this.#rootDirectory();
-    const urls = [
-      spaceRootDoc.links?.[objectId]?.toString(),
-      ...DatabaseDirectory.getVersionDocs(spaceRootDoc, objectId).map(({ url }) => url),
-    ];
-    return urls.find(
-      (url): url is AutomergeUrl => url !== undefined && isValidAutomergeUrl(url) && toDocumentId(url) === documentId,
-    );
+    const holds = (url: string | undefined): boolean =>
+      url !== undefined && isValidAutomergeUrl(url) && toDocumentId(url) === documentId;
+    const link = spaceRootDoc.links?.[objectId]?.toString();
+    const main = DatabaseDirectory.getVersionDocs(spaceRootDoc, objectId).find(({ url }) => holds(url));
+    const record = this.#viewedBranchRecord(objectId);
+    let url: string | undefined;
+    if (!record) {
+      url = main?.url ?? (holds(link) ? link : undefined);
+    } else {
+      // A hit on one of main's documents reads, on the branch this device views, the branch's document of that version.
+      const onBranch = this.#versionDocsOn(record, objectId);
+      const member = record.members[objectId]?.toString();
+      url =
+        onBranch.find((entry) => holds(entry.url))?.url ??
+        (main
+          ? onBranch.find(({ version }) => version === main.version)?.url
+          : holds(link) || holds(member)
+            ? member
+            : undefined);
+    }
+    return url !== undefined && isValidAutomergeUrl(url) ? url : undefined;
   }
 
   /**
@@ -2735,21 +2763,15 @@ export class EntityManager implements IDatabaseBinding {
 
   /** The url of the object's document holding version `type` (a type URI) on the branch this device views, if recorded. */
   versionDocumentUrlOfType(objectId: string, type: string): AutomergeUrl | undefined {
-    const root = this.#rootDirectory();
-    const entry = DatabaseDirectory.getVersionDocs(root, objectId).find((entry) => entry.type === type);
-    const record = entry && this.#viewedBranchRecord(objectId);
-    // On a branch the member's own document holds the version `links` names, and `versions` holds the rest.
-    const url = record
-      ? entry.url === root.links?.[objectId]?.toString()
-        ? record.members[objectId]?.toString()
-        : record.versions?.[objectId]?.[entry.version]?.toString()
-      : entry?.url;
+    const url = this.#versionDocsOn(this.#viewedBranchRecord(objectId), objectId).find(
+      (entry) => entry.type === type,
+    )?.url;
     return url !== undefined && isValidAutomergeUrl(url) ? url : undefined;
   }
 
-  /** The document the object's live core reads. */
+  /** The document the object's live core reads, on the branch this device views. */
   routedDocumentUrl(objectId: string): AutomergeUrl | undefined {
-    return this.#routedUrl(this.#rootDirectory(), objectId);
+    return this.#readUrl(objectId);
   }
 
   /**
