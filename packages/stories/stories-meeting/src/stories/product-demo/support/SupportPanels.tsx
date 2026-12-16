@@ -319,7 +319,16 @@ export const SupportPanels = ({ demo, server, world, edge, call, model }: Suppor
   const { scene } = state;
   const invoker = Hooks.useCapability(Capabilities.OperationInvoker);
   const runtime = Hooks.useCapability(Capabilities.ProcessManagerRuntime);
-  const boundaries = useMemo(() => demoBoundaries(demo, { call, model }), [demo, call, model]);
+  const boundaries = useMemo(
+    () =>
+      demoBoundaries(demo, { call, model }).map((boundary) =>
+        // The page's model answers the email and the call; the Discord turn has a boundary of its own.
+        boundary.name === 'Model'
+          ? { ...boundary, label: `${boundary.fake ? boundary.kind : `${boundary.kind} (real)`}, for email and call` }
+          : boundary,
+      ),
+    [demo, call, model],
+  );
   const [chapter, setChapter] = useState<Chapter>('email');
   const [emailed, setEmailed] = useState(false);
   const [asked, setAsked] = useState(false);

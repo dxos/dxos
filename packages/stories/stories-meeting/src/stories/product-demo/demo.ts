@@ -74,6 +74,8 @@ export type Boundary = {
   readonly kind: string;
   /** Whether that implementation is a fake. */
   readonly fake: boolean;
+  /** What the legend says in place of `kind`, when `kind` alone does not say what is simulated. */
+  readonly label?: string;
 };
 
 /** A scripted answer to one kind of model request; nothing for a request that is not of its kind. */
@@ -128,7 +130,9 @@ export const defineDemo = (definition: DemoDefinition): Demo => ({ ...definition
 
 /** What stands behind each boundary of `demo` under `args`. */
 export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] => [
-  { name: 'Call', kind: args.call, fake: args.call === 'simulated' },
+  args.call === 'simulated'
+    ? { name: 'Call', kind: args.call, fake: true, label: 'simulated participants' }
+    : { name: 'Call', kind: args.call, fake: false },
   { name: 'Model', kind: args.model, fake: args.model === 'scripted' },
   ...(demo.services?.(args) ?? []),
 ];

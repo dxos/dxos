@@ -55,9 +55,9 @@ export type DemoControlProps = { state: DemoState; classNames?: string };
 /** What stands behind each boundary of the story, so the split between fake and real is on screen. */
 export const DemoLegend = ({ boundaries, classNames }: DemoLegendProps) => (
   <Layout.Flex gap='xs' wrap align='center' classNames={classNames} data-testid='product-demo.legend'>
-    {boundaries.map(({ name, kind, fake }) => (
+    {boundaries.map(({ name, kind, fake, label }) => (
       <Tag.Tag key={name} hue={fake ? 'warning' : 'success'} data-boundary={name} data-kind={kind} data-fake={fake}>
-        {name}: {kind} ({fake ? 'fake' : 'real'})
+        {name}: {label ?? (fake ? kind : `${kind} (real)`)}
       </Tag.Tag>
     ))}
   </Layout.Flex>

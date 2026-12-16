@@ -173,11 +173,11 @@ const demo: Demo = defineDemo({
     const status = edge?.status();
     return status
       ? [
-          { name: 'Discord', kind: 'FakeDiscord on local EDGE', fake: true },
+          { name: 'Discord', kind: 'FakeDiscord on local EDGE', fake: true, label: 'simulated, on local EDGE' },
           // The Discord turn runs on EDGE, under its model rather than the page's.
-          { name: 'EDGE model', kind: status.model, fake: status.model === 'scripted' },
+          { name: 'Discord model', kind: status.model, fake: status.model === 'scripted' },
         ]
-      : [{ name: 'Discord', kind: 'simulated bot host', fake: true }];
+      : [{ name: 'Discord', kind: 'simulated bot host', fake: true, label: 'simulated' }];
   },
   config: () => {
     const status = edge?.status();
