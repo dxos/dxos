@@ -114,6 +114,14 @@ const guide: StoryGuide.Guide = {
         },
       ],
     },
+    {
+      title: 'One agent on email, Discord and a call',
+      description:
+        'Kai answers a customer email, a Discord question and a question on a call, each from a document of the DXOS Support space. Discord is simulated in the page.',
+      story: { title: 'stories/stories-meeting/demos/Support', variants: ['Default'] },
+      runs: { data: 'Faked call', ai: 'Recorded AI' },
+      icon: 'ph--lifebuoy--regular',
+    },
   ],
 };
 

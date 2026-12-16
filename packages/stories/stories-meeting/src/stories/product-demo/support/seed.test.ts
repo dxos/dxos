@@ -29,8 +29,8 @@ describe('DXOS Support template', () => {
       partials: { ...base.partials, support: Support },
       build: (partials) =>
         Effect.gen(function* () {
-          yield* base.build(partials);
-          yield* partials.support();
+          const result = yield* base.build(partials);
+          yield* partials.support({ docs: Object.values(result.architecture.docs) });
         }),
     });
     const { json } = await EffectEx.runPromise(buildArchive(definition));

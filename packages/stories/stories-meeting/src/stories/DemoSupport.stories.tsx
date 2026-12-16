@@ -23,12 +23,15 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React from 'react';
 
+import { AiContext } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
-import { Database, Filter } from '@dxos/echo';
+import { Database, Filter, type Obj, Ref } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
+import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
@@ -52,12 +55,33 @@ DISCORD_HISTORY.forEach(({ author, text }) => server.post(author, text));
 
 const world: SupportWorld = { db: () => demo.world.db };
 
-/** Kai's session for the meeting: where the participant process routes a line when the space holds an agent. */
+/** Adds `objects` to the context of the session that keeps its conversation in `session`'s feed. */
+const bindObjects = Effect.fnUntraced(function* (session: Agent.Session, objects: Ref.Ref<Obj.Unknown>[]) {
+  const feed = yield* Database.load(session.feed);
+  const runtime = yield* Effect.context<Database.Service>();
+  const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
+  yield* Effect.promise(() => binder.bind({ objects }));
+}, Effect.scoped);
+
+/**
+ * Kai's session for the meeting: where the participant process routes a line when the space holds an agent. The
+ * space's documents are put in its context, and in the context of Kai's own chat, which plugin-agent copies into the
+ * chat it opens for a channel.
+ */
 const kaiSession = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
   const [agent] = yield* Database.query(Filter.type(Agent.Agent)).run;
-  return agent
-    ? yield* MeetingSession.ensureAgentSession(meeting, agent, { remote: false })
-    : yield* MeetingSession.ensureSession(meeting);
+  if (!agent) {
+    return yield* MeetingSession.ensureSession(meeting);
+  }
+  const docs = yield* Database.query(Filter.type(Markdown.Document)).run;
+  const objects = docs.map((doc) => Ref.make<Obj.Unknown>(doc));
+  const session = yield* MeetingSession.ensureAgentSession(meeting, agent, { remote: false });
+  yield* bindObjects(session, objects);
+  const own = yield* Agent.loadSession(agent);
+  if (own) {
+    yield* bindObjects(own, objects);
+  }
+  return session;
 });
 
 const demo: Demo = defineDemo({

@@ -41,7 +41,8 @@ export const KAI_INSTRUCTIONS = [
   `You are ${AGENT_NAME}, the support agent for DXOS. People ask you how DXOS works by email, on Discord and on calls.`,
   '',
   'Answer only from the Markdown documents of this space (Composer, DXOS, EDGE, HALO, MESH, Plugins, Agents).',
-  'For every question: query the documents, open the one the question is about, and answer from what it says.',
+  'For every question: open the document the question is about with the markdown open tool, and answer from what it',
+  'says. The documents are in your context; query the space only if the one you need is not.',
   'Name the document and section you answered from. If no document answers the question, say so; never guess.',
   '',
   'Keep answers short: a few sentences on Discord and on a call, a short email otherwise.',
@@ -54,16 +55,21 @@ export const ROUTINE_INSTRUCTIONS = [
   `You are ${AGENT_NAME}, the support agent for DXOS. A message has arrived in the support inbox; the input names it.`,
   '',
   '1. Read the message. If it is not a question from a person, or it already has a draft reply, finish without output.',
-  '2. Find the Markdown document of this space that answers it, and open it.',
+  '2. Open the Markdown document in your context that answers it.',
   '3. Draft a reply to the message in the mailbox with the draft tool, answering only from the document, and name the',
   '   document and section at the end. Do not send it: a person reviews every draft.',
 ].join('\n');
+
+export type SupportInput = {
+  /** The documents Kai answers from, which the routine's runs have in their context. */
+  readonly docs: readonly Markdown.Document[];
+};
 
 /**
  * What the story adds to the DXOS Architecture space: Kai, the support inbox and the routine that drafts its replies,
  * the Discord channel Kai answers on, and the meeting the call happens in.
  */
-export const Support: SampleSpace.Partial<void> = SampleSpace.partial('meetingDemoSupport', {
+export const Support: SampleSpace.Partial<void, SupportInput> = SampleSpace.partial('meetingDemoSupport', {
   schemas: [
     ...ANNOTATE_NOUNS_SCHEMAS,
     Agent.Agent,
@@ -82,7 +88,7 @@ export const Support: SampleSpace.Partial<void> = SampleSpace.partial('meetingDe
     Transcript.Transcript,
     Trigger.Trigger,
   ],
-  run: () =>
+  run: ({ docs }) =>
     Effect.gen(function* () {
       const instructions = yield* Database.add(
         Instructions.make({ name: AGENT_NAME, text: KAI_INSTRUCTIONS, skills: skillRefs(DOCS_SKILLS) }),
@@ -116,7 +122,7 @@ export const Support: SampleSpace.Partial<void> = SampleSpace.partial('meetingDe
             name: ROUTINE_NAME,
             text: ROUTINE_INSTRUCTIONS,
             skills: skillRefs([...DOCS_SKILLS, Mailbox.SKILL_KEY]),
-            objects: [Ref.make(mailbox)],
+            objects: [Ref.make(mailbox), ...docs.map((doc) => Ref.make(doc))],
           }),
           trigger: Trigger.make({
             enabled: true,
@@ -179,7 +185,7 @@ const makeDefinition = () => {
     build: (partials) =>
       Effect.gen(function* () {
         const result = yield* base.build(partials);
-        yield* partials.meetingDemoSupport();
+        yield* partials.meetingDemoSupport({ docs: Object.values(result.architecture.docs) });
         return result;
       }),
   });
