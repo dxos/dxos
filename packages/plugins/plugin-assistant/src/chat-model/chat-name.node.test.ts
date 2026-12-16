@@ -6,10 +6,9 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { AiSession } from '@dxos/assistant';
+import { AiSession, type MakeTurnProducer } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Database, Feed, Ref } from '@dxos/echo';

@@ -7,13 +7,13 @@ import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 
 import { PlainDialect, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { Model } from '@dxos/ai';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';

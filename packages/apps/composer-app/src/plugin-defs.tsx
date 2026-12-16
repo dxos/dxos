@@ -6,10 +6,10 @@ import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { type AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as ApifyPlugin from '@dxos/plugin-apify/ApifyPlugin';
@@ -232,7 +232,7 @@ const codeModeTurnProducer =
     const standard = (reason: unknown) =>
       Effect.logWarning('code mode unavailable; using the standard turn producer', reason).pipe(
         // Already loaded by the agent service that calls this, so the import resolves from cache.
-        Effect.andThen(Effect.promise(() => import('@dxos/agent-runtime'))),
+        Effect.andThen(Effect.promise(() => import('@dxos/assistant'))),
         Effect.flatMap(({ makeAiSessionTurnProducer }) => makeAiSessionTurnProducer(options)),
       );
     return Effect.tryPromise(() => import('@dxos/agent-code-mode')).pipe(

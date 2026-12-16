@@ -9,14 +9,16 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 
-import { type MakeTurnProducer, type TurnProducer, type TurnRequest } from '@dxos/agent-runtime';
 import { OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
 import {
   AiAssistantError,
   AiRequest,
   AiSession,
+  type MakeTurnProducer,
   TrajectoryStore,
   type TurnBindings,
+  type TurnProducer,
+  type TurnRequest,
   createToolkit,
   formatBindingChanges,
   formatSystemPrompt,

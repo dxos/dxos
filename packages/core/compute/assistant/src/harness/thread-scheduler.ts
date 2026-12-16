@@ -7,12 +7,12 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Queue from 'effect/Queue';
 
-import { type TrajectoryStore } from '@dxos/assistant';
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { type DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type Message } from '@dxos/types';
 
+import { type TrajectoryStore } from '../session/index.ts';
 import { type MakeTurnProducer } from './turn-producer.ts';
 
 /** Light threads that run at once by default, besides the turn on main. */

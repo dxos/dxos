@@ -19,12 +19,18 @@ import * as Struct from 'effect/Struct';
 import { AiService, Model, OpaqueToolkit } from '@dxos/ai';
 import {
   Alarm,
+  type MakeTurnProducer,
   type PendingState,
   SessionStore,
+  type ThreadingOptions,
   TrajectoryStore,
+  type TurnProducer,
   getOperationFromTool,
+  makeAiSessionTurnProducer,
   makeToolExecutionService,
   makeToolResolverFromOperations,
+  runLanes,
+  tenantOf,
 } from '@dxos/assistant';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -49,8 +55,6 @@ import { markWork, trim } from '@dxos/util';
 import { mcpServerTypes } from '../mcp-server-types.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
 import { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
-import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
-import { type MakeTurnProducer, type TurnProducer, makeAiSessionTurnProducer } from './turn-producer.ts';
 import { withTurnStatus } from './turn-status.ts';
 
 export interface SessionProcessOptions {

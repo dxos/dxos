@@ -6,13 +6,15 @@ import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 
-import { type AiRequest, AiSession } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
 import type * as Skill from '@dxos/compute/Skill';
 import type { Database, Feed } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import type { Message } from '@dxos/types';
+
+import { type AiRequest } from '../request/index.ts';
+import { AiSession } from '../session/index.ts';
 
 /**
  * Produces one turn of a conversation.

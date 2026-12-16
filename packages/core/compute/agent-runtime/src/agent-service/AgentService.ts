@@ -15,7 +15,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import { SessionConfig } from '@dxos/ai';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type MakeTurnProducer, type ThreadingOptions, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
@@ -39,8 +39,6 @@ import {
   SessionProcess,
   type SessionProcessDefinition,
 } from './session-process.ts';
-import { type ThreadingOptions } from './thread-scheduler.ts';
-import { type MakeTurnProducer } from './turn-producer.ts';
 
 /** Live handle to a spawned agent process, carrying its `Agent.SessionControlRpcs`. */
 type AgentHandle = Process.Process<AgentInput, void, Agent.SessionControlRpc>;
